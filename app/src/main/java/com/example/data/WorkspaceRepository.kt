@@ -1,0 +1,411 @@
+package com.example.data
+
+import com.example.model.CommissionMode
+import com.example.model.UserProfile
+import com.example.model.UserRole
+import com.example.model.Workspace
+import com.example.model.WorkspaceInvite
+import com.example.util.OperationType
+import com.example.util.handleFirestoreError
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
+
+class WorkspaceRepository(private val db: FirebaseFirestore) {
+
+    private val auth = Firebase.auth
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
+
+    fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
+        val path = "users/$uid"
+        emitAll(
+            db.collection("users").document(uid)
+                .snapshots()
+                .map { snap -> snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.GET, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeWorkspaces(uid: String): Flow<List<Workspace>> = flow {
+        val path = "workspaces"
+        emitAll(
+            db.collection("workspaces")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap -> snap.toObjects(Workspace::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeMyInvites(uid: String): Flow<List<WorkspaceInvite>> = flow {
+        val path = "workspaceInvites"
+        emitAll(
+            db.collection("workspaceInvites")
+                .whereEqualTo("createdByUid", uid)
+                .snapshots()
+                .map { snap -> snap.toObjects(WorkspaceInvite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> {
+        val path = "users/${user.uid}"
+        return try {
+            val docRef = db.collection("users").document(user.uid)
+            val snap = docRef.get().await()
+            if (!snap.exists()) {
+                val payload = mapOf(
+                    "userId" to user.uid,
+                    "displayName" to (user.displayName?.takeIf { it.isNotBlank() } ?: user.email?.substringBefore("@") ?: "کاربر پرهام"),
+                    "email" to (user.email ?: ""),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                docRef.set(payload).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun setActiveWorkspace(uid: String, workspaceId: String): Result<Unit> {
+        val path = "users/$uid"
+        return try {
+            require(uid == requireUserId())
+            db.collection("users").document(uid).update(
+                mapOf(
+                    "activeWorkspaceId" to workspaceId,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createWorkspace(
+        companyName: String,
+        displayName: String,
+        email: String
+    ): Result<String> {
+        val wsId = "ws_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+        val path = "workspaces/$wsId"
+        return try {
+            val uid = requireUserId()
+            val cleanName = companyName.trim().ifBlank { "پرهام ایمن پرداز جنوب" }.take(160)
+            val wsRef = db.collection("workspaces").document(wsId)
+            val wsPayload = mapOf(
+                "name" to cleanName,
+                "ownerUid" to uid,
+                "memberUids" to listOf(uid),
+                "adminUids" to listOf(uid),
+                "accountantUids" to emptyList<String>(),
+                "inspectorUids" to emptyList<String>(),
+                "instructorUids" to emptyList<String>(),
+                "vatPercent" to 10.0,
+                "defaultCommPercent" to 25.0,
+                "certPrefix" to "PIP",
+                "certNextSeq" to 1001,
+                "certIncludeYear" to true,
+                "terms" to "۱. این سند مطابق استانداردهای ایمنی و حفاظت فنی صادر شده است.\n۲. اعتبار گواهینامه منوط به عدم تغییر کاربری یا ساختار تجهیز است.",
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            wsRef.set(wsPayload).await()
+
+            // Seed default 7 services and owner staff profile
+            val batch = db.batch()
+            DefaultTemplates.defaultServices(wsId, uid).forEach { svc ->
+                val svcRef = wsRef.collection("services").document("svc_${svc.code}")
+                batch.set(
+                    svcRef,
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "memberUids" to listOf(uid),
+                        "createdByUid" to uid,
+                        "code" to svc.code,
+                        "name" to svc.name,
+                        "category" to svc.category,
+                        "reportTitle" to svc.reportTitle,
+                        "subItems" to svc.subItems.map { it.toMap() },
+                        "specFields" to svc.specFields.map { it.toMap() },
+                        "tests" to svc.tests.map { it.toMap() },
+                        "sections" to svc.sections.map { it.toMap() },
+                        "customDefined" to false,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            val staffRef = wsRef.collection("staff").document("st_$uid")
+            batch.set(
+                staffRef,
+                mapOf(
+                    "workspaceId" to wsId,
+                    "memberUids" to listOf(uid),
+                    "createdByUid" to uid,
+                    "uid" to uid,
+                    "name" to displayName.ifBlank { "مدیرعامل" },
+                    "email" to email,
+                    "role" to UserRole.ADMIN.name,
+                    "commissionMode" to CommissionMode.PERCENT_GROSS.name,
+                    "commissionRate" to 25.0,
+                    "partnerSharePercent" to 100.0,
+                    "pettyCashBalance" to 0.0,
+                    "active" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+            batch.update(
+                db.collection("users").document(uid),
+                mapOf("activeWorkspaceId" to wsId, "updatedAt" to FieldValue.serverTimestamp())
+            )
+            batch.commit().await()
+            Result.success(wsId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createInvite(workspace: Workspace, role: UserRole): Result<String> {
+        val code = "PIP-${UUID.randomUUID().toString().replace("-", "").uppercase().take(6)}"
+        val path = "workspaceInvites/$code"
+        return try {
+            val uid = requireUserId()
+            db.collection("workspaceInvites").document(code).set(
+                mapOf(
+                    "workspaceId" to workspace.id,
+                    "workspaceName" to workspace.name,
+                    "role" to role.name,
+                    "createdByUid" to uid,
+                    "active" to true,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(code)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deactivateInvite(inviteId: String): Result<Unit> {
+        val path = "workspaceInvites/$inviteId"
+        return try {
+            requireUserId()
+            db.collection("workspaceInvites").document(inviteId).update(
+                mapOf("active" to false, "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun joinWorkspaceByInvite(
+        inviteCode: String,
+        displayName: String,
+        email: String
+    ): Result<String> {
+        val cleanCode = inviteCode.trim().uppercase()
+        val invPath = "workspaceInvites/$cleanCode"
+        return try {
+            val uid = requireUserId()
+            require(cleanCode.isNotBlank() && cleanCode.matches(Regex("^[a-zA-Z0-9_\\-]+$"))) {
+                "کد دعوت معتبر نیست."
+            }
+            val invSnap = db.collection("workspaceInvites").document(cleanCode).get().await()
+            val invite = invSnap.toObject(WorkspaceInvite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: error("کد دعوت یافت نشد.")
+            check(invite.active) { "این کد دعوت غیرفعال شده است." }
+
+            val wsRef = db.collection("workspaces").document(invite.workspaceId)
+            val wsSnap = wsRef.get().await()
+            val ws = wsSnap.toObject(Workspace::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: error("شرکت مقصد یافت نشد.")
+
+            if (uid !in ws.memberUids) {
+                val updates = mutableMapOf<String, Any>(
+                    "lastInviteId" to cleanCode,
+                    "memberUids" to (ws.memberUids + uid).distinct(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                when (invite.roleEnum()) {
+                    UserRole.ADMIN -> updates["adminUids"] = (ws.adminUids + uid).distinct()
+                    UserRole.ACCOUNTANT -> updates["accountantUids"] = (ws.accountantUids + uid).distinct()
+                    UserRole.INSPECTOR -> updates["inspectorUids"] = (ws.inspectorUids + uid).distinct()
+                    UserRole.INSTRUCTOR -> updates["instructorUids"] = (ws.instructorUids + uid).distinct()
+                }
+                wsRef.update(updates).await()
+
+                // Register self in staff directory
+                wsRef.collection("staff").document("st_$uid").set(
+                    mapOf(
+                        "workspaceId" to ws.id,
+                        "memberUids" to (ws.memberUids + uid).distinct(),
+                        "createdByUid" to uid,
+                        "uid" to uid,
+                        "name" to displayName.ifBlank { "همکار جدید" },
+                        "email" to email,
+                        "role" to invite.role,
+                        "commissionMode" to CommissionMode.PERCENT_GROSS.name,
+                        "commissionRate" to 0.0,
+                        "partnerSharePercent" to 0.0,
+                        "pettyCashBalance" to 0.0,
+                        "active" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            // Sync activeWorkspaceId
+            db.collection("users").document(uid).update(
+                mapOf("activeWorkspaceId" to ws.id, "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+
+            // Sync memberUids on shared collections so new member sees historical records
+            syncMembershipToSubcollections(ws.id, (ws.memberUids + uid).distinct())
+            Result.success(ws.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, invPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncMembershipToSubcollections(wsId: String, memberUids: List<String>, financeUids: List<String>? = null): Result<Unit> {
+        return try {
+            requireUserId()
+            val wsRef = db.collection("workspaces").document(wsId)
+            val memberCols = listOf("clients", "staff", "services", "equipment", "cases", "courses", "nonConformities", "pettyCash")
+            for (col in memberCols) {
+                val docs = wsRef.collection(col).get().await()
+                if (!docs.isEmpty) {
+                    val batch = db.batch()
+                    var count = 0
+                    for (doc in docs.documents) {
+                        batch.update(doc.reference, mapOf("memberUids" to memberUids, "updatedAt" to FieldValue.serverTimestamp()))
+                        count++
+                        if (count >= 400) break
+                    }
+                    batch.commit().await()
+                }
+            }
+            if (financeUids != null) {
+                val finCols = listOf("journalEntries", "cheques", "suppliers", "purchases")
+                for (col in finCols) {
+                    val docs = wsRef.collection(col).get().await()
+                    if (!docs.isEmpty) {
+                        val batch = db.batch()
+                        var count = 0
+                        for (doc in docs.documents) {
+                            batch.update(doc.reference, mapOf("financeUids" to financeUids, "updatedAt" to FieldValue.serverTimestamp()))
+                            count++
+                            if (count >= 400) break
+                        }
+                        batch.commit().await()
+                    }
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, "workspaces/$wsId")
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateWorkspaceSettings(wsId: String, fields: Map<String, Any?>): Result<Unit> {
+        val path = "workspaces/$wsId"
+        return try {
+            requireUserId()
+            val clean = fields.filterValues { it != null }.toMutableMap()
+            clean["updatedAt"] = FieldValue.serverTimestamp()
+            db.collection("workspaces").document(wsId).update(clean).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun allocateNextCertNumber(workspace: Workspace): Result<String> {
+        val path = "workspaces/${workspace.id}"
+        return try {
+            requireUserId()
+            val nextSeq = workspace.certNextSeq
+            db.collection("workspaces").document(workspace.id).update(
+                mapOf(
+                    "certNextSeq" to (nextSeq + 1),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            val yr = if (workspace.certIncludeYear) "-${com.example.util.ShamsiCalendar.currentShamsiYear()}" else ""
+            Result.success("${workspace.certPrefix}$yr-$nextSeq")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+}

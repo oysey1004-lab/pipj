@@ -1,0 +1,582 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PersonAdd
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.model.Client
+import com.example.model.CourseAttendee
+import com.example.model.CourseStatus
+import com.example.model.StaffMember
+import com.example.model.TrainingCourse
+import com.example.model.Workspace
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.theme.AmberSecondary
+import com.example.ui.theme.FailCrimson
+import com.example.ui.theme.PassEmerald
+import com.example.util.ExcelHelper
+import com.example.util.PdfGenerator
+import com.example.util.ShamsiCalendar
+import com.example.viewmodel.MainAppViewModel
+import java.util.UUID
+
+@Composable
+fun CoursesScreen(
+    viewModel: MainAppViewModel,
+    workspace: Workspace,
+    courses: List<TrainingCourse>,
+    clients: List<Client>,
+    staff: List<StaffMember>
+) {
+    var showCreate by remember { mutableStateOf(false) }
+    var selectedCourse by remember { mutableStateOf<TrainingCourse?>(null) }
+
+    Scaffold(
+        floatingActionButton = {
+            if (viewModel.isFinanceUser || viewModel.userRole == com.example.model.UserRole.INSTRUCTOR) {
+                FloatingActionButton(
+                    onClick = { showCreate = true },
+                    modifier = Modifier.testTag("new_course_fab")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "تعریف دوره آموزشی جدید")
+                }
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(16.dp)
+        ) {
+            if (courses.isEmpty()) {
+                EmptyStateCard(
+                    icon = Icons.Default.School,
+                    title = "هنوز دوره آموزشی ثبت نشده",
+                    subtitle = "دوره‌های عمومی یا چندکارفرمایی (کار در ارتفاع، HSE، ایمنی برق و...) را تعریف کنید، حضور و غیاب و نمره نظری/عملی بگیرید و گواهینامه QR صادر نمایید."
+                )
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(bottom = 84.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(courses, key = { it.id }) { crs ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedCourse = crs },
+                            shape = MaterialTheme.shapes.medium
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "${crs.courseCode} • ${crs.title}",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                        shape = MaterialTheme.shapes.small
+                                    ) {
+                                        Text(
+                                            crs.statusEnum().labelFa,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    ShamsiCalendar.toPersianDigits(
+                                        "مدرس: ${crs.instructorName.ifBlank { "-" }}  |  مدت: ${crs.durationHours.toInt()} ساعت  |  فراگیران: ${crs.attendees.size} نفر"
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (viewModel.isFinanceUser) {
+                                    Text(
+                                        "درآمد شهریه: ${ShamsiCalendar.formatRial(crs.totalTuition())}  |  سود خالص دوره: ${ShamsiCalendar.formatRial(crs.netProfit())}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = if (crs.netProfit() >= 0) PassEmerald else FailCrimson
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCreate) {
+        CreateCourseDialog(
+            staff = staff,
+            existingCount = courses.size,
+            onDismiss = { showCreate = false },
+            onSave = { crs ->
+                viewModel.saveCourse(crs)
+                showCreate = false
+            }
+        )
+    }
+
+    val liveCourse = selectedCourse?.let { sel -> courses.firstOrNull { it.id == sel.id } ?: sel }
+    if (liveCourse != null) {
+        CourseDetailDialog(
+            viewModel = viewModel,
+            workspace = workspace,
+            course = liveCourse,
+            clients = clients,
+            onDismiss = { selectedCourse = null }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CreateCourseDialog(
+    staff: List<StaffMember>,
+    existingCount: Int,
+    onDismiss: () -> Unit,
+    onSave: (TrainingCourse) -> Unit
+) {
+    val yr = ShamsiCalendar.currentShamsiYear()
+    var title by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("TRN-$yr-${existingCount + 101}") }
+    var hoursStr by remember { mutableStateOf("16") }
+    var period by remember { mutableStateOf(ShamsiCalendar.todayShamsi()) }
+    var location by remember { mutableStateOf("سالن آموزش شرکت پرهام") }
+    var instructor by remember(staff) { mutableStateOf(staff.firstOrNull()) }
+    var minScoreStr by remember { mutableStateOf("70") }
+    var maxAbsStr by remember { mutableStateOf("1") }
+    var sessionsStr by remember { mutableStateOf("2") }
+    var instructorFeeStr by remember { mutableStateOf("0") }
+    var requirePayment by remember { mutableStateOf(true) }
+    var expInst by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تعریف دوره آموزشی ایمنی", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("عنوان دوره (مثلاً کار در ارتفاع)") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("کد دوره") }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("ساعت دوره") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = sessionsStr, onValueChange = { sessionsStr = it }, label = { Text("تعداد جلسات") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(value = period, onValueChange = { period = it }, label = { Text("تاریخ برگزاری") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = location, onValueChange = { location = it }, label = { Text("محل برگزاری") }, modifier = Modifier.fillMaxWidth())
+
+                if (staff.isNotEmpty()) {
+                    ExposedDropdownMenuBox(expanded = expInst, onExpandedChange = { expInst = it }) {
+                        OutlinedTextField(
+                            value = instructor?.name ?: "انتخاب مدرس",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("مدرس دوره") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expInst) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(expanded = expInst, onDismissRequest = { expInst = false }) {
+                            staff.forEach { st ->
+                                DropdownMenuItem(text = { Text(st.name) }, onClick = { instructor = st; expInst = false })
+                            }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = minScoreStr, onValueChange = { minScoreStr = it }, label = { Text("حد نصاب نمره") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = maxAbsStr, onValueChange = { maxAbsStr = it }, label = { Text("حداکثر غیبت") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(value = instructorFeeStr, onValueChange = { instructorFeeStr = it }, label = { Text("حق‌التدریس مدرس (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = requirePayment, onCheckedChange = { requirePayment = it })
+                    Spacer(Modifier.width(8.dp))
+                    Text("قفل صدور گواهینامه در صورت عدم تسویه شهریه")
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = title.isNotBlank() && code.isNotBlank(),
+                onClick = {
+                    val totSess = sessionsStr.toIntOrNull()?.coerceIn(1, 30) ?: 2
+                    onSave(
+                        TrainingCourse(
+                            courseCode = code.trim(),
+                            title = title.trim(),
+                            durationHours = hoursStr.toDoubleOrNull() ?: 8.0,
+                            periodShamsi = period,
+                            location = location,
+                            instructorId = instructor?.id.orEmpty(),
+                            instructorUid = instructor?.uid.orEmpty(),
+                            instructorName = instructor?.name.orEmpty(),
+                            minPassingScore = minScoreStr.toDoubleOrNull() ?: 70.0,
+                            maxAbsences = maxAbsStr.toIntOrNull() ?: 1,
+                            totalSessions = totSess,
+                            sessionDates = (1..totSess).map { "جلسه $it" },
+                            instructorFee = ShamsiCalendar.parseAmount(instructorFeeStr),
+                            requirePaymentForCert = requirePayment,
+                            status = CourseStatus.ONGOING.name
+                        )
+                    )
+                }
+            ) { Text("ایجاد دوره") }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CourseDetailDialog(
+    viewModel: MainAppViewModel,
+    workspace: Workspace,
+    course: TrainingCourse,
+    clients: List<Client>,
+    onDismiss: () -> Unit
+) {
+    BackHandler(onBack = onDismiss)
+    val context = LocalContext.current
+    var showAddAttendee by remember { mutableStateOf(false) }
+    var showAddExpense by remember { mutableStateOf(false) }
+    var editAttendee by remember { mutableStateOf<CourseAttendee?>(null) }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val imported = ExcelHelper.importAttendeesFromUri(context, uri, 5_000_000.0)
+            if (imported.isNotEmpty()) {
+                viewModel.updateCourseAttendeesAndIssueCert(course, course.attendees + imported)
+            }
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(course.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("${course.courseCode} • مدرس: ${course.instructorName}", style = MaterialTheme.typography.labelSmall)
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت") }
+                    }
+                )
+            }
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Course P&L & Actions
+                item {
+                    Card(shape = MaterialTheme.shapes.medium) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (viewModel.isFinanceUser) {
+                                Text("گزارش مالی و سودآوری دوره", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text("جمع شهریه فراگیران: ${ShamsiCalendar.formatRial(course.totalTuition())} (وصول‌شده: ${ShamsiCalendar.formatRial(course.collectedTuition())})")
+                                Text("حق‌التدریس + هزینه‌های برگزاری: ${ShamsiCalendar.formatRial(course.totalExpenses())}")
+                                Text(
+                                    "سود خالص دوره: ${ShamsiCalendar.formatRial(course.netProfit())}",
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (course.netProfit() >= 0) PassEmerald else FailCrimson
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(onClick = { showAddAttendee = true }, modifier = Modifier.weight(1f)) {
+                                    Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("افزودن فراگیر")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        importLauncher.launch(
+                                            arrayOf(
+                                                "text/csv",
+                                                "text/comma-separated-values",
+                                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ورود از Excel/CSV")
+                                }
+                            }
+                            if (viewModel.isFinanceUser) {
+                                OutlinedButton(onClick = { showAddExpense = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Default.AttachMoney, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ثبت هزینه سالن / پذیرایی / جزوه")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Text(
+                        ShamsiCalendar.toPersianDigits("فهرست فراگیران (${course.attendees.size} نفر) • حد نصاب: ${course.minPassingScore.toInt()} • سقف غیبت: ${course.maxAbsences}"),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                items(course.attendees, key = { it.attendeeId }) { att ->
+                    val abs = att.absenceCount(course.totalSessions)
+                    val score = att.totalScore()
+                    val lockedReason = when {
+                        abs > course.maxAbsences -> "غیبت بیش از حد مجاز ($abs)"
+                        score < course.minPassingScore -> "نمره کل (${score.toInt()}) زیر حد نصاب"
+                        course.requirePaymentForCert && !att.feePaid -> "شهریه تسویه نشده"
+                        else -> null
+                    }
+                    Card(shape = MaterialTheme.shapes.small) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(att.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits("کد ملی: ${att.nationalId.ifBlank { "-" }} • شرکت: ${att.clientName.ifBlank { "آزاد" }}"),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                OutlinedButton(onClick = { editAttendee = att }) { Text("نمره / مالی") }
+                            }
+
+                            // Session attendance chips
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                (1..course.totalSessions).forEach { sessIdx ->
+                                    val key = "s$sessIdx"
+                                    val present = att.attendanceBySession[key] == true
+                                    FilterChip(
+                                        selected = present,
+                                        onClick = {
+                                            val updatedMap = att.attendanceBySession.toMutableMap().apply { put(key, !present) }
+                                            val newList = course.attendees.map {
+                                                if (it.attendeeId == att.attendeeId) it.copy(attendanceBySession = updatedMap) else it
+                                            }
+                                            viewModel.updateCourseAttendeesAndIssueCert(course, newList)
+                                        },
+                                        label = { Text(ShamsiCalendar.toPersianDigits("ج$sessIdx")) }
+                                    )
+                                }
+                            }
+
+                            Text(
+                                ShamsiCalendar.toPersianDigits(
+                                    "نظری: ${att.theoryScore.toInt()} | عملی: ${att.practicalScore.toInt()} | میانگین: ${score.toInt()} | شهریه: ${ShamsiCalendar.formatRial(att.tuitionFee)} (${if (att.feePaid) "تسویه ✓" else "بدهکار"})"
+                                ),
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (att.certNo.isNotBlank()) {
+                                    Button(
+                                        onClick = { PdfGenerator.exportCourseCertificatePdf(context, workspace, course, att) },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("PDF گواهینامه (${att.certNo})")
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { viewModel.updateCourseAttendeesAndIssueCert(course, course.attendees, att.attendeeId) },
+                                        enabled = lockedReason == null,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(if (lockedReason == null) Icons.Default.Verified else Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(lockedReason ?: "صدور گواهینامه QR")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showAddAttendee) {
+        var name by remember { mutableStateOf("") }
+        var nid by remember { mutableStateOf("") }
+        var comp by remember { mutableStateOf(clients.firstOrNull()?.name.orEmpty()) }
+        var feeStr by remember { mutableStateOf("5000000") }
+        AlertDialog(
+            onDismissRequest = { showAddAttendee = false },
+            title = { Text("افزودن فراگیر") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام و نام خانوادگی") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = nid, onValueChange = { nid = it }, label = { Text("کد ملی") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = comp, onValueChange = { comp = it }, label = { Text("شرکت / کارفرما") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = feeStr, onValueChange = { feeStr = it }, label = { Text("شهریه (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = name.isNotBlank(),
+                    onClick = {
+                        val att = CourseAttendee(
+                            attendeeId = UUID.randomUUID().toString().take(8),
+                            name = name.trim(),
+                            nationalId = nid.trim(),
+                            clientName = comp.trim(),
+                            tuitionFee = ShamsiCalendar.parseAmount(feeStr)
+                        )
+                        viewModel.updateCourseAttendeesAndIssueCert(course, course.attendees + att)
+                        showAddAttendee = false
+                    }
+                ) { Text("ثبت") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showAddAttendee = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (editAttendee != null) {
+        val target = editAttendee!!
+        var theoryStr by remember(target.attendeeId) { mutableStateOf(target.theoryScore.toInt().toString()) }
+        var practicalStr by remember(target.attendeeId) { mutableStateOf(target.practicalScore.toInt().toString()) }
+        var feePaid by remember(target.attendeeId) { mutableStateOf(target.feePaid) }
+        AlertDialog(
+            onDismissRequest = { editAttendee = null },
+            title = { Text("ثبت نمرات و تسویه — ${target.name}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = theoryStr, onValueChange = { theoryStr = it }, label = { Text("نمره آزمون نظری (۰ تا ۱۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = practicalStr, onValueChange = { practicalStr = it }, label = { Text("نمره ارزیابی عملی (۰ تا ۱۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    if (viewModel.isFinanceUser) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = feePaid, onCheckedChange = { feePaid = it })
+                            Text("شهریه تسویه شده است")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val updated = target.copy(
+                        theoryScore = theoryStr.toDoubleOrNull() ?: target.theoryScore,
+                        practicalScore = practicalStr.toDoubleOrNull() ?: target.practicalScore,
+                        feePaid = feePaid
+                    )
+                    viewModel.updateCourseAttendeesAndIssueCert(
+                        course,
+                        course.attendees.map { if (it.attendeeId == target.attendeeId) updated else it }
+                    )
+                    editAttendee = null
+                }) { Text("ذخیره") }
+            },
+            dismissButton = { OutlinedButton(onClick = { editAttendee = null }) { Text("انصراف") } }
+        )
+    }
+
+    if (showAddExpense) {
+        var expTitle by remember { mutableStateOf("") }
+        var expAmt by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showAddExpense = false },
+            title = { Text("ثبت هزینه برگزاری دوره") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = expTitle, onValueChange = { expTitle = it }, label = { Text("شرح هزینه (سالن / پذیرایی / جزوه)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = expAmt, onValueChange = { expAmt = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = expTitle.isNotBlank() && ShamsiCalendar.parseAmount(expAmt) > 0,
+                    onClick = {
+                        viewModel.addCourseExpense(course, expTitle.trim(), ShamsiCalendar.parseAmount(expAmt))
+                        showAddExpense = false
+                    }
+                ) { Text("ثبت و صدور سند") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showAddExpense = false }) { Text("انصراف") } }
+        )
+    }
+}

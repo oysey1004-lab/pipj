@@ -1,0 +1,797 @@
+package com.example.ui.screens
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Payment
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.DefaultTemplates
+import com.example.model.Client
+import com.example.model.EquipmentItem
+import com.example.model.EquipmentKind
+import com.example.model.InspectionCase
+import com.example.model.ServiceTemplate
+import com.example.model.StaffMember
+import com.example.model.TestResultItem
+import com.example.model.Workspace
+import com.example.ui.components.QrDisplayDialog
+import com.example.ui.components.ResultChip
+import com.example.ui.components.SignaturePadDialog
+import com.example.ui.components.StageBadge
+import com.example.ui.theme.AmberSecondary
+import com.example.ui.theme.FailCrimson
+import com.example.ui.theme.PassEmerald
+import com.example.util.PdfGenerator
+import com.example.util.QrHelper
+import com.example.util.ShamsiCalendar
+import com.example.util.WatermarkedPhotoHelper
+import com.example.viewmodel.MainAppViewModel
+import com.google.android.gms.location.LocationServices
+import java.io.File
+import java.util.Locale
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CaseDetailSheet(
+    viewModel: MainAppViewModel,
+    workspace: Workspace,
+    caseItem: InspectionCase,
+    client: Client?,
+    service: ServiceTemplate?,
+    staff: List<StaffMember>,
+    equipment: List<EquipmentItem>,
+    onDismiss: () -> Unit
+) {
+    BackHandler(onBack = onDismiss)
+    val context = LocalContext.current
+    var selectedTab by remember { mutableIntStateOf(if (caseItem.stage >= 2) 1 else 0) }
+    val photos by remember(caseItem.id) { viewModel.observeCasePhotos(caseItem.id) }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+
+    // Mutable field execution state
+    var equipTypeFilter by remember(caseItem.id) { mutableStateOf(caseItem.equipTypeFilter) }
+    var showAllFiltered by remember { mutableStateOf(false) }
+    var gpsCoords by remember(caseItem.id) { mutableStateOf(caseItem.gpsCoords) }
+    var selectedEquipId by remember(caseItem.id) { mutableStateOf(caseItem.equipmentId) }
+    val specsMap = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.specs) } }
+    val selectedInstruments = remember(caseItem.id) { mutableStateMapOf<String, Boolean>().apply { caseItem.instrumentIds.forEach { put(it, true) } } }
+    val testList = remember(caseItem.id) {
+        mutableStateOf(
+            if (caseItem.testResults.isNotEmpty()) caseItem.testResults
+            else service?.tests?.map { TestResultItem(it.label, it.unit, it.operator, it.defaultLimit, equipTypeFilter = it.equipTypeFilter) }.orEmpty()
+        )
+    }
+    val checkAnswers = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.checklistAnswers) } }
+    val checkNotes = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.checklistNotes) } }
+    var inspectorNote by remember(caseItem.id) { mutableStateOf(caseItem.inspectorNote) }
+    var hoursWorkedStr by remember(caseItem.id) { mutableStateOf(if (caseItem.hoursWorked > 0) caseItem.hoursWorked.toString() else "4") }
+    var fieldExpenseStr by remember(caseItem.id) { mutableStateOf(if (caseItem.fieldExpenseAmount > 0) caseItem.fieldExpenseAmount.toLong().toString() else "0") }
+    var inspectorSig by remember(caseItem.id) { mutableStateOf(caseItem.inspectorSignature) }
+    var clientSig by remember(caseItem.id) { mutableStateOf(caseItem.clientSignature) }
+
+    var showPaymentDialog by remember { mutableStateOf(false) }
+    var showDispatchDialog by remember { mutableStateOf(false) }
+    var sigTarget by remember { mutableStateOf<String?>(null) } // "inspector" or "client"
+    var showQrModal by remember { mutableStateOf(false) }
+    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+
+    val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
+    val locationPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            try {
+                fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
+                    if (loc != null) {
+                        gpsCoords = String.format(Locale.US, "%.5f,%.5f", loc.latitude, loc.longitude)
+                    }
+                }
+            } catch (_: SecurityException) {
+            }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            val res = WatermarkedPhotoHelper.processAndSaveWatermarkedPhoto(context, uri, caseItem.caseNo, gpsCoords)
+            if (res != null) {
+                viewModel.addCasePhoto(
+                    caseItem.id, "general", "مستند بازرسی ${caseItem.caseNo}",
+                    gpsCoords, res.localFilePath, res.thumbnailBase64, res.capturedAtShamsi
+                )
+            }
+        }
+    }
+
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val uri = pendingCameraUri
+        if (ok && uri != null) {
+            val res = WatermarkedPhotoHelper.processAndSaveWatermarkedPhoto(context, uri, caseItem.caseNo, gpsCoords)
+            if (res != null) {
+                viewModel.addCasePhoto(
+                    caseItem.id, "camera", "عکس میدانی ${caseItem.caseNo}",
+                    gpsCoords, res.localFilePath, res.thumbnailBase64, res.capturedAtShamsi
+                )
+            }
+        }
+    }
+
+    val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            val dir = File(context.filesDir, "camera").apply { mkdirs() }
+            val file = File(dir, "cap_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            pendingCameraUri = uri
+            cameraLauncher.launch(uri)
+        }
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                ShamsiCalendar.toPersianDigits("${caseItem.caseNo} — ${caseItem.clientName}"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(caseItem.serviceName, style = MaterialTheme.typography.labelSmall)
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت")
+                        }
+                    },
+                    actions = {
+                        StageBadge(caseItem.stage)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                )
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                TabRow(selectedTabIndex = selectedTab) {
+                    Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("مالی، قرارداد و PDF") })
+                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("بازرسی میدانی، عکس و امضاء") })
+                }
+
+                if (selectedTab == 0) {
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // Stage stepper actions
+                        item {
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("گردش کار ۵ مرحله‌ای پرونده", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        if (caseItem.stage == 0 && viewModel.isFinanceUser) {
+                                            Button(
+                                                onClick = { viewModel.confirmAndInvoiceCase(caseItem) },
+                                                modifier = Modifier.weight(1f).testTag("confirm_invoice_button")
+                                            ) {
+                                                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("تأیید و صدور فاکتور")
+                                            }
+                                        }
+                                        if (caseItem.stage <= 2) {
+                                            OutlinedButton(
+                                                onClick = { showDispatchDialog = true },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("اعزام کارشناس")
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        "کارشناس مسئول: ${caseItem.expertName.ifBlank { "تعیین‌نشده" }}  |  تاریخ بازدید: ${ShamsiCalendar.toPersianDigits(caseItem.visitDateShamsi.ifBlank { "-" })}",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                }
+                            }
+                        }
+
+                        if (viewModel.isFinanceUser) {
+                            item {
+                                Card(shape = MaterialTheme.shapes.medium) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("خلاصه مالی پرونده", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        Text("مبلغ خالص: ${ShamsiCalendar.formatRial(caseItem.netAmount)}")
+                                        Text("مالیات ارزش افزوده: ${ShamsiCalendar.formatRial(caseItem.vatAmount)}")
+                                        Text("جمع کل: ${ShamsiCalendar.formatRial(caseItem.totalAmount())}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Text("دریافتی تاکنون: ${ShamsiCalendar.formatRial(caseItem.paidAmount)}  |  مانده: ${ShamsiCalendar.formatRial(caseItem.balanceDue())}")
+                                        if (caseItem.commissionAmount > 0) {
+                                            Text("کارمزد کارشناس محاسبه‌شده: ${ShamsiCalendar.formatRial(caseItem.commissionAmount)}", color = AmberSecondary)
+                                        }
+                                        Button(
+                                            onClick = { showPaymentDialog = true },
+                                            modifier = Modifier.fillMaxWidth().testTag("record_payment_button")
+                                        ) {
+                                            Icon(Icons.Default.Payment, contentDescription = null)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("ثبت دریافت وجه از کارفرما")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("اسناد PDF و کد اصالت QR", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(
+                                            onClick = { PdfGenerator.exportInvoicePdf(context, workspace, caseItem, client, isProforma = caseItem.stage == 0) },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (caseItem.stage == 0) "PDF پیش‌فاکتور" else "PDF فاکتور")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { PdfGenerator.exportContractPdf(context, workspace, caseItem, client) },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("PDF قرارداد")
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Button(
+                                            onClick = { PdfGenerator.exportInspectionReportPdf(context, workspace, caseItem, service) },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("PDF گزارش فنی و گواهی")
+                                        }
+                                        if (caseItem.trackingCode.isNotBlank()) {
+                                            OutlinedButton(onClick = { showQrModal = true }) {
+                                                Icon(Icons.Default.QrCode2, contentDescription = "QR")
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("QR اصالت")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    // Tab 1: Field Inspection Execution
+                    val filterOpts = DefaultTemplates.filterOptionsForService(caseItem.serviceCode)
+                    val visibleTests = testList.value.mapIndexed { idx, t -> idx to t }.filter { (_, t) ->
+                        showAllFiltered || equipTypeFilter.isBlank() || t.equipTypeFilter.isBlank() ||
+                            t.equipTypeFilter.split(",").any { it.trim() == equipTypeFilter }
+                    }
+                    val visibleSections = service?.sections.orEmpty().filter { sec ->
+                        showAllFiltered || equipTypeFilter.isBlank() || sec.equipTypeFilter.isBlank() ||
+                            sec.equipTypeFilter.split(",").any { it.trim() == equipTypeFilter }
+                    }
+
+                    LazyColumn(
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // GPS, Filter, & Calibrated Instruments
+                        item {
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("اطلاعات میدانی و فیلتر هوشمند", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "مختصات GPS: ${gpsCoords.ifBlank { "ثبت‌نشده" }}",
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        OutlinedButton(
+                                            onClick = {
+                                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                                                if (granted) {
+                                                    try {
+                                                        fusedLocationClient.lastLocation.addOnSuccessListener { loc ->
+                                                            if (loc != null) gpsCoords = String.format(Locale.US, "%.5f,%.5f", loc.latitude, loc.longitude)
+                                                        }
+                                                    } catch (_: SecurityException) {}
+                                                } else {
+                                                    locationPermLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                                                }
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.LocationOn, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("ثبت GPS")
+                                        }
+                                    }
+
+                                    if (filterOpts.isNotEmpty()) {
+                                        var exp by remember { mutableStateOf(false) }
+                                        ExposedDropdownMenuBox(expanded = exp, onExpandedChange = { exp = it }) {
+                                            val curLbl = filterOpts.firstOrNull { it.first == equipTypeFilter }?.second ?: "همه بخش‌ها"
+                                            OutlinedTextField(
+                                                value = curLbl,
+                                                onValueChange = {},
+                                                readOnly = true,
+                                                label = { Text("نوع کاربری / تجهیز (فیلتر آزمون و چک‌لیست)") },
+                                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(exp) },
+                                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                            )
+                                            ExposedDropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
+                                                filterOpts.forEach { (k, v) ->
+                                                    DropdownMenuItem(text = { Text(v) }, onClick = { equipTypeFilter = k; exp = false })
+                                                }
+                                            }
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Switch(checked = showAllFiltered, onCheckedChange = { showAllFiltered = it })
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("نمایش همه بندها و آزمون‌های سایر بخش‌ها", style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
+
+                                    val labInstruments = equipment.filter { it.kindEnum() == EquipmentKind.LAB_INSTRUMENT }
+                                    if (labInstruments.isNotEmpty()) {
+                                        Text("تجهیزات اندازه‌گیری کالیبره‌شده استفاده‌شده:", style = MaterialTheme.typography.labelLarge)
+                                        labInstruments.forEach { inst ->
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Checkbox(
+                                                    checked = selectedInstruments[inst.id] == true,
+                                                    onCheckedChange = { selectedInstruments[inst.id] = it }
+                                                )
+                                                Text("${inst.name} (اعتبار: ${ShamsiCalendar.toPersianDigits(inst.calibrationExpiryShamsi.ifBlank { "-" })})", style = MaterialTheme.typography.bodyMedium)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Spec Fields
+                        if (service?.specFields?.isNotEmpty() == true) {
+                            item {
+                                Card(shape = MaterialTheme.shapes.medium) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("مشخصات فنی تجهیز / سایت", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                        service.specFields.forEach { sf ->
+                                            OutlinedTextField(
+                                                value = specsMap[sf.key].orEmpty(),
+                                                onValueChange = { specsMap[sf.key] = it },
+                                                label = { Text(sf.label) },
+                                                singleLine = true,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Dynamic Filtered Tests
+                        if (visibleTests.isNotEmpty()) {
+                            item {
+                                Text("نتایج اندازه‌گیری و آزمون‌ها (${ShamsiCalendar.toPersianDigits(visibleTests.size.toString())} مورد)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            }
+                            items(visibleTests, key = { "${it.first}_${it.second.label}" }) { (origIdx, test) ->
+                                Card(shape = MaterialTheme.shapes.small) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text(test.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                            ResultChip(test.evaluate())
+                                        }
+                                        if (test.operator == "manual") {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                listOf("قبول", "مردود").forEach { opt ->
+                                                    FilterChip(
+                                                        selected = test.manualResult == opt,
+                                                        onClick = {
+                                                            val mutable = testList.value.toMutableList()
+                                                            mutable[origIdx] = test.copy(manualResult = opt)
+                                                            testList.value = mutable
+                                                        },
+                                                        label = { Text(opt) }
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                OutlinedTextField(
+                                                    value = test.measured,
+                                                    onValueChange = { v ->
+                                                        val mutable = testList.value.toMutableList()
+                                                        mutable[origIdx] = test.copy(measured = v)
+                                                        testList.value = mutable
+                                                    },
+                                                    label = { Text("مقدار (${test.unit})") },
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    "حد مجاز: ${test.operator} ${test.limit} ${test.unit}",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Dynamic Filtered Checklist Sections
+                        visibleSections.forEach { sec ->
+                            item {
+                                Text(sec.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                            }
+                            items(sec.items, key = { it.code }) { itemDef ->
+                                val ans = checkAnswers[itemDef.code].orEmpty()
+                                Card(shape = MaterialTheme.shapes.small) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("${itemDef.code}: ${itemDef.text}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        if (itemDef.standardRef.isNotBlank()) {
+                                            Text("مرجع: ${itemDef.standardRef}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            listOf("منطبق" to PassEmerald, "نامنطبق" to FailCrimson, "عدم شمول" to AmberSecondary).forEach { (opt, _) ->
+                                                FilterChip(
+                                                    selected = ans == opt,
+                                                    onClick = { checkAnswers[itemDef.code] = opt },
+                                                    label = { Text(opt) }
+                                                )
+                                            }
+                                        }
+                                        if (ans == "نامنطبق") {
+                                            OutlinedTextField(
+                                                value = checkNotes[itemDef.code].orEmpty(),
+                                                onValueChange = { checkNotes[itemDef.code] = it },
+                                                label = { Text("شرح نقص برای ثبت خودکار NC") },
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Watermarked Photos Section
+                        item {
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("مستندات تصویری با واترمارک تاریخ و GPS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+                                                if (granted) {
+                                                    val dir = File(context.filesDir, "camera").apply { mkdirs() }
+                                                    val file = File(dir, "cap_${System.currentTimeMillis()}.jpg")
+                                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                                                    pendingCameraUri = uri
+                                                    cameraLauncher.launch(uri)
+                                                } else {
+                                                    cameraPermLauncher.launch(Manifest.permission.CAMERA)
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("دوربین میدانی")
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("انتخاب از گالری")
+                                        }
+                                    }
+                                    if (photos.isNotEmpty()) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            items(photos, key = { it.id }) { ph ->
+                                                val bmp = remember(ph.thumbnailBase64) { WatermarkedPhotoHelper.decodeBase64Bitmap(ph.thumbnailBase64) }
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    if (bmp != null) {
+                                                        Image(
+                                                            bitmap = bmp.asImageBitmap(),
+                                                            contentDescription = ph.caption,
+                                                            contentScale = ContentScale.Crop,
+                                                            modifier = Modifier.size(96.dp).clip(RoundedCornerShape(10.dp))
+                                                        )
+                                                    } else {
+                                                        Box(Modifier.size(96.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp)))
+                                                    }
+                                                    Text(ShamsiCalendar.toPersianDigits(ph.capturedAtShamsi), style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Notes, Hours, Signatures & Final Save / Issue
+                        item {
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("جمع‌بندی، ساعت کار و امضاهای دیجیتال", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    OutlinedTextField(
+                                        value = inspectorNote,
+                                        onValueChange = { inspectorNote = it },
+                                        label = { Text("نظریه کارشناس و توصیه‌های اصلاحی") },
+                                        minLines = 2,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedTextField(
+                                            value = hoursWorkedStr,
+                                            onValueChange = { hoursWorkedStr = it },
+                                            label = { Text("ساعت کارکرد") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        OutlinedTextField(
+                                            value = fieldExpenseStr,
+                                            onValueChange = { fieldExpenseStr = it },
+                                            label = { Text("هزینه میدانی (ریال)") },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(
+                                            onClick = { sigTarget = "inspector" },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (inspectorSig.isNotBlank()) "امضای بازرس ✓" else "امضای بازرس")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { sigTarget = "client" },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (clientSig.isNotBlank()) "امضای کارفرما ✓" else "امضای کارفرما")
+                                        }
+                                    }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                viewModel.saveFieldInspection(
+                                                    caseItem = caseItem,
+                                                    gpsCoords = gpsCoords,
+                                                    equipTypeFilter = equipTypeFilter,
+                                                    equipmentId = selectedEquipId,
+                                                    specs = specsMap.toMap(),
+                                                    instrumentIds = selectedInstruments.filterValues { it }.keys.toList(),
+                                                    testResults = testList.value,
+                                                    checklistAnswers = checkAnswers.toMap(),
+                                                    checklistNotes = checkNotes.toMap(),
+                                                    inspectorNote = inspectorNote,
+                                                    hoursWorked = hoursWorkedStr.toDoubleOrNull() ?: 0.0,
+                                                    fieldExpense = ShamsiCalendar.parseAmount(fieldExpenseStr),
+                                                    inspectorSig = inspectorSig,
+                                                    clientSig = clientSig,
+                                                    issueCertificate = false
+                                                )
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("ذخیره موقت") }
+
+                                        Button(
+                                            onClick = {
+                                                viewModel.saveFieldInspection(
+                                                    caseItem = caseItem,
+                                                    gpsCoords = gpsCoords,
+                                                    equipTypeFilter = equipTypeFilter,
+                                                    equipmentId = selectedEquipId,
+                                                    specs = specsMap.toMap(),
+                                                    instrumentIds = selectedInstruments.filterValues { it }.keys.toList(),
+                                                    testResults = testList.value,
+                                                    checklistAnswers = checkAnswers.toMap(),
+                                                    checklistNotes = checkNotes.toMap(),
+                                                    inspectorNote = inspectorNote,
+                                                    hoursWorked = hoursWorkedStr.toDoubleOrNull() ?: 0.0,
+                                                    fieldExpense = ShamsiCalendar.parseAmount(fieldExpenseStr),
+                                                    inspectorSig = inspectorSig,
+                                                    clientSig = clientSig,
+                                                    issueCertificate = true
+                                                )
+                                            },
+                                            modifier = Modifier.weight(1f).testTag("issue_certificate_button")
+                                        ) { Text("تأیید و صدور گواهی") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showPaymentDialog) {
+        var amtStr by remember { mutableStateOf(caseItem.balanceDue().toLong().toString()) }
+        var method by remember { mutableStateOf("واریز بانکی") }
+        var ref by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showPaymentDialog = false },
+            title = { Text("ثبت دریافت وجه") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ دریافتی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = method, onValueChange = { method = it }, label = { Text("روش پرداخت (واریز / کارتخوان / نقد)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text("شماره پیگیری") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.recordCasePayment(caseItem, ShamsiCalendar.parseAmount(amtStr), method, ref)
+                    showPaymentDialog = false
+                }) { Text("ثبت دریافت") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showPaymentDialog = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (showDispatchDialog) {
+        var visitDate by remember { mutableStateOf(caseItem.visitDateShamsi.ifBlank { ShamsiCalendar.todayShamsi() }) }
+        var pickedExpert by remember { mutableStateOf(staff.firstOrNull { it.id == caseItem.expertId } ?: staff.firstOrNull()) }
+        var exp by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showDispatchDialog = false },
+            title = { Text("اعزام کارشناس") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (viewModel.isFinanceUser && staff.isNotEmpty()) {
+                        ExposedDropdownMenuBox(expanded = exp, onExpandedChange = { exp = it }) {
+                            OutlinedTextField(
+                                value = pickedExpert?.name ?: "انتخاب کارشناس",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("کارشناس") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(exp) },
+                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            )
+                            ExposedDropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
+                                staff.forEach { st ->
+                                    DropdownMenuItem(text = { Text(st.name) }, onClick = { pickedExpert = st; exp = false })
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(value = visitDate, onValueChange = { visitDate = it }, label = { Text("تاریخ بازدید (شمسی)") }, modifier = Modifier.fillMaxWidth())
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.assignInspectorAndDispatch(caseItem, pickedExpert, visitDate)
+                    showDispatchDialog = false
+                }) { Text("ثبت اعزام") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showDispatchDialog = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (sigTarget != null) {
+        val isInsp = sigTarget == "inspector"
+        SignaturePadDialog(
+            title = if (isInsp) "امضای دیجیتال بازرس" else "امضای دیجیتال نماینده کارفرما",
+            initialData = if (isInsp) inspectorSig else clientSig,
+            onDismiss = { sigTarget = null },
+            onSave = { serialized ->
+                if (isInsp) inspectorSig = serialized else clientSig = serialized
+                sigTarget = null
+            }
+        )
+    }
+
+    if (showQrModal) {
+        QrDisplayDialog(
+            title = "کد رهگیری و اصالت گواهینامه",
+            qrPayload = QrHelper.buildCertificateVerifyPayload(caseItem.trackingCode, caseItem.caseNo),
+            subtitle = "کد رهگیری: ${caseItem.trackingCode}\nکارفرما: ${caseItem.clientName}\nاعتبار تا: ${caseItem.validUntilShamsi}",
+            onDismiss = { showQrModal = false }
+        )
+    }
+}

@@ -1,0 +1,480 @@
+const {
+  initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+} = require("@firebase/rules-unit-testing");
+const { test, before, after, beforeEach } = require("node:test");
+const fs = require("node:fs");
+
+let testEnv;
+const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const ADMIN_UID = "admin_uid_001";
+const ACCOUNTANT_UID = "acct_uid_002";
+const INSPECTOR_UID = "insp_uid_003";
+const INSTRUCTOR_UID = "inst_uid_004";
+const OUTSIDER_UID = "outsider_uid_999";
+const WS_ID = "ws_parham_01";
+const INV_INSP_ID = "INV_INSP_ABC123";
+
+const [emulatorHost, emulatorPortStr] = (
+  process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
+).split(":");
+const emulatorPort = parseInt(emulatorPortStr, 10);
+
+const pastTs = (offsetMs = 5000) => new Date(Date.now() - offsetMs);
+const futureTs = () => new Date(Date.now() + 120000);
+
+async function seedWorkspaceWithTeam() {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const ts = pastTs(20000);
+    await db.collection("workspaces").doc(WS_ID).set({
+      name: "پرهام ایمن پرداز جنوب",
+      ownerUid: ADMIN_UID,
+      memberUids: [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID],
+      adminUids: [ADMIN_UID],
+      accountantUids: [ACCOUNTANT_UID],
+      inspectorUids: [INSPECTOR_UID],
+      instructorUids: [INSTRUCTOR_UID],
+      vatPercent: 10,
+      defaultCommPercent: 25,
+      certPrefix: "PIP",
+      certNextSeq: 1001,
+      certIncludeYear: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+}
+
+before(async () => {
+  const rules = fs.readFileSync("./firestore.rules", "utf8");
+  testEnv = await initializeTestEnvironment({
+    projectId: PROJECT_ID,
+    firestore: {
+      rules,
+      host: emulatorHost,
+      port: emulatorPort,
+    },
+  });
+});
+
+after(async () => {
+  if (testEnv) await testEnv.cleanup();
+});
+
+beforeEach(async () => {
+  if (testEnv) await testEnv.clearFirestore();
+});
+
+test("1. Unauthenticated users are completely blocked", async () => {
+  await seedWorkspaceWithTeam();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  await assertFails(unauthDb.collection("users").doc(ADMIN_UID).get());
+  await assertFails(unauthDb.collection("workspaces").doc(WS_ID).get());
+  await assertFails(
+    unauthDb.collection("workspaces").doc(WS_ID).collection("cases").get()
+  );
+  await assertFails(
+    unauthDb.collection("workspaces").doc(WS_ID).collection("journalEntries").get()
+  );
+});
+
+test("2. UserProfile CRUD, immutability, and timestamp tampering defense", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+    email: "oysey1005@gmail.com",
+    email_verified: true,
+  }).firestore();
+  const ts = pastTs(10000);
+
+  await assertSucceeds(
+    adminDb.collection("users").doc(ADMIN_UID).set({
+      userId: ADMIN_UID,
+      displayName: "مدیرعامل پرهام",
+      email: "oysey1005@gmail.com",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("users").doc(ADMIN_UID).update({
+      activeWorkspaceId: WS_ID,
+      updatedAt: pastTs(1000),
+    })
+  );
+
+  // Tampering createdAt fails
+  await assertFails(
+    adminDb.collection("users").doc(ADMIN_UID).update({
+      createdAt: pastTs(500),
+      updatedAt: pastTs(500),
+    })
+  );
+
+  // Tampering future updatedAt fails
+  await assertFails(
+    adminDb.collection("users").doc(ADMIN_UID).update({
+      displayName: "Tamper",
+      updatedAt: futureTs(),
+    })
+  );
+
+  // Another user cannot read or write ADMIN's profile
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  await assertFails(outsiderDb.collection("users").doc(ADMIN_UID).get());
+});
+
+test("3. Workspace create rejects @DocumentId 'id' and extra ghost fields; invite join enforces exact role", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const ts = pastTs(10000);
+
+  // Rejects @DocumentId 'id' in payload
+  await assertFails(
+    adminDb.collection("workspaces").doc(WS_ID).set({
+      id: WS_ID,
+      name: "پرهام ایمن پرداز جنوب",
+      ownerUid: ADMIN_UID,
+      memberUids: [ADMIN_UID],
+      adminUids: [ADMIN_UID],
+      vatPercent: 10,
+      defaultCommPercent: 25,
+      certPrefix: "PIP",
+      certNextSeq: 1001,
+      certIncludeYear: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Valid workspace creation
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).set({
+      name: "پرهام ایمن پرداز جنوب",
+      ownerUid: ADMIN_UID,
+      memberUids: [ADMIN_UID],
+      adminUids: [ADMIN_UID],
+      accountantUids: [],
+      inspectorUids: [],
+      instructorUids: [],
+      vatPercent: 10,
+      defaultCommPercent: 25,
+      certPrefix: "PIP",
+      certNextSeq: 1001,
+      certIncludeYear: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Admin creates an INSPECTOR invite
+  await assertSucceeds(
+    adminDb.collection("workspaceInvites").doc(INV_INSP_ID).set({
+      workspaceId: WS_ID,
+      workspaceName: "پرهام ایمن پرداز جنوب",
+      role: "INSPECTOR",
+      createdByUid: ADMIN_UID,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Uninvited / self-escalating join without valid invite fails
+  await assertFails(
+    outsiderDb.collection("workspaces").doc(WS_ID).update({
+      memberUids: [ADMIN_UID, OUTSIDER_UID],
+      adminUids: [ADMIN_UID, OUTSIDER_UID],
+      updatedAt: pastTs(1000),
+    })
+  );
+
+  // Inspector cannot use INSPECTOR invite to escalate into adminUids
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).update({
+      lastInviteId: INV_INSP_ID,
+      memberUids: [ADMIN_UID, INSPECTOR_UID],
+      adminUids: [ADMIN_UID, INSPECTOR_UID],
+      updatedAt: pastTs(1000),
+    })
+  );
+
+  // Inspector joins cleanly into memberUids + inspectorUids using invite
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).update({
+      lastInviteId: INV_INSP_ID,
+      memberUids: [ADMIN_UID, INSPECTOR_UID],
+      inspectorUids: [INSPECTOR_UID],
+      updatedAt: pastTs(1000),
+    })
+  );
+});
+
+test("4. InspectionCase field execution vs finance isolation and CasePhoto + NC", async () => {
+  await seedWorkspaceWithTeam();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const ts = pastTs(15000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      caseNo: "P-1404-001",
+      clientId: "cli_1",
+      clientName: "پتروشیمی بندر امام",
+      serviceCode: "earthing",
+      serviceName: "ارتینگ و هم‌بندی",
+      costCenter: "INSPECTION",
+      stage: 2,
+      dateShamsi: "1404/09/01",
+      netAmount: 50000000,
+      vatAmount: 5000000,
+      paidAmount: 0,
+      expertId: "staff_insp_1",
+      expertUid: INSPECTOR_UID,
+      expertName: "مهندس رضایی",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Mirrored Kotlin repository list query works for member, unfiltered query fails
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases")
+      .where("memberUids", "array-contains", INSPECTOR_UID).get()
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").get()
+  );
+
+  // Outsider fails
+  await assertFails(
+    outsiderDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").get()
+  );
+
+  // Inspector updates field execution & signature
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
+      stage: 3,
+      visitDateShamsi: "1404/09/03",
+      gpsCoords: "30.4321,49.0876",
+      overallResult: "PASS",
+      inspectorSignature: "0.1,0.2;0.5,0.6",
+      updatedAt: pastTs(1000),
+    })
+  );
+
+  // Inspector CANNOT tamper with case financials (paidAmount / netAmount / commissionAmount)
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
+      paidAmount: 55000000,
+      commissionAmount: 40000000,
+      updatedAt: pastTs(900),
+    })
+  );
+
+  // Accountant CAN record payment and commission
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
+      paidAmount: 55000000,
+      commissionAmount: 12500000,
+      updatedAt: pastTs(800),
+    })
+  );
+
+  // Inspector uploads watermarked CasePhoto thumbnail
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1")
+      .collection("photos").doc("ph_1").set({
+        workspaceId: WS_ID,
+        memberUids,
+        createdByUid: INSPECTOR_UID,
+        caseId: "case_1",
+        itemKey: "e2",
+        caption: "اتصال هم‌بندی شینه اصلی",
+        gpsCoords: "30.4321,49.0876",
+        capturedAtShamsi: "1404/09/03 10:15",
+        thumbnailBase64: "data_base64_stub",
+        createdAt: ts,
+        updatedAt: ts,
+      })
+  );
+
+  // Inspector logs NonConformity
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("nonConformities").doc("nc_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSPECTOR_UID,
+      caseId: "case_1",
+      caseNo: "P-1404-001",
+      clientName: "پتروشیمی بندر امام",
+      source: "مقاومت ارت چاه ۲",
+      description: "مقاومت ۷.۵ اهم بالاتر از حد مجاز ۵ اهم",
+      dueDateShamsi: "1404/09/15",
+      status: "OPEN",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+
+test("5. Training course RBAC & PettyCash approval separation", async () => {
+  await seedWorkspaceWithTeam();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
+  const ts = pastTs(10000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      courseCode: "TRN-1404-01",
+      title: "کار در ارتفاع و هارنس",
+      durationHours: 16,
+      instructorId: "st_inst_1",
+      instructorUid: INSTRUCTOR_UID,
+      instructorName: "مهندس نادری",
+      minPassingScore: 70,
+      maxAbsences: 1,
+      requirePaymentForCert: true,
+      status: "ONGOING",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Instructor can update attendance/grades/status
+  await assertSucceeds(
+    instDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_1").update({
+      attendees: [{ name: "علی محمدی", theoryScore: 85, practicalScore: 90, feePaid: false }],
+      status: "COMPLETED",
+      updatedAt: pastTs(1000),
+    })
+  );
+
+  // Instructor cannot alter instructorFee or courseExpenses
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_1").update({
+      instructorFee: 999999999,
+      updatedAt: pastTs(900),
+    })
+  );
+
+  // Inspector can submit unapproved petty cash expense claim
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("pettyCash").doc("pc_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSPECTOR_UID,
+      staffId: "st_insp_1",
+      staffUid: INSPECTOR_UID,
+      staffName: "مهندس رضایی",
+      txType: "EXPENSE",
+      amount: 1200000,
+      description: "کرایه رفت و برگشت سایت ماهشهر",
+      dateShamsi: "1404/09/03",
+      approved: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Inspector CANNOT self-approve petty cash
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("pettyCash").doc("pc_1").update({
+      approved: true,
+      updatedAt: pastTs(800),
+    })
+  );
+
+  // Accountant approves petty cash
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("pettyCash").doc("pc_1").update({
+      approved: true,
+      updatedAt: pastTs(700),
+    })
+  );
+});
+
+test("6. Strict finance isolation: JournalEntries, Cheques, Suppliers, Purchases", async () => {
+  await seedWorkspaceWithTeam();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
+  const ts = pastTs(10000);
+  const financeUids = [ADMIN_UID, ACCOUNTANT_UID];
+
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("journalEntries").doc("je_1").set({
+      workspaceId: WS_ID,
+      financeUids,
+      createdByUid: ACCOUNTANT_UID,
+      entryNo: 1,
+      dateShamsi: "1404/09/03",
+      memo: "شناسایی درآمد پرونده ارتینگ",
+      costCenter: "INSPECTION",
+      lines: [
+        { accountCode: "1200", debit: 55000000, credit: 0 },
+        { accountCode: "4100", debit: 0, credit: 50000000 },
+        { accountCode: "2300", debit: 0, credit: 5000000 },
+      ],
+      voided: false,
+      closingEntry: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Accountant list query with financeUids succeeds; unfiltered fails
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("journalEntries")
+      .where("financeUids", "array-contains", ACCOUNTANT_UID).get()
+  );
+  await assertFails(
+    acctDb.collection("workspaces").doc(WS_ID).collection("journalEntries").get()
+  );
+
+  // Inspector and Instructor are completely blocked from reading/writing or scraping finance ledgers
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("journalEntries")
+      .where("financeUids", "array-contains", ACCOUNTANT_UID).get()
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("journalEntries").get()
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("journalEntries").doc("je_1").get()
+  );
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("cheques").get()
+  );
+
+  // Journal lines cannot be rewritten or deleted (audit trail); only voided can be set
+  await assertFails(
+    acctDb.collection("workspaces").doc(WS_ID).collection("journalEntries").doc("je_1").update({
+      memo: "تغییر غیرمجاز مبلغ",
+      updatedAt: pastTs(500),
+    })
+  );
+  await assertFails(
+    acctDb.collection("workspaces").doc(WS_ID).collection("journalEntries").doc("je_1").delete()
+  );
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("journalEntries").doc("je_1").update({
+      voided: true,
+      updatedAt: pastTs(400),
+    })
+  );
+});

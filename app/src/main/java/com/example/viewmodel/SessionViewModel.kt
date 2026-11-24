@@ -1,0 +1,154 @@
+package com.example.viewmodel
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.WorkspaceRepository
+import com.example.model.UserProfile
+import com.example.model.UserRole
+import com.example.model.Workspace
+import com.example.model.WorkspaceInvite
+import com.example.util.toPersianFirestoreMessage
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class SessionData(
+    val profile: UserProfile?,
+    val workspaces: List<Workspace>,
+    val activeWorkspace: Workspace?
+)
+
+class SessionViewModel(
+    private val workspaceRepo: WorkspaceRepository,
+    private val currentUser: FirebaseUser
+) : ViewModel() {
+
+    private val uid = currentUser.uid
+
+    private val _busyMessage = MutableStateFlow<String?>(null)
+    val busyMessage: StateFlow<String?> = _busyMessage.asStateFlow()
+
+    private val _feedbackMessage = MutableStateFlow<String?>(null)
+    val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            workspaceRepo.ensureUserProfile(currentUser)
+        }
+    }
+
+    val sessionState: StateFlow<UiState<SessionData>> = combine(
+        workspaceRepo.observeUserProfile(uid),
+        workspaceRepo.observeWorkspaces(uid)
+    ) { profile, workspaces ->
+        val active = workspaces.firstOrNull { it.id == profile?.activeWorkspaceId }
+            ?: workspaces.firstOrNull()
+        UiState.Success(SessionData(profile, workspaces, active)) as UiState<SessionData>
+    }.catch { error ->
+        val fsErr = generateSequence(error) { it.cause }
+            .filterIsInstance<FirebaseFirestoreException>()
+            .firstOrNull()
+        if (fsErr == null && error is CancellationException) throw error
+        val root = fsErr ?: error
+        Log.w("SessionVM", "Error observing session", root)
+        emit(UiState.Error(root.toPersianFirestoreMessage()))
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = UiState.Loading
+    )
+
+    val myInvites: StateFlow<List<WorkspaceInvite>> = workspaceRepo.observeMyInvites(uid)
+        .catch { error ->
+            val fsErr = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsErr == null && error is CancellationException) throw error
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+
+    fun clearFeedback() {
+        _feedbackMessage.value = null
+    }
+
+    fun createWorkspace(companyName: String) {
+        viewModelScope.launch {
+            _busyMessage.value = "در حال ایجاد فضای کاری شرکت..."
+            val res = workspaceRepo.createWorkspace(
+                companyName = companyName,
+                displayName = currentUser.displayName ?: "مدیرعامل",
+                email = currentUser.email ?: ""
+            )
+            _busyMessage.value = null
+            res.onFailure { _feedbackMessage.value = it.toPersianFirestoreMessage() }
+            res.onSuccess { _feedbackMessage.value = "فضای کاری شرکت با استانداردهای کامل آماده شد." }
+        }
+    }
+
+    fun joinWorkspaceByInvite(inviteCode: String) {
+        viewModelScope.launch {
+            _busyMessage.value = "در حال بررسی کد دعوت و عضویت..."
+            val res = workspaceRepo.joinWorkspaceByInvite(
+                inviteCode = inviteCode,
+                displayName = currentUser.displayName ?: "همکار",
+                email = currentUser.email ?: ""
+            )
+            _busyMessage.value = null
+            res.onFailure { _feedbackMessage.value = it.toPersianFirestoreMessage() }
+            res.onSuccess { _feedbackMessage.value = "با موفقیت به تیم شرکت متصل شدید." }
+        }
+    }
+
+    fun selectWorkspace(workspaceId: String) {
+        viewModelScope.launch {
+            workspaceRepo.setActiveWorkspace(uid, workspaceId)
+        }
+    }
+
+    fun createInvite(workspace: Workspace, role: UserRole) {
+        viewModelScope.launch {
+            val res = workspaceRepo.createInvite(workspace, role)
+            res.onSuccess { code -> _feedbackMessage.value = "کد دعوت جدید ساخته شد: $code" }
+            res.onFailure { _feedbackMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deactivateInvite(inviteId: String) {
+        viewModelScope.launch {
+            workspaceRepo.deactivateInvite(inviteId)
+        }
+    }
+
+    fun updateWorkspaceSettings(wsId: String, fields: Map<String, Any?>) {
+        viewModelScope.launch {
+            val res = workspaceRepo.updateWorkspaceSettings(wsId, fields)
+            res.onSuccess { _feedbackMessage.value = "تنظیمات شرکت با موفقیت ذخیره شد." }
+            res.onFailure { _feedbackMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun syncTeamAccess(workspace: Workspace) {
+        viewModelScope.launch {
+            _busyMessage.value = "در حال همگام‌سازی دسترسی اعضای تیم..."
+            val res = workspaceRepo.syncMembershipToSubcollections(
+                wsId = workspace.id,
+                memberUids = workspace.memberUids,
+                financeUids = workspace.financeUids()
+            )
+            _busyMessage.value = null
+            res.onSuccess { _feedbackMessage.value = "دسترسی تمام پرونده‌ها و اسناد همگام‌سازی شد." }
+            res.onFailure { _feedbackMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+}

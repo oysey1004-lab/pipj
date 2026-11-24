@@ -1,0 +1,474 @@
+package com.example.data
+
+import com.example.model.ChecklistItemDef
+import com.example.model.ChecklistSectionDef
+import com.example.model.CommissionMode
+import com.example.model.CostCenter
+import com.example.model.ServiceSubItem
+import com.example.model.ServiceTemplate
+import com.example.model.SpecFieldDef
+import com.example.model.StaffMember
+import com.example.model.TestTemplateDef
+
+enum class AccountNature { ASSET, LIABILITY, EQUITY, REVENUE, EXPENSE }
+
+data class AccountDef(
+    val code: String,
+    val name: String,
+    val nature: AccountNature
+)
+
+object DefaultTemplates {
+
+    val chartOfAccounts: List<AccountDef> = listOf(
+        AccountDef("1100", "بانک / صندوق", AccountNature.ASSET),
+        AccountDef("1200", "حساب‌های دریافتنی", AccountNature.ASSET),
+        AccountDef("1300", "اسناد دریافتنی (چک)", AccountNature.ASSET),
+        AccountDef("1400", "مالیات ورودی (خرید)", AccountNature.ASSET),
+        AccountDef("1500", "تنخواه‌گردان کارشناسان", AccountNature.ASSET),
+        AccountDef("2100", "بدهی به کارشناسان / مدرسین", AccountNature.LIABILITY),
+        AccountDef("2200", "حساب‌های پرداختنی تأمین‌کنندگان", AccountNature.LIABILITY),
+        AccountDef("2300", "مالیات بر ارزش افزوده فروش", AccountNature.LIABILITY),
+        AccountDef("2400", "کسورات قانونی (مالیات و بیمه)", AccountNature.LIABILITY),
+        AccountDef("2500", "اسناد پرداختنی", AccountNature.LIABILITY),
+        AccountDef("3100", "سرمایه", AccountNature.EQUITY),
+        AccountDef("3200", "برداشت شرکا", AccountNature.EQUITY),
+        AccountDef("3300", "سود (زیان) انباشته", AccountNature.EQUITY),
+        AccountDef("3400", "مانده افتتاحیه", AccountNature.EQUITY),
+        AccountDef("4100", "درآمد خدمات بازرسی و ایمنی", AccountNature.REVENUE),
+        AccountDef("4200", "درآمد دوره‌های آموزشی", AccountNature.REVENUE),
+        AccountDef("5100", "کارمزد کارشناسان و حق‌التدریس", AccountNature.EXPENSE),
+        AccountDef("5200", "هزینه تجهیزات و کالیبراسیون", AccountNature.EXPENSE),
+        AccountDef("5300", "هزینه‌های عمومی و برگزاری دوره", AccountNature.EXPENSE),
+        AccountDef("5400", "اجاره و آب‌وبرق", AccountNature.EXPENSE),
+        AccountDef("5500", "حمل و ایاب‌ذهاب", AccountNature.EXPENSE),
+        AccountDef("5600", "تبلیغات و بازاریابی", AccountNature.EXPENSE)
+    )
+
+    fun accountName(code: String): String =
+        chartOfAccounts.firstOrNull { it.code == code }?.name ?: "حساب $code"
+
+    fun accountNature(code: String): AccountNature =
+        chartOfAccounts.firstOrNull { it.code == code }?.nature ?: AccountNature.EXPENSE
+
+    fun computeCommission(
+        staff: StaffMember?,
+        netAmount: Double,
+        fieldExpenses: Double = 0.0,
+        hoursWorked: Double = 0.0,
+        studentCount: Int = 0,
+        defaultCommPercent: Double = 25.0
+    ): Double {
+        if (staff == null) return kotlin.math.round(netAmount * defaultCommPercent / 100.0)
+        return when (staff.commModeEnum()) {
+            CommissionMode.PERCENT_GROSS -> kotlin.math.round(netAmount * staff.commissionRate / 100.0)
+            CommissionMode.PERCENT_NET -> kotlin.math.round((netAmount - fieldExpenses).coerceAtLeast(0.0) * staff.commissionRate / 100.0)
+            CommissionMode.FIXED -> staff.commissionRate
+            CommissionMode.HOURLY -> kotlin.math.round(hoursWorked * staff.commissionRate)
+            CommissionMode.PER_STUDENT -> kotlin.math.round(studentCount * staff.commissionRate)
+            CommissionMode.NONE -> 0.0
+        }
+    }
+
+    /**
+     * Facility / equipment filter choices per service code so tests & checklists dynamically adapt.
+     */
+    fun filterOptionsForService(serviceCode: String): List<Pair<String, String>> = when (serviceCode) {
+        "earthing" -> listOf(
+            "" to "همه بخش‌ها",
+            "hosp" to "بیمارستان / مراکز درمانی",
+            "proc" to "پتروشیمی / پالایشگاه / Ex",
+            "ind" to "صنعتی / کارخانه",
+            "pwr" to "نیروگاه / پست برق",
+            "com" to "ساختمان اداری / تجاری",
+            "single" to "تک‌تجهیز (مخزن/تابلو/ژنراتور)"
+        )
+        "fire" -> listOf(
+            "" to "همه بخش‌ها",
+            "alarm" to "اعلام حریق و دتکتورها",
+            "sprinkler" to "اطفاء آبی / اسپرینکلر و پمپ",
+            "extinguisher" to "خاموش‌کننده‌های دستی"
+        )
+        "lifting" -> listOf(
+            "" to "همه بخش‌ها",
+            "overhead" to "جرثقیل سقفی / دروازه‌ای",
+            "mobile" to "جرثقیل موبایل / تاورکرین",
+            "forklift" to "لیفتراک / ریچتراک"
+        )
+        "elevator" -> listOf(
+            "" to "همه بخش‌ها",
+            "traction" to "آسانسور کششی",
+            "hydraulic" to "آسانسور هیدرولیک",
+            "escalator" to "پله‌برقی"
+        )
+        "pressure" -> listOf(
+            "" to "همه بخش‌ها",
+            "air_vessel" to "مخزن هوای فشرده",
+            "steam_boiler" to "دیگ بخار تحت فشار",
+            "storage_tank" to "مخزن ذخیره اتمسفریک"
+        )
+        "boilerroom" -> listOf(
+            "" to "همه بخش‌ها",
+            "steam" to "دیگ بخار",
+            "hot_water" to "دیگ آبگرم",
+            "gas_train" to "موتورخانه گازسوز"
+        )
+        else -> emptyList()
+    }
+
+    fun defaultServices(workspaceId: String, uid: String): List<ServiceTemplate> = listOf(
+        ServiceTemplate(
+            workspaceId = workspaceId,
+            memberUids = listOf(uid),
+            createdByUid = uid,
+            code = "earthing",
+            name = "ارتینگ و هم‌بندی",
+            category = CostCenter.INSPECTION.name,
+            reportTitle = "گزارش بازرسی فنی سیستم ارتینگ و هم‌بندی",
+            subItems = listOf(
+                ServiceSubItem("سنجش مقاومت چاه ارت و هم‌بندی پایه", 18_000_000.0),
+                ServiceSubItem("تست RCD، امپدانس حلقه خطا و صاعقه‌گیر", 12_000_000.0)
+            ),
+            specFields = listOf(
+                SpecFieldDef("facility", "کاربری محل", "text"),
+                SpecFieldDef("systemType", "نوع سیستم زمین", "combo", listOf("TN-S", "TN-C-S", "TN-C", "TT", "IT")),
+                SpecFieldDef("voltageLevel", "سطح ولتاژ (kV)", "combo", listOf("0.4", "6.6", "20", "63", "132")),
+                SpecFieldDef("soilType", "نوع خاک", "combo", listOf("رسی", "شنی", "سنگی", "مخلوط رس و شن", "مرطوب")),
+                SpecFieldDef("electrodeType", "نوع الکترود اصلی", "combo", listOf("میل‌راد عمودی", "صفحه‌ای", "شبکه (Grid)", "هم‌پتانسیل فونداسیون")),
+                SpecFieldDef("testMethod", "روش اندازه‌گیری", "combo", listOf("افت پتانسیل (۳/۴ سیمه)", "کلمپ ارت", "تداوم / هم‌بندی"))
+            ),
+            tests = listOf(
+                TestTemplateDef("مقاومت زمین الکترود / شبکه ارت", "Ω", "<=", "5", ""),
+                TestTemplateDef("مقاومت زمین تجهیز (اتصال اختصاصی)", "Ω", "<=", "10", "single"),
+                TestTemplateDef("تداوم هم‌بندی بدنه‌ها و سازه‌ها تا MET", "Ω", "<=", "0.1", ""),
+                TestTemplateDef("مقاومت هم‌بندی اضافی اتاق عمل / ICU", "Ω", "<=", "0.2", "hosp"),
+                TestTemplateDef("مقاومت عایقی مدارها / کابل‌ها (500V DC)", "MΩ", ">=", "1", ""),
+                TestTemplateDef("زمان قطع RCD در 1×IΔn", "ms", "<=", "300", ""),
+                TestTemplateDef("زمان قطع RCD در 5×IΔn", "ms", "<=", "40", ""),
+                TestTemplateDef("مقاومت چاه صاعقه‌گیر (LPS)", "Ω", "<=", "10", "proc,ind,com"),
+                TestTemplateDef("هم‌بندی تانک‌فارم و مسیرهای Ex", "Ω", "<=", "1", "proc"),
+                TestTemplateDef("پتانسیل گام و تماس در پست برق", "V", "<=", "50", "pwr")
+            ),
+            sections = listOf(
+                ChecklistSectionDef(
+                    title = "۱. مستندات و بازرسی چشمی شبکه ارت",
+                    equipTypeFilter = "",
+                    items = listOf(
+                        ChecklistItemDef("e1", "نقشه‌های تک‌خطی، چاه ارت و شناسنامه تجهیزات در دسترس است", "مبحث ۱۳ — IEC 60364"),
+                        ChecklistItemDef("e2", "جوش احتراقی/اتصالات کلمپی بدون خوردگی و سستی؛ دسترسی به حوضچه بازرسی مناسب است", "IEEE 80 — مبحث ۱۳"),
+                        ChecklistItemDef("e3", "شین اصلی زمین (MET) دارای برچسب شناسایی و کلید جداکننده آزمون است", "IEC 60364-5-54")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۲. تابلو برق، حفاظت RCD و هم‌بندی عمومی",
+                    equipTypeFilter = "",
+                    items = listOf(
+                        ChecklistItemDef("e4", "در سیستم TN-S پایین‌دست تابلوی اصلی اتصال N و PE جداست", "مبحث ۱۳"),
+                        ChecklistItemDef("e5", "تجهیزات حفاظت نشتی زمین (RCD) در مدارهای پریز و فضاهای مرطوب سالم و تست شده است", "IEC 60364-4-41")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۳. فضاهای پزشکی گروه ۲ (اتاق عمل / ICU)",
+                    equipTypeFilter = "hosp",
+                    items = listOf(
+                        ChecklistItemDef("h1", "سیستم IT پزشکی با ترانس ایزولاسیون و مانیتور عایقی (IMD) دارای آلارم سالم", "IEC 60364-7-710"),
+                        ChecklistItemDef("h2", "شین هم‌پتانسیل اضافی (EPR) به تخت، قاب‌ها و لوله‌های فلزی هم‌بند است (≤ 0.2 Ω)", "IEC 60364-7-710")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۴. مناطق خطرناک و الکتریسیته ساکن (Ex / پتروشیمی)",
+                    equipTypeFilter = "proc",
+                    items = listOf(
+                        ChecklistItemDef("p1", "گیره‌ها و کابل‌های هم‌بندی تانکر و بارگیری سیالات قابل اشتعال سالم و پیوسته است", "NFPA 77 — API RP 2003"),
+                        ChecklistItemDef("p2", "گلندها و اتصالات ارت تجهیزات ضدجرقه متناسب با Zone 1/2 اجرا شده است", "IEC 60079-14")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۵. صاعقه‌گیر (LPS) و پست‌های برق",
+                    equipTypeFilter = "ind,pwr,com",
+                    items = listOf(
+                        ChecklistItemDef("l1", "هادی‌های نزولی صاعقه‌گیر بدون خم تند و با کلمپ آزمون مستقل متصل‌اند", "IEC 62305-3"),
+                        ChecklistItemDef("l2", "برق‌گیرها (SPD) کلاس I/II سالم و بدون نشانگر خرابی هستند", "IEC 62305-4")
+                    )
+                )
+            )
+        ),
+        ServiceTemplate(
+            workspaceId = workspaceId,
+            memberUids = listOf(uid),
+            createdByUid = uid,
+            code = "fire",
+            name = "اعلام و اطفاء حریق",
+            category = CostCenter.INSPECTION.name,
+            reportTitle = "گزارش بازرسی فنی سیستم اعلام و اطفاء حریق",
+            subItems = listOf(
+                ServiceSubItem("تست پنل اعلام حریق، دتکتورها و آژیرها", 16_000_000.0),
+                ServiceSubItem("آزمون پمپ اطفاء، اسپرینکلر و خاموش‌کننده‌ها", 14_000_000.0)
+            ),
+            specFields = listOf(
+                SpecFieldDef("panelType", "نوع پنل اعلام حریق", "sel", listOf("متعارف (Conventional)", "آدرس‌پذیر (Addressable)")),
+                SpecFieldDef("pumpCount", "تعداد پمپ اطفاء", "text"),
+                SpecFieldDef("buildingUse", "کاربری ساختمان", "combo", listOf("اداری", "تجاری", "صنعتی", "مسکونی", "بیمارستانی"))
+            ),
+            tests = listOf(
+                TestTemplateDef("ولتاژ باتری پشتیبان پنل در حالت قطع برق", "V", ">=", "24", "alarm"),
+                TestTemplateDef("زمان پاسخ دتکتور دود / حرارت", "s", "<=", "30", "alarm"),
+                TestTemplateDef("تراز صدای آژیر حریق در دورترین نقطه", "dB", ">=", "65", "alarm"),
+                TestTemplateDef("فشار استاتیک خط اصلی اطفاء (Jockey)", "bar", ">=", "6", "sprinkler"),
+                TestTemplateDef("دبی و فشار پمپ اصلی در تست جریان", "bar", ">=", "5.5", "sprinkler"),
+                TestTemplateDef("تست عملکرد سوئیچ جریان (Flow Switch)", "", "manual", "ارسال آلارم صحیح", "sprinkler"),
+                TestTemplateDef("فشار گیج خاموش‌کننده‌های پودر و گاز", "", "manual", "در محدوده سبز", "extinguisher")
+            ),
+            sections = listOf(
+                ChecklistSectionDef(
+                    title = "۱. سیستم اعلام حریق و باتری پشتیبان",
+                    equipTypeFilter = "alarm",
+                    items = listOf(
+                        ChecklistItemDef("f1", "پنل مرکزی فاقد خطای زون/باتری و نقشه‌های زون‌بندی در کنار پنل نصب است", "NFPA 72 — مبحث ۳"),
+                        ChecklistItemDef("f2", "شستی‌های اعلام حریق در مسیر خروج بدون مانع و ارتفاع استاندارد نصب شده‌اند", "NFPA 72")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۲. شبکه اطفاء آبی، پمپ‌خانه و اسپرینکلر",
+                    equipTypeFilter = "sprinkler",
+                    items = listOf(
+                        ChecklistItemDef("f3", "شیرهای اصلی شبکه اطفاء باز، قفل یا دارای سوئیچ مانیتورینگ هستند", "NFPA 13 / 25"),
+                        ChecklistItemDef("f4", "مخزن ذخیره آب آتش‌نشانی پر و شناور/فشارشکن سالم است", "NFPA 20")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۳. خاموش‌کننده‌های دستی و علائم خروج",
+                    equipTypeFilter = "extinguisher",
+                    items = listOf(
+                        ChecklistItemDef("f5", "کپسول‌های آتش‌نشانی دارای برچسب شارژ معتبر، پین پلمب و شیلنگ سالم‌اند", "NFPA 10"),
+                        ChecklistItemDef("f6", "چراغ‌های خروج اضطراری و تابلوهای راهنما در مسیرهای فرار فعال هستند", "مبحث ۳")
+                    )
+                )
+            )
+        ),
+        ServiceTemplate(
+            workspaceId = workspaceId,
+            memberUids = listOf(uid),
+            createdByUid = uid,
+            code = "lifting",
+            name = "جرثقیل و لیفتراک",
+            category = CostCenter.INSPECTION.name,
+            reportTitle = "گزارش بازرسی فنی و آزمون بار ماشین‌آلات بالابری",
+            subItems = listOf(
+                ServiceSubItem("بازرسی چشمی، NDT قلاب و تست بار استاتیک/دینامیک", 24_000_000.0)
+            ),
+            specFields = listOf(
+                SpecFieldDef("swl", "ظرفیت اسمی (تن - SWL)", "text"),
+                SpecFieldDef("serial", "شماره سریال / پلاک", "text"),
+                SpecFieldDef("maker", "سازنده و سال ساخت", "text")
+            ),
+            tests = listOf(
+                TestTemplateDef("تست بار دینامیک (110% SWL)", "ton", ">=", "0", ""),
+                TestTemplateDef("تست بار استاتیک (125% SWL)", "ton", ">=", "0", "overhead,mobile"),
+                TestTemplateDef("خیز تیر اصلی زیر بار نامی (نسبت به دهانه)", "mm", "<=", "15", "overhead"),
+                TestTemplateDef("لقی و سایش دهانه قلاب (درصد افزایش نسبت به اسم)", "%", "<=", "10", ""),
+                TestTemplateDef("ضخامت شاخک لیفتراک در پاشنه (% از ضخامت اولیه)", "%", ">=", "90", "forklift"),
+                TestTemplateDef("عملکرد لیمیت سوئیچ بالا و پایین و ترمز اضطراری", "", "manual", "توقف ایمن بدون لغزش", ""),
+                TestTemplateDef("مقاومت ارت ریل و بدنه جرثقیل سقفی", "Ω", "<=", "0.1", "overhead")
+            ),
+            sections = listOf(
+                ChecklistSectionDef(
+                    title = "۱. مدارک، ظرفیت اسمی و سیم‌بکسل",
+                    equipTypeFilter = "",
+                    items = listOf(
+                        ChecklistItemDef("lf1", "پلاک ظرفیت (SWL)، دفترچه تعمیرات و گواهینامه اپراتور موجود است", "ASME B30.2 / B56.1"),
+                        ChecklistItemDef("lf2", "سیم‌بکسل / زنجیر فاقد پارگی مفتول بیش از حد مجاز، خوردگی یا پیچ‌خوردگی است", "ISO 4309")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۲. قلاب، ترمزها و سیستم کنترل ایمنی",
+                    equipTypeFilter = "overhead,mobile",
+                    items = listOf(
+                        ChecklistItemDef("lf3", "قلاب دارای ضامن ایمنی (Safety Latch) سالم و بدون ترک سطحی است", "ASME B30.10"),
+                        ChecklistItemDef("lf4", "کلید توقف اضطراری (E-Stop) و محدودکننده اضافه بار (Load Limiter) فعال است", "ASME B30.2")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۳. لیفتراک، شاخک‌ها و دکل",
+                    equipTypeFilter = "forklift",
+                    items = listOf(
+                        ChecklistItemDef("lf5", "کمربند ایمنی، حفاظ بالاسری (FOPS)، چراغ گردان و بوق دنده‌عقب سالم‌اند", "ASME B56.1"),
+                        ChecklistItemDef("lf6", "شاخک‌ها بدون ترک جوش، خمیدگی و قفل پین شاخک سالم است", "ISO 5057")
+                    )
+                )
+            )
+        ),
+        ServiceTemplate(
+            workspaceId = workspaceId,
+            memberUids = listOf(uid),
+            createdByUid = uid,
+            code = "elevator",
+            name = "آسانسور و پله‌برقی",
+            category = CostCenter.INSPECTION.name,
+            reportTitle = "گزارش بازرسی ایمنی و استاندارد آسانسور و پله‌برقی",
+            subItems = listOf(
+                ServiceSubItem("بازرسی چاه، موتورخانه، گاورنر و پاراشوت", 22_000_000.0)
+            ),
+            specFields = listOf(
+                SpecFieldDef("capacityKg", "ظرفیت (کیلوگرم / نفر)", "text"),
+                SpecFieldDef("stops", "تعداد توقف", "text"),
+                SpecFieldDef("speed", "سرعت نامی (m/s)", "text")
+            ),
+            tests = listOf(
+                TestTemplateDef("تست عملکرد پاراشوت و گاورنر در سرعت تریپ", "", "manual", "قفل مطمئن کابین", "traction,hydraulic"),
+                TestTemplateDef("فاصله لبه آستانه درب طبقه تا کابین", "mm", "<=", "35", "traction,hydraulic"),
+                TestTemplateDef("نیروی قفل و کلید ایمنی درب طبقات", "", "manual", "قطع مدار ایمنی", "traction,hydraulic"),
+                TestTemplateDef("تست شیر ترکیدگی لوله (Rupture Valve)", "", "manual", "توقف بدون سقوط", "hydraulic"),
+                TestTemplateDef("مقاومت ارت بدنه تابلو، موتور و ریل‌ها", "Ω", "<=", "0.1", ""),
+                TestTemplateDef("فاصله دندانه شانه تا پله پله‌برقی", "mm", "<=", "4", "escalator")
+            ),
+            sections = listOf(
+                ChecklistSectionDef(
+                    title = "۱. موتورخانه، تابلو کنترل و حفاظ‌ها",
+                    equipTypeFilter = "traction,hydraulic",
+                    items = listOf(
+                        ChecklistItemDef("el1", "قفل درب موتورخانه، تهویه، روشنایی و کلید قطع اصلی در دسترس و برچسب‌دار است", "EN 81-20 — ISIRI 6303"),
+                        ChecklistItemDef("el2", "مخزن روغن، شیلنگ فشار قوی و عایق حرارتی در آسانسور هیدرولیک سالم است", "EN 81-20")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۲. چاه، کابین، درب‌ها و ارتباط اضطراری",
+                    equipTypeFilter = "traction,hydraulic",
+                    items = listOf(
+                        ChecklistItemDef("el3", "تلفن/اینترکام اضطراری و روشنایی اضطراری کابین در قطع برق فعال می‌شود", "EN 81-20"),
+                        ChecklistItemDef("el4", "ضربه‌گیرهای چاهک (Buffers) و کلید توقف چاهک سالم و در دسترس‌اند", "ISIRI 6303")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۳. ایمنی پله‌برقی",
+                    equipTypeFilter = "escalator",
+                    items = listOf(
+                        ChecklistItemDef("el5", "شاسی توقف اضطراری بالا و پایین، براش دامنه‌ها و کلید دستگیره متحرک فعال است", "EN 115-1")
+                    )
+                )
+            )
+        ),
+        ServiceTemplate(
+            workspaceId = workspaceId,
+            memberUids = listOf(uid),
+            createdByUid = uid,
+            code = "pressure",
+            name = "مخازن تحت فشار",
+            category = CostCenter.INSPECTION.name,
+            reportTitle = "گزارش بازرسی فنی مخازن تحت فشار و ذخیره",
+            subItems = listOf(
+                ServiceSubItem("ضخامت‌سنجی التراسونیک، بررسی PSV و تست فشار", 26_000_000.0)
+            ),
+            specFields = listOf(
+                SpecFieldDef("fluid", "سیال داخل مخزن", "text"),
+                SpecFieldDef("designPress", "فشار طراحی (bar)", "text"),
+                SpecFieldDef("volume", "حجم (لیتر / مترمکعب)", "text")
+            ),
+            tests = listOf(
+                TestTemplateDef("حداقل ضخامت اندازه‌گیری شده بدنه (UT)", "mm", ">=", "4", ""),
+                TestTemplateDef("حداقل ضخامت کله‌گی / عدسی‌ها (UT)", "mm", ">=", "4", "air_vessel,steam_boiler"),
+                TestTemplateDef("فشار تنظیم شیر اطمینان (PSV Set Pressure)", "bar", "<=", "12", "air_vessel,steam_boiler"),
+                TestTemplateDef("خطای فشارسنج نصب‌شده نسبت به مرجع", "%", "<=", "2", ""),
+                TestTemplateDef("تست هیدرواستاتیک (در صورت الزام دوره‌ای)", "", "manual", "بدون افت فشار و نشتی", "")
+            ),
+            sections = listOf(
+                ChecklistSectionDef(
+                    title = "۱. پلاک مشخصات، بدنه و اتصالات جوش",
+                    equipTypeFilter = "",
+                    items = listOf(
+                        ChecklistItemDef("pr1", "پلاک مشخصات سازنده خوانا و سابقه بازرسی/تعمیرات جوش موجود است", "API 510 — ASME VIII"),
+                        ChecklistItemDef("pr2", "بدنه و تکیه‌گاه‌ها فاقد خوردگی حفره‌ای، فرورفتگی یا نشتی است", "API 510")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۲. تجهیزات ایمنی فشار (PSV / مانومتر / تخلیه)",
+                    equipTypeFilter = "air_vessel,steam_boiler",
+                    items = listOf(
+                        ChecklistItemDef("pr3", "شیر اطمینان دارای گواهی کالیبراسیون، پلمب معتبر و مسیر تخلیه ایمن است", "API 520 / 576"),
+                        ChecklistItemDef("pr4", "شیر تخلیه رطوبت در کف مخزن هوا بدون گرفتگی و فعال است", "ISIRI 18132")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۳. مخازن ذخیره اتمسفریک و دایک",
+                    equipTypeFilter = "storage_tank",
+                    items = listOf(
+                        ChecklistItemDef("pr5", "تنفس‌کننده (PV Vent)، شعله‌گیر و دایک پیرامونی سالم و بدون ترک است", "API 653 — API 2000")
+                    )
+                )
+            )
+        ),
+        ServiceTemplate(
+            workspaceId = workspaceId,
+            memberUids = listOf(uid),
+            createdByUid = uid,
+            code = "boilerroom",
+            name = "موتورخانه",
+            category = CostCenter.INSPECTION.name,
+            reportTitle = "گزارش بازرسی ایمنی موتورخانه و مشعل",
+            subItems = listOf(
+                ServiceSubItem("آنالیز احتراق، تست کنترلرها، شیر اطمینان و ایمنی گاز", 19_000_000.0)
+            ),
+            specFields = listOf(
+                SpecFieldDef("fuelType", "نوع سوخت اصلی", "sel", listOf("گاز طبیعی", "گازوئیل", "دوگانه‌سوز")),
+                SpecFieldDef("boilerCount", "تعداد دیگ", "text"),
+                SpecFieldDef("buildingUse", "کاربری ساختمان", "combo", listOf("اداری", "بیمارستانی", "صنعتی", "مسکونی"))
+            ),
+            tests = listOf(
+                TestTemplateDef("غلظت CO در گاز دودکش", "ppm", "<=", "200", ""),
+                TestTemplateDef("راندمان احتراق مشعل", "%", ">=", "82", ""),
+                TestTemplateDef("تست تریپ دتکتور گاز در ۲۰٪ LEL و قطع شیر برقی", "", "manual", "قطع فوری جریان گاز", "gas_train"),
+                TestTemplateDef("عملکرد قطع‌کن کم‌آبی (LWCO) و آلارم سطح پایین", "", "manual", "قطع ایمن مشعل", "steam"),
+                TestTemplateDef("کنترل حد بالای دمای آب (High Limit)", "°C", "<=", "95", "hot_water"),
+                TestTemplateDef("مقاومت ارت بدنه دیگ‌ها، پمپ‌ها و تابلو", "Ω", "<=", "0.1", "")
+            ),
+            sections = listOf(
+                ChecklistSectionDef(
+                    title = "۱. تهویه، قطار گاز و دودکش",
+                    equipTypeFilter = "",
+                    items = listOf(
+                        ChecklistItemDef("br1", "تهویه هوای احتراق کافی، مسیر دودکش بدون نشتی و شیر قطع اضطراری گاز در دسترس است", "مبحث ۱۴ و ۱۷"),
+                        ChecklistItemDef("br2", "شیرهای ایمنی دوگانه قطار گاز و اتصالات فاقد نشتی هستند", "NFPA 85")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۲. ایمنی دیگ بخار و آبگرم",
+                    equipTypeFilter = "steam,hot_water",
+                    items = listOf(
+                        ChecklistItemDef("br3", "شیر اطمینان دیگ دارای پلمب معتبر و لوله تخلیه ایمن به بیرون است", "ASME I / IV"),
+                        ChecklistItemDef("br4", "تابلو برق، ارت بدنه دیگ‌ها، خاموش‌کننده و دتکتور دود/گاز موتورخانه فعال هستند", "مبحث ۳ و ۱۳")
+                    )
+                )
+            )
+        ),
+        ServiceTemplate(
+            workspaceId = workspaceId,
+            memberUids = listOf(uid),
+            createdByUid = uid,
+            code = "training",
+            name = "دوره آموزشی ایمنی",
+            category = CostCenter.TRAINING.name,
+            reportTitle = "پرونده برگزاری دوره آموزشی و صدور گواهینامه",
+            subItems = listOf(
+                ServiceSubItem("برگزاری دوره، آزمون نظری/عملی و صدور گواهینامه", 35_000_000.0)
+            ),
+            specFields = listOf(
+                SpecFieldDef("courseTopic", "عنوان دوره", "text"),
+                SpecFieldDef("hours", "مدت دوره (ساعت)", "text")
+            ),
+            tests = listOf(
+                TestTemplateDef("نمره آزمون کتبی (از ۱۰۰)", "نمره", ">=", "70", ""),
+                TestTemplateDef("نمره ارزیابی عملی (از ۱۰۰)", "نمره", ">=", "70", "")
+            ),
+            sections = listOf(
+                ChecklistSectionDef(
+                    title = "۱. الزامات برگزاری دوره",
+                    equipTypeFilter = "",
+                    items = listOf(
+                        ChecklistItemDef("tr1", "لیست حضور و غیاب و سرفصل‌های استاندارد دوره تکمیل شده است", "مرکز تحقیقات و تعلیمات حفاظت فنی"),
+                        ChecklistItemDef("tr2", "تجهیزات کارگاهی / PPE آموزشی در اختیار فراگیران قرار گرفته است", "استاندارد آموزش HSE")
+                    )
+                )
+            )
+        )
+    )
+}

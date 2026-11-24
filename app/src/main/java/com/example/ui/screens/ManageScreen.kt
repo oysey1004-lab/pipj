@@ -1,0 +1,1535 @@
+package com.example.ui.screens
+
+import android.graphics.BitmapFactory
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.model.ChecklistItemDef
+import com.example.model.ChecklistSectionDef
+import com.example.model.Client
+import com.example.model.CommissionMode
+import com.example.model.CostCenter
+import com.example.model.EquipmentItem
+import com.example.model.EquipmentKind
+import com.example.model.InspectionCase
+import com.example.model.NcStatus
+import com.example.model.NonConformity
+import com.example.model.ServiceSubItem
+import com.example.model.ServiceTemplate
+import com.example.model.StaffMember
+import com.example.model.TestTemplateDef
+import com.example.model.UserRole
+import com.example.model.Workspace
+import com.example.model.WorkspaceInvite
+import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.QrDisplayDialog
+import com.example.ui.components.QrScannerDialog
+import com.example.ui.theme.AmberSecondary
+import com.example.ui.theme.FailCrimson
+import com.example.ui.theme.PassEmerald
+import com.example.util.ShamsiCalendar
+import com.example.util.WatermarkedPhotoHelper
+import com.example.viewmodel.MainAppViewModel
+import com.example.viewmodel.SessionViewModel
+import java.util.UUID
+
+@Composable
+fun ManageScreen(
+    viewModel: MainAppViewModel,
+    sessionViewModel: SessionViewModel,
+    workspace: Workspace,
+    allWorkspaces: List<Workspace>,
+    userEmail: String,
+    myInvites: List<WorkspaceInvite>,
+    clients: List<Client>,
+    equipment: List<EquipmentItem>,
+    cases: List<InspectionCase>,
+    nonConformities: List<NonConformity>,
+    staff: List<StaffMember>,
+    services: List<ServiceTemplate>,
+    darkTheme: Boolean,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onShowMessage: (String) -> Unit,
+    onSignOut: () -> Unit
+) {
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val tabs = listOf(
+        "کارفرمایان",
+        "تجهیزات و QR",
+        "عدم انطباق (NC)",
+        "پرسنل و تیم",
+        "فرم‌ساز خدمات",
+        "تنظیمات شرکت"
+    )
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
+            tabs.forEachIndexed { idx, title ->
+                Tab(
+                    selected = selectedTab == idx,
+                    onClick = { selectedTab = idx },
+                    text = { Text(title) }
+                )
+            }
+        }
+
+        when (selectedTab) {
+            0 -> ClientsTab(viewModel = viewModel, clients = clients, cases = cases)
+            1 -> EquipmentTab(
+                viewModel = viewModel,
+                equipment = equipment,
+                clients = clients,
+                services = services,
+                cases = cases
+            )
+            2 -> NonConformitiesTab(viewModel = viewModel, nonConformities = nonConformities)
+            3 -> StaffAndTeamTab(
+                viewModel = viewModel,
+                sessionViewModel = sessionViewModel,
+                workspace = workspace,
+                staff = staff,
+                myInvites = myInvites,
+                onShowMessage = onShowMessage
+            )
+            4 -> ServicesBuilderTab(viewModel = viewModel, services = services)
+            5 -> CompanySettingsTab(
+                viewModel = viewModel,
+                sessionViewModel = sessionViewModel,
+                workspace = workspace,
+                allWorkspaces = allWorkspaces,
+                userEmail = userEmail,
+                darkTheme = darkTheme,
+                onToggleDarkTheme = onToggleDarkTheme,
+                onSignOut = onSignOut
+            )
+        }
+    }
+}
+
+// ==================== TAB 0: CLIENTS ====================
+
+@Composable
+private fun ClientsTab(
+    viewModel: MainAppViewModel,
+    clients: List<Client>,
+    cases: List<InspectionCase>
+) {
+    var search by remember { mutableStateOf("") }
+    var editingClient by remember { mutableStateOf<Client?>(null) }
+    var showDialog by remember { mutableStateOf(false) }
+
+    val filtered = remember(clients, search) {
+        clients.filter {
+            search.isBlank() || it.name.contains(search, true) ||
+                it.nid.contains(search, true) || it.phone.contains(search, true)
+        }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    placeholder = { Text("جستجوی کارفرما، شناسه ملی یا تلفن...") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f)
+                )
+                Button(
+                    onClick = {
+                        editingClient = Client()
+                        showDialog = true
+                    },
+                    modifier = Modifier
+                        .height(52.dp)
+                        .testTag("add_client_button")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "افزودن کارفرما")
+                    Spacer(Modifier.width(4.dp))
+                    Text("کارفرما")
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.Business,
+                    title = "کارفرمایی یافت نشد",
+                    subtitle = "برای صدور پیش‌فاکتور و پرونده بازرسی، مشخصات کارفرمایان را ثبت کنید."
+                )
+            }
+        } else {
+            items(filtered, key = { it.id }) { client ->
+                val clientCases = cases.filter { it.clientId == client.id }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(client.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(
+                                ShamsiCalendar.toPersianDigits(
+                                    "شناسه ملی: ${client.nid.ifBlank { "-" }}  •  تلفن: ${client.phone.ifBlank { "-" }}"
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (client.contact.isNotBlank() || client.addr.isNotBlank()) {
+                                Text(
+                                    "رابط: ${client.contact.ifBlank { "-" }} | ${client.addr}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Text(
+                                ShamsiCalendar.toPersianDigits("تعداد پرونده‌ها: ${clientCases.size}"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(onClick = {
+                            editingClient = client
+                            showDialog = true
+                        }) {
+                            Icon(Icons.Default.Edit, contentDescription = "ویرایش کارفرما")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showDialog && editingClient != null) {
+        ClientEditorDialog(
+            initial = editingClient!!,
+            onDismiss = { showDialog = false },
+            onSave = {
+                viewModel.saveClient(it)
+                showDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun ClientEditorDialog(
+    initial: Client,
+    onDismiss: () -> Unit,
+    onSave: (Client) -> Unit
+) {
+    var name by remember { mutableStateOf(initial.name) }
+    var nid by remember { mutableStateOf(initial.nid) }
+    var eco by remember { mutableStateOf(initial.eco) }
+    var reg by remember { mutableStateOf(initial.reg) }
+    var phone by remember { mutableStateOf(initial.phone) }
+    var post by remember { mutableStateOf(initial.post) }
+    var addr by remember { mutableStateOf(initial.addr) }
+    var contact by remember { mutableStateOf(initial.contact) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.id.isBlank()) "کارفرمای جدید" else "ویرایش کارفرما", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام شرکت / کارفرما *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = nid, onValueChange = { nid = it }, label = { Text("شناسه / کد ملی") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = eco, onValueChange = { eco = it }, label = { Text("کد اقتصادی") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = reg, onValueChange = { reg = it }, label = { Text("شماره ثبت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("تلفن تماس") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = contact, onValueChange = { contact = it }, label = { Text("نام نماینده / مسئول HSE") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = post, onValueChange = { post = it }, label = { Text("کد پستی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = addr, onValueChange = { addr = it }, label = { Text("آدرس کامل") }, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        initial.copy(
+                            name = name.trim(),
+                            nid = nid.trim(),
+                            eco = eco.trim(),
+                            reg = reg.trim(),
+                            phone = phone.trim(),
+                            post = post.trim(),
+                            addr = addr.trim(),
+                            contact = contact.trim()
+                        )
+                    )
+                },
+                enabled = name.isNotBlank()
+            ) { Text("ذخیره") }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
+    )
+}
+
+// ==================== TAB 1: EQUIPMENT & QR ====================
+
+@Composable
+private fun EquipmentTab(
+    viewModel: MainAppViewModel,
+    equipment: List<EquipmentItem>,
+    clients: List<Client>,
+    services: List<ServiceTemplate>,
+    cases: List<InspectionCase>
+) {
+    var filterKind by remember { mutableStateOf<EquipmentKind?>(null) }
+    var editingEq by remember { mutableStateOf<EquipmentItem?>(null) }
+    var showQrFor by remember { mutableStateOf<EquipmentItem?>(null) }
+    var historyEq by remember { mutableStateOf<EquipmentItem?>(null) }
+    var showScanner by remember { mutableStateOf(false) }
+
+    val filtered = remember(equipment, filterKind) {
+        equipment.filter { filterKind == null || it.kindEnum() == filterKind }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        editingEq = EquipmentItem(qrCode = "EQ-${UUID.randomUUID().toString().take(6).uppercase()}")
+                    },
+                    modifier = Modifier.weight(1f).testTag("add_equipment_button")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("ثبت تجهیز جدید")
+                }
+                OutlinedButton(
+                    onClick = { showScanner = true },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("اسکن و مقایسه سابقه")
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(selected = filterKind == null, onClick = { filterKind = null }, label = { Text("همه") })
+                FilterChip(
+                    selected = filterKind == EquipmentKind.CLIENT_ASSET,
+                    onClick = { filterKind = EquipmentKind.CLIENT_ASSET },
+                    label = { Text("تجهیزات کارفرما") }
+                )
+                FilterChip(
+                    selected = filterKind == EquipmentKind.LAB_INSTRUMENT,
+                    onClick = { filterKind = EquipmentKind.LAB_INSTRUMENT },
+                    label = { Text("تجهیزات کالیبراسیون شرکت") }
+                )
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.Build,
+                    title = "تجهیزی ثبت نشده است",
+                    subtitle = "تجهیزات کالیبره شرکت (ارت‌سنج، ضخامت‌سنج، لودسل...) و دارایی‌های کارفرما را با کد QR ثبت کنید."
+                )
+            }
+        } else {
+            items(filtered, key = { it.id }) { item ->
+                val eqCases = cases.filter { it.equipmentId == item.id }.sortedByDescending { it.dateShamsi }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${item.kindEnum().labelFa}  •  QR: ${item.qrCode}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Row {
+                                IconButton(onClick = { historyEq = item }) {
+                                    Icon(Icons.Default.History, contentDescription = "سوابق و مقایسه")
+                                }
+                                IconButton(onClick = { showQrFor = item }) {
+                                    Icon(Icons.Default.QrCode2, contentDescription = "نمایش QR")
+                                }
+                                IconButton(onClick = { editingEq = item }) {
+                                    Icon(Icons.Default.Edit, contentDescription = "ویرایش")
+                                }
+                            }
+                        }
+                        if (item.clientName.isNotBlank() || item.locationTag.isNotBlank()) {
+                            Text(
+                                "کارفرما: ${item.clientName.ifBlank { "شرکت" }} | محل/سریال: ${item.locationTag.ifBlank { item.modelSerial }}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        if (item.kindEnum() == EquipmentKind.LAB_INSTRUMENT && item.calibrationExpiryShamsi.isNotBlank()) {
+                            Text(
+                                ShamsiCalendar.toPersianDigits("اعتبار کالیبراسیون: ${item.calibrationExpiryShamsi}"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = AmberSecondary
+                            )
+                        }
+                        if (eqCases.isNotEmpty()) {
+                            Text(
+                                ShamsiCalendar.toPersianDigits("${eqCases.size} سابقه بازرسی — آخرین نتیجه: ${item.lastInspectionResult.ifBlank { eqCases.first().overallResult }}"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editingEq != null) {
+        EquipmentEditorDialog(
+            initial = editingEq!!,
+            clients = clients,
+            services = services,
+            onDismiss = { editingEq = null },
+            onSave = {
+                viewModel.saveEquipment(it)
+                editingEq = null
+            }
+        )
+    }
+
+    if (showQrFor != null) {
+        val eq = showQrFor!!
+        QrDisplayDialog(
+            title = "شناسه QR تجهیز",
+            qrPayload = "PARHAM-ASSET|${eq.qrCode}",
+            subtitle = "${eq.name} (${eq.clientName.ifBlank { "تجهیز شرکت" }})",
+            onDismiss = { showQrFor = null }
+        )
+    }
+
+    if (historyEq != null) {
+        EquipmentHistoryDialog(
+            eq = historyEq!!,
+            eqCases = cases.filter { it.equipmentId == historyEq!!.id }.sortedByDescending { it.dateShamsi },
+            onDismiss = { historyEq = null }
+        )
+    }
+
+    if (showScanner) {
+        QrScannerDialog(
+            onDismiss = { showScanner = false },
+            onCodeScanned = { code ->
+                showScanner = false
+                val clean = code.removePrefix("PARHAM-ASSET|").trim()
+                val match = equipment.firstOrNull { it.qrCode.equals(clean, true) || code.contains(it.qrCode) }
+                if (match != null) historyEq = match
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun EquipmentEditorDialog(
+    initial: EquipmentItem,
+    clients: List<Client>,
+    services: List<ServiceTemplate>,
+    onDismiss: () -> Unit,
+    onSave: (EquipmentItem) -> Unit
+) {
+    var name by remember { mutableStateOf(initial.name) }
+    var modelSerial by remember { mutableStateOf(initial.modelSerial) }
+    var qrCode by remember { mutableStateOf(initial.qrCode) }
+    var kind by remember { mutableStateOf(initial.kindEnum()) }
+    var selectedClientId by remember { mutableStateOf(initial.clientId) }
+    var selectedServiceCode by remember { mutableStateOf(initial.serviceCode) }
+    var locationTag by remember { mutableStateOf(initial.locationTag) }
+    var calExpiry by remember { mutableStateOf(initial.calibrationExpiryShamsi) }
+    var clientMenu by remember { mutableStateOf(false) }
+    var svcMenu by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.id.isBlank()) "ثبت تجهیز جدید" else "ویرایش تجهیز", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام تجهیز / دستگاه *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = modelSerial, onValueChange = { modelSerial = it }, label = { Text("مدل / شماره سریال") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = qrCode, onValueChange = { qrCode = it }, label = { Text("کد QR یکتا") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    EquipmentKind.entries.forEach { k ->
+                        FilterChip(
+                            selected = kind == k,
+                            onClick = { kind = k },
+                            label = { Text(if (k == EquipmentKind.CLIENT_ASSET) "دارایی کارفرما" else "ابزار شرکت") }
+                        )
+                    }
+                }
+
+                if (kind == EquipmentKind.CLIENT_ASSET && clients.isNotEmpty()) {
+                    val cName = clients.firstOrNull { it.id == selectedClientId }?.name ?: "انتخاب کارفرما"
+                    ExposedDropdownMenuBox(expanded = clientMenu, onExpandedChange = { clientMenu = it }) {
+                        OutlinedTextField(
+                            value = cName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("کارفرما") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = clientMenu) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(expanded = clientMenu, onDismissRequest = { clientMenu = false }) {
+                            clients.forEach { cl ->
+                                DropdownMenuItem(
+                                    text = { Text(cl.name) },
+                                    onClick = {
+                                        selectedClientId = cl.id
+                                        clientMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (services.isNotEmpty()) {
+                    val sName = services.firstOrNull { it.code == selectedServiceCode }?.name ?: "نوع بازرسی مرتبط"
+                    ExposedDropdownMenuBox(expanded = svcMenu, onExpandedChange = { svcMenu = it }) {
+                        OutlinedTextField(
+                            value = sName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("رسته مرتبط") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = svcMenu) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(expanded = svcMenu, onDismissRequest = { svcMenu = false }) {
+                            services.forEach { sv ->
+                                DropdownMenuItem(
+                                    text = { Text(sv.name) },
+                                    onClick = {
+                                        selectedServiceCode = sv.code
+                                        svcMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(value = locationTag, onValueChange = { locationTag = it }, label = { Text("محل استقرار / تگ کارخانه") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (kind == EquipmentKind.LAB_INSTRUMENT) {
+                    OutlinedTextField(value = calExpiry, onValueChange = { calExpiry = it }, label = { Text("تاریخ انقضای کالیبراسیون (مثلاً 1406/05/10)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val clName = if (kind == EquipmentKind.CLIENT_ASSET) {
+                        clients.firstOrNull { it.id == selectedClientId }?.name.orEmpty()
+                    } else ""
+                    onSave(
+                        initial.copy(
+                            name = name.trim(),
+                            modelSerial = modelSerial.trim(),
+                            qrCode = qrCode.trim(),
+                            equipmentKind = kind.name,
+                            serviceCode = selectedServiceCode,
+                            clientId = if (kind == EquipmentKind.CLIENT_ASSET) selectedClientId else "",
+                            clientName = clName,
+                            locationTag = locationTag.trim(),
+                            calibrationExpiryShamsi = calExpiry.trim()
+                        )
+                    )
+                },
+                enabled = name.isNotBlank()
+            ) { Text("ذخیره") }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
+    )
+}
+
+@Composable
+private fun EquipmentHistoryDialog(
+    eq: EquipmentItem,
+    eqCases: List<InspectionCase>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("سوابق و مقایسه تجهیز: ${eq.name}", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    ShamsiCalendar.toPersianDigits("کد QR: ${eq.qrCode}  |  سریال: ${eq.modelSerial.ifBlank { "-" }}"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (eqCases.isEmpty()) {
+                    Text("هنوز پرونده بازرسی به این تجهیز متصل نشده است.")
+                } else {
+                    eqCases.forEachIndexed { idx, c ->
+                        Card(
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (idx == 0) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                                else MaterialTheme.colorScheme.surfaceVariant
+                            )
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    ShamsiCalendar.toPersianDigits("${c.caseNo} — ${c.dateShamsi} (${c.overallResult.ifBlank { "در جریان" }})"),
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                c.testResults.filter { it.measured.isNotBlank() }.forEach { tr ->
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits("• ${tr.label}: ${tr.measured} ${tr.unit} [${tr.evaluate()}]"),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onDismiss) { Text("بستن") } }
+    )
+}
+
+// ==================== TAB 2: NON-CONFORMITIES (NC) ====================
+
+@Composable
+private fun NonConformitiesTab(
+    viewModel: MainAppViewModel,
+    nonConformities: List<NonConformity>
+) {
+    var statusFilter by remember { mutableStateOf<NcStatus?>(null) }
+    var editingNc by remember { mutableStateOf<NonConformity?>(null) }
+
+    val filtered = remember(nonConformities, statusFilter) {
+        nonConformities.filter { statusFilter == null || it.statusEnum() == statusFilter }
+            .sortedByDescending { it.dueDateShamsi }
+    }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(selected = statusFilter == null, onClick = { statusFilter = null }, label = { Text("همه") })
+                NcStatus.entries.forEach { st ->
+                    FilterChip(
+                        selected = statusFilter == st,
+                        onClick = { statusFilter = st },
+                        label = { Text(st.labelFa) }
+                    )
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.ReportProblem,
+                    title = "مورد عدم انطباقی ثبت نشده",
+                    subtitle = "هر بند نامنطبق یا آزمون مردود در بازرسی میدانی به‌صورت خودکار وارد کارتابل پیگیری NC می‌شود."
+                )
+            }
+        } else {
+            items(filtered, key = { it.id }) { nc ->
+                val st = nc.statusEnum()
+                val stColor = when (st) {
+                    NcStatus.OPEN -> FailCrimson
+                    NcStatus.FIXED -> AmberSecondary
+                    NcStatus.CLOSED -> PassEmerald
+                }
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                ShamsiCalendar.toPersianDigits("${nc.caseNo} — ${nc.clientName}"),
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Surface(color = stColor.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
+                                Text(
+                                    st.labelFa,
+                                    color = stColor,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        Text(nc.source, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+                        Text(nc.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            ShamsiCalendar.toPersianDigits("مهلت اقدام اصلاحی: ${nc.dueDateShamsi}"),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = AmberSecondary
+                        )
+                        if (nc.fixNote.isNotBlank()) {
+                            Text("شرح اصلاحیه: ${nc.fixNote}", style = MaterialTheme.typography.bodySmall, color = PassEmerald)
+                        }
+                        if (nc.fixPhotoThumb.isNotBlank()) {
+                            val bmp = remember(nc.fixPhotoThumb) {
+                                try {
+                                    val bytes = Base64.decode(nc.fixPhotoThumb, Base64.DEFAULT)
+                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            }
+                            if (bmp != null) {
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "تصویر مستند رفع عدم انطباق",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { editingNc = nc },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("ثبت اقدام اصلاحی / تغییر وضعیت")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editingNc != null) {
+        val context = LocalContext.current
+        val nc = editingNc!!
+        var newStatus by remember(nc.id) { mutableStateOf(nc.statusEnum()) }
+        var fixNote by remember(nc.id) { mutableStateOf(nc.fixNote) }
+        var fixThumb by remember(nc.id) { mutableStateOf(nc.fixPhotoThumb) }
+
+        val pickPhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) {
+                val processed = WatermarkedPhotoHelper.processAndSaveWatermarkedPhoto(
+                    context = context,
+                    sourceUri = uri,
+                    caseNo = "NC-${nc.caseNo}",
+                    gpsCoords = ""
+                )
+                if (processed != null) {
+                    fixThumb = processed.thumbnailBase64
+                }
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { editingNc = null },
+            title = { Text("پیگیری عدم انطباق", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(nc.source, fontWeight = FontWeight.Bold)
+                    NcStatus.entries.forEach { st ->
+                        FilterChip(
+                            selected = newStatus == st,
+                            onClick = { newStatus = st },
+                            label = { Text(st.labelFa) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    OutlinedTextField(
+                        value = fixNote,
+                        onValueChange = { fixNote = it },
+                        label = { Text("توضیح اقدام اصلاحی / تأیید بازرس") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            pickPhotoLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (fixThumb.isBlank()) "پیوست عکس پس از اصلاح" else "عکس اصلاحیه انتخاب شد ✓")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.updateNcStatus(nc, newStatus, fixNote.trim(), fixThumb)
+                    editingNc = null
+                }) { Text("ثبت تغییرات") }
+            },
+            dismissButton = { OutlinedButton(onClick = { editingNc = null }) { Text("انصراف") } }
+        )
+    }
+}
+
+// ==================== TAB 3: STAFF, COMMISSIONS & TEAM INVITES ====================
+
+@Composable
+private fun StaffAndTeamTab(
+    viewModel: MainAppViewModel,
+    sessionViewModel: SessionViewModel,
+    workspace: Workspace,
+    staff: List<StaffMember>,
+    myInvites: List<WorkspaceInvite>,
+    onShowMessage: (String) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    var editingStaff by remember { mutableStateOf<StaffMember?>(null) }
+    var inviteRole by remember { mutableStateOf(UserRole.INSPECTOR) }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (viewModel.isAdmin) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f))
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.GroupAdd, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text("دعوت همکاران و مدیریت دسترسی تیم", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            "نقش کاربر جدید را انتخاب کرده و کد دعوت بسازید تا همکار شما با حساب گوگل به همین فضای کاری متصل شود.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            UserRole.entries.forEach { role ->
+                                FilterChip(
+                                    selected = inviteRole == role,
+                                    onClick = { inviteRole = role },
+                                    label = { Text(role.labelFa) }
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { sessionViewModel.createInvite(workspace, inviteRole) },
+                                modifier = Modifier.weight(1f).testTag("create_invite_button")
+                            ) {
+                                Text("ساخت کد دعوت")
+                            }
+                            OutlinedButton(
+                                onClick = { sessionViewModel.syncTeamAccess(workspace) },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("همگام‌سازی دسترسی")
+                            }
+                        }
+                        myInvites.filter { it.workspaceId == workspace.id && it.active }.forEach { inv ->
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(inv.id, fontWeight = FontWeight.Bold)
+                                        Text(inv.roleEnum().labelFa, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    Row {
+                                        IconButton(onClick = {
+                                            clipboard.setText(AnnotatedString(inv.id))
+                                            onShowMessage("کد دعوت ${inv.id} کپی شد.")
+                                        }) {
+                                            Icon(Icons.Default.ContentCopy, contentDescription = "کپی کد دعوت")
+                                        }
+                                        TextButton(onClick = { sessionViewModel.deactivateInvite(inv.id) }) {
+                                            Text("لغو", color = FailCrimson)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("فهرست پرسنل و کارشناسان (${staff.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (viewModel.isFinanceUser) {
+                    OutlinedButton(onClick = { editingStaff = StaffMember() }) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("پرسنل جدید")
+                    }
+                }
+            }
+        }
+
+        if (staff.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.Group,
+                    title = "پرسنلی ثبت نشده است",
+                    subtitle = "اعضای تیم و نرخ کارمزد هر بازرس یا مدرس را از این بخش مدیریت کنید."
+                )
+            }
+        } else {
+            items(staff, key = { it.id }) { member ->
+                Card(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(member.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "${member.roleEnum().labelFa}  •  ${member.email.ifBlank { member.phone }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                ShamsiCalendar.toPersianDigits("نحوه کارمزد: ${member.commModeEnum().labelFa} (${member.commissionRate})"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (viewModel.isFinanceUser) {
+                            IconButton(onClick = { editingStaff = member }) {
+                                Icon(Icons.Default.Edit, contentDescription = "ویرایش پرسنل")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editingStaff != null) {
+        StaffEditorDialog(
+            initial = editingStaff!!,
+            onDismiss = { editingStaff = null },
+            onSave = {
+                viewModel.saveStaff(it)
+                editingStaff = null
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StaffEditorDialog(
+    initial: StaffMember,
+    onDismiss: () -> Unit,
+    onSave: (StaffMember) -> Unit
+) {
+    var name by remember { mutableStateOf(initial.name) }
+    var phone by remember { mutableStateOf(initial.phone) }
+    var nid by remember { mutableStateOf(initial.nid) }
+    var bankAcc by remember { mutableStateOf(initial.bankAccount) }
+    var role by remember { mutableStateOf(initial.roleEnum()) }
+    var commMode by remember { mutableStateOf(initial.commModeEnum()) }
+    var commRate by remember { mutableStateOf(initial.commissionRate.toString()) }
+    var partnerShare by remember { mutableStateOf(initial.partnerSharePercent.toString()) }
+    var active by remember { mutableStateOf(initial.active) }
+    var modeMenu by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.id.isBlank()) "پرسنل جدید" else "تنظیم کارمزد و مشخصات پرسنل", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام و نام خانوادگی *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("تلفن") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = nid, onValueChange = { nid = it }, label = { Text("کد ملی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = bankAcc, onValueChange = { bankAcc = it }, label = { Text("شماره شبا / کارت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    UserRole.entries.forEach { r ->
+                        FilterChip(selected = role == r, onClick = { role = r }, label = { Text(r.labelFa) })
+                    }
+                }
+
+                ExposedDropdownMenuBox(expanded = modeMenu, onExpandedChange = { modeMenu = it }) {
+                    OutlinedTextField(
+                        value = commMode.labelFa,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("مدل محاسبه کارمزد") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modeMenu) },
+                        modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(expanded = modeMenu, onDismissRequest = { modeMenu = false }) {
+                        CommissionMode.entries.forEach { m ->
+                            DropdownMenuItem(text = { Text(m.labelFa) }, onClick = { commMode = m; modeMenu = false })
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = commRate,
+                    onValueChange = { commRate = it },
+                    label = { Text("نرخ / درصد / مبلغ کارمزد") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = partnerShare,
+                    onValueChange = { partnerShare = it },
+                    label = { Text("سهم مشارکت (٪)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = active, onCheckedChange = { active = it })
+                    Text("همکار فعال است")
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        initial.copy(
+                            name = name.trim(),
+                            phone = phone.trim(),
+                            nid = nid.trim(),
+                            bankAccount = bankAcc.trim(),
+                            role = role.name,
+                            commissionMode = commMode.name,
+                            commissionRate = commRate.toDoubleOrNull() ?: 0.0,
+                            partnerSharePercent = partnerShare.toDoubleOrNull() ?: 0.0,
+                            active = active
+                        )
+                    )
+                },
+                enabled = name.isNotBlank()
+            ) { Text("ذخیره") }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
+    )
+}
+
+// ==================== TAB 4: CUSTOM SERVICE & CHECKLIST BUILDER ====================
+
+@Composable
+private fun ServicesBuilderTab(
+    viewModel: MainAppViewModel,
+    services: List<ServiceTemplate>
+) {
+    var editingService by remember { mutableStateOf<ServiceTemplate?>(null) }
+
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        if (viewModel.isFinanceUser) {
+            item {
+                Button(
+                    onClick = {
+                        editingService = ServiceTemplate(
+                            code = "custom_${UUID.randomUUID().toString().take(4)}",
+                            category = CostCenter.INSPECTION.name,
+                            subItems = listOf(ServiceSubItem("بازرسی استاندارد", 25_000_000.0)),
+                            sections = listOf(ChecklistSectionDef("چک‌لیست عمومی", "", listOf(ChecklistItemDef("C-01", "بررسی ایمنی عمومی تجهیز", "استاندارد ملی"))))
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("create_custom_service_button")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("ساخت خدمت و فرم چک‌لیست جدید (فرم‌ساز)")
+                }
+            }
+        }
+
+        items(services, key = { it.id }) { svc ->
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(svc.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            ShamsiCalendar.toPersianDigits(
+                                "${svc.categoryEnum().labelFa} • ${svc.subItems.size} ردیف تعرفه • ${svc.tests.size} آزمون عددی • ${svc.sections.sumOf { it.items.size }} بند چک‌لیست"
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (viewModel.isFinanceUser) {
+                        IconButton(onClick = { editingService = svc }) {
+                            Icon(Icons.Default.Edit, contentDescription = "ویرایش قالب خدمت")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editingService != null) {
+        ServiceBuilderDialog(
+            initial = editingService!!,
+            onDismiss = { editingService = null },
+            onSave = {
+                viewModel.saveServiceTemplate(it)
+                editingService = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun ServiceBuilderDialog(
+    initial: ServiceTemplate,
+    onDismiss: () -> Unit,
+    onSave: (ServiceTemplate) -> Unit
+) {
+    var code by remember { mutableStateOf(initial.code) }
+    var name by remember { mutableStateOf(initial.name) }
+    var reportTitle by remember { mutableStateOf(initial.reportTitle) }
+    var category by remember { mutableStateOf(initial.categoryEnum()) }
+
+    val subItems = remember { mutableStateListOf<ServiceSubItem>().apply { addAll(initial.subItems) } }
+    val tests = remember { mutableStateListOf<TestTemplateDef>().apply { addAll(initial.tests) } }
+    val checkItems = remember {
+        mutableStateListOf<ChecklistItemDef>().apply {
+            addAll(initial.sections.flatMap { it.items })
+        }
+    }
+
+    var newSubName by remember { mutableStateOf("") }
+    var newSubPrice by remember { mutableStateOf("") }
+    var newTestLabel by remember { mutableStateOf("") }
+    var newTestUnit by remember { mutableStateOf("") }
+    var newTestLimit by remember { mutableStateOf("") }
+    var newCheckText by remember { mutableStateOf("") }
+    var newCheckStd by remember { mutableStateOf("") }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("فرم‌ساز خدمت، آزمون و چک‌لیست", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onDismiss) { Text("بستن") }
+                        Button(
+                            onClick = {
+                                val sections = if (checkItems.isEmpty()) initial.sections
+                                else listOf(ChecklistSectionDef("چک‌لیست تخصصی $name", "", checkItems.toList()))
+                                onSave(
+                                    initial.copy(
+                                        code = code.trim(),
+                                        name = name.trim(),
+                                        reportTitle = reportTitle.ifBlank { "گزارش فنی $name" }.trim(),
+                                        category = category.name,
+                                        subItems = subItems.toList(),
+                                        tests = tests.toList(),
+                                        sections = sections,
+                                        customDefined = true
+                                    )
+                                )
+                            },
+                            enabled = name.isNotBlank() && code.isNotBlank()
+                        ) { Text("ذخیره فرم") }
+                    }
+                }
+                HorizontalDivider()
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("عنوان خدمت *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("کد یکتای خدمت *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = reportTitle, onValueChange = { reportTitle = it }, label = { Text("تیتر رسمی گزارش PDF") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(CostCenter.INSPECTION, CostCenter.TRAINING).forEach { cc ->
+                            FilterChip(selected = category == cc, onClick = { category = cc }, label = { Text(cc.labelFa) })
+                        }
+                    }
+
+                    HorizontalDivider()
+                    Text("ردیف‌های تعرفه پیش‌فاکتور", fontWeight = FontWeight.Bold)
+                    subItems.forEachIndexed { idx, s ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${s.name} — ${ShamsiCalendar.formatRial(s.price)}", modifier = Modifier.weight(1f))
+                            IconButton(onClick = { subItems.removeAt(idx) }) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(value = newSubName, onValueChange = { newSubName = it }, label = { Text("شرح تعرفه") }, modifier = Modifier.weight(1.3f))
+                        OutlinedTextField(value = newSubPrice, onValueChange = { newSubPrice = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        IconButton(onClick = {
+                            if (newSubName.isNotBlank()) {
+                                subItems.add(ServiceSubItem(newSubName.trim(), newSubPrice.toDoubleOrNull() ?: 0.0))
+                                newSubName = ""; newSubPrice = ""
+                            }
+                        }) { Icon(Icons.Default.Add, contentDescription = "افزودن ردیف") }
+                    }
+
+                    HorizontalDivider()
+                    Text("آزمون‌های اندازه‌گیری و حد مجاز", fontWeight = FontWeight.Bold)
+                    tests.forEachIndexed { idx, t ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${t.label} (${t.operator} ${t.defaultLimit} ${t.unit})", modifier = Modifier.weight(1f))
+                            IconButton(onClick = { tests.removeAt(idx) }) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(value = newTestLabel, onValueChange = { newTestLabel = it }, label = { Text("عنوان آزمون") }, modifier = Modifier.weight(1.3f))
+                        OutlinedTextField(value = newTestUnit, onValueChange = { newTestUnit = it }, label = { Text("واحد") }, modifier = Modifier.weight(0.7f))
+                        OutlinedTextField(value = newTestLimit, onValueChange = { newTestLimit = it }, label = { Text("حد مجاز <=") }, modifier = Modifier.weight(0.8f))
+                        IconButton(onClick = {
+                            if (newTestLabel.isNotBlank()) {
+                                tests.add(TestTemplateDef(newTestLabel.trim(), newTestUnit.trim(), "<=", newTestLimit.trim()))
+                                newTestLabel = ""; newTestUnit = ""; newTestLimit = ""
+                            }
+                        }) { Icon(Icons.Default.Add, contentDescription = "افزودن آزمون") }
+                    }
+
+                    HorizontalDivider()
+                    Text("بندهای چک‌لیست انطباق", fontWeight = FontWeight.Bold)
+                    checkItems.forEachIndexed { idx, ci ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${ci.code}: ${ci.text} (${ci.standardRef})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            IconButton(onClick = { checkItems.removeAt(idx) }) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(value = newCheckText, onValueChange = { newCheckText = it }, label = { Text("شرح بند چک‌لیست") }, modifier = Modifier.weight(1.4f))
+                        OutlinedTextField(value = newCheckStd, onValueChange = { newCheckStd = it }, label = { Text("مرجع استاندارد") }, modifier = Modifier.weight(0.9f))
+                        IconButton(onClick = {
+                            if (newCheckText.isNotBlank()) {
+                                checkItems.add(ChecklistItemDef("C-${checkItems.size + 1}", newCheckText.trim(), newCheckStd.ifBlank { "استاندارد ایمنی" }.trim()))
+                                newCheckText = ""; newCheckStd = ""
+                            }
+                        }) { Icon(Icons.Default.Add, contentDescription = "افزودن بند") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ==================== TAB 5: COMPANY SETTINGS & ACCOUNT ====================
+
+@Composable
+private fun CompanySettingsTab(
+    viewModel: MainAppViewModel,
+    sessionViewModel: SessionViewModel,
+    workspace: Workspace,
+    allWorkspaces: List<Workspace>,
+    userEmail: String,
+    darkTheme: Boolean,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onSignOut: () -> Unit
+) {
+    var name by remember(workspace.id) { mutableStateOf(workspace.name) }
+    var nid by remember(workspace.id) { mutableStateOf(workspace.nid) }
+    var eco by remember(workspace.id) { mutableStateOf(workspace.eco) }
+    var reg by remember(workspace.id) { mutableStateOf(workspace.reg) }
+    var phone by remember(workspace.id) { mutableStateOf(workspace.phone) }
+    var addr by remember(workspace.id) { mutableStateOf(workspace.addr) }
+    var lic by remember(workspace.id) { mutableStateOf(workspace.lic) }
+    var bankInfo by remember(workspace.id) { mutableStateOf(workspace.bankInfo) }
+    var vatPercent by remember(workspace.id) { mutableStateOf(workspace.vatPercent.toString()) }
+    var defaultComm by remember(workspace.id) { mutableStateOf(workspace.defaultCommPercent.toString()) }
+    var certPrefix by remember(workspace.id) { mutableStateOf(workspace.certPrefix) }
+    var terms by remember(workspace.id) { mutableStateOf(workspace.terms) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // Account & Theme Card
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("حساب کاربری و ظاهر برنامه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("ایمیل متصل: $userEmail", style = MaterialTheme.typography.bodyMedium)
+                Text("نقش شما در این شرکت: ${viewModel.userRole.labelFa}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.DarkMode, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("حالت تاریک (شب)")
+                    }
+                    Switch(checked = darkTheme, onCheckedChange = onToggleDarkTheme)
+                }
+                OutlinedButton(
+                    onClick = onSignOut,
+                    modifier = Modifier.fillMaxWidth().testTag("sign_out_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, tint = FailCrimson)
+                    Spacer(Modifier.width(8.dp))
+                    Text("خروج از حساب گوگل", color = FailCrimson)
+                }
+            }
+        }
+
+        // Workspace switcher if user belongs to multiple workspaces
+        if (allWorkspaces.size > 1) {
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("تغییر فضای کاری فعال", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    allWorkspaces.forEach { ws ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { sessionViewModel.selectWorkspace(ws.id) }
+                                .padding(vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(ws.name, fontWeight = if (ws.id == workspace.id) FontWeight.Bold else FontWeight.Normal)
+                            if (ws.id == workspace.id) {
+                                Text("فعال ✓", color = PassEmerald, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Company Profile Editor (Admin only editable)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("مشخصات حقوقی، مالی و مهر گواهینامه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                OutlinedTextField(value = name, onValueChange = { name = it }, enabled = viewModel.isAdmin, label = { Text("نام رسمی شرکت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = nid, onValueChange = { nid = it }, enabled = viewModel.isAdmin, label = { Text("شناسه ملی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = eco, onValueChange = { eco = it }, enabled = viewModel.isAdmin, label = { Text("کد اقتصادی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = reg, onValueChange = { reg = it }, enabled = viewModel.isAdmin, label = { Text("شماره ثبت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = lic, onValueChange = { lic = it }, enabled = viewModel.isAdmin, label = { Text("شماره صلاحیت / پروانه مرکز") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, enabled = viewModel.isAdmin, label = { Text("تلفن شرکت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = addr, onValueChange = { addr = it }, enabled = viewModel.isAdmin, label = { Text("آدرس") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = bankInfo, onValueChange = { bankInfo = it }, enabled = viewModel.isAdmin, label = { Text("مشخصات حساب بانکی و شبا (جهت درج در فاکتور)") }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = vatPercent,
+                        onValueChange = { vatPercent = it },
+                        enabled = viewModel.isAdmin,
+                        label = { Text("نرخ ارزش افزوده ٪") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = defaultComm,
+                        onValueChange = { defaultComm = it },
+                        enabled = viewModel.isAdmin,
+                        label = { Text("کارمزد پیش‌فرض ٪") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                OutlinedTextField(value = certPrefix, onValueChange = { certPrefix = it }, enabled = viewModel.isAdmin, label = { Text("پیشوند سریال گواهینامه‌ها (مثلاً PIP)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = terms, onValueChange = { terms = it }, enabled = viewModel.isAdmin, label = { Text("شرایط و توضیحات انتهای گواهینامه و پیش‌فاکتور") }, modifier = Modifier.fillMaxWidth())
+
+                if (viewModel.isAdmin) {
+                    Button(
+                        onClick = {
+                            sessionViewModel.updateWorkspaceSettings(
+                                workspace.id,
+                                mapOf(
+                                    "name" to name.trim(),
+                                    "nid" to nid.trim(),
+                                    "eco" to eco.trim(),
+                                    "reg" to reg.trim(),
+                                    "lic" to lic.trim(),
+                                    "phone" to phone.trim(),
+                                    "addr" to addr.trim(),
+                                    "bankInfo" to bankInfo.trim(),
+                                    "vatPercent" to (vatPercent.toDoubleOrNull() ?: 10.0),
+                                    "defaultCommPercent" to (defaultComm.toDoubleOrNull() ?: 25.0),
+                                    "certPrefix" to certPrefix.trim().ifBlank { "PIP" },
+                                    "terms" to terms.trim()
+                                )
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("save_company_settings_button")
+                    ) {
+                        Text("ذخیره تنظیمات شرکت")
+                    }
+                }
+            }
+        }
+    }
+}

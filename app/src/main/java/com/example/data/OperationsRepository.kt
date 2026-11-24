@@ -1,0 +1,593 @@
+package com.example.data
+
+import com.example.model.CasePhoto
+import com.example.model.Client
+import com.example.model.EquipmentItem
+import com.example.model.InspectionCase
+import com.example.model.NonConformity
+import com.example.model.PettyCashTx
+import com.example.model.ServiceTemplate
+import com.example.model.StaffMember
+import com.example.model.TrainingCourse
+import com.example.util.OperationType
+import com.example.util.handleFirestoreError
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
+
+class OperationsRepository(private val db: FirebaseFirestore) {
+
+    private val auth = Firebase.auth
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
+
+    private fun wsRef(wsId: String) = db.collection("workspaces").document(wsId)
+
+    private inline fun <reified T> observeWorkspaceCollection(
+        wsId: String,
+        subCollection: String,
+        uid: String
+    ): Flow<List<T>> = flow {
+        val path = "workspaces/$wsId/$subCollection"
+        emitAll(
+            wsRef(wsId).collection(subCollection)
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap -> snap.toObjects(T::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeClients(wsId: String, uid: String): Flow<List<Client>> =
+        observeWorkspaceCollection(wsId, "clients", uid)
+
+    fun observeStaff(wsId: String, uid: String): Flow<List<StaffMember>> =
+        observeWorkspaceCollection(wsId, "staff", uid)
+
+    fun observeServices(wsId: String, uid: String): Flow<List<ServiceTemplate>> =
+        observeWorkspaceCollection(wsId, "services", uid)
+
+    fun observeEquipment(wsId: String, uid: String): Flow<List<EquipmentItem>> =
+        observeWorkspaceCollection(wsId, "equipment", uid)
+
+    fun observeCases(wsId: String, uid: String): Flow<List<InspectionCase>> =
+        observeWorkspaceCollection(wsId, "cases", uid)
+
+    fun observeCourses(wsId: String, uid: String): Flow<List<TrainingCourse>> =
+        observeWorkspaceCollection(wsId, "courses", uid)
+
+    fun observeNonConformities(wsId: String, uid: String): Flow<List<NonConformity>> =
+        observeWorkspaceCollection(wsId, "nonConformities", uid)
+
+    fun observePettyCash(wsId: String, uid: String): Flow<List<PettyCashTx>> =
+        observeWorkspaceCollection(wsId, "pettyCash", uid)
+
+    fun observeCasePhotos(wsId: String, caseId: String, uid: String): Flow<List<CasePhoto>> = flow {
+        val path = "workspaces/$wsId/cases/$caseId/photos"
+        emitAll(
+            wsRef(wsId).collection("cases").document(caseId).collection("photos")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap -> snap.toObjects(CasePhoto::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    private fun newDocId(prefix: String): String =
+        "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+
+    suspend fun saveClient(wsId: String, memberUids: List<String>, client: Client): Result<String> {
+        val id = client.id.ifBlank { newDocId("cli") }
+        val path = "workspaces/$wsId/clients/$id"
+        return try {
+            val uid = requireUserId()
+            require(client.name.isNotBlank()) { "نام کارفرما الزامی است." }
+            val ref = wsRef(wsId).collection("clients").document(id)
+            if (client.id.isBlank()) {
+                val payload = mapOf(
+                    "workspaceId" to wsId,
+                    "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                    "createdByUid" to uid,
+                    "name" to client.name.trim().take(200),
+                    "nid" to client.nid.take(40),
+                    "eco" to client.eco.take(40),
+                    "reg" to client.reg.take(40),
+                    "phone" to client.phone.take(60),
+                    "post" to client.post.take(40),
+                    "addr" to client.addr.take(400),
+                    "contact" to client.contact.take(160),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                ref.set(payload).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "name" to client.name.trim().take(200),
+                        "nid" to client.nid.take(40),
+                        "eco" to client.eco.take(40),
+                        "reg" to client.reg.take(40),
+                        "phone" to client.phone.take(60),
+                        "post" to client.post.take(40),
+                        "addr" to client.addr.take(400),
+                        "contact" to client.contact.take(160),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveStaff(wsId: String, memberUids: List<String>, staff: StaffMember): Result<String> {
+        val id = staff.id.ifBlank { newDocId("st") }
+        val path = "workspaces/$wsId/staff/$id"
+        return try {
+            val uid = requireUserId()
+            require(staff.name.isNotBlank()) { "نام همکار الزامی است." }
+            val ref = wsRef(wsId).collection("staff").document(id)
+            if (staff.id.isBlank()) {
+                val payload = mutableMapOf<String, Any>(
+                    "workspaceId" to wsId,
+                    "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                    "createdByUid" to uid,
+                    "name" to staff.name.trim().take(160),
+                    "email" to staff.email.take(200),
+                    "nid" to staff.nid.take(40),
+                    "phone" to staff.phone.take(60),
+                    "bankAccount" to staff.bankAccount.take(120),
+                    "role" to staff.role,
+                    "commissionMode" to staff.commissionMode,
+                    "commissionRate" to staff.commissionRate.coerceAtLeast(0.0),
+                    "partnerSharePercent" to staff.partnerSharePercent.coerceIn(0.0, 100.0),
+                    "pettyCashBalance" to staff.pettyCashBalance,
+                    "active" to staff.active,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (staff.uid.isNotBlank()) payload["uid"] = staff.uid
+                ref.set(payload).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "name" to staff.name.trim().take(160),
+                        "email" to staff.email.take(200),
+                        "nid" to staff.nid.take(40),
+                        "phone" to staff.phone.take(60),
+                        "bankAccount" to staff.bankAccount.take(120),
+                        "role" to staff.role,
+                        "commissionMode" to staff.commissionMode,
+                        "commissionRate" to staff.commissionRate.coerceAtLeast(0.0),
+                        "partnerSharePercent" to staff.partnerSharePercent.coerceIn(0.0, 100.0),
+                        "active" to staff.active,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveServiceTemplate(wsId: String, memberUids: List<String>, svc: ServiceTemplate): Result<String> {
+        val id = svc.id.ifBlank { "svc_${svc.code.ifBlank { newDocId("custom") }}" }
+        val path = "workspaces/$wsId/services/$id"
+        return try {
+            val uid = requireUserId()
+            require(svc.name.isNotBlank() && svc.code.isNotBlank()) { "کد و نام خدمت الزامی است." }
+            val ref = wsRef(wsId).collection("services").document(id)
+            if (svc.id.isBlank()) {
+                ref.set(
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                        "createdByUid" to uid,
+                        "code" to svc.code.trim().take(64),
+                        "name" to svc.name.trim().take(160),
+                        "category" to svc.category,
+                        "reportTitle" to svc.reportTitle.take(200),
+                        "subItems" to svc.subItems.map { it.toMap() },
+                        "specFields" to svc.specFields.map { it.toMap() },
+                        "tests" to svc.tests.map { it.toMap() },
+                        "sections" to svc.sections.map { it.toMap() },
+                        "customDefined" to svc.customDefined,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "code" to svc.code.trim().take(64),
+                        "name" to svc.name.trim().take(160),
+                        "category" to svc.category,
+                        "reportTitle" to svc.reportTitle.take(200),
+                        "subItems" to svc.subItems.map { it.toMap() },
+                        "specFields" to svc.specFields.map { it.toMap() },
+                        "tests" to svc.tests.map { it.toMap() },
+                        "sections" to svc.sections.map { it.toMap() },
+                        "customDefined" to svc.customDefined,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveEquipment(wsId: String, memberUids: List<String>, item: EquipmentItem): Result<String> {
+        val id = item.id.ifBlank { newDocId("eq") }
+        val path = "workspaces/$wsId/equipment/$id"
+        return try {
+            val uid = requireUserId()
+            require(item.name.isNotBlank() && item.qrCode.isNotBlank()) { "نام و کد QR تجهیز الزامی است." }
+            val ref = wsRef(wsId).collection("equipment").document(id)
+            if (item.id.isBlank()) {
+                ref.set(
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                        "createdByUid" to uid,
+                        "qrCode" to item.qrCode.trim().take(120),
+                        "name" to item.name.trim().take(200),
+                        "modelSerial" to item.modelSerial.take(160),
+                        "equipmentKind" to item.equipmentKind,
+                        "serviceCode" to item.serviceCode.take(64),
+                        "clientId" to item.clientId.take(128),
+                        "clientName" to item.clientName.take(200),
+                        "locationTag" to item.locationTag.take(200),
+                        "calibrationExpiryShamsi" to item.calibrationExpiryShamsi.take(20),
+                        "lastInspectionDate" to item.lastInspectionDate.take(20),
+                        "lastInspectionResult" to item.lastInspectionResult.take(60),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "qrCode" to item.qrCode.trim().take(120),
+                        "name" to item.name.trim().take(200),
+                        "modelSerial" to item.modelSerial.take(160),
+                        "equipmentKind" to item.equipmentKind,
+                        "serviceCode" to item.serviceCode.take(64),
+                        "clientId" to item.clientId.take(128),
+                        "clientName" to item.clientName.take(200),
+                        "locationTag" to item.locationTag.take(200),
+                        "calibrationExpiryShamsi" to item.calibrationExpiryShamsi.take(20),
+                        "lastInspectionDate" to item.lastInspectionDate.take(20),
+                        "lastInspectionResult" to item.lastInspectionResult.take(60),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createCase(wsId: String, memberUids: List<String>, c: InspectionCase): Result<String> {
+        val id = newDocId("case")
+        val path = "workspaces/$wsId/cases/$id"
+        return try {
+            val uid = requireUserId()
+            val payload = mapOf(
+                "workspaceId" to wsId,
+                "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                "createdByUid" to uid,
+                "caseNo" to c.caseNo,
+                "clientId" to c.clientId,
+                "clientName" to c.clientName,
+                "serviceCode" to c.serviceCode,
+                "serviceName" to c.serviceName,
+                "costCenter" to c.costCenter,
+                "stage" to c.stage,
+                "dateShamsi" to c.dateShamsi,
+                "timeStr" to c.timeStr,
+                "pfUntilShamsi" to c.pfUntilShamsi,
+                "description" to c.description.take(1000),
+                "lineItems" to c.lineItems.map { it.toMap() },
+                "discount" to c.discount,
+                "subTotal" to c.subTotal,
+                "netAmount" to c.netAmount,
+                "vatAmount" to c.vatAmount,
+                "paidAmount" to c.paidAmount,
+                "payments" to c.payments.map { it.toMap() },
+                "expertId" to c.expertId,
+                "expertUid" to c.expertUid,
+                "expertName" to c.expertName,
+                "kind" to c.kind,
+                "equipTypeFilter" to c.equipTypeFilter,
+                "equipmentId" to c.equipmentId,
+                "testResults" to c.testResults.map { it.toMap() },
+                "renewed" to false,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            wsRef(wsId).collection("cases").document(id).set(payload).await()
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCaseFields(wsId: String, caseId: String, fields: Map<String, Any?>): Result<Unit> {
+        val path = "workspaces/$wsId/cases/$caseId"
+        return try {
+            requireUserId()
+            val clean = fields.filterValues { it != null }.toMutableMap()
+            clean["updatedAt"] = FieldValue.serverTimestamp()
+            wsRef(wsId).collection("cases").document(caseId).update(clean).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addCasePhoto(wsId: String, memberUids: List<String>, photo: CasePhoto): Result<String> {
+        val id = newDocId("ph")
+        val path = "workspaces/$wsId/cases/${photo.caseId}/photos/$id"
+        return try {
+            val uid = requireUserId()
+            wsRef(wsId).collection("cases").document(photo.caseId)
+                .collection("photos").document(id).set(
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                        "createdByUid" to uid,
+                        "caseId" to photo.caseId,
+                        "itemKey" to photo.itemKey,
+                        "caption" to photo.caption.take(400),
+                        "gpsCoords" to photo.gpsCoords.take(80),
+                        "capturedAtShamsi" to photo.capturedAtShamsi.take(40),
+                        "localFilePath" to photo.localFilePath.take(400),
+                        "thumbnailBase64" to photo.thumbnailBase64.take(250000),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveCourse(wsId: String, memberUids: List<String>, course: TrainingCourse): Result<String> {
+        val id = course.id.ifBlank { newDocId("crs") }
+        val path = "workspaces/$wsId/courses/$id"
+        return try {
+            val uid = requireUserId()
+            val ref = wsRef(wsId).collection("courses").document(id)
+            if (course.id.isBlank()) {
+                ref.set(
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                        "createdByUid" to uid,
+                        "courseCode" to course.courseCode,
+                        "title" to course.title,
+                        "durationHours" to course.durationHours,
+                        "periodShamsi" to course.periodShamsi,
+                        "location" to course.location,
+                        "instructorId" to course.instructorId,
+                        "instructorUid" to course.instructorUid,
+                        "instructorName" to course.instructorName,
+                        "minPassingScore" to course.minPassingScore,
+                        "maxAbsences" to course.maxAbsences,
+                        "validMonths" to course.validMonths,
+                        "requirePaymentForCert" to course.requirePaymentForCert,
+                        "totalSessions" to course.totalSessions,
+                        "sessionDates" to course.sessionDates,
+                        "attendees" to course.attendees.map { it.toMap() },
+                        "courseExpenses" to course.courseExpenses.map { it.toMap() },
+                        "instructorFee" to course.instructorFee,
+                        "templateStyle" to course.templateStyle,
+                        "status" to course.status,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "courseCode" to course.courseCode,
+                        "title" to course.title,
+                        "durationHours" to course.durationHours,
+                        "periodShamsi" to course.periodShamsi,
+                        "location" to course.location,
+                        "instructorId" to course.instructorId,
+                        "instructorUid" to course.instructorUid,
+                        "instructorName" to course.instructorName,
+                        "minPassingScore" to course.minPassingScore,
+                        "maxAbsences" to course.maxAbsences,
+                        "validMonths" to course.validMonths,
+                        "requirePaymentForCert" to course.requirePaymentForCert,
+                        "totalSessions" to course.totalSessions,
+                        "sessionDates" to course.sessionDates,
+                        "attendees" to course.attendees.map { it.toMap() },
+                        "courseExpenses" to course.courseExpenses.map { it.toMap() },
+                        "instructorFee" to course.instructorFee,
+                        "templateStyle" to course.templateStyle,
+                        "status" to course.status,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCourseFields(wsId: String, courseId: String, fields: Map<String, Any?>): Result<Unit> {
+        val path = "workspaces/$wsId/courses/$courseId"
+        return try {
+            requireUserId()
+            val clean = fields.filterValues { it != null }.toMutableMap()
+            clean["updatedAt"] = FieldValue.serverTimestamp()
+            wsRef(wsId).collection("courses").document(courseId).update(clean).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createNonConformity(wsId: String, memberUids: List<String>, nc: NonConformity): Result<String> {
+        val id = newDocId("nc")
+        val path = "workspaces/$wsId/nonConformities/$id"
+        return try {
+            val uid = requireUserId()
+            wsRef(wsId).collection("nonConformities").document(id).set(
+                mapOf(
+                    "workspaceId" to wsId,
+                    "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                    "createdByUid" to uid,
+                    "caseId" to nc.caseId,
+                    "caseNo" to nc.caseNo,
+                    "clientName" to nc.clientName,
+                    "equipmentId" to nc.equipmentId,
+                    "source" to nc.source.take(160),
+                    "description" to nc.description.take(1000),
+                    "note" to nc.note.take(1000),
+                    "dueDateShamsi" to nc.dueDateShamsi,
+                    "status" to nc.status,
+                    "logs" to nc.logs.map { it.toMap() },
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateNonConformity(wsId: String, ncId: String, fields: Map<String, Any?>): Result<Unit> {
+        val path = "workspaces/$wsId/nonConformities/$ncId"
+        return try {
+            requireUserId()
+            val clean = fields.filterValues { it != null }.toMutableMap()
+            clean["updatedAt"] = FieldValue.serverTimestamp()
+            wsRef(wsId).collection("nonConformities").document(ncId).update(clean).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createPettyCashTx(wsId: String, memberUids: List<String>, tx: PettyCashTx): Result<String> {
+        val id = newDocId("pc")
+        val path = "workspaces/$wsId/pettyCash/$id"
+        return try {
+            val uid = requireUserId()
+            wsRef(wsId).collection("pettyCash").document(id).set(
+                mapOf(
+                    "workspaceId" to wsId,
+                    "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                    "createdByUid" to uid,
+                    "staffId" to tx.staffId,
+                    "staffUid" to tx.staffUid,
+                    "staffName" to tx.staffName,
+                    "caseId" to tx.caseId,
+                    "courseId" to tx.courseId,
+                    "txType" to tx.txType,
+                    "amount" to tx.amount.coerceAtLeast(0.0),
+                    "description" to tx.description.take(400),
+                    "dateShamsi" to tx.dateShamsi,
+                    "approved" to tx.approved,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updatePettyCashTx(wsId: String, txId: String, approved: Boolean): Result<Unit> {
+        val path = "workspaces/$wsId/pettyCash/$txId"
+        return try {
+            requireUserId()
+            wsRef(wsId).collection("pettyCash").document(txId).update(
+                mapOf("approved" to approved, "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+}

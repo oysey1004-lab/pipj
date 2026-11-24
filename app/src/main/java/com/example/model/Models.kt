@@ -1,0 +1,708 @@
+package com.example.model
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+
+inline fun <reified T : Enum<T>> safeEnumOf(raw: String?, default: T): T {
+    if (raw.isNullOrBlank()) return default
+    return enumValues<T>().firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: default
+}
+
+// ==================== ENUMS ====================
+
+enum class UserRole(val labelFa: String) {
+    ADMIN("مدیرعامل / مدیر سیستم"),
+    ACCOUNTANT("حسابدار / مالی"),
+    INSPECTOR("بازرس / کارشناس ایمنی"),
+    INSTRUCTOR("مدرس دوره آموزشی")
+}
+
+enum class CommissionMode(val labelFa: String) {
+    PERCENT_GROSS("درصد از مبلغ ناخالص"),
+    PERCENT_NET("درصد از خالص پس از کسر هزینه"),
+    FIXED("مبلغ ثابت هر پرونده"),
+    HOURLY("ساعتی"),
+    PER_STUDENT("به ازای هر فراگیر"),
+    NONE("بدون کارمزد")
+}
+
+enum class CostCenter(val labelFa: String) {
+    INSPECTION("مرکز هزینه بازرسی"),
+    TRAINING("مرکز هزینه آموزش"),
+    GENERAL("عمومی و ستادی")
+}
+
+enum class EquipmentKind(val labelFa: String) {
+    LAB_INSTRUMENT("تجهیز کالیبراسیون شرکت"),
+    CLIENT_ASSET("تجهیز / دارایی کارفرما")
+}
+
+enum class CourseStatus(val labelFa: String) {
+    PLANNED("برنامه‌ریزی شده"),
+    ONGOING("در حال برگزاری"),
+    COMPLETED("خاتمه‌یافته")
+}
+
+enum class NcStatus(val labelFa: String) {
+    OPEN("باز"),
+    FIXED("رفع‌شده (در انتظار تأیید)"),
+    CLOSED("بسته و تأیید شده")
+}
+
+enum class ChequeDirection(val labelFa: String) {
+    IN("دریافتنی"),
+    OUT("پرداختنی")
+}
+
+enum class ChequeStatus(val labelFa: String) {
+    PENDING("در جریان"),
+    CASHED("وصول / پاس شده"),
+    BOUNCED("برگشتی"),
+    ENDORSED("خرج‌شده"),
+    VOID("ابطال")
+}
+
+enum class PettyCashType(val labelFa: String) {
+    ADVANCE("پرداخت تنخواه"),
+    EXPENSE("هزینه میدانی"),
+    SETTLEMENT("تسویه تنخواه")
+}
+
+// ==================== EMBEDDED SUB-MODELS ====================
+
+@Keep
+@IgnoreExtraProperties
+data class LineItem(
+    val description: String = "",
+    val qty: Double = 1.0,
+    val unitPrice: Double = 0.0,
+    val vatApplicable: Boolean = true
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "description" to description,
+        "qty" to qty,
+        "unitPrice" to unitPrice,
+        "vatApplicable" to vatApplicable
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentRecord(
+    val dateShamsi: String = "",
+    val amount: Double = 0.0,
+    val method: String = "واریز بانکی",
+    val refNo: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "dateShamsi" to dateShamsi,
+        "amount" to amount,
+        "method" to method,
+        "refNo" to refNo
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TestResultItem(
+    val label: String = "",
+    val unit: String = "",
+    val operator: String = "<=",
+    val limit: String = "",
+    val measured: String = "",
+    val manualResult: String = "",
+    val equipTypeFilter: String = ""
+) {
+    fun evaluate(): String {
+        if (operator == "manual") return manualResult
+        val m = measured.trim().toDoubleOrNull() ?: return ""
+        val l = limit.trim().toDoubleOrNull() ?: return ""
+        val ok = when (operator) {
+            "<=" -> m <= l
+            ">=" -> m >= l
+            "<" -> m < l
+            ">" -> m > l
+            "==" -> m == l
+            else -> true
+        }
+        return if (ok) "قبول" else "مردود"
+    }
+
+    fun toMap(): Map<String, Any> = mapOf(
+        "label" to label,
+        "unit" to unit,
+        "operator" to operator,
+        "limit" to limit,
+        "measured" to measured,
+        "manualResult" to manualResult,
+        "equipTypeFilter" to equipTypeFilter
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ServiceSubItem(
+    val name: String = "",
+    val price: Double = 0.0
+) {
+    fun toMap(): Map<String, Any> = mapOf("name" to name, "price" to price)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class SpecFieldDef(
+    val key: String = "",
+    val label: String = "",
+    val fieldType: String = "text", // text, sel, combo
+    val options: List<String> = emptyList()
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "key" to key,
+        "label" to label,
+        "fieldType" to fieldType,
+        "options" to options
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TestTemplateDef(
+    val label: String = "",
+    val unit: String = "",
+    val operator: String = "<=",
+    val defaultLimit: String = "",
+    val equipTypeFilter: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "label" to label,
+        "unit" to unit,
+        "operator" to operator,
+        "defaultLimit" to defaultLimit,
+        "equipTypeFilter" to equipTypeFilter
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ChecklistItemDef(
+    val code: String = "",
+    val text: String = "",
+    val standardRef: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "code" to code,
+        "text" to text,
+        "standardRef" to standardRef
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ChecklistSectionDef(
+    val title: String = "",
+    val equipTypeFilter: String = "",
+    val items: List<ChecklistItemDef> = emptyList()
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "title" to title,
+        "equipTypeFilter" to equipTypeFilter,
+        "items" to items.map { it.toMap() }
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CourseAttendee(
+    val attendeeId: String = "",
+    val name: String = "",
+    val nationalId: String = "",
+    val clientId: String = "",
+    val clientName: String = "",
+    val phone: String = "",
+    val tuitionFee: Double = 0.0,
+    val feePaid: Boolean = false,
+    val theoryScore: Double = 0.0,
+    val practicalScore: Double = 0.0,
+    val attendanceBySession: Map<String, Boolean> = emptyMap(),
+    val certNo: String = "",
+    val issuedDateShamsi: String = ""
+) {
+    fun totalScore(): Double = (theoryScore + practicalScore) / 2.0
+    fun absenceCount(totalSessions: Int): Int {
+        if (totalSessions <= 0) return 0
+        val present = attendanceBySession.values.count { it }
+        return (totalSessions - present).coerceAtLeast(0)
+    }
+
+    fun toMap(): Map<String, Any> = mapOf(
+        "attendeeId" to attendeeId,
+        "name" to name,
+        "nationalId" to nationalId,
+        "clientId" to clientId,
+        "clientName" to clientName,
+        "phone" to phone,
+        "tuitionFee" to tuitionFee,
+        "feePaid" to feePaid,
+        "theoryScore" to theoryScore,
+        "practicalScore" to practicalScore,
+        "attendanceBySession" to attendanceBySession,
+        "certNo" to certNo,
+        "issuedDateShamsi" to issuedDateShamsi
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CourseExpense(
+    val title: String = "",
+    val amount: Double = 0.0,
+    val dateShamsi: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "title" to title,
+        "amount" to amount,
+        "dateShamsi" to dateShamsi
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class JournalLine(
+    val accountCode: String = "",
+    val debit: Double = 0.0,
+    val credit: Double = 0.0,
+    val description: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "accountCode" to accountCode,
+        "debit" to debit,
+        "credit" to credit,
+        "description" to description
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class NcLogItem(
+    val dateShamsi: String = "",
+    val author: String = "",
+    val note: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "dateShamsi" to dateShamsi,
+        "author" to author,
+        "note" to note
+    )
+}
+
+// ==================== TOP-LEVEL FIRESTORE ENTITIES ====================
+
+@Keep
+@IgnoreExtraProperties
+data class UserProfile(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val displayName: String = "",
+    val email: String = "",
+    val activeWorkspaceId: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class Workspace(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val nid: String = "",
+    val eco: String = "",
+    val reg: String = "",
+    val phone: String = "",
+    val post: String = "",
+    val addr: String = "",
+    val lic: String = "",
+    val email: String = "",
+    val web: String = "",
+    val bankInfo: String = "",
+    val terms: String = "",
+    val vatPercent: Double = 10.0,
+    val defaultCommPercent: Double = 25.0,
+    val certPrefix: String = "PIP",
+    val certNextSeq: Int = 1001,
+    val certIncludeYear: Boolean = true,
+    val lockDateShamsi: String = "",
+    val ownerUid: String = "",
+    val lastInviteId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val adminUids: List<String> = emptyList(),
+    val accountantUids: List<String> = emptyList(),
+    val inspectorUids: List<String> = emptyList(),
+    val instructorUids: List<String> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun roleForUid(uid: String): UserRole = when {
+        uid == ownerUid || uid in adminUids -> UserRole.ADMIN
+        uid in accountantUids -> UserRole.ACCOUNTANT
+        uid in instructorUids -> UserRole.INSTRUCTOR
+        else -> UserRole.INSPECTOR
+    }
+
+    fun financeUids(): List<String> =
+        (listOf(ownerUid) + adminUids + accountantUids).filter { it.isNotBlank() }.distinct()
+}
+
+@Keep
+@IgnoreExtraProperties
+data class WorkspaceInvite(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val workspaceName: String = "",
+    val role: String = UserRole.INSPECTOR.name,
+    val createdByUid: String = "",
+    val active: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun roleEnum(): UserRole = safeEnumOf(role, UserRole.INSPECTOR)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Client(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val name: String = "",
+    val nid: String = "",
+    val eco: String = "",
+    val reg: String = "",
+    val phone: String = "",
+    val post: String = "",
+    val addr: String = "",
+    val contact: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class StaffMember(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val uid: String = "",
+    val name: String = "",
+    val email: String = "",
+    val nid: String = "",
+    val phone: String = "",
+    val bankAccount: String = "",
+    val role: String = UserRole.INSPECTOR.name,
+    val commissionMode: String = CommissionMode.PERCENT_GROSS.name,
+    val commissionRate: Double = 25.0,
+    val partnerSharePercent: Double = 0.0,
+    val pettyCashBalance: Double = 0.0,
+    val active: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun roleEnum(): UserRole = safeEnumOf(role, UserRole.INSPECTOR)
+    fun commModeEnum(): CommissionMode = safeEnumOf(commissionMode, CommissionMode.PERCENT_GROSS)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ServiceTemplate(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val code: String = "",
+    val name: String = "",
+    val category: String = CostCenter.INSPECTION.name,
+    val reportTitle: String = "",
+    val subItems: List<ServiceSubItem> = emptyList(),
+    val specFields: List<SpecFieldDef> = emptyList(),
+    val tests: List<TestTemplateDef> = emptyList(),
+    val sections: List<ChecklistSectionDef> = emptyList(),
+    val customDefined: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun categoryEnum(): CostCenter = safeEnumOf(category, CostCenter.INSPECTION)
+    fun defaultPrice(): Double = subItems.sumOf { it.price }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class EquipmentItem(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val qrCode: String = "",
+    val name: String = "",
+    val modelSerial: String = "",
+    val equipmentKind: String = EquipmentKind.CLIENT_ASSET.name,
+    val serviceCode: String = "",
+    val clientId: String = "",
+    val clientName: String = "",
+    val locationTag: String = "",
+    val calibrationExpiryShamsi: String = "",
+    val lastInspectionDate: String = "",
+    val lastInspectionResult: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun kindEnum(): EquipmentKind = safeEnumOf(equipmentKind, EquipmentKind.CLIENT_ASSET)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class InspectionCase(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val caseNo: String = "",
+    val clientId: String = "",
+    val clientName: String = "",
+    val serviceCode: String = "",
+    val serviceName: String = "",
+    val costCenter: String = CostCenter.INSPECTION.name,
+    val stage: Int = 0, // 0: پیش‌فاکتور, 1: تأیید/فاکتور, 2: اعزام, 3: اجرا و ثبت, 4: مدرک صادر شد
+    val dateShamsi: String = "",
+    val timeStr: String = "",
+    val pfUntilShamsi: String = "",
+    val invoiceDateShamsi: String = "",
+    val invoiceDueShamsi: String = "",
+    val description: String = "",
+    val lineItems: List<LineItem> = emptyList(),
+    val discount: Double = 0.0,
+    val subTotal: Double = 0.0,
+    val netAmount: Double = 0.0,
+    val vatAmount: Double = 0.0,
+    val paidAmount: Double = 0.0,
+    val payments: List<PaymentRecord> = emptyList(),
+    val expertId: String = "",
+    val expertUid: String = "",
+    val expertName: String = "",
+    val visitDateShamsi: String = "",
+    val gpsCoords: String = "",
+    val kind: String = "",
+    val equipTypeFilter: String = "",
+    val equipmentId: String = "",
+    val specs: Map<String, String> = emptyMap(),
+    val instrumentIds: List<String> = emptyList(),
+    val testResults: List<TestResultItem> = emptyList(),
+    val checklistAnswers: Map<String, String> = emptyMap(),
+    val checklistNotes: Map<String, String> = emptyMap(),
+    val inspectorNote: String = "",
+    val overallResult: String = "",
+    val trackingCode: String = "",
+    val issuedDateShamsi: String = "",
+    val validUntilShamsi: String = "",
+    val commissionAmount: Double = 0.0,
+    val fieldExpenseAmount: Double = 0.0,
+    val hoursWorked: Double = 0.0,
+    val inspectorSignature: String = "",
+    val clientSignature: String = "",
+    val renewed: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun totalAmount(): Double = netAmount + vatAmount
+    fun balanceDue(): Double = (totalAmount() - paidAmount).coerceAtLeast(0.0)
+    fun costCenterEnum(): CostCenter = safeEnumOf(costCenter, CostCenter.INSPECTION)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CasePhoto(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val caseId: String = "",
+    val itemKey: String = "",
+    val caption: String = "",
+    val gpsCoords: String = "",
+    val capturedAtShamsi: String = "",
+    val localFilePath: String = "",
+    val thumbnailBase64: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class TrainingCourse(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val courseCode: String = "",
+    val title: String = "",
+    val durationHours: Double = 8.0,
+    val periodShamsi: String = "",
+    val location: String = "",
+    val instructorId: String = "",
+    val instructorUid: String = "",
+    val instructorName: String = "",
+    val minPassingScore: Double = 70.0,
+    val maxAbsences: Int = 1,
+    val validMonths: Int = 12,
+    val requirePaymentForCert: Boolean = true,
+    val totalSessions: Int = 2,
+    val sessionDates: List<String> = emptyList(),
+    val attendees: List<CourseAttendee> = emptyList(),
+    val courseExpenses: List<CourseExpense> = emptyList(),
+    val instructorFee: Double = 0.0,
+    val templateStyle: String = "CLASSIC",
+    val status: String = CourseStatus.PLANNED.name,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun statusEnum(): CourseStatus = safeEnumOf(status, CourseStatus.PLANNED)
+    fun totalTuition(): Double = attendees.sumOf { it.tuitionFee }
+    fun collectedTuition(): Double = attendees.filter { it.feePaid }.sumOf { it.tuitionFee }
+    fun totalExpenses(): Double = courseExpenses.sumOf { it.amount } + instructorFee
+    fun netProfit(): Double = totalTuition() - totalExpenses()
+}
+
+@Keep
+@IgnoreExtraProperties
+data class NonConformity(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val caseId: String = "",
+    val caseNo: String = "",
+    val clientName: String = "",
+    val equipmentId: String = "",
+    val source: String = "",
+    val description: String = "",
+    val note: String = "",
+    val dueDateShamsi: String = "",
+    val status: String = NcStatus.OPEN.name,
+    val fixNote: String = "",
+    val fixPhotoThumb: String = "",
+    val logs: List<NcLogItem> = emptyList(),
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun statusEnum(): NcStatus = safeEnumOf(status, NcStatus.OPEN)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class JournalEntry(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val financeUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val entryNo: Int = 0,
+    val dateShamsi: String = "",
+    val timeStr: String = "",
+    val memo: String = "",
+    val refNo: String = "",
+    val costCenter: String = CostCenter.GENERAL.name,
+    val staffId: String = "",
+    val supplierId: String = "",
+    val lines: List<JournalLine> = emptyList(),
+    val voided: Boolean = false,
+    val reversalOfId: String = "",
+    val closingEntry: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun costCenterEnum(): CostCenter = safeEnumOf(costCenter, CostCenter.GENERAL)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ChequeItem(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val financeUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val direction: String = ChequeDirection.IN.name,
+    val chequeNo: String = "",
+    val partyName: String = "",
+    val amount: Double = 0.0,
+    val dueDateShamsi: String = "",
+    val status: String = ChequeStatus.PENDING.name,
+    val caseId: String = "",
+    val endorsedTo: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun directionEnum(): ChequeDirection = safeEnumOf(direction, ChequeDirection.IN)
+    fun statusEnum(): ChequeStatus = safeEnumOf(status, ChequeStatus.PENDING)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class Supplier(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val financeUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val name: String = "",
+    val phone: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PurchaseInvoice(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val financeUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val dateShamsi: String = "",
+    val supplierId: String = "",
+    val supplierName: String = "",
+    val invoiceNo: String = "",
+    val accountCode: String = "5300",
+    val costCenter: String = CostCenter.GENERAL.name,
+    val amount: Double = 0.0,
+    val vatAmount: Double = 0.0,
+    val paidAmount: Double = 0.0,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun totalAmount(): Double = amount + vatAmount
+    fun balanceDue(): Double = (totalAmount() - paidAmount).coerceAtLeast(0.0)
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PettyCashTx(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val staffId: String = "",
+    val staffUid: String = "",
+    val staffName: String = "",
+    val caseId: String = "",
+    val courseId: String = "",
+    val txType: String = PettyCashType.EXPENSE.name,
+    val amount: Double = 0.0,
+    val description: String = "",
+    val dateShamsi: String = "",
+    val approved: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun typeEnum(): PettyCashType = safeEnumOf(txType, PettyCashType.EXPENSE)
+}

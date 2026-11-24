@@ -1,0 +1,855 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ==================== GLOBAL HELPERS ====================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() &&
+        ('email_verified' in request.auth.token) &&
+        request.auth.token.email_verified == true &&
+        ('email' in request.auth.token) &&
+        request.auth.token.email == 'oysey1005@gmail.com';
+    }
+
+    function isValidTs(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isStrList(lst, maxLen) {
+      return lst is list && lst.size() <= maxLen && (lst.size() == 0 || lst[0] is string);
+    }
+
+    // ==================== WORKSPACE ACCESS HELPERS ====================
+    function wsDocPath(wsId) {
+      return /databases/$(database)/documents/workspaces/$(wsId);
+    }
+
+    function wsData(wsId) {
+      return get(wsDocPath(wsId)).data;
+    }
+
+    function wsExists(wsId) {
+      return exists(wsDocPath(wsId));
+    }
+
+    function isWsMemberData(d) {
+      return isSignedIn() && (request.auth.uid in d.memberUids);
+    }
+
+    function isWsAdminData(d) {
+      return isSignedIn() && (
+        request.auth.uid == d.ownerUid ||
+        request.auth.uid in d.adminUids ||
+        isSuperAdmin()
+      );
+    }
+
+    function isWsFinanceData(d) {
+      return isSignedIn() && (
+        request.auth.uid == d.ownerUid ||
+        request.auth.uid in d.adminUids ||
+        ('accountantUids' in d && d.accountantUids is list && request.auth.uid in d.accountantUids) ||
+        isSuperAdmin()
+      );
+    }
+
+    function isWsInstructorData(d) {
+      return isSignedIn() && (
+        request.auth.uid == d.ownerUid ||
+        request.auth.uid in d.adminUids ||
+        ('instructorUids' in d && d.instructorUids is list && request.auth.uid in d.instructorUids) ||
+        isSuperAdmin()
+      );
+    }
+
+    function isWorkspaceMember(wsId) {
+      return isSignedIn() && wsExists(wsId) && isWsMemberData(wsData(wsId));
+    }
+
+    function isWorkspaceAdmin(wsId) {
+      return isSignedIn() && wsExists(wsId) && isWsAdminData(wsData(wsId));
+    }
+
+    function isWorkspaceFinance(wsId) {
+      return isSignedIn() && wsExists(wsId) && isWsFinanceData(wsData(wsId));
+    }
+
+    function isWorkspaceInstructor(wsId) {
+      return isSignedIn() && wsExists(wsId) && isWsInstructorData(wsData(wsId));
+    }
+
+    function invitePath(invId) {
+      return /databases/$(database)/documents/workspaceInvites/$(invId);
+    }
+
+    function isValidJoinWithInvite(wsId, ex, inc) {
+      return ('lastInviteId' in inc) &&
+        isValidId(inc.lastInviteId) &&
+        exists(invitePath(inc.lastInviteId)) &&
+        get(invitePath(inc.lastInviteId)).data.active == true &&
+        get(invitePath(inc.lastInviteId)).data.workspaceId == wsId &&
+        !(request.auth.uid in ex.memberUids) &&
+        inc.memberUids.hasAll(ex.memberUids) &&
+        inc.memberUids.size() == ex.memberUids.size() + 1 &&
+        (request.auth.uid in inc.memberUids) &&
+        (
+          (get(invitePath(inc.lastInviteId)).data.role == 'ADMIN' &&
+            inc.adminUids.hasAll(ex.adminUids) &&
+            inc.adminUids.size() == ex.adminUids.size() + 1 &&
+            (request.auth.uid in inc.adminUids) &&
+            inc.diff(ex).affectedKeys().hasOnly(['memberUids', 'adminUids', 'lastInviteId', 'updatedAt'])) ||
+          (get(invitePath(inc.lastInviteId)).data.role == 'ACCOUNTANT' &&
+            ('accountantUids' in inc) &&
+            inc.accountantUids.hasAll(('accountantUids' in ex && ex.accountantUids is list) ? ex.accountantUids : []) &&
+            inc.accountantUids.size() == (('accountantUids' in ex && ex.accountantUids is list) ? ex.accountantUids.size() : 0) + 1 &&
+            (request.auth.uid in inc.accountantUids) &&
+            inc.diff(ex).affectedKeys().hasOnly(['memberUids', 'accountantUids', 'lastInviteId', 'updatedAt'])) ||
+          (get(invitePath(inc.lastInviteId)).data.role == 'INSPECTOR' &&
+            ('inspectorUids' in inc) &&
+            inc.inspectorUids.hasAll(('inspectorUids' in ex && ex.inspectorUids is list) ? ex.inspectorUids : []) &&
+            inc.inspectorUids.size() == (('inspectorUids' in ex && ex.inspectorUids is list) ? ex.inspectorUids.size() : 0) + 1 &&
+            (request.auth.uid in inc.inspectorUids) &&
+            inc.diff(ex).affectedKeys().hasOnly(['memberUids', 'inspectorUids', 'lastInviteId', 'updatedAt'])) ||
+          (get(invitePath(inc.lastInviteId)).data.role == 'INSTRUCTOR' &&
+            ('instructorUids' in inc) &&
+            inc.instructorUids.hasAll(('instructorUids' in ex && ex.instructorUids is list) ? ex.instructorUids : []) &&
+            inc.instructorUids.size() == (('instructorUids' in ex && ex.instructorUids is list) ? ex.instructorUids.size() : 0) + 1 &&
+            (request.auth.uid in inc.instructorUids) &&
+            inc.diff(ex).affectedKeys().hasOnly(['memberUids', 'instructorUids', 'lastInviteId', 'updatedAt']))
+        );
+    }
+
+    // ==================== ENTITY VALIDATION HELPERS ====================
+    function isValidUserProfile(d) {
+      return d.userId is string && d.userId.size() >= 1 && d.userId.size() <= 128 &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120 &&
+        (!('email' in d) || d.email == null || (d.email is string && d.email.size() <= 200)) &&
+        (!('activeWorkspaceId' in d) || d.activeWorkspaceId == null || (d.activeWorkspaceId is string && d.activeWorkspaceId.size() <= 128)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidWorkspace(d) {
+      return d.name is string && d.name.size() >= 1 && d.name.size() <= 160 &&
+        d.ownerUid is string && d.ownerUid.size() >= 1 && d.ownerUid.size() <= 128 &&
+        isStrList(d.memberUids, 100) && isStrList(d.adminUids, 50) &&
+        (d.ownerUid in d.memberUids) && (d.ownerUid in d.adminUids) &&
+        (!('accountantUids' in d) || isStrList(d.accountantUids, 50)) &&
+        (!('inspectorUids' in d) || isStrList(d.inspectorUids, 100)) &&
+        (!('instructorUids' in d) || isStrList(d.instructorUids, 100)) &&
+        (!('lastInviteId' in d) || (d.lastInviteId is string && d.lastInviteId.size() <= 128)) &&
+        (!('terms' in d) || (d.terms is string && d.terms.size() <= 2000)) &&
+        d.vatPercent is number && d.vatPercent >= 0 && d.vatPercent <= 100 &&
+        d.defaultCommPercent is number && d.defaultCommPercent >= 0 && d.defaultCommPercent <= 100 &&
+        d.certPrefix is string && d.certPrefix.size() >= 1 && d.certPrefix.size() <= 30 &&
+        d.certNextSeq is int && d.certNextSeq >= 1 && d.certNextSeq <= 10000000 &&
+        d.certIncludeYear is bool &&
+        (!('lockDateShamsi' in d) || (d.lockDateShamsi is string && d.lockDateShamsi.size() <= 20)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidWorkspaceInvite(d) {
+      return d.workspaceId is string && d.workspaceId.size() >= 1 && d.workspaceId.size() <= 128 &&
+        d.workspaceName is string && d.workspaceName.size() >= 1 && d.workspaceName.size() <= 160 &&
+        (d.role in ['ADMIN', 'ACCOUNTANT', 'INSPECTOR', 'INSTRUCTOR']) &&
+        d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128 &&
+        d.active is bool &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidClient(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 200 &&
+        (!('addr' in d) || (d.addr is string && d.addr.size() <= 400)) &&
+        (!('phone' in d) || (d.phone is string && d.phone.size() <= 60)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidStaffMember(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        (!('uid' in d) || (d.uid is string && d.uid.size() <= 128)) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 160 &&
+        (d.role in ['ADMIN', 'ACCOUNTANT', 'INSPECTOR', 'INSTRUCTOR']) &&
+        (d.commissionMode in ['PERCENT_GROSS', 'PERCENT_NET', 'FIXED', 'HOURLY', 'PER_STUDENT', 'NONE']) &&
+        d.commissionRate is number && d.commissionRate >= 0 && d.commissionRate <= 1000000000 &&
+        (!('partnerSharePercent' in d) || (d.partnerSharePercent is number && d.partnerSharePercent >= 0 && d.partnerSharePercent <= 100)) &&
+        (!('pettyCashBalance' in d) || d.pettyCashBalance is number) &&
+        d.active is bool &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidServiceTemplate(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.code is string && d.code.size() >= 1 && d.code.size() <= 64 &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 160 &&
+        (d.category in ['INSPECTION', 'TRAINING', 'GENERAL']) &&
+        (!('subItems' in d) || (d.subItems is list && d.subItems.size() <= 100)) &&
+        (!('tests' in d) || (d.tests is list && d.tests.size() <= 200)) &&
+        (!('sections' in d) || (d.sections is list && d.sections.size() <= 100)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidEquipmentItem(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.qrCode is string && d.qrCode.size() >= 1 && d.qrCode.size() <= 120 &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 200 &&
+        (d.equipmentKind in ['LAB_INSTRUMENT', 'CLIENT_ASSET']) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidInspectionCase(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.caseNo is string && d.caseNo.size() >= 1 && d.caseNo.size() <= 60 &&
+        d.clientId is string && d.clientId.size() >= 1 && d.clientId.size() <= 128 &&
+        d.clientName is string && d.clientName.size() >= 1 && d.clientName.size() <= 200 &&
+        d.serviceCode is string && d.serviceCode.size() >= 1 && d.serviceCode.size() <= 64 &&
+        (d.costCenter in ['INSPECTION', 'TRAINING', 'GENERAL']) &&
+        d.stage is int && d.stage >= 0 && d.stage <= 4 &&
+        d.dateShamsi is string && d.dateShamsi.size() >= 1 && d.dateShamsi.size() <= 20 &&
+        (!('netAmount' in d) || (d.netAmount is number && d.netAmount >= 0)) &&
+        (!('vatAmount' in d) || (d.vatAmount is number && d.vatAmount >= 0)) &&
+        (!('paidAmount' in d) || (d.paidAmount is number && d.paidAmount >= 0)) &&
+        (!('commissionAmount' in d) || (d.commissionAmount is number && d.commissionAmount >= 0)) &&
+        (!('lineItems' in d) || (d.lineItems is list && d.lineItems.size() <= 100)) &&
+        (!('payments' in d) || (d.payments is list && d.payments.size() <= 100)) &&
+        (!('testResults' in d) || (d.testResults is list && d.testResults.size() <= 200)) &&
+        (!('inspectorNote' in d) || (d.inspectorNote is string && d.inspectorNote.size() <= 4000)) &&
+        (!('inspectorSignature' in d) || (d.inspectorSignature is string && d.inspectorSignature.size() <= 50000)) &&
+        (!('clientSignature' in d) || (d.clientSignature is string && d.clientSignature.size() <= 50000)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidCasePhoto(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.caseId is string && d.caseId.size() >= 1 && d.caseId.size() <= 128 &&
+        d.itemKey is string && d.itemKey.size() >= 1 && d.itemKey.size() <= 120 &&
+        d.capturedAtShamsi is string && d.capturedAtShamsi.size() >= 1 && d.capturedAtShamsi.size() <= 40 &&
+        (!('caption' in d) || (d.caption is string && d.caption.size() <= 400)) &&
+        (!('thumbnailBase64' in d) || (d.thumbnailBase64 is string && d.thumbnailBase64.size() <= 250000)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidTrainingCourse(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.courseCode is string && d.courseCode.size() >= 1 && d.courseCode.size() <= 60 &&
+        d.title is string && d.title.size() >= 1 && d.title.size() <= 200 &&
+        (d.status in ['PLANNED', 'ONGOING', 'COMPLETED']) &&
+        (!('attendees' in d) || (d.attendees is list && d.attendees.size() <= 300)) &&
+        (!('courseExpenses' in d) || (d.courseExpenses is list && d.courseExpenses.size() <= 100)) &&
+        (!('instructorFee' in d) || (d.instructorFee is number && d.instructorFee >= 0)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidNonConformity(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.caseId is string && d.caseId.size() >= 1 && d.caseId.size() <= 128 &&
+        d.source is string && d.source.size() >= 1 && d.source.size() <= 160 &&
+        d.description is string && d.description.size() >= 1 && d.description.size() <= 1000 &&
+        d.dueDateShamsi is string && d.dueDateShamsi.size() >= 1 && d.dueDateShamsi.size() <= 20 &&
+        (d.status in ['OPEN', 'FIXED', 'CLOSED']) &&
+        (!('fixPhotoThumb' in d) || (d.fixPhotoThumb is string && d.fixPhotoThumb.size() <= 250000)) &&
+        (!('logs' in d) || (d.logs is list && d.logs.size() <= 100)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidJournalEntry(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.financeUids, 50) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.dateShamsi is string && d.dateShamsi.size() >= 1 && d.dateShamsi.size() <= 20 &&
+        d.memo is string && d.memo.size() >= 1 && d.memo.size() <= 400 &&
+        (d.costCenter in ['INSPECTION', 'TRAINING', 'GENERAL']) &&
+        d.lines is list && d.lines.size() >= 2 && d.lines.size() <= 50 &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidChequeItem(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.financeUids, 50) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        (d.direction in ['IN', 'OUT']) &&
+        d.chequeNo is string && d.chequeNo.size() >= 1 && d.chequeNo.size() <= 60 &&
+        d.partyName is string && d.partyName.size() >= 1 && d.partyName.size() <= 200 &&
+        d.amount is number && d.amount >= 0 &&
+        d.dueDateShamsi is string && d.dueDateShamsi.size() >= 1 && d.dueDateShamsi.size() <= 20 &&
+        (d.status in ['PENDING', 'CASHED', 'BOUNCED', 'ENDORSED', 'VOID']) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidSupplier(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.financeUids, 50) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 200 &&
+        (!('phone' in d) || (d.phone is string && d.phone.size() <= 60)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidPurchaseInvoice(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.financeUids, 50) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.dateShamsi is string && d.dateShamsi.size() >= 1 && d.dateShamsi.size() <= 20 &&
+        d.supplierId is string && d.supplierId.size() >= 1 && d.supplierId.size() <= 128 &&
+        d.accountCode is string && d.accountCode.size() >= 1 && d.accountCode.size() <= 20 &&
+        (d.costCenter in ['INSPECTION', 'TRAINING', 'GENERAL']) &&
+        d.amount is number && d.amount >= 0 &&
+        (!('vatAmount' in d) || (d.vatAmount is number && d.vatAmount >= 0)) &&
+        (!('paidAmount' in d) || (d.paidAmount is number && d.paidAmount >= 0)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidPettyCashTx(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.staffId is string && d.staffId.size() >= 1 && d.staffId.size() <= 128 &&
+        d.staffName is string && d.staffName.size() >= 1 && d.staffName.size() <= 160 &&
+        (d.txType in ['ADVANCE', 'EXPENSE', 'SETTLEMENT']) &&
+        d.amount is number && d.amount >= 0 &&
+        d.dateShamsi is string && d.dateShamsi.size() >= 1 && d.dateShamsi.size() <= 20 &&
+        d.approved is bool &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    // ==================== /users/{userId} ====================
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == userId &&
+        incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'displayName', 'email', 'activeWorkspaceId', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidUserProfile(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'activeWorkspaceId', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // ==================== /workspaceInvites/{inviteId} ====================
+    match /workspaceInvites/{inviteId} {
+      allow get: if isSignedIn() && isValidId(inviteId);
+      allow list: if isSignedIn() && resource.data.createdByUid == request.auth.uid;
+
+      allow create: if isSignedIn() &&
+        isValidId(inviteId) &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll(['workspaceId', 'workspaceName', 'role', 'createdByUid', 'active', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['workspaceId', 'workspaceName', 'role', 'createdByUid', 'active', 'createdAt', 'updatedAt']) &&
+        isValidWorkspaceInvite(incoming()) &&
+        isWorkspaceAdmin(incoming().workspaceId);
+
+      allow update: if isSignedIn() &&
+        isValidId(inviteId) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        isValidWorkspaceInvite(incoming()) &&
+        isWorkspaceAdmin(existing().workspaceId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['active', 'role', 'workspaceName', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(inviteId) && isWorkspaceAdmin(existing().workspaceId);
+    }
+
+    // ==================== /workspaces/{workspaceId} ====================
+    match /workspaces/{workspaceId} {
+      allow get: if isSignedIn() && isValidId(workspaceId) && (isWsMemberData(existing()) || isSuperAdmin());
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(workspaceId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().memberUids.size() == 1 &&
+        incoming().adminUids.size() == 1 &&
+        incoming().keys().hasAll(['name', 'ownerUid', 'memberUids', 'adminUids', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq', 'certIncludeYear', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly([
+          'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'lic', 'email', 'web',
+          'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
+          'certIncludeYear', 'lockDateShamsi', 'ownerUid', 'lastInviteId', 'memberUids',
+          'adminUids', 'accountantUids', 'inspectorUids', 'instructorUids', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidWorkspace(incoming());
+
+      allow update: if isSignedIn() &&
+        isValidId(workspaceId) &&
+        isValidWorkspace(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt && (
+          (isWsAdminData(existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'lic', 'email', 'web',
+              'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
+              'certIncludeYear', 'lockDateShamsi', 'memberUids', 'adminUids', 'accountantUids',
+              'inspectorUids', 'instructorUids', 'updatedAt'
+            ])) ||
+          (isWsMemberData(existing()) &&
+            incoming().certNextSeq >= existing().certNextSeq &&
+            incoming().certNextSeq <= existing().certNextSeq + 100 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['certNextSeq', 'updatedAt'])) ||
+          isValidJoinWithInvite(workspaceId, existing(), incoming())
+        );
+
+      allow delete: if isSignedIn() && isValidId(workspaceId) && existing().ownerUid == request.auth.uid;
+
+      // ---- Clients ----
+      match /clients/{clientId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(clientId) && (isWsMemberData(existing()) || isWorkspaceMember(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(clientId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'name', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'contact', 'createdAt', 'updatedAt']) &&
+          isValidClient(incoming()) &&
+          isWorkspaceMember(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(clientId) &&
+          isValidClient(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceMember(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'contact', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(clientId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // ---- Staff ----
+      match /staff/{staffId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(staffId) && (isWsMemberData(existing()) || isWorkspaceMember(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(staffId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'name', 'role', 'commissionMode', 'commissionRate', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'uid', 'name', 'email', 'nid', 'phone', 'bankAccount', 'role', 'commissionMode', 'commissionRate', 'partnerSharePercent', 'pettyCashBalance', 'active', 'createdAt', 'updatedAt']) &&
+          isValidStaffMember(incoming()) && (
+            isWorkspaceAdmin(workspaceId) ||
+            (isWorkspaceMember(workspaceId) && incoming().uid == request.auth.uid && incoming().commissionRate == 0 && (!('partnerSharePercent' in incoming()) || incoming().partnerSharePercent == 0) && (!('pettyCashBalance' in incoming()) || incoming().pettyCashBalance == 0))
+          );
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(staffId) &&
+          isValidStaffMember(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt && (
+            (isWorkspaceAdmin(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'uid', 'name', 'email', 'nid', 'phone', 'bankAccount', 'role', 'commissionMode', 'commissionRate', 'partnerSharePercent', 'pettyCashBalance', 'active', 'updatedAt'])) ||
+            (isWorkspaceFinance(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'bankAccount', 'commissionMode', 'commissionRate', 'pettyCashBalance', 'updatedAt'])) ||
+            (isWorkspaceMember(workspaceId) && existing().uid == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'email', 'updatedAt'])) ||
+            (isWorkspaceMember(workspaceId) &&
+              incoming().memberUids == wsData(workspaceId).memberUids &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+          );
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(staffId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // ---- Services & Custom Checklist Builder ----
+      match /services/{serviceId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(serviceId) && (isWsMemberData(existing()) || isWorkspaceMember(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(serviceId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'code', 'name', 'category', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'code', 'name', 'category', 'reportTitle', 'subItems', 'specFields', 'tests', 'sections', 'customDefined', 'createdAt', 'updatedAt']) &&
+          isValidServiceTemplate(incoming()) &&
+          isWorkspaceAdmin(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(serviceId) &&
+          isValidServiceTemplate(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt && (
+            (isWorkspaceAdmin(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'code', 'name', 'category', 'reportTitle', 'subItems', 'specFields', 'tests', 'sections', 'customDefined', 'updatedAt'])) ||
+            (isWorkspaceMember(workspaceId) &&
+              incoming().memberUids == wsData(workspaceId).memberUids &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+          );
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(serviceId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // ---- Equipment & Calibrated Instruments ----
+      match /equipment/{equipmentId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(equipmentId) && (isWsMemberData(existing()) || isWorkspaceMember(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(equipmentId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'qrCode', 'name', 'equipmentKind', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'qrCode', 'name', 'modelSerial', 'equipmentKind', 'serviceCode', 'clientId', 'clientName', 'locationTag', 'calibrationExpiryShamsi', 'lastInspectionDate', 'lastInspectionResult', 'createdAt', 'updatedAt']) &&
+          isValidEquipmentItem(incoming()) &&
+          isWorkspaceMember(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(equipmentId) &&
+          isValidEquipmentItem(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceMember(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'qrCode', 'name', 'modelSerial', 'equipmentKind', 'serviceCode', 'clientId', 'clientName', 'locationTag', 'calibrationExpiryShamsi', 'lastInspectionDate', 'lastInspectionResult', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(equipmentId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // ---- Inspection Cases ----
+      match /cases/{caseId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && (isWsMemberData(existing()) || isWorkspaceMember(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'caseNo', 'clientId', 'clientName', 'serviceCode', 'costCenter', 'stage', 'dateShamsi', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'memberUids', 'createdByUid', 'caseNo', 'clientId', 'clientName',
+            'serviceCode', 'serviceName', 'costCenter', 'stage', 'dateShamsi', 'timeStr',
+            'pfUntilShamsi', 'invoiceDateShamsi', 'invoiceDueShamsi', 'description',
+            'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments',
+            'expertId', 'expertUid', 'expertName', 'visitDateShamsi', 'gpsCoords', 'kind',
+            'equipTypeFilter', 'equipmentId', 'specs', 'instrumentIds', 'testResults',
+            'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
+            'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
+            'fieldExpenseAmount', 'hoursWorked', 'inspectorSignature', 'clientSignature',
+            'renewed', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidInspectionCase(incoming()) &&
+          isWorkspaceMember(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) &&
+          isValidInspectionCase(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt && (
+            (isWorkspaceFinance(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'memberUids', 'caseNo', 'clientId', 'clientName', 'serviceCode', 'serviceName',
+                'costCenter', 'stage', 'dateShamsi', 'timeStr', 'pfUntilShamsi',
+                'invoiceDateShamsi', 'invoiceDueShamsi', 'description', 'lineItems', 'discount',
+                'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'expertId',
+                'expertUid', 'expertName', 'visitDateShamsi', 'gpsCoords', 'kind',
+                'equipTypeFilter', 'equipmentId', 'specs', 'instrumentIds', 'testResults',
+                'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
+                'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
+                'fieldExpenseAmount', 'hoursWorked', 'inspectorSignature', 'clientSignature',
+                'renewed', 'updatedAt'
+              ])) ||
+            (isWorkspaceMember(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'stage', 'visitDateShamsi', 'gpsCoords', 'kind', 'equipTypeFilter', 'equipmentId',
+                'specs', 'instrumentIds', 'testResults', 'checklistAnswers', 'checklistNotes',
+                'inspectorNote', 'overallResult', 'trackingCode', 'issuedDateShamsi',
+                'validUntilShamsi', 'fieldExpenseAmount', 'hoursWorked', 'inspectorSignature',
+                'clientSignature', 'renewed', 'updatedAt'
+              ])) ||
+            (isWorkspaceMember(workspaceId) &&
+              incoming().memberUids == wsData(workspaceId).memberUids &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+          );
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isWorkspaceAdmin(workspaceId);
+
+        // ---- Case Watermarked Photos ----
+        match /photos/{photoId} {
+          allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(photoId) && (isWsMemberData(existing()) || isWorkspaceMember(workspaceId));
+          allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+          allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(photoId) &&
+            incoming().workspaceId == workspaceId &&
+            incoming().caseId == caseId &&
+            incoming().createdByUid == request.auth.uid &&
+            request.auth.uid in incoming().memberUids &&
+            incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'caseId', 'itemKey', 'capturedAtShamsi', 'createdAt', 'updatedAt']) &&
+            incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'caseId', 'itemKey', 'caption', 'gpsCoords', 'capturedAtShamsi', 'localFilePath', 'thumbnailBase64', 'createdAt', 'updatedAt']) &&
+            isValidCasePhoto(incoming()) &&
+            isWorkspaceMember(workspaceId);
+
+          allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(photoId) &&
+            isValidCasePhoto(incoming()) &&
+            incoming().workspaceId == existing().workspaceId &&
+            incoming().caseId == existing().caseId &&
+            incoming().createdByUid == existing().createdByUid &&
+            incoming().createdAt == existing().createdAt &&
+            isWorkspaceMember(workspaceId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'caption', 'localFilePath', 'updatedAt']);
+
+          allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(photoId) &&
+            (isWorkspaceAdmin(workspaceId) || existing().createdByUid == request.auth.uid);
+        }
+      }
+
+      // ---- Training Courses ----
+      match /courses/{courseId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(courseId) && (isWsMemberData(existing()) || isWorkspaceMember(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(courseId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'courseCode', 'title', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'memberUids', 'createdByUid', 'courseCode', 'title', 'durationHours',
+            'periodShamsi', 'location', 'instructorId', 'instructorUid', 'instructorName',
+            'minPassingScore', 'maxAbsences', 'validMonths', 'requirePaymentForCert',
+            'totalSessions', 'sessionDates', 'attendees', 'courseExpenses', 'instructorFee',
+            'templateStyle', 'status', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidTrainingCourse(incoming()) &&
+          (isWorkspaceFinance(workspaceId) || isWorkspaceInstructor(workspaceId));
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(courseId) &&
+          isValidTrainingCourse(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt && (
+            (isWorkspaceFinance(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'memberUids', 'courseCode', 'title', 'durationHours', 'periodShamsi', 'location',
+                'instructorId', 'instructorUid', 'instructorName', 'minPassingScore', 'maxAbsences',
+                'validMonths', 'requirePaymentForCert', 'totalSessions', 'sessionDates',
+                'attendees', 'courseExpenses', 'instructorFee', 'templateStyle', 'status', 'updatedAt'
+              ])) ||
+            ((isWorkspaceInstructor(workspaceId) || existing().instructorUid == request.auth.uid) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'sessionDates', 'attendees', 'status', 'templateStyle', 'updatedAt'
+              ])) ||
+            (isWorkspaceMember(workspaceId) &&
+              incoming().memberUids == wsData(workspaceId).memberUids &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+          );
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(courseId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // ---- Non-Conformities ----
+      match /nonConformities/{ncId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(ncId) && (isWsMemberData(existing()) || isWorkspaceMember(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(ncId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'caseId', 'source', 'description', 'dueDateShamsi', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'memberUids', 'createdByUid', 'caseId', 'caseNo', 'clientName',
+            'equipmentId', 'source', 'description', 'note', 'dueDateShamsi', 'status',
+            'fixNote', 'fixPhotoThumb', 'logs', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidNonConformity(incoming()) &&
+          isWorkspaceMember(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(ncId) &&
+          isValidNonConformity(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceMember(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'memberUids', 'dueDateShamsi', 'status', 'note', 'fixNote', 'fixPhotoThumb', 'logs', 'updatedAt'
+          ]);
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(ncId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      // ---- Petty Cash ----
+      match /pettyCash/{txId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(txId) && (isWsMemberData(existing()) || isWorkspaceMember(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(txId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'staffId', 'staffName', 'txType', 'amount', 'dateShamsi', 'approved', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'staffId', 'staffUid', 'staffName', 'caseId', 'courseId', 'txType', 'amount', 'description', 'dateShamsi', 'approved', 'createdAt', 'updatedAt']) &&
+          isValidPettyCashTx(incoming()) && (
+            isWorkspaceFinance(workspaceId) ||
+            (isWorkspaceMember(workspaceId) && incoming().txType == 'EXPENSE' && incoming().approved == false)
+          );
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(txId) &&
+          isValidPettyCashTx(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt && (
+            (isWorkspaceFinance(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'approved', 'amount', 'description', 'dateShamsi', 'updatedAt'])) ||
+            (isWorkspaceMember(workspaceId) && existing().createdByUid == request.auth.uid && existing().approved == false && incoming().approved == false &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'description', 'dateShamsi', 'updatedAt']))
+          );
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(txId) &&
+          (isWorkspaceAdmin(workspaceId) || (existing().createdByUid == request.auth.uid && existing().approved == false));
+      }
+
+      // ==================== FINANCE-ONLY SUBCOLLECTIONS ====================
+      match /journalEntries/{entryId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(entryId) && ((request.auth.uid in existing().financeUids) || isWorkspaceFinance(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.financeUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(entryId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().financeUids &&
+          incoming().keys().hasAll(['workspaceId', 'financeUids', 'createdByUid', 'dateShamsi', 'memo', 'costCenter', 'lines', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'financeUids', 'createdByUid', 'entryNo', 'dateShamsi', 'timeStr',
+            'memo', 'refNo', 'costCenter', 'staffId', 'supplierId', 'lines', 'voided',
+            'reversalOfId', 'closingEntry', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidJournalEntry(incoming()) &&
+          isWorkspaceFinance(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(entryId) &&
+          isValidJournalEntry(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceFinance(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['financeUids', 'voided', 'updatedAt']);
+
+        allow delete: if false;
+      }
+
+      match /cheques/{chequeId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(chequeId) && ((request.auth.uid in existing().financeUids) || isWorkspaceFinance(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.financeUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(chequeId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().financeUids &&
+          incoming().keys().hasAll(['workspaceId', 'financeUids', 'createdByUid', 'direction', 'chequeNo', 'partyName', 'amount', 'dueDateShamsi', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'financeUids', 'createdByUid', 'direction', 'chequeNo', 'partyName',
+            'amount', 'dueDateShamsi', 'status', 'caseId', 'endorsedTo', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidChequeItem(incoming()) &&
+          isWorkspaceFinance(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(chequeId) &&
+          isValidChequeItem(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceFinance(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['financeUids', 'status', 'endorsedTo', 'dueDateShamsi', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(chequeId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      match /suppliers/{supplierId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(supplierId) && ((request.auth.uid in existing().financeUids) || isWorkspaceFinance(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.financeUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(supplierId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().financeUids &&
+          incoming().keys().hasAll(['workspaceId', 'financeUids', 'createdByUid', 'name', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['workspaceId', 'financeUids', 'createdByUid', 'name', 'phone', 'createdAt', 'updatedAt']) &&
+          isValidSupplier(incoming()) &&
+          isWorkspaceFinance(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(supplierId) &&
+          isValidSupplier(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceFinance(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['financeUids', 'name', 'phone', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(supplierId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      match /purchases/{purchaseId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(purchaseId) && ((request.auth.uid in existing().financeUids) || isWorkspaceFinance(workspaceId));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.financeUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(purchaseId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().financeUids &&
+          incoming().keys().hasAll(['workspaceId', 'financeUids', 'createdByUid', 'dateShamsi', 'supplierId', 'accountCode', 'costCenter', 'amount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'financeUids', 'createdByUid', 'dateShamsi', 'supplierId', 'supplierName',
+            'invoiceNo', 'accountCode', 'costCenter', 'amount', 'vatAmount', 'paidAmount',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidPurchaseInvoice(incoming()) &&
+          isWorkspaceFinance(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(purchaseId) &&
+          isValidPurchaseInvoice(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceFinance(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['financeUids', 'paidAmount', 'updatedAt']);
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(purchaseId) && isWorkspaceAdmin(workspaceId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "پرهام ایمن پرداز جنوب",
+  "description": "سامانه یکپارچه بازرسی فنی و ایمنی، برگزاری دوره‌های آموزشی و حسابداری مالی شرکت پرهام ایمن پرداز جنوب",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

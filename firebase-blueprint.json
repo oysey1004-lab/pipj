@@ -1,0 +1,466 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and active company workspace reference",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "activeWorkspaceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "Company workspace profile, role membership lists, financial settings, and numbering",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "nid": { "type": "string" },
+        "eco": { "type": "string" },
+        "reg": { "type": "string" },
+        "phone": { "type": "string" },
+        "post": { "type": "string" },
+        "addr": { "type": "string" },
+        "lic": { "type": "string" },
+        "email": { "type": "string" },
+        "web": { "type": "string" },
+        "bankInfo": { "type": "string" },
+        "terms": { "type": "string" },
+        "vatPercent": { "type": "number" },
+        "defaultCommPercent": { "type": "number" },
+        "certPrefix": { "type": "string" },
+        "certNextSeq": { "type": "integer" },
+        "certIncludeYear": { "type": "boolean" },
+        "lockDateShamsi": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "lastInviteId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "adminUids": { "type": "array" },
+        "accountantUids": { "type": "array" },
+        "inspectorUids": { "type": "array" },
+        "instructorUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "ownerUid", "memberUids", "adminUids", "vatPercent", "defaultCommPercent", "certPrefix", "certNextSeq", "certIncludeYear", "createdAt", "updatedAt"]
+    },
+    "WorkspaceInvite": {
+      "title": "WorkspaceInvite",
+      "description": "Invitation code allowing a signed-in user to join a workspace with a specific role",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "workspaceName": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "ACCOUNTANT", "INSPECTOR", "INSTRUCTOR"] },
+        "createdByUid": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "workspaceName", "role", "createdByUid", "active", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "Customer / employer organization",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "name": { "type": "string" },
+        "nid": { "type": "string" },
+        "eco": { "type": "string" },
+        "reg": { "type": "string" },
+        "phone": { "type": "string" },
+        "post": { "type": "string" },
+        "addr": { "type": "string" },
+        "contact": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "name", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Inspector, instructor, accountant, or partner with commission model and petty cash balance",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "nid": { "type": "string" },
+        "phone": { "type": "string" },
+        "bankAccount": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "ACCOUNTANT", "INSPECTOR", "INSTRUCTOR"] },
+        "commissionMode": { "type": "string", "enum": ["PERCENT_GROSS", "PERCENT_NET", "FIXED", "HOURLY", "PER_STUDENT", "NONE"] },
+        "commissionRate": { "type": "number" },
+        "partnerSharePercent": { "type": "number" },
+        "pettyCashBalance": { "type": "number" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "name", "role", "commissionMode", "commissionRate", "active", "createdAt", "updatedAt"]
+    },
+    "ServiceTemplate": {
+      "title": "ServiceTemplate",
+      "description": "Inspection or training service tariff, custom checklist sections, and test definitions",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "code": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["INSPECTION", "TRAINING", "GENERAL"] },
+        "reportTitle": { "type": "string" },
+        "subItems": { "type": "array" },
+        "specFields": { "type": "array" },
+        "tests": { "type": "array" },
+        "sections": { "type": "array" },
+        "customDefined": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "code", "name", "category", "createdAt", "updatedAt"]
+    },
+    "EquipmentItem": {
+      "title": "EquipmentItem",
+      "description": "Company calibrated test instruments and client inspected equipment with QR identity",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "qrCode": { "type": "string" },
+        "name": { "type": "string" },
+        "modelSerial": { "type": "string" },
+        "equipmentKind": { "type": "string", "enum": ["LAB_INSTRUMENT", "CLIENT_ASSET"] },
+        "serviceCode": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "locationTag": { "type": "string" },
+        "calibrationExpiryShamsi": { "type": "string" },
+        "lastInspectionDate": { "type": "string" },
+        "lastInspectionResult": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "qrCode", "name", "equipmentKind", "createdAt", "updatedAt"]
+    },
+    "InspectionCase": {
+      "title": "InspectionCase",
+      "description": "End-to-end safety inspection or single-client training case with financials, measurements, checklist, and signatures",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "caseNo": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "serviceCode": { "type": "string" },
+        "serviceName": { "type": "string" },
+        "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "GENERAL"] },
+        "stage": { "type": "integer" },
+        "dateShamsi": { "type": "string" },
+        "timeStr": { "type": "string" },
+        "pfUntilShamsi": { "type": "string" },
+        "invoiceDateShamsi": { "type": "string" },
+        "invoiceDueShamsi": { "type": "string" },
+        "description": { "type": "string" },
+        "lineItems": { "type": "array" },
+        "discount": { "type": "number" },
+        "subTotal": { "type": "number" },
+        "netAmount": { "type": "number" },
+        "vatAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "payments": { "type": "array" },
+        "expertId": { "type": "string" },
+        "expertUid": { "type": "string" },
+        "expertName": { "type": "string" },
+        "visitDateShamsi": { "type": "string" },
+        "gpsCoords": { "type": "string" },
+        "kind": { "type": "string" },
+        "equipTypeFilter": { "type": "string" },
+        "equipmentId": { "type": "string" },
+        "specs": { "type": "object" },
+        "instrumentIds": { "type": "array" },
+        "testResults": { "type": "array" },
+        "checklistAnswers": { "type": "object" },
+        "checklistNotes": { "type": "object" },
+        "inspectorNote": { "type": "string" },
+        "overallResult": { "type": "string" },
+        "trackingCode": { "type": "string" },
+        "issuedDateShamsi": { "type": "string" },
+        "validUntilShamsi": { "type": "string" },
+        "commissionAmount": { "type": "number" },
+        "fieldExpenseAmount": { "type": "number" },
+        "hoursWorked": { "type": "number" },
+        "inspectorSignature": { "type": "string" },
+        "clientSignature": { "type": "string" },
+        "renewed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "caseNo", "clientId", "clientName", "serviceCode", "costCenter", "stage", "dateShamsi", "createdAt", "updatedAt"]
+    },
+    "CasePhoto": {
+      "title": "CasePhoto",
+      "description": "Watermarked inspection photo metadata and compressed thumbnail",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "caseId": { "type": "string" },
+        "itemKey": { "type": "string" },
+        "caption": { "type": "string" },
+        "gpsCoords": { "type": "string" },
+        "capturedAtShamsi": { "type": "string" },
+        "localFilePath": { "type": "string" },
+        "thumbnailBase64": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "caseId", "itemKey", "capturedAtShamsi", "createdAt", "updatedAt"]
+    },
+    "TrainingCourse": {
+      "title": "TrainingCourse",
+      "description": "Multi-client public or corporate safety training course with attendance, dual grading, fee locking, and course P&L",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "courseCode": { "type": "string" },
+        "title": { "type": "string" },
+        "durationHours": { "type": "number" },
+        "periodShamsi": { "type": "string" },
+        "location": { "type": "string" },
+        "instructorId": { "type": "string" },
+        "instructorUid": { "type": "string" },
+        "instructorName": { "type": "string" },
+        "minPassingScore": { "type": "number" },
+        "maxAbsences": { "type": "integer" },
+        "validMonths": { "type": "integer" },
+        "requirePaymentForCert": { "type": "boolean" },
+        "totalSessions": { "type": "integer" },
+        "sessionDates": { "type": "array" },
+        "attendees": { "type": "array" },
+        "courseExpenses": { "type": "array" },
+        "instructorFee": { "type": "number" },
+        "templateStyle": { "type": "string" },
+        "status": { "type": "string", "enum": ["PLANNED", "ONGOING", "COMPLETED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "courseCode", "title", "status", "createdAt", "updatedAt"]
+    },
+    "NonConformity": {
+      "title": "NonConformity",
+      "description": "Non-conformity tracking item with corrective action due date and verification log",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "caseId": { "type": "string" },
+        "caseNo": { "type": "string" },
+        "clientName": { "type": "string" },
+        "equipmentId": { "type": "string" },
+        "source": { "type": "string" },
+        "description": { "type": "string" },
+        "note": { "type": "string" },
+        "dueDateShamsi": { "type": "string" },
+        "status": { "type": "string", "enum": ["OPEN", "FIXED", "CLOSED"] },
+        "fixNote": { "type": "string" },
+        "fixPhotoThumb": { "type": "string" },
+        "logs": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "caseId", "source", "description", "dueDateShamsi", "status", "createdAt", "updatedAt"]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Double-entry accounting journal voucher scoped to finance team with cost center",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "financeUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "entryNo": { "type": "integer" },
+        "dateShamsi": { "type": "string" },
+        "timeStr": { "type": "string" },
+        "memo": { "type": "string" },
+        "refNo": { "type": "string" },
+        "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "GENERAL"] },
+        "staffId": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "lines": { "type": "array" },
+        "voided": { "type": "boolean" },
+        "reversalOfId": { "type": "string" },
+        "closingEntry": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "financeUids", "createdByUid", "dateShamsi", "memo", "costCenter", "lines", "createdAt", "updatedAt"]
+    },
+    "ChequeItem": {
+      "title": "ChequeItem",
+      "description": "Receivable or payable cheque with due date and clearing status",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "financeUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "direction": { "type": "string", "enum": ["IN", "OUT"] },
+        "chequeNo": { "type": "string" },
+        "partyName": { "type": "string" },
+        "amount": { "type": "number" },
+        "dueDateShamsi": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "CASHED", "BOUNCED", "ENDORSED", "VOID"] },
+        "caseId": { "type": "string" },
+        "endorsedTo": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "financeUids", "createdByUid", "direction", "chequeNo", "partyName", "amount", "dueDateShamsi", "status", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Vendor / supplier entity",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "financeUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "financeUids", "createdByUid", "name", "createdAt", "updatedAt"]
+    },
+    "PurchaseInvoice": {
+      "title": "PurchaseInvoice",
+      "description": "Expense / supplier purchase invoice with input VAT and cost center",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "financeUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "dateShamsi": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "supplierName": { "type": "string" },
+        "invoiceNo": { "type": "string" },
+        "accountCode": { "type": "string" },
+        "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "GENERAL"] },
+        "amount": { "type": "number" },
+        "vatAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "financeUids", "createdByUid", "dateShamsi", "supplierId", "accountCode", "costCenter", "amount", "createdAt", "updatedAt"]
+    },
+    "PettyCashTx": {
+      "title": "PettyCashTx",
+      "description": "Field inspector / staff petty cash advance, field expense, or settlement",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "staffId": { "type": "string" },
+        "staffUid": { "type": "string" },
+        "staffName": { "type": "string" },
+        "caseId": { "type": "string" },
+        "courseId": { "type": "string" },
+        "txType": { "type": "string", "enum": ["ADVANCE", "EXPENSE", "SETTLEMENT"] },
+        "amount": { "type": "number" },
+        "description": { "type": "string" },
+        "dateShamsi": { "type": "string" },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "staffId", "staffName", "txType", "amount", "dateShamsi", "approved", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile and active workspace"
+    },
+    "/workspaceInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/WorkspaceInvite" },
+      "description": "Shareable workspace invite codes"
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Company workspace configuration and RBAC memberships"
+    },
+    "/workspaces/{workspaceId}/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/Client" },
+      "description": "Company clients"
+    },
+    "/workspaces/{workspaceId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Inspectors, instructors, accountants, and partners"
+    },
+    "/workspaces/{workspaceId}/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServiceTemplate" },
+      "description": "Standard and custom inspection/training services and checklists"
+    },
+    "/workspaces/{workspaceId}/equipment/{equipmentId}": {
+      "schema": { "$ref": "#/entities/EquipmentItem" },
+      "description": "Calibrated test instruments and client QR-tagged assets"
+    },
+    "/workspaces/{workspaceId}/cases/{caseId}": {
+      "schema": { "$ref": "#/entities/InspectionCase" },
+      "description": "Inspection and service cases"
+    },
+    "/workspaces/{workspaceId}/cases/{caseId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/CasePhoto" },
+      "description": "Watermarked inspection photos"
+    },
+    "/workspaces/{workspaceId}/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/TrainingCourse" },
+      "description": "Public and multi-client training courses"
+    },
+    "/workspaces/{workspaceId}/nonConformities/{ncId}": {
+      "schema": { "$ref": "#/entities/NonConformity" },
+      "description": "Non-conformity items and corrective actions"
+    },
+    "/workspaces/{workspaceId}/journalEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "Double-entry accounting journal entries"
+    },
+    "/workspaces/{workspaceId}/cheques/{chequeId}": {
+      "schema": { "$ref": "#/entities/ChequeItem" },
+      "description": "Receivable and payable cheques"
+    },
+    "/workspaces/{workspaceId}/suppliers/{supplierId}": {
+      "schema": { "$ref": "#/entities/Supplier" },
+      "description": "Suppliers and vendors"
+    },
+    "/workspaces/{workspaceId}/purchases/{purchaseId}": {
+      "schema": { "$ref": "#/entities/PurchaseInvoice" },
+      "description": "Purchase and expense invoices"
+    },
+    "/workspaces/{workspaceId}/pettyCash/{txId}": {
+      "schema": { "$ref": "#/entities/PettyCashTx" },
+      "description": "Staff petty cash advances, expenses, and settlements"
+    }
+  }
+}

@@ -1,0 +1,435 @@
+package com.example.data
+
+import com.example.model.ChequeItem
+import com.example.model.ChequeStatus
+import com.example.model.CostCenter
+import com.example.model.JournalEntry
+import com.example.model.JournalLine
+import com.example.model.PurchaseInvoice
+import com.example.model.Supplier
+import com.example.util.OperationType
+import com.example.util.ShamsiCalendar
+import com.example.util.handleFirestoreError
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.snapshots
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+import java.util.UUID
+
+data class TrialBalanceRow(
+    val code: String,
+    val name: String,
+    val nature: AccountNature,
+    val totalDebit: Double,
+    val totalCredit: Double
+) {
+    val netBalance: Double
+        get() = when (nature) {
+            AccountNature.ASSET, AccountNature.EXPENSE -> totalDebit - totalCredit
+            AccountNature.LIABILITY, AccountNature.EQUITY, AccountNature.REVENUE -> totalCredit - totalDebit
+        }
+}
+
+data class FinancialSummary(
+    val bankBalance: Double,
+    val receivables: Double,
+    val receivablesCheques: Double,
+    val payables: Double,
+    val staffPayable: Double,
+    val vatPayable: Double,
+    val totalRevenue: Double,
+    val inspectionRevenue: Double,
+    val trainingRevenue: Double,
+    val totalExpenses: Double,
+    val inspectionExpenses: Double,
+    val trainingExpenses: Double,
+    val netProfit: Double,
+    val totalAssets: Double,
+    val totalLiabilities: Double,
+    val totalEquity: Double
+)
+
+class AccountingRepository(private val db: FirebaseFirestore) {
+
+    private val auth = Firebase.auth
+
+    private fun requireUserId(): String =
+        auth.currentUser?.uid ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
+
+    private fun wsRef(wsId: String) = db.collection("workspaces").document(wsId)
+
+    private inline fun <reified T> observeFinanceCollection(
+        wsId: String,
+        subCollection: String,
+        uid: String
+    ): Flow<List<T>> = flow {
+        val path = "workspaces/$wsId/$subCollection"
+        emitAll(
+            wsRef(wsId).collection(subCollection)
+                .whereArrayContains("financeUids", uid)
+                .snapshots()
+                .map { snap -> snap.toObjects(T::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    fun observeJournalEntries(wsId: String, uid: String): Flow<List<JournalEntry>> =
+        observeFinanceCollection(wsId, "journalEntries", uid)
+
+    fun observeCheques(wsId: String, uid: String): Flow<List<ChequeItem>> =
+        observeFinanceCollection(wsId, "cheques", uid)
+
+    fun observeSuppliers(wsId: String, uid: String): Flow<List<Supplier>> =
+        observeFinanceCollection(wsId, "suppliers", uid)
+
+    fun observePurchases(wsId: String, uid: String): Flow<List<PurchaseInvoice>> =
+        observeFinanceCollection(wsId, "purchases", uid)
+
+    private fun newDocId(prefix: String): String =
+        "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(12)}"
+
+    suspend fun postJournalEntry(
+        wsId: String,
+        financeUids: List<String>,
+        lockDateShamsi: String,
+        entryNo: Int,
+        dateShamsi: String,
+        memo: String,
+        costCenter: CostCenter,
+        lines: List<JournalLine>,
+        refNo: String = "",
+        staffId: String = "",
+        supplierId: String = "",
+        reversalOfId: String = "",
+        closingEntry: Boolean = false
+    ): Result<String> {
+        val id = newDocId("je")
+        val path = "workspaces/$wsId/journalEntries/$id"
+        return try {
+            val uid = requireUserId()
+            if (lockDateShamsi.isNotBlank() && dateShamsi <= lockDateShamsi && !closingEntry) {
+                error("دوره مالی تا تاریخ $lockDateShamsi قفل شده است و ثبت سند در آن مجاز نیست.")
+            }
+            val totalD = lines.sumOf { it.debit }
+            val totalC = lines.sumOf { it.credit }
+            require(lines.size >= 2) { "سند حسابداری باید حداقل ۲ ردیف داشته باشد." }
+            require(kotlin.math.abs(totalD - totalC) < 1.0 && totalD > 0) {
+                "سند تراز نیست (جمع بدهکار باید برابر جمع بستانکار و بزرگ‌تر از صفر باشد)."
+            }
+
+            val payload = mutableMapOf<String, Any>(
+                "workspaceId" to wsId,
+                "financeUids" to financeUids.ifEmpty { listOf(uid) },
+                "createdByUid" to uid,
+                "entryNo" to entryNo,
+                "dateShamsi" to dateShamsi,
+                "timeStr" to ShamsiCalendar.nowTimeStr(),
+                "memo" to memo.trim().take(400),
+                "refNo" to refNo.take(80),
+                "costCenter" to costCenter.name,
+                "staffId" to staffId,
+                "supplierId" to supplierId,
+                "lines" to lines.map { it.toMap() },
+                "voided" to false,
+                "closingEntry" to closingEntry,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (reversalOfId.isNotBlank()) payload["reversalOfId"] = reversalOfId
+            wsRef(wsId).collection("journalEntries").document(id).set(payload).await()
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun voidAndReverseJournal(
+        wsId: String,
+        financeUids: List<String>,
+        lockDateShamsi: String,
+        original: JournalEntry,
+        nextEntryNo: Int
+    ): Result<String> {
+        val path = "workspaces/$wsId/journalEntries/${original.id}"
+        return try {
+            requireUserId()
+            check(!original.voided) { "این سند قبلاً ابطال شده است." }
+            val revLines = original.lines.map { l ->
+                JournalLine(
+                    accountCode = l.accountCode,
+                    debit = l.credit,
+                    credit = l.debit,
+                    description = "برگشت سند #${original.entryNo}"
+                )
+            }
+            val revRes = postJournalEntry(
+                wsId = wsId,
+                financeUids = financeUids,
+                lockDateShamsi = lockDateShamsi,
+                entryNo = nextEntryNo,
+                dateShamsi = ShamsiCalendar.todayShamsi(),
+                memo = "سند اصلاحی/برگشت بابت سند #${original.entryNo}: ${original.memo}",
+                costCenter = original.costCenterEnum(),
+                lines = revLines,
+                refNo = original.refNo,
+                reversalOfId = original.id
+            )
+            if (revRes.isFailure) return revRes
+            wsRef(wsId).collection("journalEntries").document(original.id).update(
+                mapOf("voided" to true, "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+            revRes
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createCheque(wsId: String, financeUids: List<String>, chq: ChequeItem): Result<String> {
+        val id = newDocId("chq")
+        val path = "workspaces/$wsId/cheques/$id"
+        return try {
+            val uid = requireUserId()
+            require(chq.chequeNo.isNotBlank() && chq.partyName.isNotBlank() && chq.amount > 0) {
+                "شماره چک، طرف حساب و مبلغ معتبر الزامی است."
+            }
+            wsRef(wsId).collection("cheques").document(id).set(
+                mapOf(
+                    "workspaceId" to wsId,
+                    "financeUids" to financeUids.ifEmpty { listOf(uid) },
+                    "createdByUid" to uid,
+                    "direction" to chq.direction,
+                    "chequeNo" to chq.chequeNo.trim().take(60),
+                    "partyName" to chq.partyName.trim().take(200),
+                    "amount" to chq.amount,
+                    "dueDateShamsi" to chq.dueDateShamsi,
+                    "status" to chq.status,
+                    "caseId" to chq.caseId,
+                    "endorsedTo" to chq.endorsedTo,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateChequeStatus(
+        wsId: String,
+        chequeId: String,
+        status: ChequeStatus,
+        endorsedTo: String = ""
+    ): Result<Unit> {
+        val path = "workspaces/$wsId/cheques/$chequeId"
+        return try {
+            requireUserId()
+            wsRef(wsId).collection("cheques").document(chequeId).update(
+                mapOf(
+                    "status" to status.name,
+                    "endorsedTo" to endorsedTo.take(200),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveSupplier(wsId: String, financeUids: List<String>, supplier: Supplier): Result<String> {
+        val id = supplier.id.ifBlank { newDocId("sup") }
+        val path = "workspaces/$wsId/suppliers/$id"
+        return try {
+            val uid = requireUserId()
+            require(supplier.name.isNotBlank()) { "نام تأمین‌کننده الزامی است." }
+            val ref = wsRef(wsId).collection("suppliers").document(id)
+            if (supplier.id.isBlank()) {
+                ref.set(
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "financeUids" to financeUids.ifEmpty { listOf(uid) },
+                        "createdByUid" to uid,
+                        "name" to supplier.name.trim().take(200),
+                        "phone" to supplier.phone.take(60),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.update(
+                    mapOf(
+                        "name" to supplier.name.trim().take(200),
+                        "phone" to supplier.phone.take(60),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun createPurchase(wsId: String, financeUids: List<String>, p: PurchaseInvoice): Result<String> {
+        val id = newDocId("pur")
+        val path = "workspaces/$wsId/purchases/$id"
+        return try {
+            val uid = requireUserId()
+            require(p.supplierId.isNotBlank() && p.amount > 0) { "تأمین‌کننده و مبلغ معتبر الزامی است." }
+            wsRef(wsId).collection("purchases").document(id).set(
+                mapOf(
+                    "workspaceId" to wsId,
+                    "financeUids" to financeUids.ifEmpty { listOf(uid) },
+                    "createdByUid" to uid,
+                    "dateShamsi" to p.dateShamsi,
+                    "supplierId" to p.supplierId,
+                    "supplierName" to p.supplierName.take(200),
+                    "invoiceNo" to p.invoiceNo.take(60),
+                    "accountCode" to p.accountCode,
+                    "costCenter" to p.costCenter,
+                    "amount" to p.amount,
+                    "vatAmount" to p.vatAmount,
+                    "paidAmount" to p.paidAmount,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun payPurchase(wsId: String, purchaseId: String, newPaidAmount: Double): Result<Unit> {
+        val path = "workspaces/$wsId/purchases/$purchaseId"
+        return try {
+            requireUserId()
+            wsRef(wsId).collection("purchases").document(purchaseId).update(
+                mapOf("paidAmount" to newPaidAmount, "updatedAt" to FieldValue.serverTimestamp())
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    companion object {
+        fun computeTrialBalance(journals: List<JournalEntry>): List<TrialBalanceRow> {
+            val debits = mutableMapOf<String, Double>()
+            val credits = mutableMapOf<String, Double>()
+            for (j in journals) {
+                if (j.voided) continue
+                for (l in j.lines) {
+                    debits[l.accountCode] = (debits[l.accountCode] ?: 0.0) + l.debit
+                    credits[l.accountCode] = (credits[l.accountCode] ?: 0.0) + l.credit
+                }
+            }
+            val allCodes = (DefaultTemplates.chartOfAccounts.map { it.code } + debits.keys + credits.keys).distinct().sorted()
+            return allCodes.mapNotNull { code ->
+                val d = debits[code] ?: 0.0
+                val c = credits[code] ?: 0.0
+                if (d == 0.0 && c == 0.0) null
+                else TrialBalanceRow(
+                    code = code,
+                    name = DefaultTemplates.accountName(code),
+                    nature = DefaultTemplates.accountNature(code),
+                    totalDebit = d,
+                    totalCredit = c
+                )
+            }
+        }
+
+        fun computeFinancialSummary(journals: List<JournalEntry>): FinancialSummary {
+            val tb = computeTrialBalance(journals)
+            fun bal(code: String): Double = tb.firstOrNull { it.code == code }?.netBalance ?: 0.0
+
+            val revTotal = tb.filter { it.nature == AccountNature.REVENUE }.sumOf { it.netBalance }
+            val expTotal = tb.filter { it.nature == AccountNature.EXPENSE }.sumOf { it.netBalance }
+
+            var inspRev = 0.0
+            var trainRev = 0.0
+            var inspExp = 0.0
+            var trainExp = 0.0
+            for (j in journals) {
+                if (j.voided) continue
+                val cc = j.costCenterEnum()
+                for (l in j.lines) {
+                    val nat = DefaultTemplates.accountNature(l.accountCode)
+                    if (nat == AccountNature.REVENUE) {
+                        val v = l.credit - l.debit
+                        if (cc == CostCenter.INSPECTION) inspRev += v
+                        else if (cc == CostCenter.TRAINING) trainRev += v
+                    } else if (nat == AccountNature.EXPENSE) {
+                        val v = l.debit - l.credit
+                        if (cc == CostCenter.INSPECTION) inspExp += v
+                        else if (cc == CostCenter.TRAINING) trainExp += v
+                    }
+                }
+            }
+
+            val assets = tb.filter { it.nature == AccountNature.ASSET }.sumOf { it.netBalance }
+            val liabilities = tb.filter { it.nature == AccountNature.LIABILITY }.sumOf { it.netBalance }
+            val netProfit = revTotal - expTotal
+            val equity = (bal("3100") + bal("3300") + bal("3400") - bal("3200")) + netProfit
+            val vatNet = bal("2300") - bal("1400")
+
+            return FinancialSummary(
+                bankBalance = bal("1100"),
+                receivables = bal("1200"),
+                receivablesCheques = bal("1300"),
+                payables = bal("2200"),
+                staffPayable = bal("2100"),
+                vatPayable = vatNet,
+                totalRevenue = revTotal,
+                inspectionRevenue = inspRev,
+                trainingRevenue = trainRev,
+                totalExpenses = expTotal,
+                inspectionExpenses = inspExp,
+                trainingExpenses = trainExp,
+                netProfit = netProfit,
+                totalAssets = assets,
+                totalLiabilities = liabilities,
+                totalEquity = equity
+            )
+        }
+    }
+}

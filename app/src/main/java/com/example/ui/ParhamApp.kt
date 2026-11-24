@@ -1,0 +1,498 @@
+package com.example.ui
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.preferencesDataStore
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.R
+import com.example.auth.AuthManager
+import com.example.data.AccountingRepository
+import com.example.data.OperationsRepository
+import com.example.data.WorkspaceRepository
+import com.example.model.ChequeStatus
+import com.example.model.EquipmentKind
+import com.example.model.NcStatus
+import com.example.model.Workspace
+import com.example.model.WorkspaceInvite
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.CasesScreen
+import com.example.ui.screens.CoursesScreen
+import com.example.ui.screens.DashboardScreen
+import com.example.ui.screens.FinanceScreen
+import com.example.ui.screens.ManageScreen
+import com.example.ui.screens.WorkspaceSetupScreen
+import com.example.ui.theme.ParhamTheme
+import com.example.util.NotificationHelper
+import com.example.util.ShamsiCalendar
+import com.example.viewmodel.MainAppViewModel
+import com.example.viewmodel.SessionViewModel
+import com.example.viewmodel.UiState
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+
+private val Context.parhamDataStore by preferencesDataStore(name = "parham_prefs")
+private val KEY_DARK_MODE = booleanPreferencesKey("dark_mode")
+
+private data class NavTabItem(
+    val index: Int,
+    val label: String,
+    val icon: ImageVector,
+    val testTag: String
+)
+
+@Composable
+fun ParhamApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val systemDark = isSystemInDarkTheme()
+    val darkModeFlow = remember(context) {
+        context.parhamDataStore.data.map { prefs -> prefs[KEY_DARK_MODE] ?: systemDark }
+    }
+    val darkTheme by darkModeFlow.collectAsStateWithLifecycle(initialValue = systemDark)
+
+    val authUser by remember { AuthManager.authStateFlow() }
+        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+    val db = remember(context) {
+        FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+    }
+    val workspaceRepo = remember(db) { WorkspaceRepository(db) }
+    val opsRepo = remember(db) { OperationsRepository(db) }
+    val acctRepo = remember(db) { AccountingRepository(db) }
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val onToggleDark: (Boolean) -> Unit = { enabled ->
+        scope.launch {
+            context.parhamDataStore.edit { it[KEY_DARK_MODE] = enabled }
+        }
+    }
+
+    ParhamTheme(darkTheme = darkTheme) {
+        val user = authUser
+        if (user == null) {
+            AuthScreen(onAuthSuccess = {})
+        } else {
+            key(user.uid) {
+                AuthenticatedRoot(
+                    user = user,
+                    workspaceRepo = workspaceRepo,
+                    opsRepo = opsRepo,
+                    acctRepo = acctRepo,
+                    darkTheme = darkTheme,
+                    onToggleDarkTheme = onToggleDark,
+                    onSignOut = {
+                        AuthManager.signOut(credentialManager = credentialManager, scope = scope)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedRoot(
+    user: FirebaseUser,
+    workspaceRepo: WorkspaceRepository,
+    opsRepo: OperationsRepository,
+    acctRepo: AccountingRepository,
+    darkTheme: Boolean,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val sessionViewModel: SessionViewModel = viewModel(
+        key = "session_${user.uid}",
+        factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return SessionViewModel(workspaceRepo, user) as T
+            }
+        }
+    )
+
+    val sessionState by sessionViewModel.sessionState.collectAsStateWithLifecycle()
+    val busyMessage by sessionViewModel.busyMessage.collectAsStateWithLifecycle()
+    val feedbackMessage by sessionViewModel.feedbackMessage.collectAsStateWithLifecycle()
+    val myInvites by sessionViewModel.myInvites.collectAsStateWithLifecycle()
+
+    when (val state = sessionState) {
+        is UiState.Loading -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator()
+                    Text("در حال همگام‌سازی فضای کاری ابری...", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        is UiState.Error -> {
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(state.message, color = MaterialTheme.colorScheme.error)
+                    Button(onClick = onSignOut) { Text("خروج و تلاش مجدد") }
+                }
+            }
+        }
+        is UiState.Success -> {
+            val activeWs = state.data.activeWorkspace
+            if (activeWs == null) {
+                WorkspaceSetupScreen(
+                    userEmail = user.email ?: "",
+                    busyMessage = busyMessage,
+                    feedbackMessage = feedbackMessage,
+                    onCreateWorkspace = { sessionViewModel.createWorkspace(it) },
+                    onJoinByInvite = { sessionViewModel.joinWorkspaceByInvite(it) },
+                    onSignOut = onSignOut
+                )
+            } else {
+                key("${user.uid}_${activeWs.id}") {
+                    MainWorkspaceShell(
+                        user = user,
+                        workspace = activeWs,
+                        allWorkspaces = state.data.workspaces,
+                        myInvites = myInvites,
+                        sessionViewModel = sessionViewModel,
+                        workspaceRepo = workspaceRepo,
+                        opsRepo = opsRepo,
+                        acctRepo = acctRepo,
+                        feedbackMessage = feedbackMessage,
+                        darkTheme = darkTheme,
+                        onToggleDarkTheme = onToggleDarkTheme,
+                        onSignOut = onSignOut
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainWorkspaceShell(
+    user: FirebaseUser,
+    workspace: Workspace,
+    allWorkspaces: List<Workspace>,
+    myInvites: List<WorkspaceInvite>,
+    sessionViewModel: SessionViewModel,
+    workspaceRepo: WorkspaceRepository,
+    opsRepo: OperationsRepository,
+    acctRepo: AccountingRepository,
+    feedbackMessage: String?,
+    darkTheme: Boolean,
+    onToggleDarkTheme: (Boolean) -> Unit,
+    onSignOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val mainViewModel: MainAppViewModel = viewModel(
+        key = "main_${user.uid}_${workspace.id}",
+        factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return MainAppViewModel(workspaceRepo, opsRepo, acctRepo, user.uid, workspace) as T
+            }
+        }
+    )
+
+    val clientsState by mainViewModel.clientsState.collectAsStateWithLifecycle()
+    val staffState by mainViewModel.staffState.collectAsStateWithLifecycle()
+    val servicesState by mainViewModel.servicesState.collectAsStateWithLifecycle()
+    val equipmentState by mainViewModel.equipmentState.collectAsStateWithLifecycle()
+    val casesState by mainViewModel.casesState.collectAsStateWithLifecycle()
+    val coursesState by mainViewModel.coursesState.collectAsStateWithLifecycle()
+    val ncState by mainViewModel.ncState.collectAsStateWithLifecycle()
+    val pettyCashState by mainViewModel.pettyCashState.collectAsStateWithLifecycle()
+    val journalsState by mainViewModel.journalsState.collectAsStateWithLifecycle()
+    val chequesState by mainViewModel.chequesState.collectAsStateWithLifecycle()
+    val suppliersState by mainViewModel.suppliersState.collectAsStateWithLifecycle()
+    val purchasesState by mainViewModel.purchasesState.collectAsStateWithLifecycle()
+    val toastMessage by mainViewModel.toastMessage.collectAsStateWithLifecycle()
+
+    val clients = (clientsState as? UiState.Success)?.data ?: emptyList()
+    val staff = (staffState as? UiState.Success)?.data ?: emptyList()
+    val services = (servicesState as? UiState.Success)?.data ?: emptyList()
+    val equipment = (equipmentState as? UiState.Success)?.data ?: emptyList()
+    val cases = (casesState as? UiState.Success)?.data ?: emptyList()
+    val courses = (coursesState as? UiState.Success)?.data ?: emptyList()
+    val nonConformities = (ncState as? UiState.Success)?.data ?: emptyList()
+    val pettyCash = (pettyCashState as? UiState.Success)?.data ?: emptyList()
+    val journals = (journalsState as? UiState.Success)?.data ?: emptyList()
+    val cheques = (chequesState as? UiState.Success)?.data ?: emptyList()
+    val suppliers = (suppliersState as? UiState.Success)?.data ?: emptyList()
+    val purchases = (purchasesState as? UiState.Success)?.data ?: emptyList()
+
+    var selectedNavTab by rememberSaveable { mutableIntStateOf(0) }
+    var extraSnackbar by remember { mutableStateOf<String?>(null) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(toastMessage, feedbackMessage, extraSnackbar) {
+        val msg = toastMessage ?: feedbackMessage ?: extraSnackbar
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            if (toastMessage != null) mainViewModel.clearToast()
+            if (feedbackMessage != null) sessionViewModel.clearFeedback()
+            if (extraSnackbar != null) extraSnackbar = null
+        }
+    }
+
+    // Notification summary alert when alerts exist
+    var hasNotifPerm by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+            } else true
+        )
+    }
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasNotifPerm = granted
+    }
+    var notifiedOnce by remember { mutableStateOf(false) }
+
+    val today = remember { ShamsiCalendar.todayShamsi() }
+    val alertCount = remember(cases, nonConformities, equipment, cheques) {
+        val ncCount = nonConformities.count { it.statusEnum() == NcStatus.OPEN && it.dueDateShamsi <= today }
+        val calCount = equipment.count {
+            it.kindEnum() == EquipmentKind.LAB_INSTRUMENT &&
+                it.calibrationExpiryShamsi.isNotBlank() &&
+                ShamsiCalendar.daysBetweenShamsi(today, it.calibrationExpiryShamsi) <= 30
+        }
+        val chqCount = cheques.count {
+            it.statusEnum() == ChequeStatus.PENDING &&
+                ShamsiCalendar.daysBetweenShamsi(today, it.dueDateShamsi) <= 7
+        }
+        val certCount = cases.count {
+            it.stage == 4 && !it.renewed && it.validUntilShamsi.isNotBlank() &&
+                ShamsiCalendar.daysBetweenShamsi(today, it.validUntilShamsi) <= 30
+        }
+        ncCount + calCount + chqCount + certCount
+    }
+
+    LaunchedEffect(alertCount, hasNotifPerm) {
+        if (!notifiedOnce && alertCount > 0 && hasNotifPerm) {
+            notifiedOnce = true
+            NotificationHelper.postSummaryAlertIfPermitted(
+                context = context,
+                alertCount = alertCount,
+                summaryText = "سررسید عدم انطباق، کالیبراسیون، چک یا تمدید گواهینامه در ${workspace.name} نیازمند بررسی است."
+            )
+        }
+    }
+
+    if (selectedNavTab != 0) {
+        BackHandler { selectedNavTab = 0 }
+    }
+
+    val navItems = remember(mainViewModel.isFinanceUser) {
+        listOf(
+            NavTabItem(0, "داشبورد", Icons.Default.Dashboard, "nav_dashboard"),
+            NavTabItem(1, "پرونده‌ها", Icons.Default.Assignment, "nav_cases"),
+            NavTabItem(2, "آموزش", Icons.Default.School, "nav_courses"),
+            NavTabItem(
+                3,
+                if (mainViewModel.isFinanceUser) "مالی" else "تنخواه",
+                Icons.Default.AccountBalance,
+                "nav_finance"
+            ),
+            NavTabItem(4, "مدیریت", Icons.Default.Settings, "nav_manage")
+        )
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val isWideScreen = maxWidth >= 600.dp
+
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                workspace.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                mainViewModel.userRole.labelFa,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    actions = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
+                            IconButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                                Icon(Icons.Default.Notifications, contentDescription = "فعال‌سازی یادآورها")
+                            }
+                        }
+                    }
+                )
+            },
+            bottomBar = {
+                if (!isWideScreen) {
+                    NavigationBar {
+                        navItems.forEach { item ->
+                            NavigationBarItem(
+                                selected = selectedNavTab == item.index,
+                                onClick = { selectedNavTab = item.index },
+                                icon = { Icon(item.icon, contentDescription = item.label) },
+                                label = { Text(item.label) },
+                                modifier = Modifier.testTag(item.testTag)
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                if (isWideScreen) {
+                    NavigationRail {
+                        navItems.forEach { item ->
+                            NavigationRailItem(
+                                selected = selectedNavTab == item.index,
+                                onClick = { selectedNavTab = item.index },
+                                icon = { Icon(item.icon, contentDescription = item.label) },
+                                label = { Text(item.label) },
+                                modifier = Modifier.testTag(item.testTag)
+                            )
+                        }
+                    }
+                }
+
+                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    when (selectedNavTab) {
+                        0 -> DashboardScreen(
+                            workspace = workspace,
+                            userRole = mainViewModel.userRole,
+                            isFinanceUser = mainViewModel.isFinanceUser,
+                            cases = cases,
+                            courses = courses,
+                            nonConformities = nonConformities,
+                            equipment = equipment,
+                            journals = journals,
+                            cheques = cheques,
+                            onNavigateCases = { selectedNavTab = 1 },
+                            onNavigateCourses = { selectedNavTab = 2 }
+                        )
+                        1 -> CasesScreen(
+                            viewModel = mainViewModel,
+                            workspace = workspace,
+                            cases = cases,
+                            clients = clients,
+                            services = services,
+                            staff = staff,
+                            equipment = equipment
+                        )
+                        2 -> CoursesScreen(
+                            viewModel = mainViewModel,
+                            workspace = workspace,
+                            courses = courses,
+                            clients = clients,
+                            staff = staff
+                        )
+                        3 -> FinanceScreen(
+                            viewModel = mainViewModel,
+                            workspace = workspace,
+                            cases = cases,
+                            courses = courses,
+                            staff = staff,
+                            pettyCash = pettyCash,
+                            journals = journals,
+                            cheques = cheques,
+                            suppliers = suppliers,
+                            purchases = purchases
+                        )
+                        4 -> ManageScreen(
+                            viewModel = mainViewModel,
+                            sessionViewModel = sessionViewModel,
+                            workspace = workspace,
+                            allWorkspaces = allWorkspaces,
+                            userEmail = user.email ?: "",
+                            myInvites = myInvites,
+                            clients = clients,
+                            equipment = equipment,
+                            cases = cases,
+                            nonConformities = nonConformities,
+                            staff = staff,
+                            services = services,
+                            darkTheme = darkTheme,
+                            onToggleDarkTheme = onToggleDarkTheme,
+                            onShowMessage = { extraSnackbar = it },
+                            onSignOut = onSignOut
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
