@@ -15,6 +15,7 @@ import android.graphics.SweepGradient
 import android.graphics.Typeface
 import android.text.Layout
 import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import com.example.model.CertElementKey
 import com.example.model.CertElementSpec
@@ -142,6 +143,7 @@ object CertificateRenderer {
         ): Float {
             val clean = ShamsiCalendar.toPersianDigits(text)
             val l = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, w.toInt().coerceAtLeast(24))
+                .setTextDirection(TextDirectionHeuristics.RTL)
                 .setAlignment(align)
                 .setLineSpacing(2f, 1.22f)
                 .build()
@@ -801,16 +803,19 @@ object CertificateRenderer {
         }
         val boxW = (radius * 1.55f).toInt().coerceAtLeast(30)
         val lTop = StaticLayout.Builder.obtain("مهر رسمی و تأییدیه", 0, 18, topPaint, boxW)
+            .setTextDirection(TextDirectionHeuristics.RTL)
             .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
         canvas.save(); canvas.translate(-boxW / 2f, -radius * 0.44f); lTop.draw(canvas); canvas.restore()
 
         val shortName = companyName.take(24)
         val lMid = StaticLayout.Builder.obtain(shortName, 0, shortName.length, centerPaint, boxW)
+            .setTextDirection(TextDirectionHeuristics.RTL)
             .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
         canvas.save(); canvas.translate(-boxW / 2f, -lMid.height / 2f); lMid.draw(canvas); canvas.restore()
 
         val bot = if (licenseNo.isNotBlank()) ShamsiCalendar.toPersianDigits("مجوز: $licenseNo") else "HSE CERTIFIED"
         val lBot = StaticLayout.Builder.obtain(bot, 0, bot.length, subPaint, boxW)
+            .setTextDirection(TextDirectionHeuristics.RTL)
             .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
         canvas.save(); canvas.translate(-boxW / 2f, radius * 0.25f); lBot.draw(canvas); canvas.restore()
 

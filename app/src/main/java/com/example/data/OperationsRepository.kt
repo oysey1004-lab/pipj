@@ -2,11 +2,14 @@ package com.example.data
 
 import com.example.model.CasePhoto
 import com.example.model.Client
+import com.example.model.CourseAttendee
 import com.example.model.EquipmentItem
 import com.example.model.InspectionCase
 import com.example.model.NonConformity
 import com.example.model.PettyCashTx
 import com.example.model.PublicCertificate
+import com.example.model.PublicExam
+import com.example.model.PublicExamQuestion
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
 import com.example.model.TrainingCourse
@@ -444,6 +447,8 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                         "instructorFee" to course.instructorFee,
                         "templateStyle" to course.templateStyle,
                         "certLayoutJson" to course.certLayoutJson,
+                        "examDurationMinutes" to course.examDurationMinutes,
+                        "examQuestions" to course.examQuestions.map { it.toMap() },
                         "status" to course.status,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -472,6 +477,8 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                         "instructorFee" to course.instructorFee,
                         "templateStyle" to course.templateStyle,
                         "certLayoutJson" to course.certLayoutJson,
+                        "examDurationMinutes" to course.examDurationMinutes,
+                        "examQuestions" to course.examQuestions.map { it.toMap() },
                         "status" to course.status,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -789,6 +796,157 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                 "خطا در استعلام آنلاین: ${e.localizedMessage ?: "نامشخص"}"
             }
             PublicCertificateLookupResult.Error(msg)
+        }
+    }
+
+    // ==================== ONLINE EXAMS ====================
+
+    fun observeWorkspacePublicExams(wsId: String, uid: String): Flow<List<PublicExam>> = flow {
+        val path = "publicExams"
+        emitAll(
+            db.collection("publicExams")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PublicExam::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .filter { it.workspaceId == wsId }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence<Throwable>(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun createPublicExamLink(
+        wsId: String,
+        workspaceName: String,
+        memberUids: List<String>,
+        course: TrainingCourse,
+        attendee: CourseAttendee,
+        attemptNumber: Int,
+        createdAtShamsi: String
+    ): Result<String> {
+        val token = "EXM-${UUID.randomUUID().toString().replace("-", "").uppercase().take(12)}"
+        val path = "publicExams/$token"
+        return try {
+            val uid = requireUserId()
+            require(course.examQuestions.isNotEmpty()) { "ابتدا حداقل یک سوال آزمون تعریف کنید." }
+            val publicQuestions = course.examQuestions.map { q ->
+                PublicExamQuestion(
+                    id = q.id,
+                    prompt = q.prompt,
+                    options = q.options,
+                    points = q.points
+                ).toMap()
+            }
+            db.collection("publicExams").document(token).set(
+                mapOf(
+                    "examToken" to token,
+                    "workspaceId" to wsId,
+                    "workspaceName" to workspaceName.ifBlank { "پرهام ایمن پرداز جنوب" }.take(160),
+                    "memberUids" to memberUids.ifEmpty { listOf(uid) }.distinct(),
+                    "createdByUid" to uid,
+                    "courseId" to course.id,
+                    "courseCode" to course.courseCode.take(60),
+                    "courseTitle" to course.title.take(200),
+                    "attendeeId" to attendee.attendeeId,
+                    "attendeeName" to attendee.name.ifBlank { "فراگیر" }.take(200),
+                    "attendeeNationalId" to attendee.nationalId.take(40),
+                    "attemptNumber" to attemptNumber.coerceIn(1, 100),
+                    "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
+                    "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
+                    "questions" to publicQuestions,
+                    "status" to "OPEN",
+                    "submitted" to false,
+                    "answers" to emptyList<Int>(),
+                    "score" to 0.0,
+                    "correctCount" to 0,
+                    "totalQuestions" to course.examQuestions.size,
+                    "createdAtShamsi" to createdAtShamsi.take(40),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(token)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun revokePublicExam(examToken: String): Result<Unit> {
+        if (examToken.isBlank()) return Result.success(Unit)
+        val path = "publicExams/$examToken"
+        return try {
+            requireUserId()
+            db.collection("publicExams").document(examToken).update(
+                mapOf(
+                    "status" to "REVOKED",
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markPublicExamGraded(
+        examToken: String,
+        score: Double,
+        correctCount: Int,
+        totalQuestions: Int
+    ): Result<Unit> {
+        val path = "publicExams/$examToken"
+        return try {
+            val uid = requireUserId()
+            db.collection("publicExams").document(examToken).update(
+                mapOf(
+                    "status" to "GRADED",
+                    "score" to score.coerceIn(0.0, 100.0),
+                    "correctCount" to correctCount.coerceAtLeast(0),
+                    "totalQuestions" to totalQuestions.coerceAtLeast(0),
+                    "gradedByUid" to uid,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchPublicExamsForCourseFromServer(wsId: String, courseId: String): Result<List<PublicExam>> {
+        val path = "publicExams"
+        return try {
+            val uid = requireUserId()
+            val snap = db.collection("publicExams")
+                .whereArrayContains("memberUids", uid)
+                .get(Source.SERVER)
+                .await()
+            val list = snap.toObjects(PublicExam::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .filter { it.workspaceId == wsId && it.courseId == courseId }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
+            Result.failure(e)
         }
     }
 }

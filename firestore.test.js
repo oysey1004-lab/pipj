@@ -620,3 +620,97 @@ test("7. PublicCertificates allow single-doc exact lookup, block listing, and en
   );
 });
 
+test("8. PublicExams allow single-token lookup, single-use student submission, and block tampering/scraping", async () => {
+  await seedWorkspaceWithTeam();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const ts = pastTs(8000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+  const token = "EXM-ABC123DEF456";
+
+  await assertSucceeds(
+    instDb.collection("publicExams").doc(token).set({
+      examToken: token,
+      workspaceId: WS_ID,
+      workspaceName: "پرهام ایمن پرداز جنوب",
+      memberUids,
+      createdByUid: INSTRUCTOR_UID,
+      courseId: "crs_1",
+      courseCode: "TRN-1404-01",
+      courseTitle: "کار در ارتفاع",
+      attendeeId: "att_1",
+      attendeeName: "علی محمدی",
+      attendeeNationalId: "1234567890",
+      attemptNumber: 1,
+      durationMinutes: 30,
+      minPassingScore: 70,
+      questions: [
+        { id: "q1", prompt: "حداکثر وزن مجاز؟", options: ["۱۰۰", "۱۲۰", "۱۵۰", "۲۰۰"], points: 10 },
+        { id: "q2", prompt: "ارتفاع الزامی؟", options: ["۱.۲", "۱.۸", "۲.۵", "۳"], points: 10 },
+      ],
+      status: "OPEN",
+      submitted: false,
+      answers: [],
+      score: 0,
+      correctCount: 0,
+      totalQuestions: 2,
+      createdAtShamsi: "1405/01/15",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Unauthenticated student can read exact token, cannot list collection
+  await assertSucceeds(unauthDb.collection("publicExams").doc(token).get());
+  await assertFails(unauthDb.collection("publicExams").get());
+  await assertFails(outsiderDb.collection("publicExams").get());
+
+  // Unauthenticated student cannot tamper with questions or score directly
+  await assertFails(
+    unauthDb.collection("publicExams").doc(token).update({
+      submitted: true,
+      status: "GRADED",
+      score: 100,
+      answers: [1, 1],
+      submittedAt: pastTs(2000),
+      updatedAt: pastTs(2000),
+    })
+  );
+
+  // Valid single-use unauthenticated submission succeeds
+  await assertSucceeds(
+    unauthDb.collection("publicExams").doc(token).update({
+      submitted: true,
+      status: "SUBMITTED",
+      answers: [0, 1],
+      submittedAt: pastTs(1500),
+      updatedAt: pastTs(1500),
+    })
+  );
+
+  // Double-submission is blocked once submitted == true
+  await assertFails(
+    unauthDb.collection("publicExams").doc(token).update({
+      submitted: true,
+      status: "SUBMITTED",
+      answers: [1, 1],
+      submittedAt: pastTs(1000),
+      updatedAt: pastTs(1000),
+    })
+  );
+
+  // Instructor grades the submitted exam
+  await assertSucceeds(
+    instDb.collection("publicExams").doc(token).update({
+      status: "GRADED",
+      score: 50,
+      correctCount: 1,
+      totalQuestions: 2,
+      gradedByUid: INSTRUCTOR_UID,
+      updatedAt: pastTs(500),
+    })
+  );
+});
+
+

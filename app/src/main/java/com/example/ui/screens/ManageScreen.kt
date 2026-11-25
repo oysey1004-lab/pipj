@@ -1709,6 +1709,7 @@ private fun CompanySettingsTab(
     var techDirectorSignatureBase64 by remember(workspace.id, workspace.techDirectorSignatureBase64) { mutableStateOf(workspace.techDirectorSignatureBase64) }
     var stampImageBase64 by remember(workspace.id, workspace.stampImageBase64) { mutableStateOf(workspace.stampImageBase64) }
     var useDigitalStampOnPdf by remember(workspace.id, workspace.useDigitalStampOnPdf) { mutableStateOf(workspace.useDigitalStampOnPdf) }
+    var examPortalBaseUrl by remember(workspace.id, workspace.examPortalBaseUrl) { mutableStateOf(workspace.effectiveExamPortalBaseUrl()) }
     var autoRemoveWhiteBg by remember { mutableStateOf(true) }
     var isProcessingSeal by remember { mutableStateOf(false) }
 
@@ -1893,6 +1894,7 @@ private fun CompanySettingsTab(
                 OutlinedTextField(value = certPrefix, onValueChange = { certPrefix = it }, enabled = viewModel.isAdmin, label = { Text("پیشوند سریال گواهینامه‌ها (مثلاً PIP)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = directorName, onValueChange = { directorName = it }, enabled = viewModel.isAdmin, label = { Text("نام مدیرعامل / مدیریت مرکز") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = techDirectorName, onValueChange = { techDirectorName = it }, enabled = viewModel.isAdmin, label = { Text("نام مدیر فنی امضاکننده") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = examPortalBaseUrl, onValueChange = { examPortalBaseUrl = it }, enabled = viewModel.isAdmin, label = { Text("نشانی صفحه وب آزمون آنلاین دوره‌ها (URL)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = terms, onValueChange = { terms = it }, enabled = viewModel.isAdmin, label = { Text("شرایط و توضیحات انتهای گواهینامه و پیش‌فاکتور") }, modifier = Modifier.fillMaxWidth())
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -2022,7 +2024,8 @@ private fun CompanySettingsTab(
                                     "techDirectorName" to techDirectorName.trim(),
                                     "techDirectorSignatureBase64" to techDirectorSignatureBase64,
                                     "stampImageBase64" to stampImageBase64,
-                                    "useDigitalStampOnPdf" to useDigitalStampOnPdf
+                                    "useDigitalStampOnPdf" to useDigitalStampOnPdf,
+                                    "examPortalBaseUrl" to examPortalBaseUrl.trim().ifBlank { Workspace.DEFAULT_EXAM_PORTAL_URL }
                                 )
                             )
                         },

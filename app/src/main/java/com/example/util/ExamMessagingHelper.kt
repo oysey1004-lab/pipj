@@ -1,0 +1,164 @@
+package com.example.util
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import com.example.model.CourseAttendee
+import com.example.model.TrainingCourse
+import java.math.BigDecimal
+
+object ExamMessagingHelper {
+
+    fun normalizePhone(raw: String): String {
+        val latin = ShamsiCalendar.toLatinDigits(raw).trim()
+        if (latin.isBlank()) return ""
+
+        val unscientified = if (latin.contains('e', ignoreCase = true) && latin.any { it.isDigit() }) {
+            try {
+                BigDecimal(latin.replace(",", "")).toPlainString()
+            } catch (_: Exception) {
+                latin
+            }
+        } else {
+            latin
+        }
+
+        val cleaned = unscientified
+            .replace(Regex("[\\s\\-()._]"), "")
+            .let { str ->
+                if (str.startsWith("+")) "+" + str.drop(1).filter { it.isDigit() }
+                else str.filter { it.isDigit() }
+            }
+
+        if (cleaned.isBlank()) return ""
+        return when {
+            cleaned.startsWith("+989") && cleaned.length == 13 -> "0" + cleaned.substring(3)
+            cleaned.startsWith("00989") && cleaned.length == 14 -> "0" + cleaned.substring(4)
+            cleaned.startsWith("989") && cleaned.length == 12 -> "0" + cleaned.substring(2)
+            cleaned.startsWith("9") && cleaned.length == 10 -> "0$cleaned"
+            else -> cleaned
+        }
+    }
+
+    fun toInternationalDigits(raw: String): String {
+        val norm = normalizePhone(raw)
+        if (norm.isBlank()) return ""
+        val digitsOnly = norm.filter { it.isDigit() }
+        return when {
+            norm.startsWith("+") -> digitsOnly
+            norm.startsWith("00") -> digitsOnly.drop(2)
+            norm.startsWith("09") && digitsOnly.length == 11 -> "98" + digitsOnly.drop(1)
+            norm.startsWith("0") && digitsOnly.length >= 10 -> "98" + digitsOnly.drop(1)
+            else -> digitsOnly
+        }
+    }
+
+    fun buildExamInviteMessage(
+        course: TrainingCourse,
+        attendee: CourseAttendee,
+        examUrl: String,
+        token: String
+    ): String = buildString {
+        appendLine("فراگیر گرامی ${attendee.name}")
+        appendLine("دعوت‌نامه آزمون آنلاین دوره: ${course.title} (کد ${course.courseCode})")
+        appendLine(
+            ShamsiCalendar.toPersianDigits(
+                "مدت آزمون: ${course.examDurationMinutes} دقیقه (${course.examQuestions.size} سوال)"
+            )
+        )
+        appendLine("جهت ورود به صفحه آزمون روی لینک زیر بزنید:")
+        appendLine(examUrl)
+        append("کد اختصاصی ورود: $token")
+    }
+
+    fun copyToClipboard(context: Context, label: String, text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        cm?.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
+
+    fun sendViaSms(context: Context, rawPhone: String, message: String): Boolean {
+        val phone = normalizePhone(rawPhone)
+        if (phone.isBlank()) {
+            Toast.makeText(context, "ابتدا شماره موبایل فراگیر را وارد و ذخیره کنید.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        return try {
+            val smsIntent = Intent(Intent.ACTION_SENDTO).apply {
+                data = Uri.parse("smsto:${Uri.encode(phone)}")
+                putExtra("sms_body", message)
+            }
+            context.startActivity(smsIntent)
+            true
+        } catch (_: Exception) {
+            try {
+                val fallback = Intent(Intent.ACTION_VIEW, Uri.parse("sms:${Uri.encode(phone)}")).apply {
+                    putExtra("sms_body", message)
+                }
+                context.startActivity(fallback)
+                true
+            } catch (_: Exception) {
+                copyToClipboard(context, "exam_sms", message)
+                Toast.makeText(context, "برنامه پیامک یافت نشد؛ متن پیام در حافظه کپی شد.", Toast.LENGTH_LONG).show()
+                false
+            }
+        }
+    }
+
+    fun sendViaWhatsApp(context: Context, rawPhone: String, message: String): Boolean {
+        val intl = toInternationalDigits(rawPhone)
+        if (intl.length < 10) {
+            Toast.makeText(context, "شماره موبایل معتبر فراگیر برای واتساپ ثبت نشده است.", Toast.LENGTH_SHORT).show()
+            return false
+        }
+        return try {
+            val waUri = Uri.parse("https://wa.me/$intl?text=${Uri.encode(message)}")
+            context.startActivity(Intent(Intent.ACTION_VIEW, waUri))
+            true
+        } catch (_: Exception) {
+            Toast.makeText(context, "امکان باز کردن واتساپ روی این دستگاه وجود ندارد؛ از دکمه شبکه‌های اجتماعی استفاده کنید.", Toast.LENGTH_LONG).show()
+            false
+        }
+    }
+
+    fun sendViaTelegram(
+        context: Context,
+        rawPhone: String,
+        message: String,
+        examUrl: String
+    ): Boolean {
+        val intl = toInternationalDigits(rawPhone)
+        copyToClipboard(context, "exam_telegram", message)
+        return try {
+            val uri = if (intl.length >= 10) {
+                Toast.makeText(context, "متن دعوت‌نامه کپی شد؛ در چت تلگرام فراگیر پیست و ارسال کنید.", Toast.LENGTH_LONG).show()
+                Uri.parse("https://t.me/+$intl")
+            } else {
+                Uri.parse("https://t.me/share/url?url=${Uri.encode(examUrl)}&text=${Uri.encode(message)}")
+            }
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+            true
+        } catch (_: Exception) {
+            Toast.makeText(context, "متن پیام در حافظه کپی شد؛ تلگرام یافت نشد.", Toast.LENGTH_LONG).show()
+            false
+        }
+    }
+
+    fun shareToSocialApps(
+        context: Context,
+        attendeeName: String,
+        courseTitle: String,
+        message: String
+    ) {
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "لینک آزمون آنلاین $courseTitle")
+            putExtra(Intent.EXTRA_TEXT, message)
+        }
+        context.startActivity(
+            Intent.createChooser(intent, "ارسال لینک آزمون برای $attendeeName (ایتا، روبیکا، بله، تلگرام، واتساپ)")
+        )
+    }
+}

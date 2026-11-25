@@ -176,6 +176,7 @@ service cloud.firestore {
         (!('stampImageBase64' in d) || (d.stampImageBase64 is string && d.stampImageBase64.size() <= 250000)) &&
         (!('useDigitalStampOnPdf' in d) || d.useDigitalStampOnPdf is bool) &&
         (!('defaultCertLayoutJson' in d) || (d.defaultCertLayoutJson is string && d.defaultCertLayoutJson.size() <= 16000)) &&
+        (!('examPortalBaseUrl' in d) || (d.examPortalBaseUrl is string && d.examPortalBaseUrl.size() <= 300)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -292,6 +293,8 @@ service cloud.firestore {
         (!('instructorFee' in d) || (d.instructorFee is number && d.instructorFee >= 0)) &&
         (!('instructorSignatureBase64' in d) || (d.instructorSignatureBase64 is string && d.instructorSignatureBase64.size() <= 250000)) &&
         (!('certLayoutJson' in d) || (d.certLayoutJson is string && d.certLayoutJson.size() <= 16000)) &&
+        (!('examDurationMinutes' in d) || (d.examDurationMinutes is int && d.examDurationMinutes >= 1 && d.examDurationMinutes <= 600)) &&
+        (!('examQuestions' in d) || (d.examQuestions is list && d.examQuestions.size() <= 200)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -383,6 +386,34 @@ service cloud.firestore {
         (!('scoreOrResult' in d) || (d.scoreOrResult is string && d.scoreOrResult.size() <= 120)) &&
         (!('durationOrRef' in d) || (d.durationOrRef is string && d.durationOrRef.size() <= 120)) &&
         d.revoked is bool &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidPublicExam(d) {
+      return d.examToken is string && d.examToken.size() >= 6 && d.examToken.size() <= 128 &&
+        d.workspaceId is string && d.workspaceId.size() >= 1 && d.workspaceId.size() <= 128 &&
+        d.workspaceName is string && d.workspaceName.size() >= 1 && d.workspaceName.size() <= 160 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128 &&
+        d.courseId is string && d.courseId.size() >= 1 && d.courseId.size() <= 128 &&
+        d.courseCode is string && d.courseCode.size() >= 1 && d.courseCode.size() <= 60 &&
+        d.courseTitle is string && d.courseTitle.size() >= 1 && d.courseTitle.size() <= 200 &&
+        d.attendeeId is string && d.attendeeId.size() >= 1 && d.attendeeId.size() <= 128 &&
+        d.attendeeName is string && d.attendeeName.size() >= 1 && d.attendeeName.size() <= 200 &&
+        (!('attendeeNationalId' in d) || (d.attendeeNationalId is string && d.attendeeNationalId.size() <= 40)) &&
+        d.attemptNumber is int && d.attemptNumber >= 1 && d.attemptNumber <= 100 &&
+        d.durationMinutes is int && d.durationMinutes >= 1 && d.durationMinutes <= 600 &&
+        d.minPassingScore is number && d.minPassingScore >= 0 && d.minPassingScore <= 100 &&
+        d.questions is list && d.questions.size() >= 1 && d.questions.size() <= 200 &&
+        (d.status in ['OPEN', 'SUBMITTED', 'GRADED', 'REVOKED']) &&
+        d.submitted is bool &&
+        d.answers is list && d.answers.size() <= 200 &&
+        d.score is number && d.score >= 0 && d.score <= 100 &&
+        d.correctCount is int && d.correctCount >= 0 && d.correctCount <= 200 &&
+        d.totalQuestions is int && d.totalQuestions >= 0 && d.totalQuestions <= 200 &&
+        (!('gradedByUid' in d) || (d.gradedByUid is string && d.gradedByUid.size() <= 128)) &&
+        (!('createdAtShamsi' in d) || (d.createdAtShamsi is string && d.createdAtShamsi.size() <= 40)) &&
+        (!('submittedAt' in d) || d.submittedAt == null || isValidTs(d.submittedAt)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -487,6 +518,69 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(certCode) && isWorkspaceAdmin(existing().workspaceId);
     }
 
+    // ==================== /publicExams/{examToken} ====================
+    match /publicExams/{examToken} {
+      // Exact-token single-doc lookup allowed for web exam portal; listing strictly restricted to workspace members
+      allow get: if isValidId(examToken);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+      allow create: if isSignedIn() &&
+        isValidId(examToken) &&
+        incoming().examToken == examToken &&
+        incoming().createdByUid == request.auth.uid &&
+        request.auth.uid in incoming().memberUids &&
+        incoming().status == 'OPEN' &&
+        incoming().submitted == false &&
+        incoming().answers.size() == 0 &&
+        incoming().keys().hasAll([
+          'examToken', 'workspaceId', 'workspaceName', 'memberUids', 'createdByUid',
+          'courseId', 'courseCode', 'courseTitle', 'attendeeId', 'attendeeName',
+          'attemptNumber', 'durationMinutes', 'minPassingScore', 'questions',
+          'status', 'submitted', 'answers', 'score', 'correctCount', 'totalQuestions',
+          'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'examToken', 'workspaceId', 'workspaceName', 'memberUids', 'createdByUid',
+          'courseId', 'courseCode', 'courseTitle', 'attendeeId', 'attendeeName',
+          'attendeeNationalId', 'attemptNumber', 'durationMinutes', 'minPassingScore',
+          'questions', 'status', 'submitted', 'answers', 'score', 'correctCount',
+          'totalQuestions', 'gradedByUid', 'createdAtShamsi', 'submittedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidPublicExam(incoming()) &&
+        (isWorkspaceFinance(incoming().workspaceId) || isWorkspaceInstructor(incoming().workspaceId));
+
+      allow update: if isValidId(examToken) &&
+        isValidPublicExam(incoming()) &&
+        incoming().examToken == existing().examToken &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().courseId == existing().courseId &&
+        incoming().attendeeId == existing().attendeeId &&
+        incoming().attemptNumber == existing().attemptNumber &&
+        incoming().questions == existing().questions &&
+        incoming().createdAt == existing().createdAt && (
+          // Unauthenticated single-use student submission from web exam portal
+          (existing().status == 'OPEN' &&
+            existing().submitted == false &&
+            incoming().submitted == true &&
+            incoming().status == 'SUBMITTED' &&
+            incoming().answers is list &&
+            incoming().answers.size() == existing().questions.size() &&
+            isValidTs(incoming().submittedAt) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['submitted', 'status', 'answers', 'submittedAt', 'updatedAt'])) ||
+          // Authenticated instructor/finance grading or revoking
+          ((isWorkspaceFinance(existing().workspaceId) || isWorkspaceInstructor(existing().workspaceId)) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'score', 'correctCount', 'totalQuestions', 'gradedByUid', 'memberUids', 'updatedAt'])) ||
+          // Workspace member membership list sync
+          (isWorkspaceMember(existing().workspaceId) &&
+            incoming().memberUids == wsData(existing().workspaceId).memberUids &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() && isValidId(examToken) && isWorkspaceAdmin(existing().workspaceId);
+    }
+
     // ==================== /workspaces/{workspaceId} ====================
     match /workspaces/{workspaceId} {
       allow get: if isSignedIn() && isValidId(workspaceId) && (isWsMemberData(existing()) || isSuperAdmin());
@@ -508,7 +602,7 @@ service cloud.firestore {
           'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
           'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
           'techDirectorName', 'techDirectorSignatureBase64',
-          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'ownerUid', 'lastInviteId', 'memberUids',
+          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'examPortalBaseUrl', 'ownerUid', 'lastInviteId', 'memberUids',
           'adminUids', 'accountantUids', 'inspectorUids', 'instructorUids', 'createdAt', 'updatedAt'
         ]) &&
         isValidWorkspace(incoming());
@@ -524,7 +618,7 @@ service cloud.firestore {
               'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
               'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
               'techDirectorName', 'techDirectorSignatureBase64',
-              'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'memberUids', 'adminUids', 'accountantUids',
+              'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'examPortalBaseUrl', 'memberUids', 'adminUids', 'accountantUids',
               'inspectorUids', 'instructorUids', 'updatedAt'
             ])) ||
           (isWsMemberData(existing()) &&
@@ -752,7 +846,7 @@ service cloud.firestore {
             'periodShamsi', 'location', 'instructorId', 'instructorUid', 'instructorName', 'instructorSignatureBase64',
             'minPassingScore', 'maxAbsences', 'validMonths', 'requirePaymentForCert',
             'totalSessions', 'sessionDates', 'attendees', 'courseExpenses', 'instructorFee',
-            'templateStyle', 'certLayoutJson', 'status', 'createdAt', 'updatedAt'
+            'templateStyle', 'certLayoutJson', 'examDurationMinutes', 'examQuestions', 'status', 'createdAt', 'updatedAt'
           ]) &&
           isValidTrainingCourse(incoming()) &&
           (isWorkspaceFinance(workspaceId) || isWorkspaceInstructor(workspaceId));
@@ -767,11 +861,11 @@ service cloud.firestore {
                 'memberUids', 'courseCode', 'title', 'durationHours', 'periodShamsi', 'location',
                 'instructorId', 'instructorUid', 'instructorName', 'instructorSignatureBase64', 'minPassingScore', 'maxAbsences',
                 'validMonths', 'requirePaymentForCert', 'totalSessions', 'sessionDates',
-                'attendees', 'courseExpenses', 'instructorFee', 'templateStyle', 'certLayoutJson', 'status', 'updatedAt'
+                'attendees', 'courseExpenses', 'instructorFee', 'templateStyle', 'certLayoutJson', 'examDurationMinutes', 'examQuestions', 'status', 'updatedAt'
               ])) ||
             ((isWorkspaceInstructor(workspaceId) || existing().instructorUid == request.auth.uid) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'sessionDates', 'attendees', 'status', 'templateStyle', 'certLayoutJson', 'instructorSignatureBase64', 'updatedAt'
+                'sessionDates', 'attendees', 'status', 'templateStyle', 'certLayoutJson', 'examDurationMinutes', 'examQuestions', 'instructorSignatureBase64', 'updatedAt'
               ])) ||
             (isWorkspaceMember(workspaceId) &&
               incoming().memberUids == wsData(workspaceId).memberUids &&

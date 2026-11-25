@@ -487,6 +487,25 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                     }
                 }
             }
+            val examDocs = db.collection("publicExams")
+                .whereArrayContains("memberUids", uid)
+                .get()
+                .await()
+            if (!examDocs.isEmpty) {
+                val batch = db.batch()
+                var count = 0
+                for (doc in examDocs.documents) {
+                    if (doc.getString("workspaceId") == wsId) {
+                        val current = (doc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        if (current.toSet() != targetMembers.toSet()) {
+                            batch.update(doc.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
+                            count++
+                            if (count >= 400) break
+                        }
+                    }
+                }
+                if (count > 0) batch.commit().await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

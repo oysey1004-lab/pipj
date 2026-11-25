@@ -44,6 +44,7 @@
         "stampImageBase64": { "type": "string" },
         "useDigitalStampOnPdf": { "type": "boolean" },
         "defaultCertLayoutJson": { "type": "string" },
+        "examPortalBaseUrl": { "type": "string" },
         "ownerUid": { "type": "string" },
         "lastInviteId": { "type": "string" },
         "memberUids": { "type": "array" },
@@ -269,6 +270,8 @@
         "instructorFee": { "type": "number" },
         "templateStyle": { "type": "string" },
         "certLayoutJson": { "type": "string" },
+        "examDurationMinutes": { "type": "integer" },
+        "examQuestions": { "type": "array" },
         "status": { "type": "string", "enum": ["PLANNED", "ONGOING", "COMPLETED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -441,6 +444,40 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["locked", "adminUid", "workspaceId", "createdAt", "updatedAt"]
+    },
+    "PublicExam": {
+      "title": "PublicExam",
+      "description": "Token-keyed public web exam session without answer keys; single-use student submission triggers automatic course grading",
+      "type": "object",
+      "properties": {
+        "examToken": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "workspaceName": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "courseId": { "type": "string" },
+        "courseCode": { "type": "string" },
+        "courseTitle": { "type": "string" },
+        "attendeeId": { "type": "string" },
+        "attendeeName": { "type": "string" },
+        "attendeeNationalId": { "type": "string" },
+        "attemptNumber": { "type": "integer" },
+        "durationMinutes": { "type": "integer" },
+        "minPassingScore": { "type": "number" },
+        "questions": { "type": "array" },
+        "status": { "type": "string", "enum": ["OPEN", "SUBMITTED", "GRADED", "REVOKED"] },
+        "submitted": { "type": "boolean" },
+        "answers": { "type": "array" },
+        "score": { "type": "number" },
+        "correctCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "gradedByUid": { "type": "string" },
+        "createdAtShamsi": { "type": "string" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examToken", "workspaceId", "workspaceName", "memberUids", "createdByUid", "courseId", "courseCode", "courseTitle", "attendeeId", "attendeeName", "attemptNumber", "durationMinutes", "minPassingScore", "questions", "status", "submitted", "answers", "score", "correctCount", "totalQuestions", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -459,6 +496,10 @@
     "/publicCertificates/{certCode}": {
       "schema": { "$ref": "#/entities/PublicCertificate" },
       "description": "Online certificate authenticity verification registry (single-doc get by exact code, no listing)"
+    },
+    "/publicExams/{examToken}": {
+      "schema": { "$ref": "#/entities/PublicExam" },
+      "description": "Per-attendee web exam sessions keyed by unguessable exam token"
     },
     "/workspaces/{workspaceId}": {
       "schema": { "$ref": "#/entities/Workspace" },

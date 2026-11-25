@@ -309,6 +309,7 @@ private fun MainWorkspaceShell(
     val equipmentState by mainViewModel.equipmentState.collectAsStateWithLifecycle()
     val casesState by mainViewModel.casesState.collectAsStateWithLifecycle()
     val coursesState by mainViewModel.coursesState.collectAsStateWithLifecycle()
+    val publicExamsState by mainViewModel.publicExamsState.collectAsStateWithLifecycle()
     val ncState by mainViewModel.ncState.collectAsStateWithLifecycle()
     val pettyCashState by mainViewModel.pettyCashState.collectAsStateWithLifecycle()
     val journalsState by mainViewModel.journalsState.collectAsStateWithLifecycle()
@@ -324,6 +325,7 @@ private fun MainWorkspaceShell(
     val equipment = (equipmentState as? UiState.Success)?.data ?: emptyList()
     val cases = (casesState as? UiState.Success)?.data ?: emptyList()
     val courses = (coursesState as? UiState.Success)?.data ?: emptyList()
+    val publicExams = (publicExamsState as? UiState.Success)?.data ?: emptyList()
     val nonConformities = (ncState as? UiState.Success)?.data ?: emptyList()
     val pettyCash = (pettyCashState as? UiState.Success)?.data ?: emptyList()
     val journals = (journalsState as? UiState.Success)?.data ?: emptyList()
@@ -563,6 +565,7 @@ private fun MainWorkspaceShell(
                                 viewModel = mainViewModel,
                                 workspace = workspace,
                                 courses = courses,
+                                publicExams = publicExams,
                                 clients = clients,
                                 staff = staff
                             )

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Verified
@@ -77,14 +78,19 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.model.Client
 import com.example.model.CourseAttendee
 import com.example.model.CourseStatus
+import com.example.model.PublicExam
 import com.example.model.StaffMember
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.CertificateLayoutEditorDialog
+import com.example.ui.components.CourseExamManagerDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ShamsiDateField
+import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
+import android.widget.Toast
+import com.example.util.ExamMessagingHelper
 import com.example.util.ExcelHelper
 import com.example.util.PdfGenerator
 import com.example.util.ShamsiCalendar
@@ -96,6 +102,7 @@ fun CoursesScreen(
     viewModel: MainAppViewModel,
     workspace: Workspace,
     courses: List<TrainingCourse>,
+    publicExams: List<PublicExam> = emptyList(),
     clients: List<Client>,
     staff: List<StaffMember>
 ) {
@@ -203,6 +210,7 @@ fun CoursesScreen(
             viewModel = viewModel,
             workspace = workspace,
             course = liveCourse,
+            publicExams = publicExams,
             clients = clients,
             staff = staff,
             onDismiss = { selectedCourse = null }
@@ -345,6 +353,7 @@ private fun CourseDetailDialog(
     viewModel: MainAppViewModel,
     workspace: Workspace,
     course: TrainingCourse,
+    publicExams: List<PublicExam>,
     clients: List<Client>,
     staff: List<StaffMember>,
     onDismiss: () -> Unit
@@ -357,6 +366,7 @@ private fun CourseDetailDialog(
     var deleteAttendeeTarget by remember { mutableStateOf<CourseAttendee?>(null) }
     var showDeleteCourseConfirm by remember { mutableStateOf(false) }
     var showLayoutEditor by remember { mutableStateOf(false) }
+    var showExamManager by remember { mutableStateOf(false) }
     var useDigitalStampOnExport by remember(course.id, workspace.useDigitalStampOnPdf) {
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
@@ -377,6 +387,14 @@ private fun CourseDetailDialog(
             val imported = ExcelHelper.importAttendeesFromUri(context, uri, 5_000_000.0)
             if (imported.isNotEmpty()) {
                 viewModel.updateCourseAttendeesAndIssueCert(course, course.attendees + imported)
+                val withMobile = imported.count { it.phone.isNotBlank() }
+                Toast.makeText(
+                    context,
+                    ShamsiCalendar.toPersianDigits("${imported.size} فراگیر وارد شد ($withMobile نفر دارای شماره موبایل)."),
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                Toast.makeText(context, "ردیف معتبری در فایل اکسل یا CSV یافت نشد.", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -452,6 +470,20 @@ private fun CourseDetailDialog(
                                 Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("تنظیم و جابجایی چیدمان گواهینامه (پیش‌نمایش زنده)")
+                            }
+                            Button(
+                                onClick = { showExamManager = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("open_course_exam_manager_button")
+                            ) {
+                                Icon(Icons.Default.Quiz, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    ShamsiCalendar.toPersianDigits(
+                                        "مدیریت آزمون آنلاین و ساخت لینک فراگیران (${course.examQuestions.size} سوال)"
+                                    )
+                                )
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(onClick = { showAddAttendee = true }, modifier = Modifier.weight(1f)) {
@@ -618,7 +650,10 @@ private fun CourseDetailDialog(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(att.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Text(
-                                        ShamsiCalendar.toPersianDigits("کد ملی: ${att.nationalId.ifBlank { "-" }} • شرکت: ${att.clientName.ifBlank { "آزاد" }}"),
+                                        ShamsiCalendar.toPersianDigits(
+                                            "کد ملی: ${att.nationalId.ifBlank { "-" }} • شرکت: ${att.clientName.ifBlank { "آزاد" }}" +
+                                                if (att.phone.isNotBlank()) " • موبایل: ${att.phone}" else ""
+                                        ),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -658,6 +693,28 @@ private fun CourseDetailDialog(
                                 ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
+
+                            val latestOnlineExam = publicExams
+                                .filter { it.courseId == course.id && it.attendeeId == att.attendeeId }
+                                .maxByOrNull { it.attemptNumber }
+                            val latestAtt = att.latestAttempt()
+                            val examStatus = latestOnlineExam?.status ?: latestAtt?.status
+                            if (examStatus != null || att.examScoreEditedManually) {
+                                val (examText, examColor) = when {
+                                    examStatus == "OPEN" -> ShamsiCalendar.toPersianDigits("آزمون آنلاین: لینک فعال (نوبت ${latestOnlineExam?.attemptNumber ?: latestAtt?.attemptNumber ?: 1})") to AmberSecondary
+                                    examStatus == "SUBMITTED" -> "آزمون آنلاین: پاسخ ارسال‌شده (در حال ثبت نمره)" to AmberSecondary
+                                    examStatus == "GRADED" && att.examScoreEditedManually -> ShamsiCalendar.toPersianDigits("آزمون آنلاین تکمیل‌شده (نمره با ویرایش دستی مدرس/مدیر)") to MaterialTheme.colorScheme.primary
+                                    examStatus == "GRADED" -> ShamsiCalendar.toPersianDigits("آزمون آنلاین تکمیل‌شده (${latestAtt?.correctCount ?: latestOnlineExam?.correctCount ?: 0}/${latestAtt?.totalQuestions ?: latestOnlineExam?.totalQuestions ?: course.examQuestions.size} صحیح)") to PassEmerald
+                                    att.examScoreEditedManually -> "نمره با ویرایش دستی مدرس/مدیر" to MaterialTheme.colorScheme.primary
+                                    else -> "لینک آزمون لغوشده" to MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                                Text(
+                                    text = examText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = examColor,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
 
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (att.certNo.isNotBlank()) {
@@ -700,15 +757,20 @@ private fun CourseDetailDialog(
     if (showAddAttendee) {
         var name by remember { mutableStateOf("") }
         var nid by remember { mutableStateOf("") }
+        var phone by remember { mutableStateOf("") }
         var comp by remember { mutableStateOf(clients.firstOrNull()?.name.orEmpty()) }
         var feeStr by remember { mutableStateOf("5000000") }
         AlertDialog(
             onDismissRequest = { showAddAttendee = false },
             title = { Text("افزودن فراگیر") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام و نام خانوادگی") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = nid, onValueChange = { nid = it }, label = { Text("کد ملی") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = nid, onValueChange = { nid = it }, label = { Text("کد ملی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("شماره موبایل (جهت پیامک/شبکه‌ها)") }, placeholder = { Text("09123456789") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = comp, onValueChange = { comp = it }, label = { Text("شرکت / کارفرما") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = feeStr, onValueChange = { feeStr = it }, label = { Text("شهریه (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 }
@@ -720,7 +782,8 @@ private fun CourseDetailDialog(
                         val att = CourseAttendee(
                             attendeeId = UUID.randomUUID().toString().take(8),
                             name = name.trim(),
-                            nationalId = nid.trim(),
+                            nationalId = ShamsiCalendar.toLatinDigits(nid.trim()),
+                            phone = ExamMessagingHelper.normalizePhone(phone),
                             clientName = comp.trim(),
                             tuitionFee = ShamsiCalendar.parseAmount(feeStr)
                         )
@@ -735,14 +798,16 @@ private fun CourseDetailDialog(
 
     if (editAttendee != null) {
         val target = editAttendee!!
+        var phoneStr by remember(target.attendeeId) { mutableStateOf(target.phone) }
         var theoryStr by remember(target.attendeeId) { mutableStateOf(target.theoryScore.toInt().toString()) }
         var practicalStr by remember(target.attendeeId) { mutableStateOf(target.practicalScore.toInt().toString()) }
         var feePaid by remember(target.attendeeId) { mutableStateOf(target.feePaid) }
         AlertDialog(
             onDismissRequest = { editAttendee = null },
-            title = { Text("ثبت نمرات و تسویه — ${target.name}") },
+            title = { Text("نمرات، موبایل و تسویه — ${target.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = phoneStr, onValueChange = { phoneStr = it }, label = { Text("شماره موبایل فراگیر") }, placeholder = { Text("09123456789") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = theoryStr, onValueChange = { theoryStr = it }, label = { Text("نمره آزمون نظری (۰ تا ۱۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = practicalStr, onValueChange = { practicalStr = it }, label = { Text("نمره ارزیابی عملی (۰ تا ۱۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     if (viewModel.isFinanceUser) {
@@ -755,14 +820,13 @@ private fun CourseDetailDialog(
             },
             confirmButton = {
                 Button(onClick = {
-                    val updated = target.copy(
+                    viewModel.updateAttendeeManualScores(
+                        course = course,
+                        attendeeId = target.attendeeId,
                         theoryScore = theoryStr.toDoubleOrNull() ?: target.theoryScore,
                         practicalScore = practicalStr.toDoubleOrNull() ?: target.practicalScore,
-                        feePaid = feePaid
-                    )
-                    viewModel.updateCourseAttendeesAndIssueCert(
-                        course,
-                        course.attendees.map { if (it.attendeeId == target.attendeeId) updated else it }
+                        feePaid = feePaid,
+                        phone = phoneStr
                     )
                     editAttendee = null
                 }) { Text("ذخیره") }
@@ -854,6 +918,16 @@ private fun CourseDetailDialog(
             onSaveWorkspaceSeals = { stampB64, dirSigB64, techName, techSigB64 ->
                 viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
             }
+        )
+    }
+
+    if (showExamManager) {
+        CourseExamManagerDialog(
+            viewModel = viewModel,
+            workspace = workspace,
+            course = course,
+            publicExams = publicExams,
+            onDismiss = { showExamManager = false }
         )
     }
 }

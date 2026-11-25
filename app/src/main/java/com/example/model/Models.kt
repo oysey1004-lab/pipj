@@ -216,6 +216,50 @@ data class ChecklistSectionDef(
 
 @Keep
 @IgnoreExtraProperties
+data class ExamQuestion(
+    val id: String = "",
+    val prompt: String = "",
+    val options: List<String> = listOf("", "", "", ""),
+    val correctIndex: Int = 0,
+    val points: Double = 10.0
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "id" to id,
+        "prompt" to prompt,
+        "options" to options,
+        "correctIndex" to correctIndex,
+        "points" to points
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class ExamAttempt(
+    val token: String = "",
+    val attemptNumber: Int = 1,
+    val status: String = "OPEN", // OPEN | SUBMITTED | GRADED | REVOKED
+    val answers: List<Int> = emptyList(),
+    val score: Double = 0.0,
+    val correctCount: Int = 0,
+    val totalQuestions: Int = 0,
+    val createdAtShamsi: String = "",
+    val submittedAtShamsi: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "token" to token,
+        "attemptNumber" to attemptNumber,
+        "status" to status,
+        "answers" to answers,
+        "score" to score,
+        "correctCount" to correctCount,
+        "totalQuestions" to totalQuestions,
+        "createdAtShamsi" to createdAtShamsi,
+        "submittedAtShamsi" to submittedAtShamsi
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
 data class CourseAttendee(
     val attendeeId: String = "",
     val name: String = "",
@@ -229,7 +273,10 @@ data class CourseAttendee(
     val practicalScore: Double = 0.0,
     val attendanceBySession: Map<String, Boolean> = emptyMap(),
     val certNo: String = "",
-    val issuedDateShamsi: String = ""
+    val issuedDateShamsi: String = "",
+    val activeExamToken: String = "",
+    val examAttempts: List<ExamAttempt> = emptyList(),
+    val examScoreEditedManually: Boolean = false
 ) {
     fun totalScore(): Double = (theoryScore + practicalScore) / 2.0
     fun absenceCount(totalSessions: Int): Int {
@@ -237,6 +284,9 @@ data class CourseAttendee(
         val present = attendanceBySession.values.count { it }
         return (totalSessions - present).coerceAtLeast(0)
     }
+
+    fun latestAttempt(): ExamAttempt? =
+        examAttempts.maxByOrNull { it.attemptNumber }
 
     fun toMap(): Map<String, Any> = mapOf(
         "attendeeId" to attendeeId,
@@ -251,7 +301,10 @@ data class CourseAttendee(
         "practicalScore" to practicalScore,
         "attendanceBySession" to attendanceBySession,
         "certNo" to certNo,
-        "issuedDateShamsi" to issuedDateShamsi
+        "issuedDateShamsi" to issuedDateShamsi,
+        "activeExamToken" to activeExamToken,
+        "examAttempts" to examAttempts.map { it.toMap() },
+        "examScoreEditedManually" to examScoreEditedManually
     )
 }
 
@@ -342,6 +395,7 @@ data class Workspace(
     val stampImageBase64: String = "",
     val useDigitalStampOnPdf: Boolean = true,
     val defaultCertLayoutJson: String = "",
+    val examPortalBaseUrl: String = DEFAULT_EXAM_PORTAL_URL,
     val ownerUid: String = "",
     val lastInviteId: String = "",
     val memberUids: List<String> = emptyList(),
@@ -352,6 +406,18 @@ data class Workspace(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    companion object {
+        const val DEFAULT_EXAM_PORTAL_URL = "https://oysey1004-lab.github.io/pipj/"
+    }
+
+    fun effectiveExamPortalBaseUrl(): String =
+        examPortalBaseUrl.trim().ifBlank { DEFAULT_EXAM_PORTAL_URL }
+
+    fun buildExamUrl(token: String): String {
+        val base = effectiveExamPortalBaseUrl().trimEnd('/')
+        return "$base/?token=$token"
+    }
+
     fun roleForUid(uid: String): UserRole = when {
         uid == ownerUid || uid in adminUids -> UserRole.ADMIN
         uid in accountantUids -> UserRole.ACCOUNTANT
@@ -575,6 +641,8 @@ data class TrainingCourse(
     val instructorFee: Double = 0.0,
     val templateStyle: String = "BLACK_GOLD",
     val certLayoutJson: String = "",
+    val examDurationMinutes: Int = 30,
+    val examQuestions: List<ExamQuestion> = emptyList(),
     val status: String = CourseStatus.PLANNED.name,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -584,6 +652,25 @@ data class TrainingCourse(
     fun collectedTuition(): Double = attendees.filter { it.feePaid }.sumOf { it.tuitionFee }
     fun totalExpenses(): Double = courseExpenses.sumOf { it.amount } + instructorFee
     fun netProfit(): Double = totalTuition() - totalExpenses()
+
+    fun computeNormalizedScore(answers: List<Int>): Triple<Double, Int, Int> {
+        if (examQuestions.isEmpty()) return Triple(0.0, 0, 0)
+        var totalPts = 0.0
+        var earnedPts = 0.0
+        var correctCount = 0
+        examQuestions.forEachIndexed { idx, q ->
+            val pts = q.points.coerceAtLeast(1.0)
+            totalPts += pts
+            val selected = answers.getOrNull(idx) ?: -1
+            if (selected == q.correctIndex) {
+                earnedPts += pts
+                correctCount++
+            }
+        }
+        val pct = if (totalPts > 0.0) ((earnedPts / totalPts) * 100.0).coerceIn(0.0, 100.0) else 0.0
+        val rounded = kotlin.math.round(pct * 10.0) / 10.0
+        return Triple(rounded, correctCount, examQuestions.size)
+    }
 }
 
 @Keep
@@ -734,6 +821,54 @@ data class PublicCertificate(
     val durationOrRef: String = "",
     val revoked: Boolean = false,
     val createdByUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PublicExamQuestion(
+    val id: String = "",
+    val prompt: String = "",
+    val options: List<String> = emptyList(),
+    val points: Double = 10.0
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "id" to id,
+        "prompt" to prompt,
+        "options" to options,
+        "points" to points
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class PublicExam(
+    @DocumentId val id: String = "",
+    val examToken: String = "",
+    val workspaceId: String = "",
+    val workspaceName: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val courseId: String = "",
+    val courseCode: String = "",
+    val courseTitle: String = "",
+    val attendeeId: String = "",
+    val attendeeName: String = "",
+    val attendeeNationalId: String = "",
+    val attemptNumber: Int = 1,
+    val durationMinutes: Int = 30,
+    val minPassingScore: Double = 70.0,
+    val questions: List<PublicExamQuestion> = emptyList(),
+    val status: String = "OPEN", // OPEN | SUBMITTED | GRADED | REVOKED
+    val submitted: Boolean = false,
+    val answers: List<Int> = emptyList(),
+    val score: Double = 0.0,
+    val correctCount: Int = 0,
+    val totalQuestions: Int = 0,
+    val gradedByUid: String = "",
+    val createdAtShamsi: String = "",
+    @ServerTimestamp val submittedAt: Timestamp? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

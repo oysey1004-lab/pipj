@@ -17,6 +17,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.text.Layout
 import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -191,7 +192,7 @@ object PdfGenerator {
             canvas.drawRect(MARGIN + 10f, y + 63f, PAGE_W - MARGIN - 10f, y + 66f, goldFill)
             drawStaticRtl(headerTitle, whiteTitlePaint, contentW - 24f, MARGIN + 12f, y + 8f)
             drawStaticRtl(headerSub, whiteSubPaint, contentW - 24f, MARGIN + 12f, y + 30f)
-            drawStaticLtrOrCenter(headerMeta, whiteSubPaint, contentW - 24f, MARGIN + 12f, y + 46f, center = false)
+            drawStaticRtl(headerMeta, whiteSubPaint, contentW - 24f, MARGIN + 12f, y + 46f)
             y += 78f
         }
 
@@ -229,7 +230,8 @@ object PdfGenerator {
         fun drawStaticRtl(text: String, paint: TextPaint, width: Float, xLeft: Float, yTop: Float): Float {
             val clean = ShamsiCalendar.toPersianDigits(text)
             val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, width.toInt().coerceAtLeast(12))
-                .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(1.5f, 1.15f)
                 .build()
             canvas.save()
@@ -243,6 +245,7 @@ object PdfGenerator {
             val clean = ShamsiCalendar.toPersianDigits(text)
             val align = if (center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL
             val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, width.toInt().coerceAtLeast(12))
+                .setTextDirection(if (center) TextDirectionHeuristics.RTL else TextDirectionHeuristics.FIRSTSTRONG_RTL)
                 .setAlignment(align)
                 .setLineSpacing(1.5f, 1.15f)
                 .build()
@@ -267,7 +270,8 @@ object PdfGenerator {
             val w = PAGE_W - MARGIN * 2 - if (fillBox) 18f else 0f
             val clean = ShamsiCalendar.toPersianDigits(text)
             val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, w.toInt().coerceAtLeast(20))
-                .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(2f, 1.2f)
                 .build()
             ensureSpace(layout.height + 16f)
@@ -302,9 +306,13 @@ object PdfGenerator {
                 val lTxt = leftItem?.let { ShamsiCalendar.toPersianDigits("${it.first}: ${it.second}") }.orEmpty()
 
                 val rLayout = StaticLayout.Builder.obtain(rTxt, 0, rTxt.length, bodyPaint, (colW - 14f).toInt().coerceAtLeast(10))
-                    .setAlignment(Layout.Alignment.ALIGN_OPPOSITE).build()
+                    .setTextDirection(TextDirectionHeuristics.RTL)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .build()
                 val lLayout = StaticLayout.Builder.obtain(lTxt, 0, lTxt.length, bodyPaint, (colW - 14f).toInt().coerceAtLeast(10))
-                    .setAlignment(Layout.Alignment.ALIGN_OPPOSITE).build()
+                    .setTextDirection(TextDirectionHeuristics.RTL)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .build()
                 val rowH = maxOf(rLayout.height, lLayout.height).toFloat() + 10f
                 ensureSpace(rowH + 4f)
 
@@ -344,8 +352,9 @@ object PdfGenerator {
                         else -> bodyPaint
                     }
                     val txt = ShamsiCalendar.toPersianDigits(cell.text)
-                    val align = if (cell.center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_OPPOSITE
+                    val align = if (cell.center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL
                     val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, paint, innerW)
+                        .setTextDirection(TextDirectionHeuristics.RTL)
                         .setAlignment(align)
                         .setLineSpacing(1f, 1.12f)
                         .build()
@@ -507,6 +516,7 @@ object PdfGenerator {
         }
         val txt = ShamsiCalendar.toPersianDigits(companyName.ifBlank { "پرهام ایمن پرداز جنوب" })
         val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, namePaint, (radius * 1.45f).toInt().coerceAtLeast(30))
+            .setTextDirection(TextDirectionHeuristics.RTL)
             .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
         canvas.save()
         canvas.translate(cx - radius * 0.72f, cy - layout.height / 2f - 4f)
@@ -515,6 +525,7 @@ object PdfGenerator {
 
         val licTxt = ShamsiCalendar.toPersianDigits(if (licenseNo.isNotBlank()) "مجوز: $licenseNo" else "تأیید رسمی مرکز")
         val licLayout = StaticLayout.Builder.obtain(licTxt, 0, licTxt.length, subPaint, (radius * 1.45f).toInt().coerceAtLeast(30))
+            .setTextDirection(TextDirectionHeuristics.RTL)
             .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
         canvas.save()
         canvas.translate(cx - radius * 0.72f, cy + radius * 0.35f)
@@ -1171,9 +1182,11 @@ object PdfGenerator {
         val cardW = (PAGE_W - MARGIN * 2 - gap) / 2f
         val cardH = (PAGE_H - MARGIN * 2 - gap * (rowsPerPage - 1)) / rowsPerPage
 
-        fun drawBoxText(c: Canvas, text: String, paint: TextPaint, x: Float, y: Float, w: Float, align: Layout.Alignment) {
+        fun drawBoxText(c: Canvas, text: String, paint: TextPaint, x: Float, y: Float, w: Float, center: Boolean = false) {
             val clean = ShamsiCalendar.toPersianDigits(text)
+            val align = if (center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL
             val l = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, w.toInt().coerceAtLeast(10))
+                .setTextDirection(TextDirectionHeuristics.RTL)
                 .setAlignment(align)
                 .setLineSpacing(1f, 1.12f)
                 .build()
@@ -1199,7 +1212,7 @@ object PdfGenerator {
                 val headRect = RectF(left, top, left + cardW, top + 24f)
                 canvas.drawRoundRect(headRect, 8f, 8f, headerBg)
                 canvas.drawRect(left, top + 14f, left + cardW, top + 24f, headerBg)
-                drawBoxText(canvas, orgName, orgPaint, left + 8f, top + 5f, cardW - 16f, Layout.Alignment.ALIGN_OPPOSITE)
+                drawBoxText(canvas, orgName, orgPaint, left + 8f, top + 5f, cardW - 16f, center = false)
 
                 // QR on left inside card
                 val qrSize = 96f
@@ -1213,12 +1226,12 @@ object PdfGenerator {
                         null
                     )
                 }
-                drawBoxText(canvas, eq.qrCode, codePaint, left + 6f, top + 132f, qrSize + 8f, Layout.Alignment.ALIGN_CENTER)
+                drawBoxText(canvas, eq.qrCode, codePaint, left + 6f, top + 132f, qrSize + 8f, center = true)
 
                 // Info on right inside card
                 val infoX = left + qrSize + 18f
                 val infoW = cardW - qrSize - 26f
-                drawBoxText(canvas, eq.name, titlePaint, infoX, top + 32f, infoW, Layout.Alignment.ALIGN_OPPOSITE)
+                drawBoxText(canvas, eq.name, titlePaint, infoX, top + 32f, infoW, center = false)
                 val meta = buildString {
                     appendLine("نوع: ${eq.kindEnum().labelFa}")
                     if (eq.modelSerial.isNotBlank()) appendLine("سریال/مدل: ${eq.modelSerial}")
@@ -1227,7 +1240,7 @@ object PdfGenerator {
                     if (eq.calibrationExpiryShamsi.isNotBlank()) appendLine("کالیبراسیون تا: ${eq.calibrationExpiryShamsi}")
                     if (eq.lastInspectionDate.isNotBlank()) append("آخرین بازرسی: ${eq.lastInspectionDate}")
                 }
-                drawBoxText(canvas, meta.trimEnd(), metaPaint, infoX, top + 64f, infoW, Layout.Alignment.ALIGN_OPPOSITE)
+                drawBoxText(canvas, meta.trimEnd(), metaPaint, infoX, top + 64f, infoW, center = false)
             }
             doc.finishPage(page)
         }
