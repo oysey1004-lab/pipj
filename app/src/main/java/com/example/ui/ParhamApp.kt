@@ -297,6 +297,12 @@ private fun MainWorkspaceShell(
         sessionViewModel.ensureAdminLockOnActiveWorkspace(workspace)
     }
 
+    LaunchedEffect(workspace.id, workspace.memberUids, workspace.adminUids, workspace.accountantUids) {
+        if (mainViewModel.isAdmin || mainViewModel.isFinanceUser) {
+            sessionViewModel.syncTeamAccessSilently(workspace)
+        }
+    }
+
     val clientsState by mainViewModel.clientsState.collectAsStateWithLifecycle()
     val staffState by mainViewModel.staffState.collectAsStateWithLifecycle()
     val servicesState by mainViewModel.servicesState.collectAsStateWithLifecycle()

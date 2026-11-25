@@ -163,6 +163,16 @@ class SessionViewModel(
         }
     }
 
+    fun syncTeamAccessSilently(workspace: Workspace) {
+        viewModelScope.launch {
+            workspaceRepo.syncMembershipToSubcollections(
+                wsId = workspace.id,
+                memberUids = workspace.memberUids,
+                financeUids = workspace.financeUids()
+            )
+        }
+    }
+
     fun syncTeamAccess(workspace: Workspace) {
         viewModelScope.launch {
             _busyMessage.value = "در حال همگام‌سازی دسترسی اعضای تیم..."

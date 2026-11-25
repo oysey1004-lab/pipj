@@ -366,29 +366,49 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             check(invite.active) { "این کد دعوت غیرفعال شده است." }
 
             val wsRef = db.collection("workspaces").document(invite.workspaceId)
-            val wsSnap = wsRef.get().await()
-            val ws = wsSnap.toObject(Workspace::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                ?: error("شرکت مقصد یافت نشد.")
 
-            if (uid !in ws.memberUids) {
+            // Non-members cannot read the workspace document before joining (zero-trust rule).
+            // Probe membership first; if denied, join atomically with FieldValue.arrayUnion and then read.
+            val preJoinSnap = try {
+                wsRef.get(Source.SERVER).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val fsErr = generateSequence<Throwable>(e) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) null else throw e
+            }
+
+            val existingWs = preJoinSnap?.toObject(Workspace::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            if (existingWs == null || uid !in existingWs.memberUids) {
                 val updates = mutableMapOf<String, Any>(
                     "lastInviteId" to cleanCode,
-                    "memberUids" to (ws.memberUids + uid).distinct(),
+                    "memberUids" to FieldValue.arrayUnion(uid),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 when (invite.roleEnum()) {
-                    UserRole.ADMIN -> updates["adminUids"] = (ws.adminUids + uid).distinct()
-                    UserRole.ACCOUNTANT -> updates["accountantUids"] = (ws.accountantUids + uid).distinct()
-                    UserRole.INSPECTOR -> updates["inspectorUids"] = (ws.inspectorUids + uid).distinct()
-                    UserRole.INSTRUCTOR -> updates["instructorUids"] = (ws.instructorUids + uid).distinct()
+                    UserRole.ADMIN -> updates["adminUids"] = FieldValue.arrayUnion(uid)
+                    UserRole.ACCOUNTANT -> updates["accountantUids"] = FieldValue.arrayUnion(uid)
+                    UserRole.INSPECTOR -> updates["inspectorUids"] = FieldValue.arrayUnion(uid)
+                    UserRole.INSTRUCTOR -> updates["instructorUids"] = FieldValue.arrayUnion(uid)
                 }
                 wsRef.update(updates).await()
+            }
 
-                // Register self in staff directory
-                wsRef.collection("staff").document("st_$uid").set(
+            // Now uid is in memberUids, so reading workspace succeeds
+            val wsSnap = wsRef.get(Source.SERVER).await()
+            val ws = wsSnap.toObject(Workspace::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?: error("شرکت مقصد یافت نشد.")
+
+            // Register self in staff directory if not already registered
+            val staffRef = wsRef.collection("staff").document("st_$uid")
+            val staffSnap = staffRef.get(Source.SERVER).await()
+            if (!staffSnap.exists()) {
+                staffRef.set(
                     mapOf(
                         "workspaceId" to ws.id,
-                        "memberUids" to (ws.memberUids + uid).distinct(),
+                        "memberUids" to ws.memberUids.ifEmpty { listOf(uid) },
                         "createdByUid" to uid,
                         "uid" to uid,
                         "name" to displayName.ifBlank { "همکار جدید" },
@@ -410,8 +430,6 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 mapOf("activeWorkspaceId" to ws.id, "updatedAt" to FieldValue.serverTimestamp())
             ).await()
 
-            // Sync memberUids on shared collections so new member sees historical records
-            syncMembershipToSubcollections(ws.id, (ws.memberUids + uid).distinct())
             Result.success(ws.id)
         } catch (e: CancellationException) {
             throw e
@@ -423,35 +441,49 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
 
     suspend fun syncMembershipToSubcollections(wsId: String, memberUids: List<String>, financeUids: List<String>? = null): Result<Unit> {
         return try {
-            requireUserId()
+            val uid = requireUserId()
             val wsRef = db.collection("workspaces").document(wsId)
+            val targetMembers = memberUids.distinct()
             val memberCols = listOf("clients", "staff", "services", "equipment", "cases", "courses", "nonConformities", "pettyCash")
             for (col in memberCols) {
-                val docs = wsRef.collection(col).get().await()
+                val docs = wsRef.collection(col)
+                    .whereArrayContains("memberUids", uid)
+                    .get()
+                    .await()
                 if (!docs.isEmpty) {
                     val batch = db.batch()
                     var count = 0
                     for (doc in docs.documents) {
-                        batch.update(doc.reference, mapOf("memberUids" to memberUids, "updatedAt" to FieldValue.serverTimestamp()))
-                        count++
-                        if (count >= 400) break
+                        val current = (doc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        if (current.toSet() != targetMembers.toSet()) {
+                            batch.update(doc.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
+                            count++
+                            if (count >= 400) break
+                        }
                     }
-                    batch.commit().await()
+                    if (count > 0) batch.commit().await()
                 }
             }
             if (financeUids != null) {
+                val targetFinance = financeUids.distinct()
                 val finCols = listOf("journalEntries", "cheques", "suppliers", "purchases")
                 for (col in finCols) {
-                    val docs = wsRef.collection(col).get().await()
+                    val docs = wsRef.collection(col)
+                        .whereArrayContains("financeUids", uid)
+                        .get()
+                        .await()
                     if (!docs.isEmpty) {
                         val batch = db.batch()
                         var count = 0
                         for (doc in docs.documents) {
-                            batch.update(doc.reference, mapOf("financeUids" to financeUids, "updatedAt" to FieldValue.serverTimestamp()))
-                            count++
-                            if (count >= 400) break
+                            val current = (doc.get("financeUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                            if (current.toSet() != targetFinance.toSet()) {
+                                batch.update(doc.reference, mapOf("financeUids" to targetFinance, "updatedAt" to FieldValue.serverTimestamp()))
+                                count++
+                                if (count >= 400) break
+                            }
                         }
-                        batch.commit().await()
+                        if (count > 0) batch.commit().await()
                     }
                 }
             }

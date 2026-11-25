@@ -263,13 +263,34 @@ test("3. Workspace create rejects @DocumentId 'id' and extra ghost fields; invit
     })
   );
 
-  // Inspector joins cleanly into memberUids + inspectorUids using invite
+  // Unjoined colleague cannot read workspace before joining, but can update with valid invite and then read + create staff doc
+  await assertFails(inspDb.collection("workspaces").doc(WS_ID).get());
+  await assertSucceeds(inspDb.collection("workspaceInvites").doc(INV_INSP_ID).get());
   await assertSucceeds(
     inspDb.collection("workspaces").doc(WS_ID).update({
       lastInviteId: INV_INSP_ID,
       memberUids: [ADMIN_UID, INSPECTOR_UID],
       inspectorUids: [INSPECTOR_UID],
       updatedAt: pastTs(1000),
+    })
+  );
+  await assertSucceeds(inspDb.collection("workspaces").doc(WS_ID).get());
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("staff").doc(`st_${INSPECTOR_UID}`).set({
+      workspaceId: WS_ID,
+      memberUids: [ADMIN_UID, INSPECTOR_UID],
+      createdByUid: INSPECTOR_UID,
+      uid: INSPECTOR_UID,
+      name: "همکار بازرس",
+      email: "insp@example.com",
+      role: "INSPECTOR",
+      commissionMode: "PERCENT_GROSS",
+      commissionRate: 0,
+      partnerSharePercent: 0,
+      pettyCashBalance: 0,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
     })
   );
 });
