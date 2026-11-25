@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
@@ -31,8 +33,8 @@ import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +52,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -72,7 +75,7 @@ import com.example.model.StaffMember
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.EmptyStateCard
-import com.example.ui.theme.AmberSecondary
+import com.example.ui.components.ShamsiDateField
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
 import com.example.util.ExcelHelper
@@ -177,6 +180,7 @@ fun CoursesScreen(
         CreateCourseDialog(
             staff = staff,
             existingCount = courses.size,
+            defaultDate = viewModel.effectiveDateShamsi(),
             onDismiss = { showCreate = false },
             onSave = { crs ->
                 viewModel.saveCourse(crs)
@@ -197,11 +201,18 @@ fun CoursesScreen(
     }
 }
 
+private val certTemplateOptions = listOf(
+    "CLASSIC" to "کلاسیک فیروزه‌ای-طلایی",
+    "MODERN" to "مدرن سرمه‌ای",
+    "GOLD" to "لوکس طلایی"
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CreateCourseDialog(
     staff: List<StaffMember>,
     existingCount: Int,
+    defaultDate: String,
     onDismiss: () -> Unit,
     onSave: (TrainingCourse) -> Unit
 ) {
@@ -209,7 +220,7 @@ private fun CreateCourseDialog(
     var title by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("TRN-$yr-${existingCount + 101}") }
     var hoursStr by remember { mutableStateOf("16") }
-    var period by remember { mutableStateOf(ShamsiCalendar.todayShamsi()) }
+    var period by remember { mutableStateOf(defaultDate) }
     var location by remember { mutableStateOf("سالن آموزش شرکت پرهام") }
     var instructor by remember(staff) { mutableStateOf(staff.firstOrNull()) }
     var minScoreStr by remember { mutableStateOf("70") }
@@ -217,6 +228,7 @@ private fun CreateCourseDialog(
     var sessionsStr by remember { mutableStateOf("2") }
     var instructorFeeStr by remember { mutableStateOf("0") }
     var requirePayment by remember { mutableStateOf(true) }
+    var templateStyle by remember { mutableStateOf("CLASSIC") }
     var expInst by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -233,7 +245,12 @@ private fun CreateCourseDialog(
                     OutlinedTextField(value = hoursStr, onValueChange = { hoursStr = it }, label = { Text("ساعت دوره") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                     OutlinedTextField(value = sessionsStr, onValueChange = { sessionsStr = it }, label = { Text("تعداد جلسات") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 }
-                OutlinedTextField(value = period, onValueChange = { period = it }, label = { Text("تاریخ برگزاری") }, modifier = Modifier.fillMaxWidth())
+                ShamsiDateField(
+                    value = period,
+                    label = "تاریخ برگزاری (شمسی)",
+                    onDateSelected = { period = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 OutlinedTextField(value = location, onValueChange = { location = it }, label = { Text("محل برگزاری") }, modifier = Modifier.fillMaxWidth())
 
                 if (staff.isNotEmpty()) {
@@ -258,6 +275,21 @@ private fun CreateCourseDialog(
                     OutlinedTextField(value = maxAbsStr, onValueChange = { maxAbsStr = it }, label = { Text("حداکثر غیبت") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 }
                 OutlinedTextField(value = instructorFeeStr, onValueChange = { instructorFeeStr = it }, label = { Text("حق‌التدریس مدرس (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+
+                Text("طرح و تم گواهینامه PDF:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    certTemplateOptions.forEach { (key, label) ->
+                        FilterChip(
+                            selected = templateStyle == key,
+                            onClick = { templateStyle = key },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = requirePayment, onCheckedChange = { requirePayment = it })
                     Spacer(Modifier.width(8.dp))
@@ -286,6 +318,7 @@ private fun CreateCourseDialog(
                             sessionDates = (1..totSess).map { "جلسه $it" },
                             instructorFee = ShamsiCalendar.parseAmount(instructorFeeStr),
                             requirePaymentForCert = requirePayment,
+                            templateStyle = templateStyle,
                             status = CourseStatus.ONGOING.name
                         )
                     )
@@ -310,6 +343,8 @@ private fun CourseDetailDialog(
     var showAddAttendee by remember { mutableStateOf(false) }
     var showAddExpense by remember { mutableStateOf(false) }
     var editAttendee by remember { mutableStateOf<CourseAttendee?>(null) }
+    var deleteAttendeeTarget by remember { mutableStateOf<CourseAttendee?>(null) }
+    var showDeleteCourseConfirm by remember { mutableStateOf(false) }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -334,6 +369,13 @@ private fun CourseDetailDialog(
                     },
                     navigationIcon = {
                         IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بازگشت") }
+                    },
+                    actions = {
+                        if (viewModel.isAdmin) {
+                            IconButton(onClick = { showDeleteCourseConfirm = true }) {
+                                Icon(Icons.Default.Delete, contentDescription = "حذف دوره آموزشی", tint = FailCrimson)
+                            }
+                        }
                     }
                 )
             }
@@ -343,7 +385,7 @@ private fun CourseDetailDialog(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Course P&L & Actions
+                // Course P&L, Template Style & Actions
                 item {
                     Card(shape = MaterialTheme.shapes.medium) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -356,6 +398,19 @@ private fun CourseDetailDialog(
                                     fontWeight = FontWeight.Bold,
                                     color = if (course.netProfit() >= 0) PassEmerald else FailCrimson
                                 )
+                            }
+                            Text("قالب گواهینامه PDF دوره:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                certTemplateOptions.forEach { (key, label) ->
+                                    FilterChip(
+                                        selected = course.templateStyle.equals(key, true),
+                                        onClick = { viewModel.updateCourseTemplateStyle(course, key) },
+                                        label = { Text(label) }
+                                    )
+                                }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(onClick = { showAddAttendee = true }, modifier = Modifier.weight(1f)) {
@@ -423,7 +478,14 @@ private fun CourseDetailDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                OutlinedButton(onClick = { editAttendee = att }) { Text("نمره / مالی") }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedButton(onClick = { editAttendee = att }) { Text("نمره / مالی") }
+                                    if (viewModel.isFinanceUser) {
+                                        IconButton(onClick = { deleteAttendeeTarget = att }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "حذف فراگیر", tint = FailCrimson)
+                                        }
+                                    }
+                                }
                             }
 
                             // Session attendance chips
@@ -577,6 +639,46 @@ private fun CourseDetailDialog(
                 ) { Text("ثبت و صدور سند") }
             },
             dismissButton = { OutlinedButton(onClick = { showAddExpense = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (deleteAttendeeTarget != null) {
+        val target = deleteAttendeeTarget!!
+        AlertDialog(
+            onDismissRequest = { deleteAttendeeTarget = null },
+            title = { Text("حذف فراگیر") },
+            text = { Text("آیا «${target.name}» از فهرست فراگیران این دوره حذف شود؟") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.updateCourseAttendeesAndIssueCert(
+                            course,
+                            course.attendees.filterNot { it.attendeeId == target.attendeeId }
+                        )
+                        deleteAttendeeTarget = null
+                    }
+                ) { Text("حذف") }
+            },
+            dismissButton = { TextButton(onClick = { deleteAttendeeTarget = null }) { Text("انصراف") } }
+        )
+    }
+
+    if (showDeleteCourseConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteCourseConfirm = false },
+            title = { Text("حذف دوره آموزشی") },
+            text = { Text("آیا از حذف دائمی دوره «${course.title}» مطمئن هستید؟") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        showDeleteCourseConfirm = false
+                        viewModel.deleteCourse(course, onDismiss)
+                    }
+                ) { Text("حذف دائمی") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteCourseConfirm = false }) { Text("انصراف") } }
         )
     }
 }

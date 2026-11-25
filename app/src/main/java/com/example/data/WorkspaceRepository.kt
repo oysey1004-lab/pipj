@@ -408,4 +408,73 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             Result.failure(e)
         }
     }
+
+    suspend fun restoreDefaultSettings(wsId: String): Result<Unit> {
+        return updateWorkspaceSettings(
+            wsId,
+            mapOf(
+                "vatPercent" to 10.0,
+                "defaultCommPercent" to 25.0,
+                "certPrefix" to "PIP",
+                "certIncludeYear" to true,
+                "terms" to "۱. این سند مطابق استانداردهای ایمنی و حفاظت فنی صادر شده است.\n۲. اعتبار گواهینامه منوط به عدم تغییر کاربری یا ساختار تجهیز است."
+            )
+        )
+    }
+
+    suspend fun restoreDefaultServices(workspace: Workspace): Result<Unit> {
+        val wsRef = db.collection("workspaces").document(workspace.id)
+        val path = "workspaces/${workspace.id}/services"
+        return try {
+            val uid = requireUserId()
+            val memberUids = workspace.memberUids.ifEmpty { listOf(uid) }
+            val defaults = DefaultTemplates.defaultServices(workspace.id, uid)
+            for (svc in defaults) {
+                val docRef = wsRef.collection("services").document("svc_${svc.code}")
+                val existing = docRef.get().await()
+                if (existing.exists()) {
+                    docRef.update(
+                        mapOf(
+                            "memberUids" to memberUids,
+                            "code" to svc.code,
+                            "name" to svc.name,
+                            "category" to svc.category,
+                            "reportTitle" to svc.reportTitle,
+                            "subItems" to svc.subItems.map { it.toMap() },
+                            "specFields" to svc.specFields.map { it.toMap() },
+                            "tests" to svc.tests.map { it.toMap() },
+                            "sections" to svc.sections.map { it.toMap() },
+                            "customDefined" to false,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    docRef.set(
+                        mapOf(
+                            "workspaceId" to workspace.id,
+                            "memberUids" to memberUids,
+                            "createdByUid" to uid,
+                            "code" to svc.code,
+                            "name" to svc.name,
+                            "category" to svc.category,
+                            "reportTitle" to svc.reportTitle,
+                            "subItems" to svc.subItems.map { it.toMap() },
+                            "specFields" to svc.specFields.map { it.toMap() },
+                            "tests" to svc.tests.map { it.toMap() },
+                            "sections" to svc.sections.map { it.toMap() },
+                            "customDefined" to false,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
 }

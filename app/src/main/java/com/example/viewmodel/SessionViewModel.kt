@@ -151,4 +151,24 @@ class SessionViewModel(
             res.onFailure { _feedbackMessage.value = it.toPersianFirestoreMessage() }
         }
     }
+
+    fun restoreDefaultCompanySettings(wsId: String) {
+        viewModelScope.launch {
+            _busyMessage.value = "در حال بازگردانی تنظیمات به پیش‌فرض..."
+            val res = workspaceRepo.restoreDefaultSettings(wsId)
+            _busyMessage.value = null
+            res.onSuccess { _feedbackMessage.value = "تنظیمات مالی و متن شرایط به حالت پیش‌فرض بازگردانی شد." }
+            res.onFailure { _feedbackMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun restoreDefaultServiceTemplates(workspace: Workspace) {
+        viewModelScope.launch {
+            _busyMessage.value = "در حال بازگردانی ۷ قالب خدمت استاندارد..."
+            val res = workspaceRepo.restoreDefaultServices(workspace)
+            _busyMessage.value = null
+            res.onSuccess { _feedbackMessage.value = "قالب‌ها و چک‌لیست‌های استاندارد بدون حذف پرونده‌ها بازگردانی شدند." }
+            res.onFailure { _feedbackMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
 }

@@ -35,6 +35,7 @@ import com.example.model.TestResultItem
 import com.example.model.TrainingCourse
 import com.example.model.UserRole
 import com.example.model.Workspace
+import com.example.model.safeEnumOf
 import com.example.util.ShamsiCalendar
 import com.example.util.toPersianFirestoreMessage
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -67,6 +68,15 @@ class MainAppViewModel(
 
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    private val _customDateOverride = MutableStateFlow<String?>(null)
+    val customDateOverride: StateFlow<String?> = _customDateOverride.asStateFlow()
+
+    fun setCustomDateOverride(shamsiDate: String?) {
+        _customDateOverride.value = shamsiDate?.takeIf { it.isNotBlank() }
+    }
+
+    fun effectiveDateShamsi(): String = _customDateOverride.value ?: ShamsiCalendar.todayShamsi()
 
     fun clearToast() {
         _toastMessage.value = null
@@ -170,6 +180,7 @@ class MainAppViewModel(
                     equipTypeFilter = t.equipTypeFilter
                 )
             }
+            val today = effectiveDateShamsi()
             val newCase = InspectionCase(
                 caseNo = caseNo,
                 clientId = client.id,
@@ -178,9 +189,9 @@ class MainAppViewModel(
                 serviceName = service.name,
                 costCenter = service.category,
                 stage = 0,
-                dateShamsi = ShamsiCalendar.todayShamsi(),
+                dateShamsi = today,
                 timeStr = ShamsiCalendar.nowTimeStr(),
-                pfUntilShamsi = ShamsiCalendar.addDaysShamsi(ShamsiCalendar.todayShamsi(), 15),
+                pfUntilShamsi = ShamsiCalendar.addDaysShamsi(today, 15),
                 description = description,
                 lineItems = lineItems,
                 discount = discount,
@@ -206,7 +217,7 @@ class MainAppViewModel(
             return
         }
         viewModelScope.launch {
-            val today = ShamsiCalendar.todayShamsi()
+            val today = effectiveDateShamsi()
             val due = ShamsiCalendar.addDaysShamsi(today, 30)
             val res = opsRepo.updateCaseFields(
                 wsId,
@@ -218,25 +229,31 @@ class MainAppViewModel(
                 )
             )
             if (res.isSuccess) {
-                val revAcc = if (caseItem.costCenterEnum() == CostCenter.TRAINING) "4200" else "4100"
-                val lines = mutableListOf(
-                    JournalLine("1200", caseItem.totalAmount(), 0.0, "بدهکار کارفرما: ${caseItem.clientName}"),
-                    JournalLine(revAcc, 0.0, caseItem.netAmount, "درآمد ${caseItem.serviceName}")
-                )
-                if (caseItem.vatAmount > 0) {
-                    lines += JournalLine("2300", 0.0, caseItem.vatAmount, "مالیات ارزش افزوده")
+                if (caseItem.totalAmount() > 0.0) {
+                    val revAcc = if (caseItem.costCenterEnum() == CostCenter.TRAINING) "4200" else "4100"
+                    val lines = mutableListOf(
+                        JournalLine("1200", caseItem.totalAmount(), 0.0, "بدهکار کارفرما: ${caseItem.clientName}")
+                    )
+                    if (caseItem.netAmount > 0.0) {
+                        lines += JournalLine(revAcc, 0.0, caseItem.netAmount, "درآمد ${caseItem.serviceName}")
+                    }
+                    if (caseItem.vatAmount > 0.0) {
+                        lines += JournalLine("2300", 0.0, caseItem.vatAmount, "مالیات ارزش افزوده")
+                    }
+                    if (lines.size >= 2) {
+                        acctRepo.postJournalEntry(
+                            wsId = wsId,
+                            financeUids = workspace.financeUids(),
+                            lockDateShamsi = workspace.lockDateShamsi,
+                            entryNo = nextJournalNo(),
+                            dateShamsi = today,
+                            memo = "صدور فاکتور پرونده ${caseItem.caseNo} (${caseItem.clientName})",
+                            costCenter = caseItem.costCenterEnum(),
+                            lines = lines,
+                            refNo = caseItem.caseNo
+                        )
+                    }
                 }
-                acctRepo.postJournalEntry(
-                    wsId = wsId,
-                    financeUids = workspace.financeUids(),
-                    lockDateShamsi = workspace.lockDateShamsi,
-                    entryNo = nextJournalNo(),
-                    dateShamsi = today,
-                    memo = "صدور فاکتور پرونده ${caseItem.caseNo} (${caseItem.clientName})",
-                    costCenter = caseItem.costCenterEnum(),
-                    lines = lines,
-                    refNo = caseItem.caseNo
-                )
                 _toastMessage.value = "پرونده تأیید و سند فروش در دفتر روزنامه ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -251,7 +268,7 @@ class MainAppViewModel(
         }
         if (amount <= 0) return
         viewModelScope.launch {
-            val today = ShamsiCalendar.todayShamsi()
+            val today = effectiveDateShamsi()
             val newPayments = caseItem.payments + PaymentRecord(today, amount, method, refNo)
             val newPaid = caseItem.paidAmount + amount
             val res = opsRepo.updateCaseFields(
@@ -284,11 +301,121 @@ class MainAppViewModel(
         }
     }
 
+    fun voidCasePayment(caseItem: InspectionCase, paymentIndex: Int) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ابطال دریافت مالی فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        val target = caseItem.payments.getOrNull(paymentIndex) ?: return
+        viewModelScope.launch {
+            val updatedPayments = caseItem.payments.toMutableList().apply { removeAt(paymentIndex) }
+            val updatedPaid = (caseItem.paidAmount - target.amount).coerceAtLeast(0.0)
+            val res = opsRepo.updateCaseFields(
+                wsId,
+                caseItem.id,
+                mapOf(
+                    "paidAmount" to updatedPaid,
+                    "payments" to updatedPayments.map { it.toMap() }
+                )
+            )
+            if (res.isSuccess) {
+                acctRepo.postJournalEntry(
+                    wsId = wsId,
+                    financeUids = workspace.financeUids(),
+                    lockDateShamsi = workspace.lockDateShamsi,
+                    entryNo = nextJournalNo(),
+                    dateShamsi = effectiveDateShamsi(),
+                    memo = "ابطال دریافت وجه پرونده ${caseItem.caseNo} (${target.method})",
+                    costCenter = caseItem.costCenterEnum(),
+                    lines = listOf(
+                        JournalLine("1200", target.amount, 0.0, "برگشت بدهی ${caseItem.clientName}"),
+                        JournalLine("1100", 0.0, target.amount, "برگشت از بانک/صندوق")
+                    ),
+                    refNo = target.refNo.ifBlank { caseItem.caseNo }
+                )
+                _toastMessage.value = "دریافت مبلغ ${ShamsiCalendar.formatRial(target.amount)} ابطال و سند برگشتی ثبت شد."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun revertCaseInvoiceToProforma(caseItem: InspectionCase) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "برگشت فاکتور فقط توسط مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (caseItem.stage == 0) return
+        if (caseItem.paidAmount > 0.0) {
+            _toastMessage.value = "ابتدا دریافت‌های ثبت‌شده این پرونده را از بخش پرداخت‌ها ابطال کنید."
+            return
+        }
+        viewModelScope.launch {
+            val res = opsRepo.updateCaseFields(
+                wsId,
+                caseItem.id,
+                mapOf(
+                    "stage" to 0,
+                    "invoiceDateShamsi" to "",
+                    "invoiceDueShamsi" to ""
+                )
+            )
+            if (res.isSuccess) {
+                if (caseItem.totalAmount() > 0.0) {
+                    val revAcc = if (caseItem.costCenterEnum() == CostCenter.TRAINING) "4200" else "4100"
+                    val lines = mutableListOf<JournalLine>()
+                    if (caseItem.netAmount > 0.0) {
+                        lines += JournalLine(revAcc, caseItem.netAmount, 0.0, "برگشت درآمد فاکتور ${caseItem.caseNo}")
+                    }
+                    if (caseItem.vatAmount > 0.0) {
+                        lines += JournalLine("2300", caseItem.vatAmount, 0.0, "برگشت مالیات ارزش افزوده")
+                    }
+                    lines += JournalLine("1200", 0.0, caseItem.totalAmount(), "برگشت بدهی کارفرما ${caseItem.clientName}")
+                    if (lines.size >= 2) {
+                        acctRepo.postJournalEntry(
+                            wsId = wsId,
+                            financeUids = workspace.financeUids(),
+                            lockDateShamsi = workspace.lockDateShamsi,
+                            entryNo = nextJournalNo(),
+                            dateShamsi = effectiveDateShamsi(),
+                            memo = "ابطال و برگشت فاکتور پرونده ${caseItem.caseNo} به پیش‌فاکتور",
+                            costCenter = caseItem.costCenterEnum(),
+                            lines = lines,
+                            refNo = caseItem.caseNo
+                        )
+                    }
+                }
+                _toastMessage.value = "فاکتور پرونده با ثبت سند برگشتی به مرحله پیش‌فاکتور بازگشت."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun deleteCaseSafely(caseItem: InspectionCase, onDeleted: () -> Unit = {}) {
+        if (!isAdmin) {
+            _toastMessage.value = "حذف پرونده فقط توسط مدیر سیستم مجاز است."
+            return
+        }
+        if (caseItem.stage >= 1 || caseItem.paidAmount > 0.0) {
+            _toastMessage.value = "این پرونده دارای بار مالی/فاکتور است؛ ابتدا دریافت‌ها و فاکتور را ابطال کنید."
+            return
+        }
+        viewModelScope.launch {
+            val res = opsRepo.deleteCaseWithPhotos(wsId, caseItem.id)
+            res.onSuccess {
+                _toastMessage.value = "پرونده ${caseItem.caseNo} حذف شد."
+                onDeleted()
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
     fun assignInspectorAndDispatch(caseItem: InspectionCase, expert: StaffMember?, visitDate: String) {
         viewModelScope.launch {
             val fields = mutableMapOf<String, Any?>(
                 "stage" to maxOf(caseItem.stage, 2),
-                "visitDateShamsi" to visitDate.ifBlank { ShamsiCalendar.todayShamsi() }
+                "visitDateShamsi" to visitDate.ifBlank { effectiveDateShamsi() }
             )
             if (isFinanceUser && expert != null) {
                 fields["expertId"] = expert.id
@@ -322,7 +449,7 @@ class MainAppViewModel(
             val hasTestFail = testResults.any { it.evaluate() == "مردود" }
             val hasCheckFail = checklistAnswers.values.any { it == "نامنطبق" }
             val resultStr = if (hasTestFail || hasCheckFail) "عدم انطباق / نیازمند اصلاح" else "تأیید و منطبق با استاندارد"
-            val today = ShamsiCalendar.todayShamsi()
+            val today = effectiveDateShamsi()
             var trackingCode = caseItem.trackingCode
             var validUntil = caseItem.validUntilShamsi
             var issuedDate = caseItem.issuedDateShamsi
@@ -515,7 +642,7 @@ class MainAppViewModel(
                     }
                     finalList[idx] = att.copy(
                         certNo = certNo,
-                        issuedDateShamsi = ShamsiCalendar.todayShamsi()
+                        issuedDateShamsi = effectiveDateShamsi()
                     )
                 }
             }
@@ -531,13 +658,21 @@ class MainAppViewModel(
         }
     }
 
+    fun updateCourseTemplateStyle(course: TrainingCourse, style: String) {
+        viewModelScope.launch {
+            val res = opsRepo.updateCourseFields(wsId, course.id, mapOf("templateStyle" to style))
+            res.onSuccess { _toastMessage.value = "قالب گواهینامه دوره به‌روزرسانی شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
     fun addCourseExpense(course: TrainingCourse, title: String, amount: Double) {
         if (!isFinanceUser) {
             _toastMessage.value = "ثبت هزینه دوره فقط برای مدیر یا حسابدار مجاز است."
             return
         }
         viewModelScope.launch {
-            val today = ShamsiCalendar.todayShamsi()
+            val today = effectiveDateShamsi()
             val newExpenses = course.courseExpenses + CourseExpense(title, amount, today)
             val res = opsRepo.updateCourseFields(
                 wsId,
@@ -568,7 +703,7 @@ class MainAppViewModel(
 
     fun updateNcStatus(nc: NonConformity, newStatus: NcStatus, fixNote: String, fixThumb: String = nc.fixPhotoThumb) {
         viewModelScope.launch {
-            val today = ShamsiCalendar.todayShamsi()
+            val today = effectiveDateShamsi()
             val newLogs = nc.logs + NcLogItem(today, "کاربر سیستم", "تغییر وضعیت به ${newStatus.labelFa}: $fixNote")
             val fields = mutableMapOf<String, Any?>(
                 "status" to newStatus.name,
@@ -619,7 +754,7 @@ class MainAppViewModel(
     fun submitPettyCash(staff: StaffMember, txType: PettyCashType, amount: Double, description: String) {
         viewModelScope.launch {
             val autoApproved = isFinanceUser && txType != PettyCashType.EXPENSE
-            val today = ShamsiCalendar.todayShamsi()
+            val today = effectiveDateShamsi()
             val res = opsRepo.createPettyCashTx(
                 wsId,
                 workspace.memberUids,
@@ -723,7 +858,7 @@ class MainAppViewModel(
                 )
             )
             if (res.isSuccess) {
-                val today = ShamsiCalendar.todayShamsi()
+                val today = effectiveDateShamsi()
                 val lines = if (direction == ChequeDirection.IN) {
                     listOf(
                         JournalLine("1300", amount, 0.0, "چک دریافتی $chequeNo"),
@@ -750,7 +885,7 @@ class MainAppViewModel(
         viewModelScope.launch {
             val res = acctRepo.updateChequeStatus(wsId, chq.id, newStatus, endorsedTo)
             if (res.isSuccess) {
-                val today = ShamsiCalendar.todayShamsi()
+                val today = effectiveDateShamsi()
                 val lines = when {
                     chq.directionEnum() == ChequeDirection.IN && newStatus == ChequeStatus.CASHED -> listOf(
                         JournalLine("1100", chq.amount, 0.0, "وصول چک ${chq.chequeNo}"),
@@ -792,7 +927,7 @@ class MainAppViewModel(
 
     fun recordPurchase(supplier: Supplier, invoiceNo: String, accountCode: String, costCenter: CostCenter, amount: Double, vatAmount: Double, paidNow: Boolean) {
         viewModelScope.launch {
-            val today = ShamsiCalendar.todayShamsi()
+            val today = effectiveDateShamsi()
             val total = amount + vatAmount
             val res = acctRepo.createPurchase(
                 wsId, workspace.financeUids(),
@@ -864,6 +999,253 @@ class MainAppViewModel(
                 workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to closingDateShamsi))
                 _toastMessage.value = "دوره مالی تا $closingDateShamsi قفل شد."
             }
+        }
+    }
+
+    // ==================== ADMIN FINANCIAL REVERSALS, DELETES & SECTION RESETS ====================
+
+    fun unlockFiscalPeriod() {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val res = workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to ""))
+            res.onSuccess { _toastMessage.value = "قفل دوره مالی باز شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun voidChequeWithReversal(chq: ChequeItem) {
+        if (!isFinanceUser) return
+        viewModelScope.launch {
+            val res = acctRepo.updateChequeStatus(wsId, chq.id, ChequeStatus.VOID)
+            if (res.isSuccess) {
+                val today = effectiveDateShamsi()
+                val lines = when {
+                    chq.directionEnum() == ChequeDirection.IN && chq.statusEnum() == ChequeStatus.PENDING -> listOf(
+                        JournalLine("1200", chq.amount, 0.0, "ابطال چک دریافتی ${chq.chequeNo}"),
+                        JournalLine("1300", 0.0, chq.amount, chq.partyName)
+                    )
+                    chq.directionEnum() == ChequeDirection.OUT && chq.statusEnum() == ChequeStatus.PENDING -> listOf(
+                        JournalLine("2500", chq.amount, 0.0, "ابطال چک پرداختی ${chq.chequeNo}"),
+                        JournalLine("2200", 0.0, chq.amount, chq.partyName)
+                    )
+                    else -> emptyList()
+                }
+                if (lines.isNotEmpty()) {
+                    acctRepo.postJournalEntry(
+                        wsId, workspace.financeUids(), workspace.lockDateShamsi,
+                        nextJournalNo(), today, "ابطال و برگشت چک شماره ${chq.chequeNo}",
+                        CostCenter.GENERAL, lines, refNo = chq.chequeNo
+                    )
+                }
+                _toastMessage.value = "چک شماره ${chq.chequeNo} با سند معکوس ابطال شد."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun deleteCheque(chq: ChequeItem) {
+        if (!isAdmin) return
+        if (chq.statusEnum() != ChequeStatus.VOID) {
+            _toastMessage.value = "ابتدا چک را ابطال کنید تا سند مالی آن برگشت بخورد."
+            return
+        }
+        viewModelScope.launch {
+            val res = acctRepo.deleteCheque(wsId, chq.id)
+            res.onSuccess { _toastMessage.value = "رکورد چک حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun voidPurchaseAndDelete(p: PurchaseInvoice) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val total = p.totalAmount()
+            val creditAcc = if (p.paidAmount >= total) "1100" else "2200"
+            val revLines = mutableListOf(
+                JournalLine(creditAcc, total, 0.0, "برگشت فاکتور خرید ${p.invoiceNo}"),
+                JournalLine(p.accountCode, 0.0, p.amount, p.supplierName)
+            )
+            if (p.vatAmount > 0) revLines += JournalLine("1400", 0.0, p.vatAmount, "برگشت مالیات ورودی خرید")
+            val jRes = acctRepo.postJournalEntry(
+                wsId, workspace.financeUids(), workspace.lockDateShamsi,
+                nextJournalNo(), effectiveDateShamsi(),
+                "برگشت و ابطال فاکتور خرید از ${p.supplierName}",
+                safeEnumOf(p.costCenter, CostCenter.GENERAL),
+                revLines, refNo = p.invoiceNo, supplierId = p.supplierId
+            )
+            if (jRes.isSuccess) {
+                acctRepo.deletePurchase(wsId, p.id)
+                _toastMessage.value = "فاکتور خرید حذف و سند برگشتی آن صادر شد."
+            } else {
+                jRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun reverseOrDeletePettyCash(tx: PettyCashTx) {
+        viewModelScope.launch {
+            if (!tx.approved) {
+                val res = opsRepo.deletePettyCashTx(wsId, tx.id)
+                res.onSuccess { _toastMessage.value = "درخواست تنخواه حذف شد." }
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+                return@launch
+            }
+            if (!isAdmin) {
+                _toastMessage.value = "برگشت تنخواه تأییدشده فقط توسط مدیر مجاز است."
+                return@launch
+            }
+            val revLines = when (tx.typeEnum()) {
+                PettyCashType.ADVANCE -> listOf(
+                    JournalLine("1100", tx.amount, 0.0, "برگشت تنخواه ${tx.staffName}"),
+                    JournalLine("1500", 0.0, tx.amount, tx.description)
+                )
+                PettyCashType.SETTLEMENT -> listOf(
+                    JournalLine("1500", tx.amount, 0.0, "اصلاح تسویه ${tx.staffName}"),
+                    JournalLine("1100", 0.0, tx.amount, tx.description)
+                )
+                PettyCashType.EXPENSE -> listOf(
+                    JournalLine("1500", tx.amount, 0.0, "برگشت هزینه تنخواه ${tx.staffName}"),
+                    JournalLine("5500", 0.0, tx.amount, tx.description)
+                )
+            }
+            val jRes = acctRepo.postJournalEntry(
+                wsId, workspace.financeUids(), workspace.lockDateShamsi,
+                nextJournalNo(), effectiveDateShamsi(),
+                "ابطال و برگشت تراکنش تنخواه ${tx.staffName}",
+                CostCenter.GENERAL, revLines, staffId = tx.staffId
+            )
+            if (jRes.isSuccess) {
+                opsRepo.deletePettyCashTx(wsId, tx.id)
+                _toastMessage.value = "تراکنش تنخواه با سند معکوس ابطال و حذف شد."
+            } else {
+                jRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun deleteCourse(course: TrainingCourse, onDeleted: () -> Unit = {}) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val res = opsRepo.deleteCourse(wsId, course.id)
+            res.onSuccess {
+                _toastMessage.value = "دوره آموزشی حذف شد."
+                onDeleted()
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteClient(client: Client) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val res = opsRepo.deleteClient(wsId, client.id)
+            res.onSuccess { _toastMessage.value = "کارفرما حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteEquipment(item: EquipmentItem) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val res = opsRepo.deleteEquipment(wsId, item.id)
+            res.onSuccess { _toastMessage.value = "تجهیز حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteNonConformity(nc: NonConformity) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val res = opsRepo.deleteNonConformity(wsId, nc.id)
+            res.onSuccess { _toastMessage.value = "مورد عدم انطباق حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun resetCasesAndNcsSection() {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val c1 = opsRepo.clearSubcollection(wsId, "cases")
+            val c2 = opsRepo.clearSubcollection(wsId, "nonConformities")
+            if (c1.isSuccess && c2.isSuccess) {
+                _toastMessage.value = "پرونده‌ها، تصاویر میدانی و موارد عدم انطباق پاکسازی شدند."
+            } else {
+                _toastMessage.value = c1.exceptionOrNull()?.toPersianFirestoreMessage() ?: "خطا در پاکسازی"
+            }
+        }
+    }
+
+    fun resetCoursesSection() {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val res = opsRepo.clearSubcollection(wsId, "courses")
+            res.onSuccess { _toastMessage.value = "تمام دوره‌های آموزشی پاکسازی شدند." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun resetClientsAndEquipmentSection() {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            opsRepo.clearSubcollection(wsId, "clients")
+            val res = opsRepo.clearSubcollection(wsId, "equipment")
+            res.onSuccess { _toastMessage.value = "کارفرمایان و تجهیزات پاکسازی شدند." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun resetFinanceSection() {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            acctRepo.voidAllActiveJournals(wsId)
+            acctRepo.clearFinanceCollection(wsId, "cheques")
+            acctRepo.clearFinanceCollection(wsId, "purchases")
+            acctRepo.clearFinanceCollection(wsId, "suppliers")
+            opsRepo.clearSubcollection(wsId, "pettyCash")
+            workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to ""))
+            _toastMessage.value = "کلیه اسناد دفتر روزنامه ابطال و چک‌ها، خریدها و تنخواه پاکسازی شدند."
+        }
+    }
+
+    fun resetEntireWorkspaceToFactory() {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            opsRepo.clearSubcollection(wsId, "cases")
+            opsRepo.clearSubcollection(wsId, "nonConformities")
+            opsRepo.clearSubcollection(wsId, "courses")
+            opsRepo.clearSubcollection(wsId, "equipment")
+            opsRepo.clearSubcollection(wsId, "clients")
+            opsRepo.clearSubcollection(wsId, "pettyCash")
+            acctRepo.voidAllActiveJournals(wsId)
+            acctRepo.clearFinanceCollection(wsId, "cheques")
+            acctRepo.clearFinanceCollection(wsId, "purchases")
+            acctRepo.clearFinanceCollection(wsId, "suppliers")
+            workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to "", "certNextSeq" to 1001))
+            workspaceRepo.restoreDefaultSettings(wsId)
+            workspaceRepo.restoreDefaultServices(workspace)
+            _toastMessage.value = "بازنشانی کامل به تنظیمات کارخانه با موفقیت انجام شد."
+        }
+    }
+
+    fun importBackupPayload(payload: com.example.util.BackupRestorePayload) {
+        viewModelScope.launch {
+            val existingClients = clientsState.value.items().map { it.name.trim() }.toSet()
+            val existingEq = equipmentState.value.items().map { it.qrCode.trim() }.toSet()
+            var added = 0
+            payload.clients.forEach { c ->
+                if (c.name.trim() !in existingClients) {
+                    opsRepo.saveClient(wsId, workspace.memberUids, c)
+                    added++
+                }
+            }
+            payload.equipment.forEach { e ->
+                if (e.qrCode.trim() !in existingEq) {
+                    opsRepo.saveEquipment(wsId, workspace.memberUids, e)
+                    added++
+                }
+            }
+            _toastMessage.value = if (added > 0) "$added رکورد جدید از فایل پشتیبان بازیابی شد." else "همه رکوردهای فایل پشتیبان از قبل موجود بودند."
         }
     }
 }

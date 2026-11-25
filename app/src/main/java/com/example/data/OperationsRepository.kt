@@ -590,4 +590,87 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             Result.failure(e)
         }
     }
+
+    suspend fun deleteCaseWithPhotos(wsId: String, caseId: String): Result<Unit> {
+        val path = "workspaces/$wsId/cases/$caseId"
+        return try {
+            requireUserId()
+            val caseRef = wsRef(wsId).collection("cases").document(caseId)
+            val photosSnap = caseRef.collection("photos").get().await()
+            for (chunk in photosSnap.documents.chunked(400)) {
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+            caseRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCourse(wsId: String, courseId: String): Result<Unit> =
+        deleteSimpleDoc(wsId, "courses", courseId)
+
+    suspend fun deleteNonConformity(wsId: String, ncId: String): Result<Unit> =
+        deleteSimpleDoc(wsId, "nonConformities", ncId)
+
+    suspend fun deleteEquipment(wsId: String, equipmentId: String): Result<Unit> =
+        deleteSimpleDoc(wsId, "equipment", equipmentId)
+
+    suspend fun deleteClient(wsId: String, clientId: String): Result<Unit> =
+        deleteSimpleDoc(wsId, "clients", clientId)
+
+    suspend fun deletePettyCashTx(wsId: String, txId: String): Result<Unit> =
+        deleteSimpleDoc(wsId, "pettyCash", txId)
+
+    private suspend fun deleteSimpleDoc(wsId: String, subCollection: String, docId: String): Result<Unit> {
+        val path = "workspaces/$wsId/$subCollection/$docId"
+        return try {
+            requireUserId()
+            wsRef(wsId).collection(subCollection).document(docId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearSubcollection(wsId: String, subCollection: String): Result<Int> {
+        val path = "workspaces/$wsId/$subCollection"
+        return try {
+            requireUserId()
+            val snap = wsRef(wsId).collection(subCollection).get().await()
+            if (subCollection == "cases") {
+                for (caseDoc in snap.documents) {
+                    val photosSnap = caseDoc.reference.collection("photos").get().await()
+                    for (pChunk in photosSnap.documents.chunked(400)) {
+                        val b = db.batch()
+                        pChunk.forEach { b.delete(it.reference) }
+                        b.commit().await()
+                    }
+                }
+            }
+            var count = 0
+            for (chunk in snap.documents.chunked(400)) {
+                val batch = db.batch()
+                chunk.forEach {
+                    batch.delete(it.reference)
+                    count++
+                }
+                batch.commit().await()
+            }
+            Result.success(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
 }

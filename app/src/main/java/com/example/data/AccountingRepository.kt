@@ -352,6 +352,84 @@ class AccountingRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun voidAllActiveJournals(wsId: String): Result<Int> {
+        val path = "workspaces/$wsId/journalEntries"
+        return try {
+            requireUserId()
+            val snap = wsRef(wsId).collection("journalEntries").get().await()
+            val active = snap.documents.filter { it.getBoolean("voided") != true }
+            var count = 0
+            for (chunk in active.chunked(400)) {
+                val batch = db.batch()
+                chunk.forEach { doc ->
+                    batch.update(
+                        doc.reference,
+                        mapOf("voided" to true, "updatedAt" to FieldValue.serverTimestamp())
+                    )
+                    count++
+                }
+                batch.commit().await()
+            }
+            Result.success(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCheque(wsId: String, chequeId: String): Result<Unit> {
+        val path = "workspaces/$wsId/cheques/$chequeId"
+        return try {
+            requireUserId()
+            wsRef(wsId).collection("cheques").document(chequeId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deletePurchase(wsId: String, purchaseId: String): Result<Unit> {
+        val path = "workspaces/$wsId/purchases/$purchaseId"
+        return try {
+            requireUserId()
+            wsRef(wsId).collection("purchases").document(purchaseId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun clearFinanceCollection(wsId: String, subCollection: String): Result<Int> {
+        val path = "workspaces/$wsId/$subCollection"
+        return try {
+            requireUserId()
+            val snap = wsRef(wsId).collection(subCollection).get().await()
+            var count = 0
+            for (chunk in snap.documents.chunked(400)) {
+                val batch = db.batch()
+                chunk.forEach {
+                    batch.delete(it.reference)
+                    count++
+                }
+                batch.commit().await()
+            }
+            Result.success(count)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     companion object {
         fun computeTrialBalance(journals: List<JournalEntry>): List<TrialBalanceRow> {
             val debits = mutableMapOf<String, Double>()

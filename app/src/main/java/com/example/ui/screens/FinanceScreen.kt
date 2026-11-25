@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,25 +20,33 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,6 +75,7 @@ import com.example.model.Supplier
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.ShamsiDateField
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
@@ -103,16 +113,24 @@ fun FinanceScreen(
         "تراز و صورت‌های مالی",
         "چک‌ها",
         "تأمین‌کنندگان و خرید",
-        "تنخواه و بستن سال"
+        "تنخواه و بستن سال",
+        "کارتکس اشخاص"
     )
     val summary = remember(journals) { AccountingRepository.computeFinancialSummary(journals) }
     val trialBalance = remember(journals) { AccountingRepository.computeTrialBalance(journals) }
 
+    var showVoidedJournals by remember { mutableStateOf(false) }
+    var subLedgerFilter by remember { mutableIntStateOf(0) }
     var showManualJournal by remember { mutableStateOf(false) }
     var showNewCheque by remember { mutableStateOf(false) }
     var showNewSupplier by remember { mutableStateOf(false) }
     var showNewPurchase by remember { mutableStateOf(false) }
     var showNewPettyCash by remember { mutableStateOf(false) }
+
+    var endorseTargetCheque by remember { mutableStateOf<ChequeItem?>(null) }
+    var voidChequeTarget by remember { mutableStateOf<ChequeItem?>(null) }
+    var deletePurchaseTarget by remember { mutableStateOf<PurchaseInvoice?>(null) }
+    var reversePettyTarget by remember { mutableStateOf<PettyCashTx?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
@@ -167,46 +185,61 @@ fun FinanceScreen(
                 }
             }
 
-            1 -> LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                item {
-                    Button(onClick = { showManualJournal = true }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("ثبت سند حسابداری جدید")
-                    }
+            1 -> {
+                val visibleJournals = remember(journals, showVoidedJournals) {
+                    journals.filter { showVoidedJournals || !it.voided }.sortedByDescending { it.entryNo }
                 }
-                if (journals.isEmpty()) {
-                    item { EmptyStateCard(Icons.Default.AccountBalance, "دفتر روزنامه خالی است", "اسناد فروش، دریافت، کارمزد و هزینه‌ها به‌صورت خودکار اینجا ثبت می‌شوند.") }
-                } else {
-                    items(journals.sortedByDescending { it.entryNo }, key = { it.id }) { j ->
-                        Card(shape = MaterialTheme.shapes.small) {
-                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        ShamsiCalendar.toPersianDigits("سند #${j.entryNo} • ${j.dateShamsi}"),
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (j.voided) FailCrimson else MaterialTheme.colorScheme.primary
-                                    )
-                                    if (!j.voided && !j.closingEntry) {
-                                        OutlinedButton(onClick = { viewModel.voidJournal(j) }) {
-                                            Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text("برگشت/ابطال")
+                LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { showManualJournal = true }, modifier = Modifier.fillMaxWidth()) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("ثبت سند حسابداری جدید")
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("نمایش اسناد ابطالی در دفتر روزنامه", style = MaterialTheme.typography.bodyMedium)
+                                Switch(checked = showVoidedJournals, onCheckedChange = { showVoidedJournals = it })
+                            }
+                        }
+                    }
+                    if (visibleJournals.isEmpty()) {
+                        item { EmptyStateCard(Icons.Default.AccountBalance, "دفتر روزنامه خالی است", "اسناد فروش، دریافت، کارمزد و هزینه‌ها به‌صورت خودکار اینجا ثبت می‌شوند.") }
+                    } else {
+                        items(visibleJournals, key = { it.id }) { j ->
+                            Card(shape = MaterialTheme.shapes.small) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("سند #${j.entryNo} • ${j.dateShamsi}"),
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (j.voided) FailCrimson else MaterialTheme.colorScheme.primary
+                                        )
+                                        if (!j.voided && !j.closingEntry) {
+                                            OutlinedButton(onClick = { viewModel.voidJournal(j) }) {
+                                                Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("برگشت/ابطال")
+                                            }
+                                        } else if (j.voided) {
+                                            Text("ابطال‌شده", color = FailCrimson, style = MaterialTheme.typography.labelSmall)
                                         }
-                                    } else if (j.voided) {
-                                        Text("ابطال‌شده", color = FailCrimson, style = MaterialTheme.typography.labelSmall)
                                     }
-                                }
-                                Text("${j.memo} (${j.costCenterEnum().labelFa})", style = MaterialTheme.typography.bodyMedium)
-                                j.lines.forEach { l ->
-                                    Text(
-                                        "• ${l.accountCode} ${DefaultTemplates.accountName(l.accountCode)} — بدهکار: ${ShamsiCalendar.formatRial(l.debit, "")} | بستانکار: ${ShamsiCalendar.formatRial(l.credit, "")}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Text("${j.memo} (${j.costCenterEnum().labelFa})", style = MaterialTheme.typography.bodyMedium)
+                                    j.lines.forEach { l ->
+                                        Text(
+                                            "• ${l.accountCode} ${DefaultTemplates.accountName(l.accountCode)} — بدهکار: ${ShamsiCalendar.formatRial(l.debit, "")} | بستانکار: ${ShamsiCalendar.formatRial(l.credit, "")}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -270,11 +303,25 @@ fun FinanceScreen(
                             }
                             Text("طرف حساب: ${ch.partyName} | سررسید: ${ShamsiCalendar.toPersianDigits(ch.dueDateShamsi)} | مبلغ: ${ShamsiCalendar.formatRial(ch.amount)}")
                             if (ch.statusEnum() == ChequeStatus.PENDING) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     Button(onClick = { viewModel.changeChequeStatus(ch, ChequeStatus.CASHED) }) { Text("وصول / پاس") }
                                     OutlinedButton(onClick = { viewModel.changeChequeStatus(ch, ChequeStatus.BOUNCED) }) { Text("برگشت") }
                                     if (ch.directionEnum() == ChequeDirection.IN) {
-                                        OutlinedButton(onClick = { viewModel.changeChequeStatus(ch, ChequeStatus.ENDORSED, "تأمین‌کننده") }) { Text("خرج چک") }
+                                        OutlinedButton(onClick = { endorseTargetCheque = ch }) { Text("خرج چک") }
+                                    }
+                                    OutlinedButton(onClick = { voidChequeTarget = ch }) {
+                                        Text("ابطال با سند", color = FailCrimson)
+                                    }
+                                }
+                            } else if (ch.statusEnum() == ChequeStatus.VOID && viewModel.isAdmin) {
+                                Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                                    TextButton(onClick = { viewModel.deleteCheque(ch) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = null, tint = FailCrimson, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("حذف رکورد چک", color = FailCrimson)
                                     }
                                 }
                             }
@@ -296,7 +343,18 @@ fun FinanceScreen(
                 items(purchases.sortedByDescending { it.dateShamsi }, key = { it.id }) { p ->
                     Card(shape = MaterialTheme.shapes.small) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${p.supplierName} • فاکتور ${p.invoiceNo.ifBlank { "-" }}", fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("${p.supplierName} • فاکتور ${p.invoiceNo.ifBlank { "-" }}", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                if (viewModel.isAdmin) {
+                                    IconButton(onClick = { deletePurchaseTarget = p }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "حذف و برگشت سند خرید", tint = FailCrimson)
+                                    }
+                                }
+                            }
                             Text("تاریخ: ${ShamsiCalendar.toPersianDigits(p.dateShamsi)} | حساب: ${DefaultTemplates.accountName(p.accountCode)} (${p.costCenter})")
                             Text("مبلغ: ${ShamsiCalendar.formatRial(p.amount)} + مالیات ورودی: ${ShamsiCalendar.formatRial(p.vatAmount)} = ${ShamsiCalendar.formatRial(p.totalAmount())}")
                         }
@@ -327,21 +385,30 @@ fun FinanceScreen(
                                 Text("${tx.description} (${ShamsiCalendar.toPersianDigits(tx.dateShamsi)})", style = MaterialTheme.typography.bodyMedium)
                                 Text(ShamsiCalendar.formatRial(tx.amount), color = MaterialTheme.colorScheme.primary)
                             }
-                            if (!tx.approved) {
-                                Button(onClick = { viewModel.approvePettyCashExpense(tx) }) {
-                                    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text("تأیید و سند")
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                if (!tx.approved) {
+                                    Button(onClick = { viewModel.approvePettyCashExpense(tx) }) {
+                                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("تأیید و سند")
+                                    }
+                                } else {
+                                    Text("تأییدشده ✓", color = PassEmerald, fontWeight = FontWeight.Bold)
                                 }
-                            } else {
-                                Text("تأییدشده ✓", color = PassEmerald, fontWeight = FontWeight.Bold)
+                                if (!tx.approved || viewModel.isAdmin) {
+                                    IconButton(onClick = { reversePettyTarget = tx }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "حذف / برگشت سند تنخواه", tint = FailCrimson)
+                                    }
+                                }
                             }
                         }
                     }
                 }
                 if (viewModel.isAdmin) {
                     item {
-                        var lockDate by remember { mutableStateOf(workspace.lockDateShamsi.ifBlank { ShamsiCalendar.todayShamsi() }) }
+                        var lockDate by remember(workspace.lockDateShamsi) {
+                            mutableStateOf(workspace.lockDateShamsi.ifBlank { viewModel.effectiveDateShamsi() })
+                        }
                         Card(shape = MaterialTheme.shapes.medium) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -349,30 +416,69 @@ fun FinanceScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Text("بستن سال مالی و قفل دوره", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 }
+                                if (workspace.lockDateShamsi.isNotBlank()) {
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits("دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."),
+                                        color = AmberSecondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 Text(
                                     "تمام حساب‌های درآمد و هزینه به سود و زیان انباشته (۳۳۰۰) بسته شده و ثبت سند قبل از تاریخ قفل مسدود می‌شود.",
                                     style = MaterialTheme.typography.bodyMedium
                                 )
-                                OutlinedTextField(value = lockDate, onValueChange = { lockDate = it }, label = { Text("تاریخ اختتامیه (شمسی)") }, modifier = Modifier.fillMaxWidth())
+                                ShamsiDateField(
+                                    value = lockDate,
+                                    label = "تاریخ اختتامیه (شمسی)",
+                                    onDateSelected = { lockDate = it },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                                 Button(onClick = { viewModel.closeFiscalYear(lockDate) }, modifier = Modifier.fillMaxWidth()) {
                                     Text("بستن سال مالی و قفل دوره")
+                                }
+                                if (workspace.lockDateShamsi.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = { viewModel.unlockFiscalPeriod() },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Default.LockOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("باز کردن قفل دوره مالی")
+                                    }
                                 }
                             }
                         }
                     }
                 }
             }
+
+            6 -> SubLedgersTab(
+                subLedgerFilter = subLedgerFilter,
+                onFilterChange = { subLedgerFilter = it },
+                cases = cases,
+                courses = courses,
+                staff = staff,
+                pettyCash = pettyCash,
+                suppliers = suppliers,
+                purchases = purchases
+            )
         }
     }
 
     if (showManualJournal) {
-        ManualJournalDialog(onDismiss = { showManualJournal = false }) { memo, cc, debit, credit, amt, date ->
+        ManualJournalDialog(
+            defaultDate = viewModel.effectiveDateShamsi(),
+            onDismiss = { showManualJournal = false }
+        ) { memo, cc, debit, credit, amt, date ->
             viewModel.postManualJournal(memo, cc, debit, credit, amt, date)
             showManualJournal = false
         }
     }
     if (showNewCheque) {
-        NewChequeDialog(onDismiss = { showNewCheque = false }) { dir, no, party, amt, due ->
+        NewChequeDialog(
+            defaultDueDate = ShamsiCalendar.addDaysShamsi(viewModel.effectiveDateShamsi(), 30),
+            onDismiss = { showNewCheque = false }
+        ) { dir, no, party, amt, due ->
             viewModel.createCheque(dir, no, party, amt, due)
             showNewCheque = false
         }
@@ -405,6 +511,202 @@ fun FinanceScreen(
         PettyCashSubmitDialog(staff = staff, allowAdvance = true, onDismiss = { showNewPettyCash = false }) { st, tp, amt, desc ->
             viewModel.submitPettyCash(st, tp, amt, desc)
             showNewPettyCash = false
+        }
+    }
+    if (endorseTargetCheque != null) {
+        val chq = endorseTargetCheque!!
+        var recipient by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { endorseTargetCheque = null },
+            title = { Text("خرج چک شماره ${chq.chequeNo}") },
+            text = {
+                OutlinedTextField(
+                    value = recipient,
+                    onValueChange = { recipient = it },
+                    label = { Text("نام گیرنده / تأمین‌کننده") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = recipient.isNotBlank(),
+                    onClick = {
+                        viewModel.changeChequeStatus(chq, ChequeStatus.ENDORSED, recipient.trim())
+                        endorseTargetCheque = null
+                    }
+                ) { Text("ثبت خرج چک") }
+            },
+            dismissButton = { TextButton(onClick = { endorseTargetCheque = null }) { Text("انصراف") } }
+        )
+    }
+    if (voidChequeTarget != null) {
+        val chq = voidChequeTarget!!
+        AlertDialog(
+            onDismissRequest = { voidChequeTarget = null },
+            title = { Text("ابطال چک با سند معکوس") },
+            text = { Text("آیا چک شماره ${chq.chequeNo} به مبلغ ${ShamsiCalendar.formatRial(chq.amount)} ابطال و سند برگشتی آن در دفتر روزنامه ثبت شود؟") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.voidChequeWithReversal(chq)
+                        voidChequeTarget = null
+                    }
+                ) { Text("ابطال و ثبت سند") }
+            },
+            dismissButton = { TextButton(onClick = { voidChequeTarget = null }) { Text("انصراف") } }
+        )
+    }
+    if (deletePurchaseTarget != null) {
+        val pur = deletePurchaseTarget!!
+        AlertDialog(
+            onDismissRequest = { deletePurchaseTarget = null },
+            title = { Text("حذف فاکتور خرید و برگشت سند") },
+            text = { Text("آیا فاکتور خرید از ${pur.supplierName} به مبلغ ${ShamsiCalendar.formatRial(pur.totalAmount())} حذف شده و سند برگشتی صادر شود؟") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.voidPurchaseAndDelete(pur)
+                        deletePurchaseTarget = null
+                    }
+                ) { Text("حذف و ثبت سند برگشتی") }
+            },
+            dismissButton = { TextButton(onClick = { deletePurchaseTarget = null }) { Text("انصراف") } }
+        )
+    }
+    if (reversePettyTarget != null) {
+        val tx = reversePettyTarget!!
+        AlertDialog(
+            onDismissRequest = { reversePettyTarget = null },
+            title = { Text("حذف / برگشت تراکنش تنخواه") },
+            text = {
+                Text(
+                    if (tx.approved) "این تراکنش تنخواه تایید و سند شده است. با تأیید، سند معکوس در دفتر روزنامه ثبت و رکورد حذف می‌شود."
+                    else "آیا درخواست تنخواه ${tx.staffName} به مبلغ ${ShamsiCalendar.formatRial(tx.amount)} حذف شود؟"
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.reverseOrDeletePettyCash(tx)
+                        reversePettyTarget = null
+                    }
+                ) { Text(if (tx.approved) "برگشت سند و حذف" else "حذف") }
+            },
+            dismissButton = { TextButton(onClick = { reversePettyTarget = null }) { Text("انصراف") } }
+        )
+    }
+}
+
+@Composable
+private fun SubLedgersTab(
+    subLedgerFilter: Int,
+    onFilterChange: (Int) -> Unit,
+    cases: List<InspectionCase>,
+    courses: List<TrainingCourse>,
+    staff: List<StaffMember>,
+    pettyCash: List<PettyCashTx>,
+    suppliers: List<Supplier>,
+    purchases: List<PurchaseInvoice>
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(selected = subLedgerFilter == 0, onClick = { onFilterChange(0) }, label = { Text("کارتکس کارفرمایان") })
+                FilterChip(selected = subLedgerFilter == 1, onClick = { onFilterChange(1) }, label = { Text("کارشناسان و مدرسین") })
+                FilterChip(selected = subLedgerFilter == 2, onClick = { onFilterChange(2) }, label = { Text("تأمین‌کنندگان") })
+            }
+        }
+        when (subLedgerFilter) {
+            0 -> {
+                val grouped = cases.filter { it.stage >= 1 }.groupBy { it.clientName.ifBlank { "سایر کارفرمایان" } }
+                if (grouped.isEmpty()) {
+                    item { EmptyStateCard(Icons.Default.People, "صورت‌حساب کارفرمایی وجود ندارد", "پس از تایید فاکتور پرونده‌ها، مانده حساب هر کارفرما اینجا نمایش داده می‌شود.") }
+                } else {
+                    grouped.forEach { (clientName, list) ->
+                        val billed = list.sumOf { it.totalAmount() }
+                        val paid = list.sumOf { it.paidAmount }
+                        val due = (billed - paid).coerceAtLeast(0.0)
+                        item(key = "cl_$clientName") {
+                            Card(shape = MaterialTheme.shapes.small) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(clientName, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits("تعداد فاکتور: ${list.size}  |  جمع کل: ${ShamsiCalendar.formatRial(billed)}"),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        "دریافتی: ${ShamsiCalendar.formatRial(paid)}  |  مانده بدهی: ${ShamsiCalendar.formatRial(due)}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (due > 0) FailCrimson else PassEmerald
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            1 -> {
+                if (staff.isEmpty()) {
+                    item { EmptyStateCard(Icons.Default.People, "پرسنلی ثبت نشده است", "کارشناسان و مدرسین را از بخش مدیریت پرسنل تعریف کنید.") }
+                } else {
+                    items(staff, key = { "st_${it.id}" }) { st ->
+                        val comm = cases.filter { it.expertId == st.id }.sumOf { it.commissionAmount }
+                        val instFee = courses.filter { it.instructorId == st.id }.sumOf { it.instructorFee }
+                        val adv = pettyCash.filter { it.staffId == st.id && it.approved && it.typeEnum() == PettyCashType.ADVANCE }.sumOf { it.amount }
+                        val exp = pettyCash.filter { it.staffId == st.id && it.approved && it.typeEnum() == PettyCashType.EXPENSE }.sumOf { it.amount }
+                        val set = pettyCash.filter { it.staffId == st.id && it.approved && it.typeEnum() == PettyCashType.SETTLEMENT }.sumOf { it.amount }
+                        val pettyRemain = adv - exp - set
+                        Card(shape = MaterialTheme.shapes.small) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${st.name} (${st.roleEnum().labelFa})", fontWeight = FontWeight.Bold)
+                                Text("کارمزد بازرسی: ${ShamsiCalendar.formatRial(comm)}  |  حق‌التدریس: ${ShamsiCalendar.formatRial(instFee)}", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "مانده تنخواه نزد کارشناس: ${ShamsiCalendar.formatRial(pettyRemain)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (pettyRemain > 0) AmberSecondary else PassEmerald
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                if (suppliers.isEmpty()) {
+                    item { EmptyStateCard(Icons.Default.People, "تأمین‌کننده‌ای ثبت نشده است", "از تب تأمین‌کنندگان و خرید، فروشندگان را ثبت کنید.") }
+                } else {
+                    items(suppliers, key = { "sup_${it.id}" }) { sup ->
+                        val supPurchases = purchases.filter { it.supplierId == sup.id || it.supplierName == sup.name }
+                        val total = supPurchases.sumOf { it.totalAmount() }
+                        val paid = supPurchases.sumOf { it.paidAmount }
+                        val due = (total - paid).coerceAtLeast(0.0)
+                        Card(shape = MaterialTheme.shapes.small) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${sup.name} (${sup.phone.ifBlank { "-" }})", fontWeight = FontWeight.Bold)
+                                Text(
+                                    ShamsiCalendar.toPersianDigits("تعداد فاکتور: ${supPurchases.size} | جمع خرید: ${ShamsiCalendar.formatRial(total)}"),
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "پرداختی: ${ShamsiCalendar.formatRial(paid)} | مانده بستانکاری فروشنده: ${ShamsiCalendar.formatRial(due)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (due > 0) FailCrimson else PassEmerald
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -451,12 +753,13 @@ private fun FieldPettyCashOnlyView(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ManualJournalDialog(
+    defaultDate: String,
     onDismiss: () -> Unit,
     onSave: (String, CostCenter, String, String, Double, String) -> Unit
 ) {
     var memo by remember { mutableStateOf("") }
     var amountStr by remember { mutableStateOf("") }
-    var dateStr by remember { mutableStateOf(ShamsiCalendar.todayShamsi()) }
+    var dateStr by remember { mutableStateOf(defaultDate) }
     var debitAcc by remember { mutableStateOf("5300") }
     var creditAcc by remember { mutableStateOf("1100") }
     var cc by remember { mutableStateOf(CostCenter.GENERAL) }
@@ -470,7 +773,12 @@ private fun ManualJournalDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = memo, onValueChange = { memo = it }, label = { Text("شرح سند") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = amountStr, onValueChange = { amountStr = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = dateStr, onValueChange = { dateStr = it }, label = { Text("تاریخ (شمسی)") }, modifier = Modifier.fillMaxWidth())
+                ShamsiDateField(
+                    value = dateStr,
+                    label = "تاریخ (شمسی)",
+                    onDateSelected = { dateStr = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
                 ExposedDropdownMenuBox(expanded = expD, onExpandedChange = { expD = it }) {
                     OutlinedTextField(value = "$debitAcc - ${DefaultTemplates.accountName(debitAcc)}", onValueChange = {}, readOnly = true, label = { Text("حساب بدهکار") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expD) }, modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable))
                     ExposedDropdownMenu(expanded = expD, onDismissRequest = { expD = false }) {
@@ -493,12 +801,16 @@ private fun ManualJournalDialog(
 }
 
 @Composable
-private fun NewChequeDialog(onDismiss: () -> Unit, onSave: (ChequeDirection, String, String, Double, String) -> Unit) {
+private fun NewChequeDialog(
+    defaultDueDate: String,
+    onDismiss: () -> Unit,
+    onSave: (ChequeDirection, String, String, Double, String) -> Unit
+) {
     var dir by remember { mutableStateOf(ChequeDirection.IN) }
     var no by remember { mutableStateOf("") }
     var party by remember { mutableStateOf("") }
     var amtStr by remember { mutableStateOf("") }
-    var due by remember { mutableStateOf(ShamsiCalendar.addDaysShamsi(ShamsiCalendar.todayShamsi(), 30)) }
+    var due by remember { mutableStateOf(defaultDueDate) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("ثبت چک") },
@@ -512,7 +824,12 @@ private fun NewChequeDialog(onDismiss: () -> Unit, onSave: (ChequeDirection, Str
                 OutlinedTextField(value = no, onValueChange = { no = it }, label = { Text("شماره چک / صیادی") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = party, onValueChange = { party = it }, label = { Text("طرف حساب") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = due, onValueChange = { due = it }, label = { Text("تاریخ سررسید (شمسی)") }, modifier = Modifier.fillMaxWidth())
+                ShamsiDateField(
+                    value = due,
+                    label = "تاریخ سررسید (شمسی)",
+                    onDateSelected = { due = it },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         },
         confirmButton = {

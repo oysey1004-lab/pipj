@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -30,7 +31,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Payment
@@ -38,21 +42,24 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -60,6 +67,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -67,6 +75,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +104,7 @@ import com.example.model.TestResultItem
 import com.example.model.Workspace
 import com.example.ui.components.QrDisplayDialog
 import com.example.ui.components.ResultChip
+import com.example.ui.components.ShamsiDateField
 import com.example.ui.components.SignaturePadDialog
 import com.example.ui.components.StageBadge
 import com.example.ui.theme.AmberSecondary
@@ -105,6 +116,7 @@ import com.example.util.ShamsiCalendar
 import com.example.util.WatermarkedPhotoHelper
 import com.example.viewmodel.MainAppViewModel
 import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
@@ -147,11 +159,18 @@ fun CaseDetailSheet(
     var inspectorSig by remember(caseItem.id) { mutableStateOf(caseItem.inspectorSignature) }
     var clientSig by remember(caseItem.id) { mutableStateOf(caseItem.clientSignature) }
 
+    val scope = rememberCoroutineScope()
     var showPaymentDialog by remember { mutableStateOf(false) }
     var showDispatchDialog by remember { mutableStateOf(false) }
     var sigTarget by remember { mutableStateOf<String?>(null) } // "inspector" or "client"
     var showQrModal by remember { mutableStateOf(false) }
-    var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraUriStr by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingPhotoItemKey by rememberSaveable { mutableStateOf("camera") }
+    var pendingPhotoCaption by rememberSaveable { mutableStateOf("عکس میدانی ${caseItem.caseNo}") }
+    var isProcessingPhoto by remember { mutableStateOf(false) }
+    var voidPaymentIdx by remember { mutableStateOf<Int?>(null) }
+    var showRevertInvoiceConfirm by remember { mutableStateOf(false) }
+    var showDeleteCaseConfirm by remember { mutableStateOf(false) }
 
     val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
     val locationPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -169,36 +188,91 @@ fun CaseDetailSheet(
 
     val photoPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
-            val res = WatermarkedPhotoHelper.processAndSaveWatermarkedPhoto(context, uri, caseItem.caseNo, gpsCoords)
-            if (res != null) {
-                viewModel.addCasePhoto(
-                    caseItem.id, "general", "مستند بازرسی ${caseItem.caseNo}",
-                    gpsCoords, res.localFilePath, res.thumbnailBase64, res.capturedAtShamsi
+            isProcessingPhoto = true
+            val itemKey = pendingPhotoItemKey
+            val cap = pendingPhotoCaption
+            scope.launch {
+                val res = WatermarkedPhotoHelper.processAndSaveWatermarkedPhotoAsync(
+                    context = context,
+                    sourceUri = uri,
+                    caseNo = caseItem.caseNo,
+                    gpsCoords = gpsCoords,
+                    itemLabel = if (itemKey == "general" || itemKey == "camera") "" else itemKey,
+                    customDateShamsi = viewModel.effectiveDateShamsi()
                 )
+                isProcessingPhoto = false
+                if (res != null) {
+                    viewModel.addCasePhoto(
+                        caseItem.id, itemKey, cap,
+                        gpsCoords, res.localFilePath, res.thumbnailBase64, res.capturedAtShamsi
+                    )
+                } else {
+                    Toast.makeText(context, "خطا در پردازش یا خواندن تصویر انتخاب‌شده", Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
 
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        val uri = pendingCameraUri
+        val uri = pendingCameraUriStr?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        pendingCameraUriStr = null
         if (ok && uri != null) {
-            val res = WatermarkedPhotoHelper.processAndSaveWatermarkedPhoto(context, uri, caseItem.caseNo, gpsCoords)
-            if (res != null) {
-                viewModel.addCasePhoto(
-                    caseItem.id, "camera", "عکس میدانی ${caseItem.caseNo}",
-                    gpsCoords, res.localFilePath, res.thumbnailBase64, res.capturedAtShamsi
+            isProcessingPhoto = true
+            val itemKey = pendingPhotoItemKey
+            val cap = pendingPhotoCaption
+            scope.launch {
+                val res = WatermarkedPhotoHelper.processAndSaveWatermarkedPhotoAsync(
+                    context = context,
+                    sourceUri = uri,
+                    caseNo = caseItem.caseNo,
+                    gpsCoords = gpsCoords,
+                    itemLabel = if (itemKey == "general" || itemKey == "camera") "" else itemKey,
+                    customDateShamsi = viewModel.effectiveDateShamsi()
                 )
+                isProcessingPhoto = false
+                if (res != null) {
+                    viewModel.addCasePhoto(
+                        caseItem.id, itemKey, cap,
+                        gpsCoords, res.localFilePath, res.thumbnailBase64, res.capturedAtShamsi
+                    )
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر دوربین", Toast.LENGTH_SHORT).show()
+                }
             }
+        }
+    }
+
+    fun launchCameraSafely(itemKey: String = "camera", caption: String = "عکس میدانی ${caseItem.caseNo}") {
+        pendingPhotoItemKey = itemKey
+        pendingPhotoCaption = caption
+        try {
+            val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+            val file = File(dir, "cap_${System.currentTimeMillis()}.jpg")
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            pendingCameraUriStr = uri.toString()
+            cameraLauncher.launch(uri)
+        } catch (e: Throwable) {
+            pendingCameraUriStr = null
+            Toast.makeText(context, "خطا در باز کردن دوربین: ${e.localizedMessage ?: "عدم دسترسی"}", Toast.LENGTH_LONG).show()
         }
     }
 
     val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) {
-            val dir = File(context.filesDir, "camera").apply { mkdirs() }
-            val file = File(dir, "cap_${System.currentTimeMillis()}.jpg")
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            pendingCameraUri = uri
-            cameraLauncher.launch(uri)
+            launchCameraSafely(pendingPhotoItemKey, pendingPhotoCaption)
+        } else {
+            Toast.makeText(context, "دسترسی دوربین برای تصویربرداری میدانی لازم است.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun requestCameraCapture(itemKey: String = "camera", caption: String = "عکس میدانی ${caseItem.caseNo}") {
+        pendingPhotoItemKey = itemKey
+        pendingPhotoCaption = caption
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            launchCameraSafely(itemKey, caption)
+        } else {
+            cameraPermLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -293,18 +367,68 @@ fun CaseDetailSheet(
                                         if (caseItem.commissionAmount > 0) {
                                             Text("کارمزد کارشناس محاسبه‌شده: ${ShamsiCalendar.formatRial(caseItem.commissionAmount)}", color = AmberSecondary)
                                         }
-                                        Button(
-                                            onClick = { showPaymentDialog = true },
-                                            modifier = Modifier.fillMaxWidth().testTag("record_payment_button")
+                                    Button(
+                                        onClick = { showPaymentDialog = true },
+                                        modifier = Modifier.fillMaxWidth().testTag("record_payment_button")
+                                    ) {
+                                        Icon(Icons.Default.Payment, contentDescription = null)
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("ثبت دریافت وجه از کارفرما")
+                                    }
+
+                                    if (caseItem.payments.isNotEmpty()) {
+                                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                        Text("سوابق دریافت وجه ثبت‌شده:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                        caseItem.payments.forEachIndexed { idx, pay ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        ShamsiCalendar.toPersianDigits("${pay.dateShamsi} • ${pay.method} (${pay.refNo.ifBlank { "-" }})"),
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                    Text(
+                                                        ShamsiCalendar.formatRial(pay.amount),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = PassEmerald
+                                                    )
+                                                }
+                                                IconButton(onClick = { voidPaymentIdx = idx }) {
+                                                    Icon(Icons.Default.Undo, contentDescription = "ابطال دریافت", tint = FailCrimson)
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (caseItem.stage >= 1) {
+                                        OutlinedButton(
+                                            onClick = { showRevertInvoiceConfirm = true },
+                                            modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            Icon(Icons.Default.Payment, contentDescription = null)
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("ثبت دریافت وجه از کارفرما")
+                                            Icon(Icons.Default.Undo, contentDescription = null, tint = AmberSecondary, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("برگشت فاکتور به پیش‌فاکتور (با سند معکوس)", color = AmberSecondary)
+                                        }
+                                    }
+                                    if (viewModel.isAdmin && caseItem.stage == 0) {
+                                        OutlinedButton(
+                                            onClick = { showDeleteCaseConfirm = true },
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FailCrimson),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("حذف پیش‌نویس پرونده")
                                         }
                                     }
                                 }
                             }
                         }
+                    }
 
                         item {
                             Card(shape = MaterialTheme.shapes.medium) {
@@ -330,7 +454,17 @@ fun CaseDetailSheet(
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                         Button(
-                                            onClick = { PdfGenerator.exportInspectionReportPdf(context, workspace, caseItem, service) },
+                                            onClick = {
+                                                PdfGenerator.exportInspectionReportPdf(
+                                                    context = context,
+                                                    workspace = workspace,
+                                                    caseItem = caseItem,
+                                                    service = service,
+                                                    client = client,
+                                                    equipment = equipment,
+                                                    photos = photos
+                                                )
+                                            },
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -498,15 +632,56 @@ fun CaseDetailSheet(
                                                     },
                                                     label = { Text("مقدار (${test.unit})") },
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                                    modifier = Modifier.weight(1f)
+                                                    modifier = Modifier.weight(1.2f)
                                                 )
-                                                Text(
-                                                    "حد مجاز: ${test.operator} ${test.limit} ${test.unit}",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                OutlinedTextField(
+                                                    value = test.limit,
+                                                    onValueChange = { l ->
+                                                        val mutable = testList.value.toMutableList()
+                                                        mutable[origIdx] = test.copy(limit = l)
+                                                        testList.value = mutable
+                                                    },
+                                                    label = { Text("حد (${test.operator})") },
+                                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    modifier = Modifier.weight(0.9f)
                                                 )
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Batch checklist helper buttons
+                        if (visibleSections.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            visibleSections.flatMap { it.items }.forEach { ci ->
+                                                checkAnswers[ci.code] = "منطبق"
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp), tint = PassEmerald)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("همه منطبق ✓")
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            visibleSections.flatMap { it.items }.forEach { ci ->
+                                                checkAnswers.remove(ci.code)
+                                            }
+                                        },
+                                        modifier = Modifier.weight(0.75f)
+                                    ) {
+                                        Icon(Icons.Default.ClearAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("پاک کردن")
                                     }
                                 }
                             }
@@ -519,11 +694,38 @@ fun CaseDetailSheet(
                             }
                             items(sec.items, key = { it.code }) { itemDef ->
                                 val ans = checkAnswers[itemDef.code].orEmpty()
+                                val itemPhotoCount = photos.count { it.itemKey == itemDef.code }
                                 Card(shape = MaterialTheme.shapes.small) {
                                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("${itemDef.code}: ${itemDef.text}", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.Top
+                                        ) {
+                                            Text(
+                                                "${itemDef.code}: ${itemDef.text}",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            IconButton(
+                                                onClick = { requestCameraCapture(itemDef.code, "بند ${itemDef.code}: ${itemDef.text.take(36)}") }
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.AddAPhoto,
+                                                    contentDescription = "عکس مستند بند ${itemDef.code}",
+                                                    tint = if (itemPhotoCount > 0) PassEmerald else MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
                                         if (itemDef.standardRef.isNotBlank()) {
-                                            Text("مرجع: ${itemDef.standardRef}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                ShamsiCalendar.toPersianDigits(
+                                                    "مرجع: ${itemDef.standardRef}" + if (itemPhotoCount > 0) "  •  $itemPhotoCount تصویر پیوست" else ""
+                                                ),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             listOf("منطبق" to PassEmerald, "نامنطبق" to FailCrimson, "عدم شمول" to AmberSecondary).forEach { (opt, _) ->
@@ -552,20 +754,14 @@ fun CaseDetailSheet(
                             Card(shape = MaterialTheme.shapes.medium) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("مستندات تصویری با واترمارک تاریخ و GPS", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    if (isProcessingPhoto) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                        Text("در حال پردازش و درج واترمارک تاریخ و GPS...", style = MaterialTheme.typography.labelSmall)
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
-                                            onClick = {
-                                                val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-                                                if (granted) {
-                                                    val dir = File(context.filesDir, "camera").apply { mkdirs() }
-                                                    val file = File(dir, "cap_${System.currentTimeMillis()}.jpg")
-                                                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                                                    pendingCameraUri = uri
-                                                    cameraLauncher.launch(uri)
-                                                } else {
-                                                    cameraPermLauncher.launch(Manifest.permission.CAMERA)
-                                                }
-                                            },
+                                            onClick = { requestCameraCapture("camera", "عکس میدانی ${caseItem.caseNo}") },
+                                            enabled = !isProcessingPhoto,
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -574,8 +770,11 @@ fun CaseDetailSheet(
                                         }
                                         OutlinedButton(
                                             onClick = {
+                                                pendingPhotoItemKey = "general"
+                                                pendingPhotoCaption = "مستند بازرسی ${caseItem.caseNo}"
                                                 photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                             },
+                                            enabled = !isProcessingPhoto,
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -587,7 +786,7 @@ fun CaseDetailSheet(
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             items(photos, key = { it.id }) { ph ->
                                                 val bmp = remember(ph.thumbnailBase64) { WatermarkedPhotoHelper.decodeBase64Bitmap(ph.thumbnailBase64) }
-                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(104.dp)) {
                                                     if (bmp != null) {
                                                         Image(
                                                             bitmap = bmp.asImageBitmap(),
@@ -598,7 +797,8 @@ fun CaseDetailSheet(
                                                     } else {
                                                         Box(Modifier.size(96.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(10.dp)))
                                                     }
-                                                    Text(ShamsiCalendar.toPersianDigits(ph.capturedAtShamsi), style = MaterialTheme.typography.labelSmall)
+                                                    Text(ph.caption.ifBlank { ph.itemKey }, maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                                                    Text(ShamsiCalendar.toPersianDigits(ph.capturedAtShamsi), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
                                             }
                                         }
@@ -760,7 +960,12 @@ fun CaseDetailSheet(
                             }
                         }
                     }
-                    OutlinedTextField(value = visitDate, onValueChange = { visitDate = it }, label = { Text("تاریخ بازدید (شمسی)") }, modifier = Modifier.fillMaxWidth())
+                    ShamsiDateField(
+                        value = visitDate,
+                        label = "تاریخ بازدید (شمسی)",
+                        onDateSelected = { visitDate = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             },
             confirmButton = {
@@ -792,6 +997,66 @@ fun CaseDetailSheet(
             qrPayload = QrHelper.buildCertificateVerifyPayload(caseItem.trackingCode, caseItem.caseNo),
             subtitle = "کد رهگیری: ${caseItem.trackingCode}\nکارفرما: ${caseItem.clientName}\nاعتبار تا: ${caseItem.validUntilShamsi}",
             onDismiss = { showQrModal = false }
+        )
+    }
+
+    if (voidPaymentIdx != null) {
+        val idx = voidPaymentIdx!!
+        val targetPay = caseItem.payments.getOrNull(idx)
+        AlertDialog(
+            onDismissRequest = { voidPaymentIdx = null },
+            title = { Text("ابطال دریافت وجه") },
+            text = {
+                Text(
+                    if (targetPay != null) "آیا دریافت مبلغ ${ShamsiCalendar.formatRial(targetPay.amount)} ابطال شده و سند برگشتی در دفتر روزنامه ثبت شود؟"
+                    else "آیا از ابطال این دریافت مطمئن هستید؟"
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.voidCasePayment(caseItem, idx)
+                        voidPaymentIdx = null
+                    }
+                ) { Text("ابطال و ثبت سند برگشت") }
+            },
+            dismissButton = { TextButton(onClick = { voidPaymentIdx = null }) { Text("انصراف") } }
+        )
+    }
+
+    if (showRevertInvoiceConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRevertInvoiceConfirm = false },
+            title = { Text("برگشت فاکتور به پیش‌فاکتور") },
+            text = { Text("آیا فاکتور پرونده ${caseItem.caseNo} با ثبت سند حسابداری معکوس به مرحله پیش‌فاکتور بازگردد؟") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.revertCaseInvoiceToProforma(caseItem)
+                        showRevertInvoiceConfirm = false
+                    }
+                ) { Text("تأیید و برگشت") }
+            },
+            dismissButton = { TextButton(onClick = { showRevertInvoiceConfirm = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (showDeleteCaseConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteCaseConfirm = false },
+            title = { Text("حذف پرونده") },
+            text = { Text("آیا از حذف دائمی پیش‌نویس پرونده ${caseItem.caseNo} و تصاویر آن مطمئن هستید؟") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        showDeleteCaseConfirm = false
+                        viewModel.deleteCaseSafely(caseItem, onDismiss)
+                    }
+                ) { Text("حذف دائمی") }
+            },
+            dismissButton = { TextButton(onClick = { showDeleteCaseConfirm = false }) { Text("انصراف") } }
         )
     }
 }

@@ -1,7 +1,9 @@
 package com.example.util
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -10,26 +12,35 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.model.CasePhoto
 import com.example.model.Client
 import com.example.model.CourseAttendee
+import com.example.model.EquipmentItem
 import com.example.model.InspectionCase
 import com.example.model.ServiceTemplate
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 
 object PdfGenerator {
 
     private const val PAGE_W = 595
     private const val PAGE_H = 842
-    private const val MARGIN = 34f
+    private const val LAND_W = 842
+    private const val LAND_H = 595
+    private const val MARGIN = 30f
 
     private fun loadTypeface(context: Context): Typeface = try {
         ResourcesCompat.getFont(context, R.font.vazirmatn) ?: Typeface.DEFAULT
@@ -37,79 +48,189 @@ object PdfGenerator {
         Typeface.DEFAULT
     }
 
-    private fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String) {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = mimeType
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    private fun saveToDownloadsAndShare(
+        context: Context,
+        file: File,
+        fileName: String,
+        chooserTitle: String
+    ) {
+        var savedToDownloads = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/ParhamImenPardaz")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        FileInputStream(file).use { input -> input.copyTo(out) }
+                    }
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    savedToDownloads = true
+                }
+            } catch (_: Exception) {
+            }
         }
-        context.startActivity(Intent.createChooser(intent, chooserTitle))
+        if (savedToDownloads) {
+            Toast.makeText(
+                context,
+                "فایل PDF در پوشه Downloads/ParhamImenPardaz ذخیره شد.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/pdf"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/pdf")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(shareIntent, chooserTitle).apply {
+                putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(viewIntent))
+            }
+            context.startActivity(chooser)
+        } catch (_: Exception) {
+            Toast.makeText(context, "خطا در باز کردن نمایشگر PDF", Toast.LENGTH_SHORT).show()
+        }
     }
 
-    private class PdfWriter(val doc: PdfDocument, val tf: Typeface) {
+    private data class TableCell(
+        val text: String,
+        val weight: Float,
+        val center: Boolean = false,
+        val textColor: Int? = null,
+        val bgColor: Int? = null,
+        val bold: Boolean = false
+    )
+
+    private class PortraitPdfWriter(
+        val doc: PdfDocument,
+        val tf: Typeface,
+        val headerTitle: String,
+        val headerSub: String,
+        val headerMeta: String,
+        val footerRef: String,
+        val primaryColor: Int = Color.rgb(15, 118, 110),
+        val accentGold: Int = Color.rgb(180, 83, 9)
+    ) {
         var pageNum = 1
         var page: PdfDocument.Page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
         var canvas: Canvas = page.canvas
         var y = MARGIN
 
-        val tealPaint = Paint().apply { color = Color.rgb(15, 118, 110); style = Paint.Style.FILL }
-        val lightBoxPaint = Paint().apply { color = Color.rgb(241, 245, 249); style = Paint.Style.FILL }
+        val primaryFill = Paint().apply { color = primaryColor; style = Paint.Style.FILL }
+        val darkSlateFill = Paint().apply { color = Color.rgb(15, 23, 42); style = Paint.Style.FILL }
+        val goldFill = Paint().apply { color = accentGold; style = Paint.Style.FILL }
+        val lightBgPaint = Paint().apply { color = Color.rgb(248, 250, 252); style = Paint.Style.FILL }
+        val zebraPaint = Paint().apply { color = Color.rgb(241, 245, 249); style = Paint.Style.FILL }
         val borderPaint = Paint().apply {
             color = Color.rgb(203, 213, 225)
             style = Paint.Style.STROKE
-            strokeWidth = 1f
+            strokeWidth = 0.8f
+        }
+        val strongBorderPaint = Paint().apply {
+            color = primaryColor
+            style = Paint.Style.STROKE
+            strokeWidth = 1.4f
         }
 
-        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        val whiteTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            textSize = 15f
+            textSize = 14f
+            typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val whiteSubPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(226, 232, 240)
+            textSize = 9.5f
             typeface = tf
         }
-        val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(204, 251, 241)
-            textSize = 10f
-            typeface = tf
-        }
-        val h2Paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(15, 118, 110)
-            textSize = 12f
-            typeface = tf
+        val sectionPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryColor
+            textSize = 11f
+            typeface = Typeface.create(tf, Typeface.BOLD)
         }
         val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(15, 23, 42)
-            textSize = 10f
+            textSize = 9.2f
             typeface = tf
+        }
+        val boldBodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = 9.2f
+            typeface = Typeface.create(tf, Typeface.BOLD)
         }
         val mutedPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(71, 85, 105)
-            textSize = 9f
+            textSize = 8.4f
             typeface = tf
+        }
+        val tableHeaderTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 8.8f
+            typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+
+        init {
+            drawFullPageHeader()
+        }
+
+        private fun drawFullPageHeader() {
+            val contentW = PAGE_W - MARGIN * 2
+            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 68f), 8f, 8f, primaryFill)
+            // Gold top accent stripe
+            canvas.drawRect(MARGIN + 10f, y + 63f, PAGE_W - MARGIN - 10f, y + 66f, goldFill)
+            drawStaticRtl(headerTitle, whiteTitlePaint, contentW - 24f, MARGIN + 12f, y + 8f)
+            drawStaticRtl(headerSub, whiteSubPaint, contentW - 24f, MARGIN + 12f, y + 30f)
+            drawStaticLtrOrCenter(headerMeta, whiteSubPaint, contentW - 24f, MARGIN + 12f, y + 46f, center = false)
+            y += 78f
+        }
+
+        private fun drawContinuationHeader() {
+            val contentW = PAGE_W - MARGIN * 2
+            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 28f), 5f, 5f, darkSlateFill)
+            drawStaticRtl("$headerTitle — $headerSub", whiteSubPaint, contentW - 18f, MARGIN + 9f, y + 7f)
+            y += 36f
+        }
+
+        private fun drawFooter() {
+            val fy = PAGE_H - MARGIN - 14f
+            canvas.drawLine(MARGIN, fy, PAGE_W - MARGIN, fy, borderPaint)
+            drawStaticRtl(
+                "$footerRef   |   صفحه ${ShamsiCalendar.toPersianDigits(pageNum.toString())}",
+                mutedPaint,
+                PAGE_W - MARGIN * 2,
+                MARGIN,
+                fy + 4f
+            )
         }
 
         fun ensureSpace(needed: Float) {
             if (y + needed > PAGE_H - MARGIN - 24f) {
+                drawFooter()
                 doc.finishPage(page)
                 pageNum++
                 page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
                 canvas = page.canvas
                 y = MARGIN
+                drawContinuationHeader()
             }
         }
 
-        fun drawHeader(companyName: String, docTitle: String, metaRight: String) {
-            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 66f), 10f, 10f, tealPaint)
-            drawRtlText(companyName, titlePaint, PAGE_W - MARGIN * 2 - 24f, MARGIN + 12f, y + 10f)
-            drawRtlText(docTitle, subtitlePaint, PAGE_W - MARGIN * 2 - 24f, MARGIN + 12f, y + 34f)
-            drawLtrOrRightText(metaRight, subtitlePaint, MARGIN + 12f, y + 48f)
-            y += 78f
-        }
-
-        fun drawRtlText(text: String, paint: TextPaint, width: Float, xLeft: Float, yTop: Float): Float {
+        fun drawStaticRtl(text: String, paint: TextPaint, width: Float, xLeft: Float, yTop: Float): Float {
             val clean = ShamsiCalendar.toPersianDigits(text)
-            val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, width.toInt().coerceAtLeast(10))
+            val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, width.toInt().coerceAtLeast(12))
                 .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
-                .setLineSpacing(2f, 1.15f)
+                .setLineSpacing(1.5f, 1.15f)
                 .build()
             canvas.save()
             canvas.translate(xLeft, yTop)
@@ -118,63 +239,163 @@ object PdfGenerator {
             return layout.height.toFloat()
         }
 
-        fun drawLtrOrRightText(text: String, paint: TextPaint, x: Float, yBaseline: Float) {
-            canvas.drawText(ShamsiCalendar.toPersianDigits(text), x, yBaseline, paint)
-        }
-
-        fun drawSectionTitle(title: String) {
-            ensureSpace(32f)
-            val h = drawRtlText(title, h2Paint, PAGE_W - MARGIN * 2, MARGIN, y)
-            y += h + 3f
-            canvas.drawLine(MARGIN, y, PAGE_W - MARGIN, y, borderPaint)
-            y += 8f
-        }
-
-        fun drawParagraph(text: String, paint: TextPaint = bodyPaint) {
-            val w = PAGE_W - MARGIN * 2
+        fun drawStaticLtrOrCenter(text: String, paint: TextPaint, width: Float, xLeft: Float, yTop: Float, center: Boolean): Float {
             val clean = ShamsiCalendar.toPersianDigits(text)
-            val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, w.toInt())
+            val align = if (center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_NORMAL
+            val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, width.toInt().coerceAtLeast(12))
+                .setAlignment(align)
+                .setLineSpacing(1.5f, 1.15f)
+                .build()
+            canvas.save()
+            canvas.translate(xLeft, yTop)
+            layout.draw(canvas)
+            canvas.restore()
+            return layout.height.toFloat()
+        }
+
+        fun drawSectionHeading(title: String) {
+            ensureSpace(30f)
+            y += 4f
+            canvas.drawRect(PAGE_W - MARGIN - 4f, y + 2f, PAGE_W - MARGIN, y + 18f, primaryFill)
+            val h = drawStaticRtl(title, sectionPaint, PAGE_W - MARGIN * 2 - 12f, MARGIN, y)
+            y += maxOf(h, 18f) + 3f
+            canvas.drawLine(MARGIN, y, PAGE_W - MARGIN, y, borderPaint)
+            y += 7f
+        }
+
+        fun drawParagraphBox(text: String, paint: TextPaint = bodyPaint, fillBox: Boolean = false) {
+            val w = PAGE_W - MARGIN * 2 - if (fillBox) 18f else 0f
+            val clean = ShamsiCalendar.toPersianDigits(text)
+            val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, w.toInt().coerceAtLeast(20))
                 .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
                 .setLineSpacing(2f, 1.2f)
                 .build()
-            ensureSpace(layout.height + 6f)
-            canvas.save()
-            canvas.translate(MARGIN, y)
-            layout.draw(canvas)
-            canvas.restore()
-            y += layout.height + 6f
+            ensureSpace(layout.height + 16f)
+            if (fillBox) {
+                val r = RectF(MARGIN, y, PAGE_W - MARGIN, y + layout.height + 14f)
+                canvas.drawRoundRect(r, 6f, 6f, lightBgPaint)
+                canvas.drawRoundRect(r, 6f, 6f, borderPaint)
+                canvas.save()
+                canvas.translate(MARGIN + 9f, y + 7f)
+                layout.draw(canvas)
+                canvas.restore()
+                y += layout.height + 20f
+            } else {
+                canvas.save()
+                canvas.translate(MARGIN, y)
+                layout.draw(canvas)
+                canvas.restore()
+                y += layout.height + 6f
+            }
         }
 
-        fun drawKeyValueBox(pairs: List<Pair<String, String>>) {
-            val lines = pairs.filter { it.second.isNotBlank() }.map { "${it.first}: ${it.second}" }
-            if (lines.isEmpty()) return
-            val joined = lines.joinToString("\n")
-            val w = PAGE_W - MARGIN * 2 - 20f
-            val clean = ShamsiCalendar.toPersianDigits(joined)
-            val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, bodyPaint, w.toInt())
-                .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
-                .setLineSpacing(3f, 1.2f)
-                .build()
-            ensureSpace(layout.height + 20f)
-            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + layout.height + 16f), 8f, 8f, lightBoxPaint)
-            canvas.save()
-            canvas.translate(MARGIN + 10f, y + 8f)
-            layout.draw(canvas)
-            canvas.restore()
-            y += layout.height + 24f
+        fun drawTwoColumnInfoGrid(pairs: List<Pair<String, String>>) {
+            val filtered = pairs.filter { it.second.isNotBlank() }
+            if (filtered.isEmpty()) return
+            val totalW = PAGE_W - MARGIN * 2
+            val colW = totalW / 2f
+            val rows = filtered.chunked(2)
+            for ((idx, rowPair) in rows.withIndex()) {
+                val rightItem = rowPair[0]
+                val leftItem = rowPair.getOrNull(1)
+                val rTxt = ShamsiCalendar.toPersianDigits("${rightItem.first}: ${rightItem.second}")
+                val lTxt = leftItem?.let { ShamsiCalendar.toPersianDigits("${it.first}: ${it.second}") }.orEmpty()
+
+                val rLayout = StaticLayout.Builder.obtain(rTxt, 0, rTxt.length, bodyPaint, (colW - 14f).toInt().coerceAtLeast(10))
+                    .setAlignment(Layout.Alignment.ALIGN_OPPOSITE).build()
+                val lLayout = StaticLayout.Builder.obtain(lTxt, 0, lTxt.length, bodyPaint, (colW - 14f).toInt().coerceAtLeast(10))
+                    .setAlignment(Layout.Alignment.ALIGN_OPPOSITE).build()
+                val rowH = maxOf(rLayout.height, lLayout.height).toFloat() + 10f
+                ensureSpace(rowH + 4f)
+
+                val bg = if (idx % 2 == 0) lightBgPaint else zebraPaint
+                val rightRect = RectF(MARGIN + colW, y, PAGE_W - MARGIN, y + rowH)
+                val leftRect = RectF(MARGIN, y, MARGIN + colW, y + rowH)
+                canvas.drawRect(rightRect, bg)
+                canvas.drawRect(rightRect, borderPaint)
+                canvas.drawRect(leftRect, bg)
+                canvas.drawRect(leftRect, borderPaint)
+
+                canvas.save(); canvas.translate(MARGIN + colW + 7f, y + 5f); rLayout.draw(canvas); canvas.restore()
+                if (lTxt.isNotBlank()) {
+                    canvas.save(); canvas.translate(MARGIN + 7f, y + 5f); lLayout.draw(canvas); canvas.restore()
+                }
+                y += rowH
+            }
+            y += 8f
+        }
+
+        /**
+         * Draws a true RTL bordered table where cells[0] is placed on the RIGHT side.
+         */
+        fun drawRtlTable(headers: List<TableCell>, rows: List<List<TableCell>>) {
+            if (headers.isEmpty()) return
+            val totalW = PAGE_W - MARGIN * 2
+            val sumWeights = headers.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
+
+            fun measureAndDrawRow(cells: List<TableCell>, isHeader: Boolean, rowIndex: Int) {
+                val cellLayouts = cells.mapIndexed { idx, cell ->
+                    val w = totalW * ((headers.getOrNull(idx)?.weight ?: cell.weight) / sumWeights)
+                    val innerW = (w - 10f).toInt().coerceAtLeast(10)
+                    val paint = when {
+                        isHeader -> tableHeaderTextPaint
+                        cell.textColor != null -> TextPaint(if (cell.bold) boldBodyPaint else bodyPaint).apply { color = cell.textColor }
+                        cell.bold -> boldBodyPaint
+                        else -> bodyPaint
+                    }
+                    val txt = ShamsiCalendar.toPersianDigits(cell.text)
+                    val align = if (cell.center) Layout.Alignment.ALIGN_CENTER else Layout.Alignment.ALIGN_OPPOSITE
+                    val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, paint, innerW)
+                        .setAlignment(align)
+                        .setLineSpacing(1f, 1.12f)
+                        .build()
+                    Triple(w, layout, cell)
+                }
+                val rowH = (cellLayouts.maxOfOrNull { it.second.height } ?: 14).toFloat() + 10f
+                ensureSpace(rowH + 2f)
+
+                var xRight = PAGE_W - MARGIN
+                for ((w, layout, cell) in cellLayouts) {
+                    val xLeft = xRight - w
+                    val cellRect = RectF(xLeft, y, xRight, y + rowH)
+                    val fill = when {
+                        isHeader -> primaryFill
+                        cell.bgColor != null -> Paint().apply { color = cell.bgColor; style = Paint.Style.FILL }
+                        rowIndex % 2 == 1 -> zebraPaint
+                        else -> lightBgPaint
+                    }
+                    canvas.drawRect(cellRect, fill)
+                    canvas.drawRect(cellRect, borderPaint)
+                    canvas.save()
+                    canvas.translate(xLeft + 5f, y + (rowH - layout.height) / 2f)
+                    layout.draw(canvas)
+                    canvas.restore()
+                    xRight = xLeft
+                }
+                y += rowH
+            }
+
+            measureAndDrawRow(headers, isHeader = true, rowIndex = -1)
+            rows.forEachIndexed { idx, row ->
+                measureAndDrawRow(row, isHeader = false, rowIndex = idx)
+            }
+            y += 8f
         }
 
         fun drawSignatureBox(label: String, strokeData: String, boxRect: RectF) {
+            canvas.drawRoundRect(boxRect, 6f, 6f, lightBgPaint)
             canvas.drawRoundRect(boxRect, 6f, 6f, borderPaint)
-            drawRtlText(label, mutedPaint, boxRect.width() - 12f, boxRect.left + 6f, boxRect.top + 6f)
+            drawStaticRtl(label, mutedPaint, boxRect.width() - 12f, boxRect.left + 6f, boxRect.top + 5f)
             if (strokeData.isNotBlank()) {
                 val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.rgb(15, 23, 42)
                     style = Paint.Style.STROKE
                     strokeWidth = 2f
+                    strokeCap = Paint.Cap.ROUND
+                    strokeJoin = Paint.Join.ROUND
                 }
-                val topOffset = boxRect.top + 24f
-                val drawH = (boxRect.height() - 28f).coerceAtLeast(10f)
+                val topOffset = boxRect.top + 22f
+                val drawH = (boxRect.height() - 26f).coerceAtLeast(10f)
                 val drawW = (boxRect.width() - 12f).coerceAtLeast(10f)
                 for (stroke in strokeData.split("|")) {
                     val pts = stroke.split(";").mapNotNull { pair ->
@@ -198,6 +419,7 @@ object PdfGenerator {
         }
 
         fun finishAndSave(context: Context, fileName: String): File {
+            drawFooter()
             doc.finishPage(page)
             val dir = File(context.filesDir, "exports").apply { mkdirs() }
             val outFile = File(dir, fileName)
@@ -207,6 +429,59 @@ object PdfGenerator {
         }
     }
 
+    private fun drawCompanyStamp(
+        canvas: Canvas,
+        tf: Typeface,
+        cx: Float,
+        cy: Float,
+        radius: Float,
+        companyName: String,
+        licenseNo: String,
+        stampColor: Int
+    ) {
+        val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = stampColor
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f
+        }
+        val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = stampColor
+            style = Paint.Style.STROKE
+            strokeWidth = 1f
+        }
+        canvas.drawCircle(cx, cy, radius, outer)
+        canvas.drawCircle(cx, cy, radius - 5f, inner)
+        canvas.drawCircle(cx, cy, radius - 14f, inner)
+
+        val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = stampColor
+            textSize = 7.8f
+            typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = stampColor
+            textSize = 6.8f
+            typeface = tf
+        }
+        val txt = ShamsiCalendar.toPersianDigits(companyName.ifBlank { "پرهام ایمن پرداز جنوب" })
+        val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, namePaint, (radius * 1.45f).toInt().coerceAtLeast(30))
+            .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+        canvas.save()
+        canvas.translate(cx - radius * 0.72f, cy - layout.height / 2f - 4f)
+        layout.draw(canvas)
+        canvas.restore()
+
+        val licTxt = ShamsiCalendar.toPersianDigits(if (licenseNo.isNotBlank()) "مجوز: $licenseNo" else "تأیید رسمی مرکز")
+        val licLayout = StaticLayout.Builder.obtain(licTxt, 0, licTxt.length, subPaint, (radius * 1.45f).toInt().coerceAtLeast(30))
+            .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+        canvas.save()
+        canvas.translate(cx - radius * 0.72f, cy + radius * 0.35f)
+        licLayout.draw(canvas)
+        canvas.restore()
+    }
+
+    // ==================== 1. INVOICE / PROFORMA PDF ====================
+
     fun exportInvoicePdf(
         context: Context,
         workspace: Workspace,
@@ -215,50 +490,83 @@ object PdfGenerator {
         isProforma: Boolean
     ) {
         val tf = loadTypeface(context)
-        val w = PdfWriter(PdfDocument(), tf)
         val docType = if (isProforma) "پیش‌فاکتور خدمات ایمنی و بازرسی" else "صورتحساب رسمی فروش خدمات"
-        w.drawHeader(
-            workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
-            docType,
-            "شماره: ${caseItem.caseNo} | تاریخ: ${caseItem.dateShamsi}"
+        val w = PortraitPdfWriter(
+            doc = PdfDocument(),
+            tf = tf,
+            headerTitle = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+            headerSub = docType,
+            headerMeta = "شماره: ${caseItem.caseNo}   |   تاریخ: ${caseItem.dateShamsi}   |   اعتبار پیش‌فاکتور: ${caseItem.pfUntilShamsi.ifBlank { "-" }}",
+            footerRef = "${workspace.name} • صورتحساب پرونده ${caseItem.caseNo}"
         )
-        w.drawKeyValueBox(
+
+        w.drawSectionHeading("مشخصات فروشنده و خریدار")
+        w.drawTwoColumnInfoGrid(
             listOf(
-                "فروشنده" to "${workspace.name} (شناسه ملی: ${workspace.nid.ifBlank { "-" }} | تلفن: ${workspace.phone.ifBlank { "-" }})",
-                "خریدار / کارفرما" to "${caseItem.clientName} (تلفن: ${client?.phone.orEmpty().ifBlank { "-" }})",
-                "نشانی کارفرما" to (client?.addr.orEmpty().ifBlank { "-" }),
-                "موضوع خدمت" to "${caseItem.serviceName} — ${caseItem.description}"
+                "فروشنده" to workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+                "شناسه ملی / اقتصادی فروشنده" to "${workspace.nid.ifBlank { "-" }} / ${workspace.eco.ifBlank { "-" }}",
+                "تلفن و مجوز فروشنده" to "${workspace.phone.ifBlank { "-" }} | ${workspace.lic.ifBlank { "-" }}",
+                "نشانی فروشنده" to workspace.addr.ifBlank { "-" },
+                "خریدار / کارفرما" to caseItem.clientName,
+                "شناسه ملی / ثبت خریدار" to "${client?.nid.orEmpty().ifBlank { "-" }} / ${client?.reg.orEmpty().ifBlank { "-" }}",
+                "تلفن و رابط کارفرما" to "${client?.phone.orEmpty().ifBlank { "-" }} (${client?.contact.orEmpty().ifBlank { "-" }})",
+                "نشانی کارفرما" to client?.addr.orEmpty().ifBlank { "-" }
             )
         )
-        w.drawSectionTitle("شرح اقلام صورتحساب")
-        caseItem.lineItems.forEachIndexed { idx, li ->
+
+        w.drawSectionHeading("شرح اقلام خدمات و تعرفه‌ها")
+        val headers = listOf(
+            TableCell("ردیف", 0.6f, center = true),
+            TableCell("شرح کالا / خدمات", 3.2f),
+            TableCell("تعداد", 0.7f, center = true),
+            TableCell("مبلغ واحد (ریال)", 1.5f, center = true),
+            TableCell("جمع کل (ریال)", 1.6f, center = true)
+        )
+        val rows = caseItem.lineItems.mapIndexed { idx, li ->
             val lineTotal = li.qty * li.unitPrice
-            w.drawParagraph(
-                "${idx + 1}. ${li.description} — تعداد: ${ShamsiCalendar.formatPlainNumber(li.qty)} × مبلغ واحد: ${ShamsiCalendar.formatRial(li.unitPrice)} = جمع: ${ShamsiCalendar.formatRial(lineTotal)}"
+            listOf(
+                TableCell((idx + 1).toString(), 0.6f, center = true),
+                TableCell(li.description, 3.2f),
+                TableCell(ShamsiCalendar.formatPlainNumber(li.qty), 0.7f, center = true),
+                TableCell(ShamsiCalendar.formatRial(li.unitPrice, ""), 1.5f, center = true),
+                TableCell(ShamsiCalendar.formatRial(lineTotal, ""), 1.6f, center = true, bold = true)
             )
         }
-        w.drawKeyValueBox(
+        w.drawRtlTable(headers, rows)
+
+        w.drawSectionHeading("جمع‌بندی مالی و وضعیت تسویه")
+        w.drawTwoColumnInfoGrid(
             listOf(
                 "جمع کل قبل از تخفیف" to ShamsiCalendar.formatRial(caseItem.subTotal),
                 "تخفیف" to ShamsiCalendar.formatRial(caseItem.discount),
                 "مبلغ خالص مشمول" to ShamsiCalendar.formatRial(caseItem.netAmount),
                 "مالیات بر ارزش افزوده" to ShamsiCalendar.formatRial(caseItem.vatAmount),
                 "جمع کل قابل پرداخت" to ShamsiCalendar.formatRial(caseItem.totalAmount()),
-                "به حروف" to "${ShamsiCalendar.numberToPersianWords(caseItem.totalAmount().toLong())} ریال",
                 "پرداخت‌شده تاکنون" to ShamsiCalendar.formatRial(caseItem.paidAmount),
-                "مانده قابل پرداخت" to ShamsiCalendar.formatRial(caseItem.balanceDue())
+                "مانده قابل پرداخت" to ShamsiCalendar.formatRial(caseItem.balanceDue()),
+                "مبلغ کل به حروف" to "${ShamsiCalendar.numberToPersianWords(caseItem.totalAmount().toLong())} ریال"
             )
         )
+
         if (workspace.bankInfo.isNotBlank()) {
-            w.drawSectionTitle("اطلاعات حساب بانکی و شرایط")
-            w.drawParagraph("شماره حساب / شبا: ${workspace.bankInfo}")
+            w.drawParagraphBox("اطلاعات واریز وجه / شماره حساب و شبا:\n${workspace.bankInfo}", w.boldBodyPaint, fillBox = true)
         }
         if (workspace.terms.isNotBlank()) {
-            w.drawParagraph(workspace.terms, w.mutedPaint)
+            w.drawParagraphBox("شرایط و توضیحات:\n${workspace.terms}", w.mutedPaint, fillBox = false)
         }
-        val file = w.finishAndSave(context, "invoice_${caseItem.caseNo.replace("/", "-")}.pdf")
-        shareFile(context, file, "application/pdf", "اشتراک‌گذاری $docType")
+
+        w.ensureSpace(105f)
+        val boxY = w.y + 6f
+        drawCompanyStamp(w.canvas, tf, PAGE_W - MARGIN - 60f, boxY + 42f, 36f, workspace.name, workspace.lic, Color.rgb(15, 118, 110))
+        w.drawSignatureBox("مهر و امضاء مجری", caseItem.inspectorSignature, RectF(MARGIN + 150f, boxY, PAGE_W - MARGIN - 115f, boxY + 82f))
+        w.drawSignatureBox("تأیید کارفرما", caseItem.clientSignature, RectF(MARGIN, boxY, MARGIN + 140f, boxY + 82f))
+
+        val fileName = "invoice_${caseItem.caseNo.replace("/", "-")}.pdf"
+        val file = w.finishAndSave(context, fileName)
+        saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری $docType")
     }
+
+    // ==================== 2. CONTRACT PDF ====================
 
     fun exportContractPdf(
         context: Context,
@@ -267,97 +575,261 @@ object PdfGenerator {
         client: Client?
     ) {
         val tf = loadTypeface(context)
-        val w = PdfWriter(PdfDocument(), tf)
-        w.drawHeader(
-            workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
-            "قرارداد ارائه خدمات ارزیابی، بازرسی ایمنی و آموزش",
-            "شماره پرونده: ${caseItem.caseNo} | تاریخ: ${caseItem.dateShamsi}"
+        val w = PortraitPdfWriter(
+            doc = PdfDocument(),
+            tf = tf,
+            headerTitle = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+            headerSub = "قرارداد ارائه خدمات مهندسی، بازرسی ایمنی و آموزش",
+            headerMeta = "شماره قرارداد/پرونده: ${caseItem.caseNo}   |   تاریخ: ${caseItem.dateShamsi}",
+            footerRef = "${workspace.name} • قرارداد ${caseItem.caseNo}"
         )
-        w.drawSectionTitle("ماده ۱: طرفین قرارداد")
-        w.drawKeyValueBox(
+        w.drawSectionHeading("ماده ۱: مشخصات طرفین قرارداد")
+        w.drawTwoColumnInfoGrid(
             listOf(
-                "کارفرما" to "${caseItem.clientName} (شماره ثبت/ملی: ${client?.nid.orEmpty().ifBlank { "-" }} | تلفن: ${client?.phone.orEmpty().ifBlank { "-" }})",
-                "نشانی کارفرما" to (client?.addr.orEmpty().ifBlank { "-" }),
-                "پیمانکار (مجری)" to "${workspace.name} (شناسه ملی: ${workspace.nid.ifBlank { "-" }} | مجوز: ${workspace.lic.ifBlank { "-" }})",
+                "کارفرما" to caseItem.clientName,
+                "شناسه ملی / شماره ثبت کارفرما" to "${client?.nid.orEmpty().ifBlank { "-" }} / ${client?.reg.orEmpty().ifBlank { "-" }}",
+                "تلفن و نماینده کارفرما" to "${client?.phone.orEmpty().ifBlank { "-" }} (${client?.contact.orEmpty().ifBlank { "-" }})",
+                "نشانی کارفرما" to client?.addr.orEmpty().ifBlank { "-" },
+                "مجری (پیمانکار)" to workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+                "شناسه ملی و پروانه صلاحیت" to "${workspace.nid.ifBlank { "-" }} | ${workspace.lic.ifBlank { "-" }}",
+                "تلفن مجری" to workspace.phone.ifBlank { "-" },
                 "نشانی مجری" to workspace.addr.ifBlank { "-" }
             )
         )
-        w.drawSectionTitle("ماده ۲: موضوع و مبلغ قرارداد")
-        w.drawParagraph("موضوع قرارداد عبارت است از انجام خدمات ${caseItem.serviceName} (${caseItem.description}) مطابق استانداردهای ملی و بین‌المللی ایمنی.")
-        w.drawParagraph("مبلغ کل قرارداد با احتساب مالیات بر ارزش افزوده برابر با ${ShamsiCalendar.formatRial(caseItem.totalAmount())} (${ShamsiCalendar.numberToPersianWords(caseItem.totalAmount().toLong())} ریال) است.")
-        w.drawSectionTitle("ماده ۳: تعهدات طرفین")
-        w.drawParagraph("۱. کارفرما متعهد به تأمین دسترسی ایمن به محل، تجهیزات و مدارک فنی مورد نیاز بازرسی است.\n۲. مجری متعهد است بازرسی را توسط کارشناس ذی‌صلاح و با تجهیزات کالیبره انجام داده و گزارش فنی/گواهینامه را صادر نماید.")
-        if (workspace.terms.isNotBlank()) w.drawParagraph(workspace.terms, w.mutedPaint)
+        w.drawSectionHeading("ماده ۲: موضوع و مبلغ قرارداد")
+        w.drawParagraphBox(
+            "موضوع قرارداد عبارت است از انجام خدمات تخصصی ${caseItem.serviceName} (${caseItem.description.ifBlank { "مطابق سفارش کارفرما" }}) بر اساس استانداردهای ملی ایران (ISIRI)، مقررات ملی ساختمان و دستورالعمل‌های ایمنی کار.\n" +
+                "مبلغ کل قرارداد با احتساب مالیات بر ارزش افزوده برابر با ${ShamsiCalendar.formatRial(caseItem.totalAmount())} (${ShamsiCalendar.numberToPersianWords(caseItem.totalAmount().toLong())} ریال) تعیین می‌گردد.",
+            fillBox = true
+        )
+        w.drawSectionHeading("ماده ۳: تعهدات طرفین و شرایط اجرا")
+        w.drawParagraphBox(
+            "۱. کارفرما متعهد به تأمین دسترسی ایمن به تجهیزات، مدارک فنی و همراهی نماینده مطلع در زمان بازدید میدانی است.\n" +
+                "۲. مجری متعهد است عملیات بازرسی و آزمون را توسط کارشناس ذی‌صلاح و با ابزارهای دارای گواهی کالیبراسیون معتبر انجام داده و گزارش فنی/گواهینامه را با کد رهگیری QR صادر نماید.\n" +
+                "۳. در صورت مشاهده موارد عدم انطباق ایمنی، گواهینامه نهایی پس از رفع نواقص و تأیید مجدد صادر خواهد شد."
+        )
+        if (workspace.terms.isNotBlank()) w.drawParagraphBox(workspace.terms, w.mutedPaint)
 
-        w.ensureSpace(100f)
+        w.ensureSpace(105f)
         val boxY = w.y + 8f
-        w.drawSignatureBox("امضاء و مهر کارفرما", caseItem.clientSignature, RectF(MARGIN, boxY, PAGE_W / 2f - 10f, boxY + 80f))
-        w.drawSignatureBox("امضاء و مهر مجری", caseItem.inspectorSignature, RectF(PAGE_W / 2f + 10f, boxY, PAGE_W - MARGIN, boxY + 80f))
-        val file = w.finishAndSave(context, "contract_${caseItem.caseNo.replace("/", "-")}.pdf")
-        shareFile(context, file, "application/pdf", "اشتراک‌گذاری قرارداد")
+        w.drawSignatureBox("امضاء و مهر کارفرما", caseItem.clientSignature, RectF(MARGIN, boxY, PAGE_W / 2f - 8f, boxY + 86f))
+        w.drawSignatureBox("امضاء و مهر مجری", caseItem.inspectorSignature, RectF(PAGE_W / 2f + 8f, boxY, PAGE_W - MARGIN, boxY + 86f))
+        val fileName = "contract_${caseItem.caseNo.replace("/", "-")}.pdf"
+        val file = w.finishAndSave(context, fileName)
+        saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری قرارداد")
     }
+
+    // ==================== 3. TECHNICAL INSPECTION REPORT & CERTIFICATE PDF ====================
 
     fun exportInspectionReportPdf(
         context: Context,
         workspace: Workspace,
         caseItem: InspectionCase,
-        service: ServiceTemplate?
+        service: ServiceTemplate?,
+        client: Client? = null,
+        equipment: List<EquipmentItem> = emptyList(),
+        photos: List<CasePhoto> = emptyList()
     ) {
         val tf = loadTypeface(context)
-        val w = PdfWriter(PdfDocument(), tf)
-        w.drawHeader(
-            workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
-            service?.reportTitle?.ifBlank { "گزارش بازرسی فنی ایمنی" } ?: "گزارش بازرسی فنی ایمنی",
-            "کد رهگیری: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }} | اعتبار تا: ${caseItem.validUntilShamsi.ifBlank { "-" }}"
+        val isFailed = caseItem.overallResult.contains("عدم انطباق") || caseItem.overallResult.contains("مردود")
+        val primaryCol = if (isFailed) Color.rgb(153, 27, 27) else Color.rgb(15, 118, 110)
+
+        val w = PortraitPdfWriter(
+            doc = PdfDocument(),
+            tf = tf,
+            headerTitle = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+            headerSub = service?.reportTitle?.ifBlank { "گزارش بازرسی فنی و گواهی ایمنی" } ?: "گزارش بازرسی فنی و گواهی ایمنی",
+            headerMeta = "کد رهگیری: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}   |   صدور: ${caseItem.issuedDateShamsi.ifBlank { caseItem.dateShamsi }}   |   اعتبار تا: ${caseItem.validUntilShamsi.ifBlank { "-" }}",
+            footerRef = "${workspace.name} • کد رهگیری اصالت: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}",
+            primaryColor = primaryCol
         )
-        w.drawKeyValueBox(
+
+        val linkedAsset = equipment.firstOrNull { it.id == caseItem.equipmentId }
+        w.drawSectionHeading("اطلاعات عمومی پرونده و نتیجه نهایی")
+        w.drawTwoColumnInfoGrid(
             listOf(
-                "کارفرما" to caseItem.clientName,
+                "کارفرما / بهره‌بردار" to caseItem.clientName,
+                "نتیجه نهایی ارزیابی" to caseItem.overallResult.ifBlank { "در حال ارزیابی" },
                 "شماره پرونده" to caseItem.caseNo,
-                "بازرس / کارشناس" to caseItem.expertName.ifBlank { "-" },
-                "تاریخ بازدید" to "${caseItem.visitDateShamsi.ifBlank { caseItem.dateShamsi }}  |  GPS: ${caseItem.gpsCoords.ifBlank { "-" }}",
-                "نتیجه نهایی بازرسی" to caseItem.overallResult.ifBlank { "در دست بررسی" }
+                "کارشناس / بازرس" to caseItem.expertName.ifBlank { "-" },
+                "تاریخ بازدید میدانی" to caseItem.visitDateShamsi.ifBlank { caseItem.dateShamsi },
+                "مختصات جغرافیایی (GPS)" to caseItem.gpsCoords.ifBlank { "-" },
+                "تجهیز / دارایی مرتبط" to (linkedAsset?.let { "${it.name} (QR: ${it.qrCode})" } ?: "-"),
+                "نشانی محل بازرسی" to (client?.addr.orEmpty().ifBlank { "-" })
             )
         )
+
         if (caseItem.specs.isNotEmpty()) {
-            w.drawSectionTitle("مشخصات فنی تجهیز / محل")
-            w.drawKeyValueBox(caseItem.specs.entries.map { it.key to it.value })
-        }
-        if (caseItem.testResults.isNotEmpty()) {
-            w.drawSectionTitle("نتایج اندازه‌گیری و آزمون‌های فنی")
-            caseItem.testResults.forEach { tr ->
-                val valStr = if (tr.operator == "manual") tr.manualResult else "${tr.measured} ${tr.unit} (حد: ${tr.operator} ${tr.limit})"
-                val status = tr.evaluate().ifBlank { "ثبت‌نشده" }
-                w.drawParagraph("• ${tr.label}: $valStr — وضعیت: $status")
+            w.drawSectionHeading("مشخصات فنی محل / تجهیز مورد بازرسی")
+            val specPairs = caseItem.specs.entries.map { (k, v) ->
+                val lbl = service?.specFields?.firstOrNull { it.key == k }?.label ?: k
+                lbl to v
             }
-        }
-        if (caseItem.checklistAnswers.isNotEmpty()) {
-            w.drawSectionTitle("خلاصه چک‌لیست انطباق ایمنی")
-            caseItem.checklistAnswers.forEach { (k, ans) ->
-                val note = caseItem.checklistNotes[k].orEmpty()
-                val noteSuffix = if (note.isNotBlank()) " ($note)" else ""
-                w.drawParagraph("• بند $k: $ans$noteSuffix")
-            }
-        }
-        if (caseItem.inspectorNote.isNotBlank()) {
-            w.drawSectionTitle("نظریه کارشناس و توصیه‌های اصلاحی")
-            w.drawParagraph(caseItem.inspectorNote)
+            w.drawTwoColumnInfoGrid(specPairs)
         }
 
-        w.ensureSpace(115f)
-        val boxY = w.y + 8f
+        val usedInstruments = equipment.filter { it.id in caseItem.instrumentIds }
+        if (usedInstruments.isNotEmpty()) {
+            w.drawSectionHeading("تجهیزات اندازه‌گیری کالیبره‌شده")
+            w.drawRtlTable(
+                headers = listOf(
+                    TableCell("نام دستگاه اندازه‌گیری", 2.4f),
+                    TableCell("مدل / سریال", 1.8f, center = true),
+                    TableCell("کد QR", 1.2f, center = true),
+                    TableCell("اعتبار کالیبراسیون", 1.2f, center = true)
+                ),
+                rows = usedInstruments.map { inst ->
+                    listOf(
+                        TableCell(inst.name, 2.4f),
+                        TableCell(inst.modelSerial.ifBlank { "-" }, 1.8f, center = true),
+                        TableCell(inst.qrCode, 1.2f, center = true),
+                        TableCell(inst.calibrationExpiryShamsi.ifBlank { "-" }, 1.2f, center = true, bold = true)
+                    )
+                }
+            )
+        }
+
+        if (caseItem.testResults.isNotEmpty()) {
+            w.drawSectionHeading("جدول نتایج اندازه‌گیری و آزمون‌های فنی")
+            w.drawRtlTable(
+                headers = listOf(
+                    TableCell("#", 0.45f, center = true),
+                    TableCell("عنوان آزمون / پارامتر", 2.5f),
+                    TableCell("مقدار اندازه‌گیری", 1.3f, center = true),
+                    TableCell("حد مجاز استاندارد", 1.3f, center = true),
+                    TableCell("وضعیت", 0.9f, center = true)
+                ),
+                rows = caseItem.testResults.mapIndexed { idx, tr ->
+                    val ev = tr.evaluate()
+                    val statusColor = when (ev) {
+                        "قبول" -> Color.rgb(4, 120, 87)
+                        "مردود" -> Color.rgb(185, 28, 28)
+                        else -> Color.rgb(100, 116, 139)
+                    }
+                    val statusBg = when (ev) {
+                        "قبول" -> Color.rgb(220, 252, 231)
+                        "مردود" -> Color.rgb(254, 226, 226)
+                        else -> null
+                    }
+                    val measuredDisplay = if (tr.operator == "manual") {
+                        tr.manualResult.ifBlank { "-" }
+                    } else {
+                        if (tr.measured.isBlank()) "-" else "${tr.measured} ${tr.unit}"
+                    }
+                    val limitDisplay = if (tr.operator == "manual") {
+                        tr.limit.ifBlank { "کنترل کیفی" }
+                    } else {
+                        "${tr.operator} ${tr.limit} ${tr.unit}"
+                    }
+                    listOf(
+                        TableCell((idx + 1).toString(), 0.45f, center = true),
+                        TableCell(tr.label, 2.5f),
+                        TableCell(measuredDisplay, 1.3f, center = true, bold = true),
+                        TableCell(limitDisplay, 1.3f, center = true),
+                        TableCell(ev.ifBlank { "-" }, 0.9f, center = true, textColor = statusColor, bgColor = statusBg, bold = true)
+                    )
+                }
+            )
+        }
+
+        if (caseItem.checklistAnswers.isNotEmpty()) {
+            w.drawSectionHeading("جدول چک‌لیست انطباق ایمنی")
+            val itemLookup = service?.sections.orEmpty().flatMap { it.items }.associateBy { it.code }
+            val orderedRows = caseItem.checklistAnswers.entries.map { (code, ans) ->
+                val def = itemLookup[code]
+                val note = caseItem.checklistNotes[code].orEmpty()
+                val textDesc = buildString {
+                    if (def != null) {
+                        append(def.text)
+                        if (def.standardRef.isNotBlank()) append(" (${def.standardRef})")
+                    } else {
+                        append("بند بازرسی $code")
+                    }
+                    if (note.isNotBlank()) append("\nتوضیح: $note")
+                }
+                val (stColor, stBg) = when (ans) {
+                    "منطبق" -> Color.rgb(4, 120, 87) to Color.rgb(220, 252, 231)
+                    "نامنطبق" -> Color.rgb(185, 28, 28) to Color.rgb(254, 226, 226)
+                    else -> Color.rgb(180, 83, 9) to Color.rgb(254, 243, 199)
+                }
+                listOf(
+                    TableCell(code, 0.7f, center = true, bold = true),
+                    TableCell(textDesc, 4.1f),
+                    TableCell(ans, 1.1f, center = true, textColor = stColor, bgColor = stBg, bold = true)
+                )
+            }
+            w.drawRtlTable(
+                headers = listOf(
+                    TableCell("کد", 0.7f, center = true),
+                    TableCell("شرح بند و مرجع استاندارد", 4.1f),
+                    TableCell("وضعیت انطباق", 1.1f, center = true)
+                ),
+                rows = orderedRows
+            )
+        }
+
+        if (caseItem.inspectorNote.isNotBlank()) {
+            w.drawSectionHeading("نظریه کارشناس و توصیه‌های اصلاحی")
+            w.drawParagraphBox(caseItem.inspectorNote, w.bodyPaint, fillBox = true)
+        }
+
+        // Field Evidence Photos (2-column grid with captions)
+        val decodedPhotos = photos.mapNotNull { ph ->
+            val bmp = WatermarkedPhotoHelper.decodeBase64Bitmap(ph.thumbnailBase64)
+            if (bmp != null) ph to bmp else null
+        }
+        if (decodedPhotos.isNotEmpty()) {
+            w.drawSectionHeading("مستندات تصویری بازرسی میدانی (${ShamsiCalendar.toPersianDigits(decodedPhotos.size.toString())} تصویر)")
+            val cellW = (PAGE_W - MARGIN * 2 - 12f) / 2f
+            val imgH = 132f
+            decodedPhotos.chunked(2).forEach { pair ->
+                w.ensureSpace(imgH + 34f)
+                pair.forEachIndexed { colIdx, (ph, bmp) ->
+                    val left = if (colIdx == 0) PAGE_W - MARGIN - cellW else MARGIN
+                    val frameRect = RectF(left, w.y, left + cellW, w.y + imgH + 24f)
+                    w.canvas.drawRoundRect(frameRect, 6f, 6f, w.lightBgPaint)
+                    w.canvas.drawRoundRect(frameRect, 6f, 6f, w.borderPaint)
+                    w.canvas.drawBitmap(
+                        bmp,
+                        null,
+                        Rect((left + 4f).toInt(), (w.y + 4f).toInt(), (left + cellW - 4f).toInt(), (w.y + imgH).toInt()),
+                        null
+                    )
+                    val cap = "${ph.caption.ifBlank { ph.itemKey }} | ${ph.capturedAtShamsi}"
+                    w.drawStaticRtl(cap, w.mutedPaint, cellW - 10f, left + 5f, w.y + imgH + 4f)
+                }
+                w.y += imgH + 32f
+            }
+        }
+
+        if (workspace.terms.isNotBlank()) {
+            w.drawParagraphBox(workspace.terms, w.mutedPaint, fillBox = false)
+        }
+
+        // QR Code + Stamp + Digital Signatures
+        w.ensureSpace(112f)
+        val boxY = w.y + 6f
         val qrBmp = QrHelper.generateQrBitmap(
             QrHelper.buildCertificateVerifyPayload(caseItem.trackingCode.ifBlank { caseItem.caseNo }, caseItem.caseNo),
-            160
+            200
         )
         if (qrBmp != null) {
-            w.canvas.drawBitmap(qrBmp, null, Rect(MARGIN.toInt(), boxY.toInt(), (MARGIN + 84).toInt(), (boxY + 84).toInt()), null)
+            val qrRect = RectF(MARGIN, boxY, MARGIN + 88f, boxY + 96f)
+            w.canvas.drawRoundRect(qrRect, 6f, 6f, w.lightBgPaint)
+            w.canvas.drawRoundRect(qrRect, 6f, 6f, w.borderPaint)
+            w.canvas.drawBitmap(qrBmp, null, Rect((MARGIN + 8).toInt(), (boxY + 6).toInt(), (MARGIN + 80).toInt(), (boxY + 78).toInt()), null)
+            w.drawStaticLtrOrCenter("استعلام اصالت QR", w.mutedPaint, 84f, MARGIN + 2f, boxY + 80f, center = true)
         }
-        w.drawSignatureBox("امضاء بازرس", caseItem.inspectorSignature, RectF(MARGIN + 96f, boxY, PAGE_W / 2f + 45f, boxY + 84f))
-        w.drawSignatureBox("تأیید نماینده کارفرما", caseItem.clientSignature, RectF(PAGE_W / 2f + 55f, boxY, PAGE_W - MARGIN, boxY + 84f))
-        val file = w.finishAndSave(context, "report_${caseItem.caseNo.replace("/", "-")}.pdf")
-        shareFile(context, file, "application/pdf", "اشتراک‌گذاری گزارش فنی")
+        drawCompanyStamp(w.canvas, tf, PAGE_W - MARGIN - 46f, boxY + 48f, 38f, workspace.name, workspace.lic, primaryCol)
+        w.drawSignatureBox("امضاء بازرس مسئول", caseItem.inspectorSignature, RectF(MARGIN + 96f, boxY, MARGIN + 275f, boxY + 96f))
+        w.drawSignatureBox("تأیید نماینده کارفرما", caseItem.clientSignature, RectF(MARGIN + 283f, boxY, PAGE_W - MARGIN - 96f, boxY + 96f))
+
+        val fileName = "report_${caseItem.caseNo.replace("/", "-")}.pdf"
+        val file = w.finishAndSave(context, fileName)
+        saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری گزارش فنی")
     }
+
+    // ==================== 4. LUXURY LANDSCAPE TRAINING CERTIFICATE PDF ====================
 
     fun exportCourseCertificatePdf(
         context: Context,
@@ -366,37 +838,203 @@ object PdfGenerator {
         attendee: CourseAttendee
     ) {
         val tf = loadTypeface(context)
-        val w = PdfWriter(PdfDocument(), tf)
-        w.drawHeader(
-            workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
-            "گواهینامه پایان دوره آموزشی ایمنی و بهداشت کار",
-            "شماره گواهینامه: ${attendee.certNo.ifBlank { course.courseCode }}"
+        val doc = PdfDocument()
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(LAND_W, LAND_H, 1).create())
+        val canvas = page.canvas
+
+        // Palette based on templateStyle: CLASSIC, MODERN, GOLD
+        val templateTheme = course.templateStyle.uppercase()
+        val (primaryCol, secondaryCol, bgPaperCol) = when (templateTheme) {
+            "MODERN" -> Triple(Color.rgb(15, 23, 42), Color.rgb(2, 132, 199), Color.rgb(248, 250, 252))
+            "GOLD" -> Triple(Color.rgb(120, 53, 15), Color.rgb(217, 119, 6), Color.rgb(255, 253, 244))
+            else -> Triple(Color.rgb(15, 118, 110), Color.rgb(217, 119, 6), Color.rgb(255, 252, 245))
+        }
+
+        // Paper background
+        canvas.drawRect(0f, 0f, LAND_W.toFloat(), LAND_H.toFloat(), Paint().apply { color = bgPaperCol })
+
+        // Double ornamental borders
+        val outerBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryCol; style = Paint.Style.STROKE; strokeWidth = 4f
+        }
+        val innerBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = secondaryCol; style = Paint.Style.STROKE; strokeWidth = 1.6f
+        }
+        val fineBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryCol; style = Paint.Style.STROKE; strokeWidth = 0.8f
+        }
+        canvas.drawRect(20f, 20f, LAND_W - 20f, LAND_H - 20f, outerBorder)
+        canvas.drawRect(28f, 28f, LAND_W - 28f, LAND_H - 28f, innerBorder)
+        canvas.drawRect(33f, 33f, LAND_W - 33f, LAND_H - 33f, fineBorder)
+
+        // Corner diamond accents
+        val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = secondaryCol; style = Paint.Style.FILL }
+        listOf(28f to 28f, (LAND_W - 28f) to 28f, 28f to (LAND_H - 28f), (LAND_W - 28f) to (LAND_H - 28f)).forEach { (cx, cy) ->
+            canvas.drawCircle(cx, cy, 6f, cornerPaint)
+        }
+
+        // Header band
+        val headerRect = RectF(46f, 44f, LAND_W - 46f, 118f)
+        canvas.drawRoundRect(headerRect, 8f, 8f, Paint().apply { color = primaryCol })
+        canvas.drawRect(56f, 112f, LAND_W - 56f, 115f, cornerPaint)
+
+        val hTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 18f; typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val hSubPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(226, 232, 240); textSize = 10.5f; typeface = tf
+        }
+        val grandTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = primaryCol; textSize = 21f; typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42); textSize = 12.2f; typeface = tf
+        }
+        val cellHeadPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 10f; typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val cellValPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42); textSize = 11f; typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val mutedPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(71, 85, 105); textSize = 9.5f; typeface = tf
+        }
+
+        fun drawTextInBox(text: String, paint: TextPaint, x: Float, y: Float, w: Float, align: Layout.Alignment) {
+            val clean = ShamsiCalendar.toPersianDigits(text)
+            val l = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, w.toInt().coerceAtLeast(20))
+                .setAlignment(align)
+                .setLineSpacing(2.5f, 1.25f)
+                .build()
+            canvas.save()
+            canvas.translate(x, y)
+            l.draw(canvas)
+            canvas.restore()
+        }
+
+        val orgName = workspace.name.ifBlank { "شرکت پرهام ایمن پرداز جنوب" }
+        drawTextInBox(orgName, hTitlePaint, 64f, 52f, LAND_W - 128f, Layout.Alignment.ALIGN_OPPOSITE)
+        val licMeta = buildString {
+            append("مرکز آموزش تخصصی ایمنی، بهداشت کار و حفاظت فنی")
+            if (workspace.lic.isNotBlank()) append("  |  شماره مجوز: ${workspace.lic}")
+        }
+        drawTextInBox(licMeta, hSubPaint, 64f, 82f, LAND_W - 128f, Layout.Alignment.ALIGN_OPPOSITE)
+        val certNo = attendee.certNo.ifBlank { "${workspace.certPrefix}-${course.courseCode}" }
+        drawTextInBox("شماره سریال گواهینامه: $certNo", hSubPaint, 60f, 64f, 250f, Layout.Alignment.ALIGN_NORMAL)
+
+        // Grand title
+        drawTextInBox(
+            "گواهینامه پایان دوره آموزشی تخصصی ایمنی و HSE",
+            grandTitlePaint,
+            60f,
+            132f,
+            LAND_W - 120f,
+            Layout.Alignment.ALIGN_CENTER
         )
-        w.drawSectionTitle("تأییدیه موفقیت در دوره آموزشی")
-        w.drawParagraph(
-            "بدین‌وسیله گواهی می‌شود سرکار خانم / جناب آقای «${attendee.name}» با کد ملی «${attendee.nationalId.ifBlank { "-" }}» از شرکت «${attendee.clientName.ifBlank { "آزاد" }}» دوره آموزشی «${course.title}» را به مدت ${ShamsiCalendar.formatPlainNumber(course.durationHours)} ساعت در تاریخ ${course.periodShamsi.ifBlank { ShamsiCalendar.todayShamsi() }} با موفقیت گذرانده‌اند."
+
+        // Divider ribbon under title
+        canvas.drawLine(220f, 166f, LAND_W - 220f, 166f, innerBorder)
+
+        // Formal attestation text box
+        val issueDate = attendee.issuedDateShamsi.ifBlank { ShamsiCalendar.todayShamsi() }
+        val expiryDate = ShamsiCalendar.addMonthsShamsi(issueDate, course.validMonths)
+        val bodyText =
+            "بدین‌وسیله گواهی می‌شود جناب آقای / سرکار خانم «${attendee.name}» با کد ملی «${attendee.nationalId.ifBlank { "-" }}» " +
+                "معرفی‌شده از سوی «${attendee.clientName.ifBlank { "متقاضی آزاد" }}»، دوره آموزشی تخصصی «${course.title}» را " +
+                "به مدت ${ShamsiCalendar.formatPlainNumber(course.durationHours)} ساعت آموزشی در تاریخ ${course.periodShamsi.ifBlank { issueDate }} " +
+                "با موفقیت به پایان رسانده و امتیازات استاندارد لازم را کسب نموده‌اند."
+        drawTextInBox(bodyText, bodyPaint, 68f, 182f, LAND_W - 136f, Layout.Alignment.ALIGN_CENTER)
+
+        // Bordered 6-column score & validity table
+        val tblLeft = 58f
+        val tblRight = LAND_W - 58f
+        val tblW = tblRight - tblLeft
+        val colW = tblW / 6f
+        val tblTop = 278f
+        val headH = 30f
+        val valH = 34f
+        val cols = listOf(
+            "کد دوره" to course.courseCode,
+            "ساعت آموزش" to "${ShamsiCalendar.formatPlainNumber(course.durationHours)} ساعت",
+            "نمره آزمون نظری" to "${ShamsiCalendar.formatPlainNumber(attendee.theoryScore)} از ۱۰۰",
+            "نمره عملی" to "${ShamsiCalendar.formatPlainNumber(attendee.practicalScore)} از ۱۰۰",
+            "میانگین کل" to "${ShamsiCalendar.formatPlainNumber(attendee.totalScore())} از ۱۰۰",
+            "تاریخ صدور / انقضاء" to "$issueDate تا $expiryDate"
         )
-        w.drawKeyValueBox(
-            listOf(
-                "کد دوره" to course.courseCode,
-                "مدرس دوره" to course.instructorName.ifBlank { "-" },
-                "نمره آزمون نظری" to ShamsiCalendar.formatPlainNumber(attendee.theoryScore),
-                "نمره ارزیابی عملی" to ShamsiCalendar.formatPlainNumber(attendee.practicalScore),
-                "میانگین کل" to ShamsiCalendar.formatPlainNumber(attendee.totalScore()),
-                "تاریخ صدور" to attendee.issuedDateShamsi.ifBlank { ShamsiCalendar.todayShamsi() },
-                "مدت اعتبار" to "${ShamsiCalendar.formatPlainNumber(course.validMonths.toDouble())} ماه"
-            )
-        )
-        w.ensureSpace(110f)
+        val gridBorder = Paint().apply { color = Color.rgb(148, 163, 184); style = Paint.Style.STROKE; strokeWidth = 1f }
+        val cellWhite = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL }
+        val headFill = Paint().apply { color = primaryCol; style = Paint.Style.FILL }
+        cols.forEachIndexed { idx, (label, value) ->
+            val xR = tblRight - idx * colW
+            val xL = xR - colW
+            canvas.drawRect(xL, tblTop, xR, tblTop + headH, headFill)
+            canvas.drawRect(xL, tblTop, xR, tblTop + headH, gridBorder)
+            drawTextInBox(label, cellHeadPaint, xL + 4f, tblTop + 8f, colW - 8f, Layout.Alignment.ALIGN_CENTER)
+
+            canvas.drawRect(xL, tblTop + headH, xR, tblTop + headH + valH, cellWhite)
+            canvas.drawRect(xL, tblTop + headH, xR, tblTop + headH + valH, gridBorder)
+            drawTextInBox(value, cellValPaint, xL + 4f, tblTop + headH + 10f, colW - 8f, Layout.Alignment.ALIGN_CENTER)
+        }
+
+        // Bottom Verification Row: Left QR | Center Instructor | Right Stamp & Director
+        val footY = 376f
         val qrBmp = QrHelper.generateQrBitmap(
-            QrHelper.buildCertificateVerifyPayload(attendee.certNo.ifBlank { attendee.attendeeId }, course.courseCode),
-            180
+            QrHelper.buildCertificateVerifyPayload(certNo, course.courseCode),
+            220
         )
         if (qrBmp != null) {
-            w.canvas.drawBitmap(qrBmp, null, Rect(MARGIN.toInt(), w.y.toInt(), (MARGIN + 90).toInt(), (w.y + 90).toInt()), null)
+            val qrBox = RectF(58f, footY, 174f, footY + 132f)
+            canvas.drawRoundRect(qrBox, 8f, 8f, cellWhite)
+            canvas.drawRoundRect(qrBox, 8f, 8f, gridBorder)
+            canvas.drawBitmap(qrBmp, null, Rect(68, (footY + 8).toInt(), 164, (footY + 104).toInt()), null)
+            drawTextInBox("استعلام اصالت گواهینامه", mutedPaint, 60f, footY + 109f, 112f, Layout.Alignment.ALIGN_CENTER)
         }
-        w.drawRtlText("مهر و امضاء مرکز آموزش ${workspace.name}", w.h2Paint, 280f, PAGE_W - MARGIN - 280f, w.y + 30f)
-        val file = w.finishAndSave(context, "cert_${attendee.certNo.ifBlank { attendee.name }.replace(" ", "_")}.pdf")
-        shareFile(context, file, "application/pdf", "اشتراک‌گذاری گواهینامه")
+
+        drawTextInBox(
+            "مدرس تخصصی دوره:\n${course.instructorName.ifBlank { "هیأت علمی مرکز" }}\n\nامضاء مدرس:",
+            bodyPaint,
+            210f,
+            footY + 18f,
+            240f,
+            Layout.Alignment.ALIGN_CENTER
+        )
+
+        drawCompanyStamp(
+            canvas = canvas,
+            tf = tf,
+            cx = LAND_W - 140f,
+            cy = footY + 62f,
+            radius = 48f,
+            companyName = orgName,
+            licenseNo = workspace.lic,
+            stampColor = primaryCol
+        )
+        drawTextInBox(
+            "مهر و امضاء مدیریت مرکز آموزش\n$orgName",
+            mutedPaint,
+            LAND_W - 350f,
+            footY + 114f,
+            280f,
+            Layout.Alignment.ALIGN_CENTER
+        )
+
+        if (workspace.terms.isNotBlank()) {
+            drawTextInBox(
+                workspace.terms.replace("\n", " • "),
+                mutedPaint,
+                60f,
+                LAND_H - 54f,
+                LAND_W - 120f,
+                Layout.Alignment.ALIGN_CENTER
+            )
+        }
+
+        doc.finishPage(page)
+        val dir = File(context.filesDir, "exports").apply { mkdirs() }
+        val fileName = "cert_${certNo.replace("/", "-").replace(" ", "_")}.pdf"
+        val outFile = File(dir, fileName)
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        saveToDownloadsAndShare(context, outFile, fileName, "مشاهده / اشتراک‌گذاری گواهینامه")
     }
 }

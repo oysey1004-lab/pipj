@@ -2,5 +2,7 @@
 <paths>
     <files-path name="exports" path="exports/" />
     <files-path name="photos" path="photos/" />
+    <files-path name="camera_files" path="camera/" />
     <cache-path name="camera_cache" path="camera/" />
+    <cache-path name="exports_cache" path="exports/" />
 </paths>

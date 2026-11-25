@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.School
@@ -40,7 +42,9 @@ import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,6 +82,7 @@ import com.example.model.EquipmentKind
 import com.example.model.NcStatus
 import com.example.model.Workspace
 import com.example.model.WorkspaceInvite
+import com.example.ui.components.ShamsiDatePickerDialog
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CasesScreen
 import com.example.ui.screens.CoursesScreen
@@ -85,6 +90,7 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FinanceScreen
 import com.example.ui.screens.ManageScreen
 import com.example.ui.screens.WorkspaceSetupScreen
+import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.ParhamTheme
 import com.example.util.NotificationHelper
 import com.example.util.ShamsiCalendar
@@ -95,6 +101,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
+import com.google.firebase.firestore.PersistentCacheSettings
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -122,7 +130,14 @@ fun ParhamApp() {
         .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
 
     val db = remember(context) {
-        FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+        FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id)).apply {
+            try {
+                firestoreSettings = FirebaseFirestoreSettings.Builder()
+                    .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
+                    .build()
+            } catch (_: IllegalStateException) {
+            }
+        }
     }
     val workspaceRepo = remember(db) { WorkspaceRepository(db) }
     val opsRepo = remember(db) { OperationsRepository(db) }
@@ -272,6 +287,7 @@ private fun MainWorkspaceShell(
     val suppliersState by mainViewModel.suppliersState.collectAsStateWithLifecycle()
     val purchasesState by mainViewModel.purchasesState.collectAsStateWithLifecycle()
     val toastMessage by mainViewModel.toastMessage.collectAsStateWithLifecycle()
+    val customDateOverride by mainViewModel.customDateOverride.collectAsStateWithLifecycle()
 
     val clients = (clientsState as? UiState.Success)?.data ?: emptyList()
     val staff = (staffState as? UiState.Success)?.data ?: emptyList()
@@ -288,6 +304,7 @@ private fun MainWorkspaceShell(
 
     var selectedNavTab by rememberSaveable { mutableIntStateOf(0) }
     var extraSnackbar by remember { mutableStateOf<String?>(null) }
+    var showGlobalDatePicker by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(toastMessage, feedbackMessage, extraSnackbar) {
@@ -386,6 +403,13 @@ private fun MainWorkspaceShell(
                         }
                     },
                     actions = {
+                        IconButton(onClick = { showGlobalDatePicker = true }) {
+                            Icon(
+                                Icons.Default.CalendarMonth,
+                                contentDescription = "تنظیم تاریخ ثبت دلخواه (عطف به ماسبق)",
+                                tint = if (customDateOverride != null) AmberSecondary else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
                             IconButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
                                 Icon(Icons.Default.Notifications, contentDescription = "فعال‌سازی یادآورها")
@@ -429,70 +453,116 @@ private fun MainWorkspaceShell(
                     }
                 }
 
-                Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                    when (selectedNavTab) {
-                        0 -> DashboardScreen(
-                            workspace = workspace,
-                            userRole = mainViewModel.userRole,
-                            isFinanceUser = mainViewModel.isFinanceUser,
-                            cases = cases,
-                            courses = courses,
-                            nonConformities = nonConformities,
-                            equipment = equipment,
-                            journals = journals,
-                            cheques = cheques,
-                            onNavigateCases = { selectedNavTab = 1 },
-                            onNavigateCourses = { selectedNavTab = 2 }
-                        )
-                        1 -> CasesScreen(
-                            viewModel = mainViewModel,
-                            workspace = workspace,
-                            cases = cases,
-                            clients = clients,
-                            services = services,
-                            staff = staff,
-                            equipment = equipment
-                        )
-                        2 -> CoursesScreen(
-                            viewModel = mainViewModel,
-                            workspace = workspace,
-                            courses = courses,
-                            clients = clients,
-                            staff = staff
-                        )
-                        3 -> FinanceScreen(
-                            viewModel = mainViewModel,
-                            workspace = workspace,
-                            cases = cases,
-                            courses = courses,
-                            staff = staff,
-                            pettyCash = pettyCash,
-                            journals = journals,
-                            cheques = cheques,
-                            suppliers = suppliers,
-                            purchases = purchases
-                        )
-                        4 -> ManageScreen(
-                            viewModel = mainViewModel,
-                            sessionViewModel = sessionViewModel,
-                            workspace = workspace,
-                            allWorkspaces = allWorkspaces,
-                            userEmail = user.email ?: "",
-                            myInvites = myInvites,
-                            clients = clients,
-                            equipment = equipment,
-                            cases = cases,
-                            nonConformities = nonConformities,
-                            staff = staff,
-                            services = services,
-                            darkTheme = darkTheme,
-                            onToggleDarkTheme = onToggleDarkTheme,
-                            onShowMessage = { extraSnackbar = it },
-                            onSignOut = onSignOut
-                        )
+                Column(modifier = Modifier.weight(1f).fillMaxSize()) {
+                    if (customDateOverride != null) {
+                        Surface(
+                            color = AmberSecondary.copy(alpha = 0.16f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    ShamsiCalendar.toPersianDigits("حالت ثبت دلخواه فعال: ${customDateOverride}"),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = AmberSecondary
+                                )
+                                TextButton(onClick = { mainViewModel.setCustomDateOverride(null) }) {
+                                    Text("بازگشت به امروز", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
+                    }
+
+                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                        when (selectedNavTab) {
+                            0 -> DashboardScreen(
+                                workspace = workspace,
+                                userRole = mainViewModel.userRole,
+                                isFinanceUser = mainViewModel.isFinanceUser,
+                                cases = cases,
+                                courses = courses,
+                                nonConformities = nonConformities,
+                                equipment = equipment,
+                                journals = journals,
+                                cheques = cheques,
+                                onNavigateCases = { selectedNavTab = 1 },
+                                onNavigateCourses = { selectedNavTab = 2 }
+                            )
+                            1 -> CasesScreen(
+                                viewModel = mainViewModel,
+                                workspace = workspace,
+                                cases = cases,
+                                clients = clients,
+                                services = services,
+                                staff = staff,
+                                equipment = equipment
+                            )
+                            2 -> CoursesScreen(
+                                viewModel = mainViewModel,
+                                workspace = workspace,
+                                courses = courses,
+                                clients = clients,
+                                staff = staff
+                            )
+                            3 -> FinanceScreen(
+                                viewModel = mainViewModel,
+                                workspace = workspace,
+                                cases = cases,
+                                courses = courses,
+                                staff = staff,
+                                pettyCash = pettyCash,
+                                journals = journals,
+                                cheques = cheques,
+                                suppliers = suppliers,
+                                purchases = purchases
+                            )
+                            4 -> ManageScreen(
+                                viewModel = mainViewModel,
+                                sessionViewModel = sessionViewModel,
+                                workspace = workspace,
+                                allWorkspaces = allWorkspaces,
+                                userEmail = user.email ?: "",
+                                myInvites = myInvites,
+                                clients = clients,
+                                equipment = equipment,
+                                cases = cases,
+                                nonConformities = nonConformities,
+                                staff = staff,
+                                services = services,
+                                courses = courses,
+                                pettyCash = pettyCash,
+                                journals = journals,
+                                cheques = cheques,
+                                suppliers = suppliers,
+                                purchases = purchases,
+                                darkTheme = darkTheme,
+                                onToggleDarkTheme = onToggleDarkTheme,
+                                onShowMessage = { extraSnackbar = it },
+                                onSignOut = onSignOut
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    if (showGlobalDatePicker) {
+        ShamsiDatePickerDialog(
+            initialDate = customDateOverride ?: ShamsiCalendar.todayShamsi(),
+            title = "تنظیم تاریخ ثبت دلخواه (عطف به ماسبق)",
+            onDismiss = { showGlobalDatePicker = false },
+            onConfirm = { picked ->
+                mainViewModel.setCustomDateOverride(picked)
+                showGlobalDatePicker = false
+                extraSnackbar = ShamsiCalendar.toPersianDigits("تاریخ ثبت سیستم به $picked تغییر یافت.")
+            }
+        )
     }
 }

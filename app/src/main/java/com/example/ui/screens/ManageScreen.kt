@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -28,11 +29,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
@@ -41,10 +44,14 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.RestorePage
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -72,6 +79,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,31 +97,40 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.model.ChecklistItemDef
 import com.example.model.ChecklistSectionDef
+import com.example.model.ChequeItem
 import com.example.model.Client
 import com.example.model.CommissionMode
 import com.example.model.CostCenter
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
+import com.example.model.JournalEntry
 import com.example.model.NcStatus
 import com.example.model.NonConformity
+import com.example.model.PettyCashTx
+import com.example.model.PurchaseInvoice
 import com.example.model.ServiceSubItem
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
+import com.example.model.Supplier
 import com.example.model.TestTemplateDef
+import com.example.model.TrainingCourse
 import com.example.model.UserRole
 import com.example.model.Workspace
 import com.example.model.WorkspaceInvite
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.QrDisplayDialog
 import com.example.ui.components.QrScannerDialog
+import com.example.ui.components.ShamsiDateField
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
+import com.example.util.BackupHelper
 import com.example.util.ShamsiCalendar
 import com.example.util.WatermarkedPhotoHelper
 import com.example.viewmodel.MainAppViewModel
 import com.example.viewmodel.SessionViewModel
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Composable
@@ -130,6 +147,12 @@ fun ManageScreen(
     nonConformities: List<NonConformity>,
     staff: List<StaffMember>,
     services: List<ServiceTemplate>,
+    courses: List<TrainingCourse> = emptyList(),
+    pettyCash: List<PettyCashTx> = emptyList(),
+    journals: List<JournalEntry> = emptyList(),
+    cheques: List<ChequeItem> = emptyList(),
+    suppliers: List<Supplier> = emptyList(),
+    purchases: List<PurchaseInvoice> = emptyList(),
     darkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
     onShowMessage: (String) -> Unit,
@@ -174,15 +197,33 @@ fun ManageScreen(
                 myInvites = myInvites,
                 onShowMessage = onShowMessage
             )
-            4 -> ServicesBuilderTab(viewModel = viewModel, services = services)
+            4 -> ServicesBuilderTab(
+                viewModel = viewModel,
+                sessionViewModel = sessionViewModel,
+                workspace = workspace,
+                services = services
+            )
             5 -> CompanySettingsTab(
                 viewModel = viewModel,
                 sessionViewModel = sessionViewModel,
                 workspace = workspace,
                 allWorkspaces = allWorkspaces,
                 userEmail = userEmail,
+                clients = clients,
+                equipment = equipment,
+                cases = cases,
+                nonConformities = nonConformities,
+                staff = staff,
+                services = services,
+                courses = courses,
+                pettyCash = pettyCash,
+                journals = journals,
+                cheques = cheques,
+                suppliers = suppliers,
+                purchases = purchases,
                 darkTheme = darkTheme,
                 onToggleDarkTheme = onToggleDarkTheme,
+                onShowMessage = onShowMessage,
                 onSignOut = onSignOut
             )
         }
@@ -199,6 +240,7 @@ private fun ClientsTab(
 ) {
     var search by remember { mutableStateOf("") }
     var editingClient by remember { mutableStateOf<Client?>(null) }
+    var deleteClientTarget by remember { mutableStateOf<Client?>(null) }
     var showDialog by remember { mutableStateOf(false) }
 
     val filtered = remember(clients, search) {
@@ -286,11 +328,18 @@ private fun ClientsTab(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
-                        IconButton(onClick = {
-                            editingClient = client
-                            showDialog = true
-                        }) {
-                            Icon(Icons.Default.Edit, contentDescription = "ویرایش کارفرما")
+                        Row {
+                            IconButton(onClick = {
+                                editingClient = client
+                                showDialog = true
+                            }) {
+                                Icon(Icons.Default.Edit, contentDescription = "ویرایش کارفرما")
+                            }
+                            if (viewModel.isAdmin) {
+                                IconButton(onClick = { deleteClientTarget = client }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "حذف کارفرما", tint = FailCrimson)
+                                }
+                            }
                         }
                     }
                 }
@@ -306,6 +355,25 @@ private fun ClientsTab(
                 viewModel.saveClient(it)
                 showDialog = false
             }
+        )
+    }
+
+    if (deleteClientTarget != null) {
+        val target = deleteClientTarget!!
+        AlertDialog(
+            onDismissRequest = { deleteClientTarget = null },
+            title = { Text("حذف کارفرما") },
+            text = { Text("آیا کارفرما «${target.name}» از فهرست حذف شود؟") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.deleteClient(target)
+                        deleteClientTarget = null
+                    }
+                ) { Text("حذف") }
+            },
+            dismissButton = { TextButton(onClick = { deleteClientTarget = null }) { Text("انصراف") } }
         )
     }
 }
@@ -378,6 +446,7 @@ private fun EquipmentTab(
 ) {
     var filterKind by remember { mutableStateOf<EquipmentKind?>(null) }
     var editingEq by remember { mutableStateOf<EquipmentItem?>(null) }
+    var deleteEqTarget by remember { mutableStateOf<EquipmentItem?>(null) }
     var showQrFor by remember { mutableStateOf<EquipmentItem?>(null) }
     var historyEq by remember { mutableStateOf<EquipmentItem?>(null) }
     var showScanner by remember { mutableStateOf(false) }
@@ -474,6 +543,11 @@ private fun EquipmentTab(
                                 IconButton(onClick = { editingEq = item }) {
                                     Icon(Icons.Default.Edit, contentDescription = "ویرایش")
                                 }
+                                if (viewModel.isAdmin) {
+                                    IconButton(onClick = { deleteEqTarget = item }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "حذف تجهیز", tint = FailCrimson)
+                                    }
+                                }
                             }
                         }
                         if (item.clientName.isNotBlank() || item.locationTag.isNotBlank()) {
@@ -542,6 +616,25 @@ private fun EquipmentTab(
                 val match = equipment.firstOrNull { it.qrCode.equals(clean, true) || code.contains(it.qrCode) }
                 if (match != null) historyEq = match
             }
+        )
+    }
+
+    if (deleteEqTarget != null) {
+        val target = deleteEqTarget!!
+        AlertDialog(
+            onDismissRequest = { deleteEqTarget = null },
+            title = { Text("حذف تجهیز") },
+            text = { Text("آیا تجهیز «${target.name}» با کد QR ${target.qrCode} حذف شود؟") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.deleteEquipment(target)
+                        deleteEqTarget = null
+                    }
+                ) { Text("حذف") }
+            },
+            dismissButton = { TextButton(onClick = { deleteEqTarget = null }) { Text("انصراف") } }
         )
     }
 }
@@ -640,7 +733,12 @@ private fun EquipmentEditorDialog(
 
                 OutlinedTextField(value = locationTag, onValueChange = { locationTag = it }, label = { Text("محل استقرار / تگ کارخانه") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (kind == EquipmentKind.LAB_INSTRUMENT) {
-                    OutlinedTextField(value = calExpiry, onValueChange = { calExpiry = it }, label = { Text("تاریخ انقضای کالیبراسیون (مثلاً 1406/05/10)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    ShamsiDateField(
+                        value = calExpiry,
+                        label = "تاریخ انقضای کالیبراسیون (شمسی)",
+                        onDateSelected = { calExpiry = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         },
@@ -731,6 +829,7 @@ private fun NonConformitiesTab(
 ) {
     var statusFilter by remember { mutableStateOf<NcStatus?>(null) }
     var editingNc by remember { mutableStateOf<NonConformity?>(null) }
+    var deleteNcTarget by remember { mutableStateOf<NonConformity?>(null) }
 
     val filtered = remember(nonConformities, statusFilter) {
         nonConformities.filter { statusFilter == null || it.statusEnum() == statusFilter }
@@ -826,11 +925,18 @@ private fun NonConformitiesTab(
                                 )
                             }
                         }
-                        OutlinedButton(
-                            onClick = { editingNc = nc },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("ثبت اقدام اصلاحی / تغییر وضعیت")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = { editingNc = nc },
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("ثبت اقدام اصلاحی / تغییر وضعیت")
+                            }
+                            if (viewModel.isAdmin) {
+                                IconButton(onClick = { deleteNcTarget = nc }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "حذف NC", tint = FailCrimson)
+                                }
+                            }
                         }
                     }
                 }
@@ -840,6 +946,7 @@ private fun NonConformitiesTab(
 
     if (editingNc != null) {
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
         val nc = editingNc!!
         var newStatus by remember(nc.id) { mutableStateOf(nc.statusEnum()) }
         var fixNote by remember(nc.id) { mutableStateOf(nc.fixNote) }
@@ -847,14 +954,18 @@ private fun NonConformitiesTab(
 
         val pickPhotoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) {
-                val processed = WatermarkedPhotoHelper.processAndSaveWatermarkedPhoto(
-                    context = context,
-                    sourceUri = uri,
-                    caseNo = "NC-${nc.caseNo}",
-                    gpsCoords = ""
-                )
-                if (processed != null) {
-                    fixThumb = processed.thumbnailBase64
+                scope.launch {
+                    val processed = WatermarkedPhotoHelper.processAndSaveWatermarkedPhotoAsync(
+                        context = context,
+                        sourceUri = uri,
+                        caseNo = "NC-${nc.caseNo}",
+                        gpsCoords = "",
+                        itemLabel = nc.source,
+                        customDateShamsi = viewModel.effectiveDateShamsi()
+                    )
+                    if (processed != null) {
+                        fixThumb = processed.thumbnailBase64
+                    }
                 }
             }
         }
@@ -900,6 +1011,25 @@ private fun NonConformitiesTab(
                 }) { Text("ثبت تغییرات") }
             },
             dismissButton = { OutlinedButton(onClick = { editingNc = null }) { Text("انصراف") } }
+        )
+    }
+
+    if (deleteNcTarget != null) {
+        val target = deleteNcTarget!!
+        AlertDialog(
+            onDismissRequest = { deleteNcTarget = null },
+            title = { Text("حذف عدم انطباق") },
+            text = { Text("آیا مورد عدم انطباق «${target.source}» مربوط به ${target.caseNo} حذف شود؟") },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.deleteNonConformity(target)
+                        deleteNcTarget = null
+                    }
+                ) { Text("حذف") }
+            },
+            dismissButton = { TextButton(onClick = { deleteNcTarget = null }) { Text("انصراف") } }
         )
     }
 }
@@ -1177,9 +1307,12 @@ private fun StaffEditorDialog(
 @Composable
 private fun ServicesBuilderTab(
     viewModel: MainAppViewModel,
+    sessionViewModel: SessionViewModel,
+    workspace: Workspace,
     services: List<ServiceTemplate>
 ) {
     var editingService by remember { mutableStateOf<ServiceTemplate?>(null) }
+    var showRestoreServicesConfirm by remember { mutableStateOf(false) }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -1187,20 +1320,32 @@ private fun ServicesBuilderTab(
     ) {
         if (viewModel.isFinanceUser) {
             item {
-                Button(
-                    onClick = {
-                        editingService = ServiceTemplate(
-                            code = "custom_${UUID.randomUUID().toString().take(4)}",
-                            category = CostCenter.INSPECTION.name,
-                            subItems = listOf(ServiceSubItem("بازرسی استاندارد", 25_000_000.0)),
-                            sections = listOf(ChecklistSectionDef("چک‌لیست عمومی", "", listOf(ChecklistItemDef("C-01", "بررسی ایمنی عمومی تجهیز", "استاندارد ملی"))))
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth().testTag("create_custom_service_button")
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("ساخت خدمت و فرم چک‌لیست جدید (فرم‌ساز)")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            editingService = ServiceTemplate(
+                                code = "custom_${UUID.randomUUID().toString().take(4)}",
+                                category = CostCenter.INSPECTION.name,
+                                subItems = listOf(ServiceSubItem("بازرسی استاندارد", 25_000_000.0)),
+                                sections = listOf(ChecklistSectionDef("چک‌لیست عمومی", "", listOf(ChecklistItemDef("C-01", "بررسی ایمنی عمومی تجهیز", "استاندارد ملی"))))
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("create_custom_service_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("ساخت خدمت و فرم چک‌لیست جدید (فرم‌ساز)")
+                    }
+                    if (viewModel.isAdmin) {
+                        OutlinedButton(
+                            onClick = { showRestoreServicesConfirm = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("بازگردانی ۷ خدمت و چک‌لیست پیش‌فرض")
+                        }
+                    }
                 }
             }
         }
@@ -1240,6 +1385,21 @@ private fun ServicesBuilderTab(
                 viewModel.saveServiceTemplate(it)
                 editingService = null
             }
+        )
+    }
+
+    if (showRestoreServicesConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRestoreServicesConfirm = false },
+            title = { Text("بازگردانی خدمات و چک‌لیست‌های پیش‌فرض") },
+            text = { Text("آیا ۷ خدمت استاندارد (چاه ارت، لیفتراک، جرثقیل، مخازن تحت فشار، برق صنعتی، ایمنی حریق، آموزش HSE) به حالت پیش‌فرض کارخانه بازگردانده شود؟ پرونده‌های موجود دست‌نخورده می‌مانند.") },
+            confirmButton = {
+                Button(onClick = {
+                    sessionViewModel.restoreDefaultServiceTemplates(workspace)
+                    showRestoreServicesConfirm = false
+                }) { Text("بازگردانی") }
+            },
+            dismissButton = { TextButton(onClick = { showRestoreServicesConfirm = false }) { Text("انصراف") } }
         )
     }
 }
@@ -1386,6 +1546,29 @@ private fun ServiceBuilderDialog(
 
 // ==================== TAB 5: COMPANY SETTINGS & ACCOUNT ====================
 
+private enum class ResetActionType(val title: String, val warning: String) {
+    CASES_AND_NCS(
+        "ریست و پاکسازی پرونده‌ها و عدم انطباق‌ها",
+        "تمام پرونده‌های بازرسی، تصاویر میدانی و موارد عدم انطباق (NC) برای همیشه حذف می‌شوند."
+    ),
+    COURSES(
+        "ریست و پاکسازی دوره‌های آموزشی",
+        "تمام دوره‌های آموزشی، لیست فراگیران و سوابق گواهینامه‌های آموزشی حذف می‌شوند."
+    ),
+    CLIENTS_AND_EQUIPMENT(
+        "ریست و پاکسازی کارفرمایان و تجهیزات",
+        "تمام اطلاعات کارفرمایان و تجهیزات دارای QR حذف می‌شوند."
+    ),
+    FINANCE(
+        "ریست و پاکسازی بخش مالی",
+        "تمام اسناد دفتر روزنامه ابطال، چک‌ها، فاکتورهای خرید، تأمین‌کنندگان و تنخواه پاکسازی و قفل دوره باز می‌شود."
+    ),
+    FACTORY_FULL(
+        "بازنشانی کامل به تنظیمات کارخانه",
+        "تمام اطلاعات عملیاتی، پرونده‌ها، آموزش و اسناد مالی پاکسازی شده و تنظیمات شرکت و ۷ خدمت پایه به پیش‌فرض برمی‌گردند."
+    )
+}
+
 @Composable
 private fun CompanySettingsTab(
     viewModel: MainAppViewModel,
@@ -1393,22 +1576,76 @@ private fun CompanySettingsTab(
     workspace: Workspace,
     allWorkspaces: List<Workspace>,
     userEmail: String,
+    clients: List<Client>,
+    equipment: List<EquipmentItem>,
+    cases: List<InspectionCase>,
+    nonConformities: List<NonConformity>,
+    staff: List<StaffMember>,
+    services: List<ServiceTemplate>,
+    courses: List<TrainingCourse>,
+    pettyCash: List<PettyCashTx>,
+    journals: List<JournalEntry>,
+    cheques: List<ChequeItem>,
+    suppliers: List<Supplier>,
+    purchases: List<PurchaseInvoice>,
     darkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
+    onShowMessage: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
-    var name by remember(workspace.id) { mutableStateOf(workspace.name) }
-    var nid by remember(workspace.id) { mutableStateOf(workspace.nid) }
-    var eco by remember(workspace.id) { mutableStateOf(workspace.eco) }
-    var reg by remember(workspace.id) { mutableStateOf(workspace.reg) }
-    var phone by remember(workspace.id) { mutableStateOf(workspace.phone) }
-    var addr by remember(workspace.id) { mutableStateOf(workspace.addr) }
-    var lic by remember(workspace.id) { mutableStateOf(workspace.lic) }
-    var bankInfo by remember(workspace.id) { mutableStateOf(workspace.bankInfo) }
-    var vatPercent by remember(workspace.id) { mutableStateOf(workspace.vatPercent.toString()) }
-    var defaultComm by remember(workspace.id) { mutableStateOf(workspace.defaultCommPercent.toString()) }
-    var certPrefix by remember(workspace.id) { mutableStateOf(workspace.certPrefix) }
-    var terms by remember(workspace.id) { mutableStateOf(workspace.terms) }
+    val context = LocalContext.current
+    var name by remember(workspace.id, workspace.name) { mutableStateOf(workspace.name) }
+    var nid by remember(workspace.id, workspace.nid) { mutableStateOf(workspace.nid) }
+    var eco by remember(workspace.id, workspace.eco) { mutableStateOf(workspace.eco) }
+    var reg by remember(workspace.id, workspace.reg) { mutableStateOf(workspace.reg) }
+    var phone by remember(workspace.id, workspace.phone) { mutableStateOf(workspace.phone) }
+    var addr by remember(workspace.id, workspace.addr) { mutableStateOf(workspace.addr) }
+    var lic by remember(workspace.id, workspace.lic) { mutableStateOf(workspace.lic) }
+    var bankInfo by remember(workspace.id, workspace.bankInfo) { mutableStateOf(workspace.bankInfo) }
+    var vatPercent by remember(workspace.id, workspace.vatPercent) { mutableStateOf(workspace.vatPercent.toString()) }
+    var defaultComm by remember(workspace.id, workspace.defaultCommPercent) { mutableStateOf(workspace.defaultCommPercent.toString()) }
+    var certPrefix by remember(workspace.id, workspace.certPrefix) { mutableStateOf(workspace.certPrefix) }
+    var terms by remember(workspace.id, workspace.terms) { mutableStateOf(workspace.terms) }
+
+    var showRestoreSettingsConfirm by remember { mutableStateOf(false) }
+    var pendingResetAction by remember { mutableStateOf<ResetActionType?>(null) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val json = BackupHelper.buildWorkspaceBackupJson(
+                workspace = workspace,
+                clients = clients,
+                staff = staff,
+                services = services,
+                equipment = equipment,
+                cases = cases,
+                courses = courses,
+                nonConformities = nonConformities,
+                pettyCash = pettyCash,
+                journals = journals,
+                cheques = cheques,
+                suppliers = suppliers,
+                purchases = purchases
+            )
+            val ok = BackupHelper.writeBackupToUri(context, uri, json)
+            onShowMessage(if (ok) "فایل پشتیبان JSON با موفقیت ذخیره شد." else "خطا در ذخیره فایل پشتیبان")
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val payload = BackupHelper.parseBackupFromUri(context, uri)
+            if (payload != null) {
+                viewModel.importBackupPayload(payload)
+            } else {
+                Toast.makeText(context, "فایل پشتیبان نامعتبر است.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1528,8 +1765,148 @@ private fun CompanySettingsTab(
                     ) {
                         Text("ذخیره تنظیمات شرکت")
                     }
+                    OutlinedButton(
+                        onClick = { showRestoreSettingsConfirm = true },
+                        modifier = Modifier.fillMaxWidth().testTag("restore_default_settings_button")
+                    ) {
+                        Icon(Icons.Default.RestorePage, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("بازگردانی تنظیمات به پیش‌فرض کارخانه")
+                    }
                 }
             }
         }
+
+        // JSON Backup & Restore
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Backup, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("پشتیبان‌گیری و بازیابی اطلاعات (JSON)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    "از کل اطلاعات شرکت (کارفرمایان، تجهیزات، پرونده‌ها، دوره‌ها و اسناد مالی) خروجی JSON تهیه کنید یا فایل پشتیبان قبلی را بازیابی نمایید.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = {
+                            val fn = "parham_backup_${ShamsiCalendar.todayShamsi().replace("/", "-")}.json"
+                            exportBackupLauncher.launch(fn)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("خروجی پشتیبان")
+                    }
+                    if (viewModel.isAdmin) {
+                        OutlinedButton(
+                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("بازیابی از فایل")
+                        }
+                    }
+                }
+            }
+        }
+
+        // Granular Section & Full Factory Reset (Admin only)
+        if (viewModel.isAdmin) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = FailCrimson.copy(alpha = 0.08f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = FailCrimson)
+                        Spacer(Modifier.width(8.dp))
+                        Text("مدیریت و ریست بخش‌های اطلاعاتی و مالی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = FailCrimson)
+                    }
+                    Text(
+                        "برای پاکسازی داده‌های آزمایشی یا شروع دوره جدید، می‌توانید هر بخش را به‌صورت مجزا یا کل برنامه را بازنشانی کنید. برای جلوگیری از خطا، تأیید تایپ کلمه «تایید» لازم است.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    ResetActionType.entries.forEach { action ->
+                        if (action == ResetActionType.FACTORY_FULL) {
+                            Button(
+                                onClick = { pendingResetAction = action },
+                                colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(action.title)
+                            }
+                        } else {
+                            OutlinedButton(
+                                onClick = { pendingResetAction = action },
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = FailCrimson),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(action.title)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showRestoreSettingsConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRestoreSettingsConfirm = false },
+            title = { Text("بازگردانی تنظیمات پیش‌فرض") },
+            text = { Text("نرخ مالیات (۱۰٪)، کارمزد پیش‌فرض (۲۵٪)، پیشوند گواهینامه (PIP) و متن استاندارد شرایط به حالت پیش‌فرض بازمی‌گردد و ۷ خدمت استاندارد نیز همگام‌سازی می‌شوند.") },
+            confirmButton = {
+                Button(onClick = {
+                    sessionViewModel.restoreDefaultCompanySettings(workspace.id)
+                    sessionViewModel.restoreDefaultServiceTemplates(workspace)
+                    showRestoreSettingsConfirm = false
+                }) { Text("بازگردانی") }
+            },
+            dismissButton = { TextButton(onClick = { showRestoreSettingsConfirm = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (pendingResetAction != null) {
+        val action = pendingResetAction!!
+        var confirmWord by remember(action) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pendingResetAction = null },
+            title = { Text(action.title, color = FailCrimson, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(action.warning)
+                    OutlinedTextField(
+                        value = confirmWord,
+                        onValueChange = { confirmWord = it },
+                        label = { Text("برای اجرا کلمه «تایید» را بنویسید") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = confirmWord.trim() == "تایید",
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        when (action) {
+                            ResetActionType.CASES_AND_NCS -> viewModel.resetCasesAndNcsSection()
+                            ResetActionType.COURSES -> viewModel.resetCoursesSection()
+                            ResetActionType.CLIENTS_AND_EQUIPMENT -> viewModel.resetClientsAndEquipmentSection()
+                            ResetActionType.FINANCE -> viewModel.resetFinanceSection()
+                            ResetActionType.FACTORY_FULL -> viewModel.resetEntireWorkspaceToFactory()
+                        }
+                        pendingResetAction = null
+                    }
+                ) { Text("اجرای ریست") }
+            },
+            dismissButton = { TextButton(onClick = { pendingResetAction = null }) { Text("انصراف") } }
+        )
     }
 }
