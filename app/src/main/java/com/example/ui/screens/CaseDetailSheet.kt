@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Verified
@@ -126,6 +127,7 @@ fun CaseDetailSheet(
     viewModel: MainAppViewModel,
     workspace: Workspace,
     caseItem: InspectionCase,
+    allCases: List<InspectionCase> = emptyList(),
     client: Client?,
     service: ServiceTemplate?,
     staff: List<StaffMember>,
@@ -171,6 +173,15 @@ fun CaseDetailSheet(
     var voidPaymentIdx by remember { mutableStateOf<Int?>(null) }
     var showRevertInvoiceConfirm by remember { mutableStateOf(false) }
     var showDeleteCaseConfirm by remember { mutableStateOf(false) }
+    var useDigitalStampOnExport by remember(caseItem.id, workspace.useDigitalStampOnPdf) {
+        mutableStateOf(workspace.useDigitalStampOnPdf)
+    }
+    val expertDigitalSig = remember(staff, caseItem.expertId, caseItem.expertUid) {
+        staff.firstOrNull {
+            (caseItem.expertId.isNotBlank() && it.id == caseItem.expertId) ||
+                (caseItem.expertUid.isNotBlank() && it.uid == caseItem.expertUid)
+        }?.signatureImageBase64.orEmpty()
+    }
 
     val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
     val locationPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -351,6 +362,17 @@ fun CaseDetailSheet(
                                         "کارشناس مسئول: ${caseItem.expertName.ifBlank { "تعیین‌نشده" }}  |  تاریخ بازدید: ${ShamsiCalendar.toPersianDigits(caseItem.visitDateShamsi.ifBlank { "-" })}",
                                         style = MaterialTheme.typography.bodyMedium
                                     )
+                                    if (caseItem.stage >= 4) {
+                                        OutlinedButton(
+                                            onClick = { viewModel.renewInspectionCase(caseItem) },
+                                            enabled = !caseItem.renewed,
+                                            modifier = Modifier.fillMaxWidth().testTag("renew_case_button")
+                                        ) {
+                                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(if (caseItem.renewed) "تمدید دوره‌ای سالانه قبلاً ایجاد شده ✓" else "تمدید دوره‌ای سالانه (ایجاد پرونده جدید)")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -434,9 +456,34 @@ fun CaseDetailSheet(
                             Card(shape = MaterialTheme.shapes.medium) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("اسناد PDF و کد اصالت QR", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "چاپ مهر و امضای دیجیتال روی خروجی‌های PDF",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Switch(
+                                            checked = useDigitalStampOnExport,
+                                            onCheckedChange = { useDigitalStampOnExport = it }
+                                        )
+                                    }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                         OutlinedButton(
-                                            onClick = { PdfGenerator.exportInvoicePdf(context, workspace, caseItem, client, isProforma = caseItem.stage == 0) },
+                                            onClick = {
+                                                PdfGenerator.exportInvoicePdf(
+                                                    context = context,
+                                                    workspace = workspace,
+                                                    caseItem = caseItem,
+                                                    client = client,
+                                                    isProforma = caseItem.stage == 0,
+                                                    useDigitalStamp = useDigitalStampOnExport,
+                                                    inspectorSigBase64 = expertDigitalSig
+                                                )
+                                            },
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -444,7 +491,16 @@ fun CaseDetailSheet(
                                             Text(if (caseItem.stage == 0) "PDF پیش‌فاکتور" else "PDF فاکتور")
                                         }
                                         OutlinedButton(
-                                            onClick = { PdfGenerator.exportContractPdf(context, workspace, caseItem, client) },
+                                            onClick = {
+                                                PdfGenerator.exportContractPdf(
+                                                    context = context,
+                                                    workspace = workspace,
+                                                    caseItem = caseItem,
+                                                    client = client,
+                                                    useDigitalStamp = useDigitalStampOnExport,
+                                                    inspectorSigBase64 = expertDigitalSig
+                                                )
+                                            },
                                             modifier = Modifier.weight(1f)
                                         ) {
                                             Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -462,7 +518,9 @@ fun CaseDetailSheet(
                                                     service = service,
                                                     client = client,
                                                     equipment = equipment,
-                                                    photos = photos
+                                                    photos = photos,
+                                                    useDigitalStamp = useDigitalStampOnExport,
+                                                    inspectorSigBase64 = expertDigitalSig
                                                 )
                                             },
                                             modifier = Modifier.weight(1f)
@@ -495,10 +553,92 @@ fun CaseDetailSheet(
                             sec.equipTypeFilter.split(",").any { it.trim() == equipTypeFilter }
                     }
 
+                    val totalInspectItems = visibleTests.size + visibleSections.sumOf { it.items.size }
+                    val completedTests = visibleTests.count { (_, t) ->
+                        if (t.operator == "manual") t.manualResult.isNotBlank() else t.measured.isNotBlank()
+                    }
+                    val completedChecks = visibleSections.sumOf { sec ->
+                        sec.items.count { ci -> !checkAnswers[ci.code].isNullOrBlank() }
+                    }
+                    val completedCount = completedTests + completedChecks
+                    val progressRatio = if (totalInspectItems > 0) completedCount.toFloat() / totalInspectItems.toFloat() else 1f
+                    val previousEquipCase = remember(selectedEquipId, allCases, caseItem.id) {
+                        if (selectedEquipId.isBlank()) null
+                        else allCases
+                            .filter { it.equipmentId == selectedEquipId && it.id != caseItem.id }
+                            .sortedByDescending { it.dateShamsi }
+                            .firstOrNull()
+                    }
+
                     LazyColumn(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        // Completion Progress Card
+                        item {
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("پیشرفت تکمیل بازرسی میدانی", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("$completedCount از $totalInspectItems (${(progressRatio * 100).toInt()}٪)"),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (progressRatio >= 1f) PassEmerald else MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { progressRatio.coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))
+                                    )
+                                }
+                            }
+                        }
+
+                        // Previous Equipment Inspection Comparison Card
+                        if (previousEquipCase != null) {
+                            item {
+                                Card(shape = MaterialTheme.shapes.medium) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            "مقایسه با دوره قبل تجهیز (${previousEquipCase.caseNo})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("تاریخ دوره قبل: ${previousEquipCase.dateShamsi}  |  نتیجه: ${previousEquipCase.overallResult.ifBlank { "ثبت‌نشده" }}"),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        val prevTestsByLabel = previousEquipCase.testResults.associateBy { it.label }
+                                        val comparable = testList.value.mapNotNull { cur ->
+                                            val prev = prevTestsByLabel[cur.label]
+                                            if (prev != null && (prev.measured.isNotBlank() || prev.manualResult.isNotBlank())) cur to prev else null
+                                        }.take(4)
+                                        comparable.forEach { (cur, prev) ->
+                                            val prevValStr = if (prev.operator == "manual") prev.manualResult else "${prev.measured} ${prev.unit}"
+                                            val prevNum = prev.measured.toDoubleOrNull()
+                                            val curNum = cur.measured.toDoubleOrNull()
+                                            val deltaStr = if (prevNum != null && curNum != null) {
+                                                val diff = curNum - prevNum
+                                                val sign = if (diff > 0) "+" else ""
+                                                " (تغییر: ${sign}${String.format(Locale.US, "%.2f", diff)})"
+                                            } else ""
+                                            Text(
+                                                ShamsiCalendar.toPersianDigits("• ${cur.label}: قبلی $prevValStr$deltaStr"),
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // GPS, Filter, & Calibrated Instruments
                         item {
                             Card(shape = MaterialTheme.shapes.medium) {

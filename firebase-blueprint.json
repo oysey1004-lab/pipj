@@ -37,6 +37,10 @@
         "certNextSeq": { "type": "integer" },
         "certIncludeYear": { "type": "boolean" },
         "lockDateShamsi": { "type": "string" },
+        "directorName": { "type": "string" },
+        "directorSignatureBase64": { "type": "string" },
+        "stampImageBase64": { "type": "string" },
+        "useDigitalStampOnPdf": { "type": "boolean" },
         "ownerUid": { "type": "string" },
         "lastInviteId": { "type": "string" },
         "memberUids": { "type": "array" },
@@ -87,7 +91,7 @@
     },
     "StaffMember": {
       "title": "StaffMember",
-      "description": "Inspector, instructor, accountant, or partner with commission model and petty cash balance",
+      "description": "Inspector, instructor, accountant, or partner with commission model, digital signature, and petty cash balance",
       "type": "object",
       "properties": {
         "workspaceId": { "type": "string" },
@@ -99,6 +103,7 @@
         "nid": { "type": "string" },
         "phone": { "type": "string" },
         "bankAccount": { "type": "string" },
+        "signatureImageBase64": { "type": "string" },
         "role": { "type": "string", "enum": ["ADMIN", "ACCOUNTANT", "INSPECTOR", "INSTRUCTOR"] },
         "commissionMode": { "type": "string", "enum": ["PERCENT_GROSS", "PERCENT_NET", "FIXED", "HOURLY", "PER_STUDENT", "NONE"] },
         "commissionRate": { "type": "number" },
@@ -395,6 +400,29 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["workspaceId", "memberUids", "createdByUid", "staffId", "staffName", "txType", "amount", "dateShamsi", "approved", "createdAt", "updatedAt"]
+    },
+    "PublicCertificate": {
+      "title": "PublicCertificate",
+      "description": "Publicly verifiable non-PII certificate authenticity record keyed by normalized certificate serial/tracking code",
+      "type": "object",
+      "properties": {
+        "certCode": { "type": "string" },
+        "certType": { "type": "string", "enum": ["TRAINING", "INSPECTION"] },
+        "workspaceId": { "type": "string" },
+        "workspaceName": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "holderName": { "type": "string" },
+        "clientName": { "type": "string" },
+        "title": { "type": "string" },
+        "issuedDateShamsi": { "type": "string" },
+        "validUntilShamsi": { "type": "string" },
+        "scoreOrResult": { "type": "string" },
+        "durationOrRef": { "type": "string" },
+        "revoked": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["certCode", "certType", "workspaceId", "workspaceName", "createdByUid", "holderName", "title", "issuedDateShamsi", "revoked", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -405,6 +433,10 @@
     "/workspaceInvites/{inviteId}": {
       "schema": { "$ref": "#/entities/WorkspaceInvite" },
       "description": "Shareable workspace invite codes"
+    },
+    "/publicCertificates/{certCode}": {
+      "schema": { "$ref": "#/entities/PublicCertificate" },
+      "description": "Online certificate authenticity verification registry (single-doc get by exact code, no listing)"
     },
     "/workspaces/{workspaceId}": {
       "schema": { "$ref": "#/entities/Workspace" },

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReportProblem
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.RestorePage
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -126,6 +128,8 @@ import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
 import com.example.util.BackupHelper
+import com.example.util.DigitalSealHelper
+import com.example.util.PdfGenerator
 import com.example.util.ShamsiCalendar
 import com.example.util.WatermarkedPhotoHelper
 import com.example.viewmodel.MainAppViewModel
@@ -183,6 +187,7 @@ fun ManageScreen(
             0 -> ClientsTab(viewModel = viewModel, clients = clients, cases = cases)
             1 -> EquipmentTab(
                 viewModel = viewModel,
+                workspace = workspace,
                 equipment = equipment,
                 clients = clients,
                 services = services,
@@ -439,11 +444,13 @@ private fun ClientEditorDialog(
 @Composable
 private fun EquipmentTab(
     viewModel: MainAppViewModel,
+    workspace: Workspace,
     equipment: List<EquipmentItem>,
     clients: List<Client>,
     services: List<ServiceTemplate>,
     cases: List<InspectionCase>
 ) {
+    val context = LocalContext.current
     var filterKind by remember { mutableStateOf<EquipmentKind?>(null) }
     var editingEq by remember { mutableStateOf<EquipmentItem?>(null) }
     var deleteEqTarget by remember { mutableStateOf<EquipmentItem?>(null) }
@@ -460,27 +467,39 @@ private fun EquipmentTab(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = {
-                        editingEq = EquipmentItem(qrCode = "EQ-${UUID.randomUUID().toString().take(6).uppercase()}")
-                    },
-                    modifier = Modifier.weight(1f).testTag("add_equipment_button")
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("ثبت تجهیز جدید")
+                    Button(
+                        onClick = {
+                            editingEq = EquipmentItem(qrCode = "EQ-${UUID.randomUUID().toString().take(6).uppercase()}")
+                        },
+                        modifier = Modifier.weight(1f).testTag("add_equipment_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("ثبت تجهیز جدید")
+                    }
+                    OutlinedButton(
+                        onClick = { showScanner = true },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("اسکن و مقایسه سابقه")
+                    }
                 }
-                OutlinedButton(
-                    onClick = { showScanner = true },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Default.QrCodeScanner, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("اسکن و مقایسه سابقه")
+                if (filtered.isNotEmpty()) {
+                    OutlinedButton(
+                        onClick = { PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, filtered) },
+                        modifier = Modifier.fillMaxWidth().testTag("export_equipment_qr_cards_button")
+                    ) {
+                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(ShamsiCalendar.toPersianDigits("چاپ برچسب‌های QR تجهیزات (${filtered.size} مورد PDF)"))
+                    }
                 }
             }
         }
@@ -1210,6 +1229,8 @@ private fun StaffEditorDialog(
     onDismiss: () -> Unit,
     onSave: (StaffMember) -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(initial.name) }
     var phone by remember { mutableStateOf(initial.phone) }
     var nid by remember { mutableStateOf(initial.nid) }
@@ -1220,6 +1241,24 @@ private fun StaffEditorDialog(
     var partnerShare by remember { mutableStateOf(initial.partnerSharePercent.toString()) }
     var active by remember { mutableStateOf(initial.active) }
     var modeMenu by remember { mutableStateOf(false) }
+    var sigBase64 by remember { mutableStateOf(initial.signatureImageBase64) }
+    var autoRemoveWhiteBg by remember { mutableStateOf(true) }
+    var isProcessingSig by remember { mutableStateOf(false) }
+
+    val sigPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            isProcessingSig = true
+            scope.launch {
+                val encoded = DigitalSealHelper.processSealOrSignatureFromUri(context, uri, autoRemoveWhiteBg)
+                isProcessingSig = false
+                if (encoded != null) {
+                    sigBase64 = encoded
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر امضا", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1276,6 +1315,51 @@ private fun StaffEditorDialog(
                     Checkbox(checked = active, onCheckedChange = { active = it })
                     Text("همکار فعال است")
                 }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Text("تصویر امضای دیجیتال مدرس / کارشناس (جهت درج در PDF)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("حذف پس‌زمینه سفید خودکار", style = MaterialTheme.typography.bodySmall)
+                    Switch(checked = autoRemoveWhiteBg, onCheckedChange = { autoRemoveWhiteBg = it })
+                }
+                val sigBmp = remember(sigBase64) { DigitalSealHelper.decodeSealBitmap(sigBase64) }
+                if (sigBmp != null) {
+                    Surface(
+                        color = androidx.compose.ui.graphics.Color.White,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Image(
+                            bitmap = sigBmp.asImageBitmap(),
+                            contentDescription = "پیش‌نمایش امضای همکار",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxWidth().height(76.dp).padding(6.dp)
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = {
+                            sigPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        enabled = !isProcessingSig,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (isProcessingSig) "در حال پردازش..." else if (sigBase64.isBlank()) "بارگذاری امضا" else "تغییر امضا")
+                    }
+                    if (sigBase64.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = { sigBase64 = "" },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FailCrimson)
+                        ) { Text("حذف") }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -1291,11 +1375,12 @@ private fun StaffEditorDialog(
                             commissionMode = commMode.name,
                             commissionRate = commRate.toDoubleOrNull() ?: 0.0,
                             partnerSharePercent = partnerShare.toDoubleOrNull() ?: 0.0,
+                            signatureImageBase64 = sigBase64,
                             active = active
                         )
                     )
                 },
-                enabled = name.isNotBlank()
+                enabled = name.isNotBlank() && !isProcessingSig
             ) { Text("ذخیره") }
         },
         dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
@@ -1343,7 +1428,7 @@ private fun ServicesBuilderTab(
                         ) {
                             Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("بازگردانی ۷ خدمت و چک‌لیست پیش‌فرض")
+                            Text("بازگردانی ۹ خدمت و چک‌لیست استاندارد")
                         }
                     }
                 }
@@ -1392,7 +1477,7 @@ private fun ServicesBuilderTab(
         AlertDialog(
             onDismissRequest = { showRestoreServicesConfirm = false },
             title = { Text("بازگردانی خدمات و چک‌لیست‌های پیش‌فرض") },
-            text = { Text("آیا ۷ خدمت استاندارد (چاه ارت، لیفتراک، جرثقیل، مخازن تحت فشار، برق صنعتی، ایمنی حریق، آموزش HSE) به حالت پیش‌فرض کارخانه بازگردانده شود؟ پرونده‌های موجود دست‌نخورده می‌مانند.") },
+            text = { Text("آیا ۹ خدمت استاندارد (چاه ارت، اعلام/اطفای حریق، لیفتراک و جرثقیل، آسانسور، مخازن تحت فشار، دیگ بخار، برق صنعتی و تابلوها، کار در ارتفاع و داربست، آموزش HSE) به حالت پیش‌فرض بازگردانده شود؟ پرونده‌های موجود دست‌نخورده می‌مانند.") },
             confirmButton = {
                 Button(onClick = {
                     sessionViewModel.restoreDefaultServiceTemplates(workspace)
@@ -1565,7 +1650,7 @@ private enum class ResetActionType(val title: String, val warning: String) {
     ),
     FACTORY_FULL(
         "بازنشانی کامل به تنظیمات کارخانه",
-        "تمام اطلاعات عملیاتی، پرونده‌ها، آموزش و اسناد مالی پاکسازی شده و تنظیمات شرکت و ۷ خدمت پایه به پیش‌فرض برمی‌گردند."
+        "تمام اطلاعات عملیاتی، پرونده‌ها، آموزش و اسناد مالی پاکسازی شده و تنظیمات شرکت و ۹ خدمت پایه به پیش‌فرض برمی‌گردند."
     )
 }
 
@@ -1594,6 +1679,7 @@ private fun CompanySettingsTab(
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var name by remember(workspace.id, workspace.name) { mutableStateOf(workspace.name) }
     var nid by remember(workspace.id, workspace.nid) { mutableStateOf(workspace.nid) }
     var eco by remember(workspace.id, workspace.eco) { mutableStateOf(workspace.eco) }
@@ -1606,9 +1692,47 @@ private fun CompanySettingsTab(
     var defaultComm by remember(workspace.id, workspace.defaultCommPercent) { mutableStateOf(workspace.defaultCommPercent.toString()) }
     var certPrefix by remember(workspace.id, workspace.certPrefix) { mutableStateOf(workspace.certPrefix) }
     var terms by remember(workspace.id, workspace.terms) { mutableStateOf(workspace.terms) }
+    var directorName by remember(workspace.id, workspace.directorName) { mutableStateOf(workspace.directorName) }
+    var directorSignatureBase64 by remember(workspace.id, workspace.directorSignatureBase64) { mutableStateOf(workspace.directorSignatureBase64) }
+    var stampImageBase64 by remember(workspace.id, workspace.stampImageBase64) { mutableStateOf(workspace.stampImageBase64) }
+    var useDigitalStampOnPdf by remember(workspace.id, workspace.useDigitalStampOnPdf) { mutableStateOf(workspace.useDigitalStampOnPdf) }
+    var autoRemoveWhiteBg by remember { mutableStateOf(true) }
+    var isProcessingSeal by remember { mutableStateOf(false) }
 
     var showRestoreSettingsConfirm by remember { mutableStateOf(false) }
     var pendingResetAction by remember { mutableStateOf<ResetActionType?>(null) }
+
+    val stampPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            isProcessingSeal = true
+            scope.launch {
+                val encoded = DigitalSealHelper.processSealOrSignatureFromUri(context, uri, autoRemoveWhiteBg)
+                isProcessingSeal = false
+                if (encoded != null) {
+                    stampImageBase64 = encoded
+                    onShowMessage("تصویر مهر شرکت بارگذاری شد. برای ذخیره نهایی دکمه «ذخیره تنظیمات شرکت» را بزنید.")
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر مهر شرکت", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val directorSigPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            isProcessingSeal = true
+            scope.launch {
+                val encoded = DigitalSealHelper.processSealOrSignatureFromUri(context, uri, autoRemoveWhiteBg)
+                isProcessingSeal = false
+                if (encoded != null) {
+                    directorSignatureBase64 = encoded
+                    onShowMessage("تصویر امضای مدیرعامل بارگذاری شد. برای ذخیره نهایی دکمه «ذخیره تنظیمات شرکت» را بزنید.")
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر امضا", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -1738,7 +1862,85 @@ private fun CompanySettingsTab(
                     )
                 }
                 OutlinedTextField(value = certPrefix, onValueChange = { certPrefix = it }, enabled = viewModel.isAdmin, label = { Text("پیشوند سریال گواهینامه‌ها (مثلاً PIP)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = directorName, onValueChange = { directorName = it }, enabled = viewModel.isAdmin, label = { Text("نام مدیرعامل / مسئول فنی امضاکننده") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = terms, onValueChange = { terms = it }, enabled = viewModel.isAdmin, label = { Text("شرایط و توضیحات انتهای گواهینامه و پیش‌فاکتور") }, modifier = Modifier.fillMaxWidth())
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Text("مهر و امضای دیجیتال روی خروجی‌های PDF", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("درج خودکار مهر و امضای دیجیتال روی PDFها", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = useDigitalStampOnPdf,
+                        enabled = viewModel.isAdmin,
+                        onCheckedChange = { useDigitalStampOnPdf = it }
+                    )
+                }
+                if (viewModel.isAdmin) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("حذف خودکار پس‌زمینه سفید هنگام بارگذاری مهر/امضا", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        Switch(checked = autoRemoveWhiteBg, onCheckedChange = { autoRemoveWhiteBg = it })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val stampBmp = remember(stampImageBase64) { DigitalSealHelper.decodeSealBitmap(stampImageBase64) }
+                            if (stampBmp != null) {
+                                Surface(color = androidx.compose.ui.graphics.Color.White, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Image(
+                                        bitmap = stampBmp.asImageBitmap(),
+                                        contentDescription = "مهر شرکت",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxWidth().height(72.dp).padding(4.dp)
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { stampPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                enabled = !isProcessingSeal,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (stampImageBase64.isBlank()) "بارگذاری مهر شرکت" else "تغییر مهر شرکت")
+                            }
+                            if (stampImageBase64.isNotBlank()) {
+                                TextButton(onClick = { stampImageBase64 = "" }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("حذف مهر", color = FailCrimson)
+                                }
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val dirBmp = remember(directorSignatureBase64) { DigitalSealHelper.decodeSealBitmap(directorSignatureBase64) }
+                            if (dirBmp != null) {
+                                Surface(color = androidx.compose.ui.graphics.Color.White, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Image(
+                                        bitmap = dirBmp.asImageBitmap(),
+                                        contentDescription = "امضای مدیرعامل",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier.fillMaxWidth().height(72.dp).padding(4.dp)
+                                    )
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = { directorSigPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                enabled = !isProcessingSeal,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (directorSignatureBase64.isBlank()) "بارگذاری امضای مدیر" else "تغییر امضای مدیر")
+                            }
+                            if (directorSignatureBase64.isNotBlank()) {
+                                TextButton(onClick = { directorSignatureBase64 = "" }, modifier = Modifier.fillMaxWidth()) {
+                                    Text("حذف امضا", color = FailCrimson)
+                                }
+                            }
+                        }
+                    }
+                }
 
                 if (viewModel.isAdmin) {
                     Button(
@@ -1757,13 +1959,26 @@ private fun CompanySettingsTab(
                                     "vatPercent" to (vatPercent.toDoubleOrNull() ?: 10.0),
                                     "defaultCommPercent" to (defaultComm.toDoubleOrNull() ?: 25.0),
                                     "certPrefix" to certPrefix.trim().ifBlank { "PIP" },
-                                    "terms" to terms.trim()
+                                    "terms" to terms.trim(),
+                                    "directorName" to directorName.trim(),
+                                    "directorSignatureBase64" to directorSignatureBase64,
+                                    "stampImageBase64" to stampImageBase64,
+                                    "useDigitalStampOnPdf" to useDigitalStampOnPdf
                                 )
                             )
                         },
+                        enabled = !isProcessingSeal,
                         modifier = Modifier.fillMaxWidth().testTag("save_company_settings_button")
                     ) {
                         Text("ذخیره تنظیمات شرکت")
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.syncAllCertificatesOnline() },
+                        modifier = Modifier.fillMaxWidth().testTag("sync_public_certs_button")
+                    ) {
+                        Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("همگام‌سازی گواهینامه‌های صادرشده در استعلام آنلاین")
                     }
                     OutlinedButton(
                         onClick = { showRestoreSettingsConfirm = true },
@@ -1860,7 +2075,7 @@ private fun CompanySettingsTab(
         AlertDialog(
             onDismissRequest = { showRestoreSettingsConfirm = false },
             title = { Text("بازگردانی تنظیمات پیش‌فرض") },
-            text = { Text("نرخ مالیات (۱۰٪)، کارمزد پیش‌فرض (۲۵٪)، پیشوند گواهینامه (PIP) و متن استاندارد شرایط به حالت پیش‌فرض بازمی‌گردد و ۷ خدمت استاندارد نیز همگام‌سازی می‌شوند.") },
+            text = { Text("نرخ مالیات (۱۰٪)، کارمزد پیش‌فرض (۲۵٪)، پیشوند گواهینامه (PIP) و متن استاندارد شرایط به حالت پیش‌فرض بازمی‌گردد و ۹ خدمت استاندارد نیز همگام‌سازی می‌شوند.") },
             confirmButton = {
                 Button(onClick = {
                     sessionViewModel.restoreDefaultCompanySettings(workspace.id)

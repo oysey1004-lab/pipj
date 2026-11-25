@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
@@ -27,6 +28,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,14 +54,20 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.auth.AuthManager
+import com.example.ui.components.CertificateVerifyDialog
+import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
-fun AuthScreen(onAuthSuccess: () -> Unit) {
+fun AuthScreen(
+    db: FirebaseFirestore,
+    onAuthSuccess: () -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showVerifyDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         AuthManager.attemptAutoSignIn(
@@ -187,8 +195,28 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                         Text("ورود امن با حساب گوگل", style = MaterialTheme.typography.titleMedium)
                     }
                 }
+
+                OutlinedButton(
+                    onClick = { showVerifyDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("prelogin_verify_cert_button"),
+                    shape = MaterialTheme.shapes.medium
+                ) {
+                    Icon(Icons.Default.QrCodeScanner, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("استعلام آنلاین اصالت گواهینامه و QR")
+                }
             }
         }
+    }
+
+    if (showVerifyDialog) {
+        CertificateVerifyDialog(
+            db = db,
+            onDismiss = { showVerifyDialog = false }
+        )
     }
 }
 

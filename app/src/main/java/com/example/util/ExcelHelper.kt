@@ -1,9 +1,14 @@
 package com.example.util
 
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Xml
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.data.DefaultTemplates
 import com.example.model.CourseAttendee
@@ -13,6 +18,7 @@ import com.example.model.TrainingCourse
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedReader
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.util.UUID
@@ -27,6 +33,96 @@ data class SheetData(
 )
 
 object ExcelHelper {
+
+    fun exportAttendeeSampleXlsx(context: Context, courseTitle: String = "") {
+        val sampleSheet = SheetData(
+            name = "نمونه_فراگیران",
+            headers = listOf(
+                "نام و نام خانوادگی",
+                "کد ملی",
+                "شرکت / کارفرما",
+                "تلفن تماس",
+                "شهریه (ریال)"
+            ),
+            rows = listOf(
+                listOf("علی رضایی", "1810023456", "پتروشیمی بندر امام", "09161234567", "15000000"),
+                listOf("مریم محمدی", "1810098765", "پالایشگاه آبادان", "09169876543", "15000000"),
+                listOf("حسین کریمی", "1820045678", "شرکت نفت و گاز جنوب", "09123456789", "18000000")
+            )
+        )
+        val guideSheet = SheetData(
+            name = "راهنمای_تکمیل",
+            headers = listOf("ستون", "عنوان فارسی", "الزام", "توضیحات تکمیل"),
+            rows = listOf(
+                listOf("A", "نام و نام خانوادگی", "الزامی", "نام کامل فراگیر (ردیف اول به‌عنوان سرستون خودکار رد می‌شود)"),
+                listOf("B", "کد ملی", "توصیه‌شده", "۱۰ رقم بدون خط تیره (روی گواهینامه چاپ می‌شود)"),
+                listOf("C", "شرکت / کارفرما", "اختیاری", "نام سازمان یا شرکت معرفی‌کننده"),
+                listOf("D", "تلفن تماس", "اختیاری", "شماره همراه فراگیر جهت هماهنگی"),
+                listOf("E", "شهریه (ریال)", "اختیاری", "در صورت خالی بودن، شهریه پیش‌فرض دوره اعمال می‌شود")
+            )
+        )
+        val dir = File(context.filesDir, "exports").apply { mkdirs() }
+        val safeCourse = courseTitle.replace(Regex("[^\\w\\u0600-\\u06FF]+"), "_").trim('_').take(24)
+        val suffix = if (safeCourse.isNotBlank()) "_$safeCourse" else ""
+        val fileName = "nemoneh_faragiran$suffix.xlsx"
+        val file = File(dir, fileName)
+        writeXlsxFile(file, listOf(sampleSheet, guideSheet))
+        saveXlsxToDownloadsAndShare(
+            context = context,
+            file = file,
+            fileName = fileName,
+            chooserTitle = "دریافت / اشتراک‌گذاری فایل نمونه اکسل فراگیران"
+        )
+    }
+
+    private fun saveXlsxToDownloadsAndShare(
+        context: Context,
+        file: File,
+        fileName: String,
+        chooserTitle: String
+    ) {
+        var savedToDownloads = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+                    put(MediaStore.Downloads.MIME_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/ParhamImenPardaz")
+                    put(MediaStore.Downloads.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                if (uri != null) {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        FileInputStream(file).use { input -> input.copyTo(out) }
+                    }
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    savedToDownloads = true
+                }
+            } catch (_: Exception) {
+            }
+        }
+        if (savedToDownloads) {
+            Toast.makeText(
+                context,
+                "فایل نمونه اکسل در پوشه Downloads/ParhamImenPardaz ذخیره شد.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+        try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, chooserTitle))
+        } catch (_: Exception) {
+            Toast.makeText(context, "خطا در اشتراک‌گذاری فایل اکسل", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     fun exportFinancialAndCasesWorkbook(
         context: Context,
@@ -80,15 +176,10 @@ object ExcelHelper {
         )
 
         val dir = File(context.filesDir, "exports").apply { mkdirs() }
-        val file = File(dir, "parham_report_${ShamsiCalendar.todayShamsi().replace("/", "-")}.xlsx")
+        val fileName = "parham_report_${ShamsiCalendar.todayShamsi().replace("/", "-")}.xlsx"
+        val file = File(dir, fileName)
         writeXlsxFile(file, listOf(caseSheet, courseSheet, journalSheet))
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        context.startActivity(Intent.createChooser(intent, "خروجی اکسل پرهام ایمن پرداز جنوب"))
+        saveXlsxToDownloadsAndShare(context, file, fileName, "خروجی اکسل پرهام ایمن پرداز جنوب")
     }
 
     fun importAttendeesFromUri(context: Context, uri: Uri, defaultTuition: Double): List<CourseAttendee> {
@@ -109,10 +200,11 @@ object ExcelHelper {
         return rawRows.drop(startIndex).mapNotNull { cols ->
             val name = cols.getOrNull(0)?.trim().orEmpty()
             if (name.isBlank()) return@mapNotNull null
-            val nid = cols.getOrNull(1)?.trim().orEmpty()
+            val nid = ShamsiCalendar.toLatinDigits(cols.getOrNull(1)?.trim().orEmpty())
             val company = cols.getOrNull(2)?.trim().orEmpty()
-            val phone = cols.getOrNull(3)?.trim().orEmpty()
-            val tuition = ShamsiCalendar.parseAmount(cols.getOrNull(4).orEmpty()).takeIf { it > 0 } ?: defaultTuition
+            val phone = ShamsiCalendar.toLatinDigits(cols.getOrNull(3)?.trim().orEmpty())
+            val rawTuition = ShamsiCalendar.toLatinDigits(cols.getOrNull(4).orEmpty())
+            val tuition = ShamsiCalendar.parseAmount(rawTuition).takeIf { it > 0 } ?: defaultTuition
             CourseAttendee(
                 attendeeId = UUID.randomUUID().toString().take(8),
                 name = name,
@@ -138,6 +230,19 @@ object ExcelHelper {
         return rows
     }
 
+    private fun colIndexFromCellRef(ref: String?): Int? {
+        if (ref.isNullOrBlank()) return null
+        var col = 0
+        var hasLetters = false
+        for (ch in ref) {
+            if (ch in 'A'..'Z' || ch in 'a'..'z') {
+                hasLetters = true
+                col = col * 26 + (ch.uppercaseChar().code - 'A'.code + 1)
+            } else break
+        }
+        return if (hasLetters && col > 0) col - 1 else null
+    }
+
     private fun readXlsxFirstSheet(context: Context, uri: Uri): List<List<String>> {
         val sharedStrings = mutableListOf<String>()
         var sheetBytes: ByteArray? = null
@@ -159,26 +264,36 @@ object ExcelHelper {
         parser.setInput(bytes.inputStream(), "UTF-8")
         var currentRow = mutableListOf<String>()
         var currentType = ""
-        var currentVal = ""
+        var currentColIdx: Int? = null
+        var currentVal = StringBuilder()
+        var inCell = false
         var event = parser.eventType
         while (event != XmlPullParser.END_DOCUMENT) {
             when (event) {
                 XmlPullParser.START_TAG -> when (parser.name) {
                     "row" -> currentRow = mutableListOf()
                     "c" -> {
+                        inCell = true
                         currentType = parser.getAttributeValue(null, "t").orEmpty()
-                        currentVal = ""
+                        currentColIdx = colIndexFromCellRef(parser.getAttributeValue(null, "r"))
+                        currentVal = StringBuilder()
                     }
-                    "v", "t" -> currentVal = parser.nextText()
+                    "v", "t" -> if (inCell) {
+                        currentVal.append(parser.nextText())
+                    }
                 }
                 XmlPullParser.END_TAG -> when (parser.name) {
                     "c" -> {
+                        val rawVal = currentVal.toString()
                         val resolved = if (currentType == "s") {
-                            sharedStrings.getOrNull(currentVal.toIntOrNull() ?: -1).orEmpty()
+                            sharedStrings.getOrNull(rawVal.toIntOrNull() ?: -1).orEmpty()
                         } else {
-                            currentVal
+                            rawVal
                         }
-                        currentRow.add(resolved)
+                        val targetIdx = currentColIdx ?: currentRow.size
+                        while (currentRow.size <= targetIdx) currentRow.add("")
+                        currentRow[targetIdx] = resolved
+                        inCell = false
                     }
                     "row" -> if (currentRow.any { it.isNotBlank() }) result.add(currentRow)
                 }

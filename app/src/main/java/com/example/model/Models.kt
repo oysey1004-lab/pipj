@@ -335,6 +335,10 @@ data class Workspace(
     val certNextSeq: Int = 1001,
     val certIncludeYear: Boolean = true,
     val lockDateShamsi: String = "",
+    val directorName: String = "",
+    val directorSignatureBase64: String = "",
+    val stampImageBase64: String = "",
+    val useDigitalStampOnPdf: Boolean = true,
     val ownerUid: String = "",
     val lastInviteId: String = "",
     val memberUids: List<String> = emptyList(),
@@ -408,6 +412,7 @@ data class StaffMember(
     val commissionRate: Double = 25.0,
     val partnerSharePercent: Double = 0.0,
     val pettyCashBalance: Double = 0.0,
+    val signatureImageBase64: String = "",
     val active: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -706,3 +711,25 @@ data class PettyCashTx(
 ) {
     fun typeEnum(): PettyCashType = safeEnumOf(txType, PettyCashType.EXPENSE)
 }
+
+@Keep
+@IgnoreExtraProperties
+data class PublicCertificate(
+    @DocumentId val id: String = "",
+    val certCode: String = "",
+    val certType: String = "TRAINING", // TRAINING | INSPECTION
+    val workspaceId: String = "",
+    val workspaceName: String = "",
+    val holderName: String = "",
+    val clientName: String = "",
+    val title: String = "",
+    val issuedDateShamsi: String = "",
+    val validUntilShamsi: String = "",
+    val scoreOrResult: String = "",
+    val durationOrRef: String = "",
+    val revoked: Boolean = false,
+    val createdByUid: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+

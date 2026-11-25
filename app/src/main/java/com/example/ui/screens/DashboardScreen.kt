@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.TrendingUp
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -60,6 +61,7 @@ import com.example.model.NonConformity
 import com.example.model.TrainingCourse
 import com.example.model.UserRole
 import com.example.model.Workspace
+import com.example.ui.components.CertificateVerifyDialog
 import com.example.ui.components.KpiCard
 import com.example.ui.components.QrScannerDialog
 import com.example.ui.theme.AmberSecondary
@@ -67,9 +69,11 @@ import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
 import com.example.ui.theme.SteelTertiary
 import com.example.util.ShamsiCalendar
+import com.google.firebase.firestore.FirebaseFirestore
 
 @Composable
 fun DashboardScreen(
+    db: FirebaseFirestore,
     workspace: Workspace,
     userRole: UserRole,
     isFinanceUser: Boolean,
@@ -104,6 +108,7 @@ fun DashboardScreen(
 
     var showQrScanner by remember { mutableStateOf(false) }
     var scannedLookupResult by remember { mutableStateOf<String?>(null) }
+    var onlineVerifyCode by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         contentPadding = PaddingValues(16.dp),
@@ -182,6 +187,20 @@ fun DashboardScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                 )
+                            }
+                            Surface(
+                                onClick = { onlineVerifyCode = "" },
+                                color = Color.White.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("استعلام اصالت گواهی", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                                }
                             }
                         }
                     }
@@ -364,6 +383,10 @@ fun DashboardScreen(
             onDismiss = { showQrScanner = false },
             onCodeScanned = { code ->
                 showQrScanner = false
+                if (code.startsWith("PARHAM-CERT|")) {
+                    onlineVerifyCode = code
+                    return@QrScannerDialog
+                }
                 val clean = code.removePrefix("PARHAM-ASSET|").removePrefix("PARHAM-CERT|").trim()
                 val eqMatch = equipment.firstOrNull { it.qrCode.equals(clean, ignoreCase = true) || code.contains(it.qrCode) }
                 val caseMatch = cases.firstOrNull {
@@ -376,18 +399,22 @@ fun DashboardScreen(
                         ?.let { crs to it }
                 }
 
-                scannedLookupResult = when {
+                when {
                     eqMatch != null -> {
                         val eqCases = cases.filter { it.equipmentId == eqMatch.id }
                         val hist = if (eqCases.isEmpty()) "سابقه پرونده ثبت نشده"
                         else eqCases.joinToString("\n") { "• ${it.dateShamsi}: ${it.overallResult.ifBlank { "در جریان" }}" }
-                        "تجهیز شناسایی شد: ${eqMatch.name}\nکارفرما: ${eqMatch.clientName.ifBlank { "داخلی شرکت" }}\nموقعیت: ${eqMatch.locationTag}\nآخرین وضعیت: ${eqMatch.lastInspectionResult.ifBlank { "-" }}\n\nسوابق بازرسی:\n$hist"
+                        scannedLookupResult = "تجهیز شناسایی شد: ${eqMatch.name}\nکارفرما: ${eqMatch.clientName.ifBlank { "داخلی شرکت" }}\nموقعیت: ${eqMatch.locationTag}\nآخرین وضعیت: ${eqMatch.lastInspectionResult.ifBlank { "-" }}\n\nسوابق بازرسی:\n$hist"
                     }
-                    caseMatch != null ->
-                        "گواهینامه بازرسی معتبر است ✓\nشماره پرونده: ${caseMatch.caseNo}\nکد رهگیری: ${caseMatch.trackingCode}\nکارفرما: ${caseMatch.clientName}\nخدمت: ${caseMatch.serviceName}\nنتیجه: ${caseMatch.overallResult}\nتاریخ اعتبار: ${caseMatch.validUntilShamsi}"
-                    courseCertMatch != null ->
-                        "گواهینامه آموزشی معتبر است ✓\nدوره: ${courseCertMatch.first.title}\nفراگیر: ${courseCertMatch.second.name}\nشماره گواهی: ${courseCertMatch.second.certNo}\nتاریخ صدور: ${courseCertMatch.second.issuedDateShamsi}"
-                    else -> "کد «$code» در پایگاه‌داده این شرکت یافت نشد."
+                    caseMatch != null -> {
+                        scannedLookupResult = "گواهینامه بازرسی معتبر است ✓\nشماره پرونده: ${caseMatch.caseNo}\nکد رهگیری: ${caseMatch.trackingCode}\nکارفرما: ${caseMatch.clientName}\nخدمت: ${caseMatch.serviceName}\nنتیجه: ${caseMatch.overallResult}\nتاریخ اعتبار: ${caseMatch.validUntilShamsi}"
+                    }
+                    courseCertMatch != null -> {
+                        scannedLookupResult = "گواهینامه آموزشی معتبر است ✓\nدوره: ${courseCertMatch.first.title}\nفراگیر: ${courseCertMatch.second.name}\nشماره گواهی: ${courseCertMatch.second.certNo}\nتاریخ صدور: ${courseCertMatch.second.issuedDateShamsi}"
+                    }
+                    else -> {
+                        onlineVerifyCode = code
+                    }
                 }
             }
         )
@@ -399,6 +426,17 @@ fun DashboardScreen(
             title = { Text("نتیجه استعلام QR", fontWeight = FontWeight.Bold) },
             text = { Text(ShamsiCalendar.toPersianDigits(scannedLookupResult!!), style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { Button(onClick = { scannedLookupResult = null }) { Text("تأیید") } }
+        )
+    }
+
+    if (onlineVerifyCode != null) {
+        CertificateVerifyDialog(
+            db = db,
+            initialCode = onlineVerifyCode!!,
+            localCases = cases,
+            localCourses = courses,
+            workspaceName = workspace.name,
+            onDismiss = { onlineVerifyCode = null }
         )
     }
 }

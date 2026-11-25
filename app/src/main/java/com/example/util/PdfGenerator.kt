@@ -382,10 +382,31 @@ object PdfGenerator {
             y += 8f
         }
 
-        fun drawSignatureBox(label: String, strokeData: String, boxRect: RectF) {
+        fun drawSignatureBox(
+            label: String,
+            strokeData: String,
+            boxRect: RectF,
+            digitalSigBase64: String = "",
+            useDigitalSig: Boolean = true
+        ) {
             canvas.drawRoundRect(boxRect, 6f, 6f, lightBgPaint)
             canvas.drawRoundRect(boxRect, 6f, 6f, borderPaint)
             drawStaticRtl(label, mutedPaint, boxRect.width() - 12f, boxRect.left + 6f, boxRect.top + 5f)
+            val topOffset = boxRect.top + 22f
+            val drawH = (boxRect.height() - 26f).coerceAtLeast(10f)
+            val drawW = (boxRect.width() - 12f).coerceAtLeast(10f)
+
+            if (useDigitalSig && digitalSigBase64.isNotBlank()) {
+                DigitalSealHelper.decodeSealBitmap(digitalSigBase64)?.let { sigBmp ->
+                    val dest = fitBitmapRect(
+                        sigBmp.width,
+                        sigBmp.height,
+                        RectF(boxRect.left + 8f, topOffset, boxRect.right - 8f, topOffset + drawH)
+                    )
+                    canvas.drawBitmap(sigBmp, null, dest, Paint(Paint.FILTER_BITMAP_FLAG))
+                }
+            }
+
             if (strokeData.isNotBlank()) {
                 val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     color = Color.rgb(15, 23, 42)
@@ -394,9 +415,6 @@ object PdfGenerator {
                     strokeCap = Paint.Cap.ROUND
                     strokeJoin = Paint.Join.ROUND
                 }
-                val topOffset = boxRect.top + 22f
-                val drawH = (boxRect.height() - 26f).coerceAtLeast(10f)
-                val drawW = (boxRect.width() - 12f).coerceAtLeast(10f)
                 for (stroke in strokeData.split("|")) {
                     val pts = stroke.split(";").mapNotNull { pair ->
                         val xy = pair.split(",")
@@ -429,6 +447,18 @@ object PdfGenerator {
         }
     }
 
+    private fun fitBitmapRect(bmpW: Int, bmpH: Int, bounds: RectF): RectF {
+        if (bmpW <= 0 || bmpH <= 0) return bounds
+        val bw = bounds.width().coerceAtLeast(1f)
+        val bh = bounds.height().coerceAtLeast(1f)
+        val ratio = minOf(bw / bmpW.toFloat(), bh / bmpH.toFloat())
+        val dw = bmpW * ratio
+        val dh = bmpH * ratio
+        val left = bounds.centerX() - dw / 2f
+        val top = bounds.centerY() - dh / 2f
+        return RectF(left, top, left + dw, top + dh)
+    }
+
     private fun drawCompanyStamp(
         canvas: Canvas,
         tf: Typeface,
@@ -437,8 +467,20 @@ object PdfGenerator {
         radius: Float,
         companyName: String,
         licenseNo: String,
-        stampColor: Int
+        stampColor: Int,
+        stampImageBase64: String = "",
+        useDigitalStamp: Boolean = true
     ) {
+        if (useDigitalStamp && stampImageBase64.isNotBlank()) {
+            val stampBmp = DigitalSealHelper.decodeSealBitmap(stampImageBase64)
+            if (stampBmp != null) {
+                val targetBounds = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
+                val dest = fitBitmapRect(stampBmp.width, stampBmp.height, targetBounds)
+                canvas.drawBitmap(stampBmp, null, dest, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+                return
+            }
+        }
+
         val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = stampColor
             style = Paint.Style.STROKE
@@ -487,7 +529,9 @@ object PdfGenerator {
         workspace: Workspace,
         caseItem: InspectionCase,
         client: Client?,
-        isProforma: Boolean
+        isProforma: Boolean,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        inspectorSigBase64: String = ""
     ) {
         val tf = loadTypeface(context)
         val docType = if (isProforma) "پیش‌فاکتور خدمات ایمنی و بازرسی" else "صورتحساب رسمی فروش خدمات"
@@ -557,8 +601,26 @@ object PdfGenerator {
 
         w.ensureSpace(105f)
         val boxY = w.y + 6f
-        drawCompanyStamp(w.canvas, tf, PAGE_W - MARGIN - 60f, boxY + 42f, 36f, workspace.name, workspace.lic, Color.rgb(15, 118, 110))
-        w.drawSignatureBox("مهر و امضاء مجری", caseItem.inspectorSignature, RectF(MARGIN + 150f, boxY, PAGE_W - MARGIN - 115f, boxY + 82f))
+        val digSig = workspace.directorSignatureBase64.ifBlank { inspectorSigBase64 }
+        drawCompanyStamp(
+            canvas = w.canvas,
+            tf = tf,
+            cx = PAGE_W - MARGIN - 60f,
+            cy = boxY + 42f,
+            radius = 38f,
+            companyName = workspace.name,
+            licenseNo = workspace.lic,
+            stampColor = Color.rgb(15, 118, 110),
+            stampImageBase64 = workspace.stampImageBase64,
+            useDigitalStamp = useDigitalStamp
+        )
+        w.drawSignatureBox(
+            label = "مهر و امضاء مجری",
+            strokeData = caseItem.inspectorSignature,
+            boxRect = RectF(MARGIN + 150f, boxY, PAGE_W - MARGIN - 115f, boxY + 82f),
+            digitalSigBase64 = digSig,
+            useDigitalSig = useDigitalStamp
+        )
         w.drawSignatureBox("تأیید کارفرما", caseItem.clientSignature, RectF(MARGIN, boxY, MARGIN + 140f, boxY + 82f))
 
         val fileName = "invoice_${caseItem.caseNo.replace("/", "-")}.pdf"
@@ -572,7 +634,9 @@ object PdfGenerator {
         context: Context,
         workspace: Workspace,
         caseItem: InspectionCase,
-        client: Client?
+        client: Client?,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        inspectorSigBase64: String = ""
     ) {
         val tf = loadTypeface(context)
         val w = PortraitPdfWriter(
@@ -613,7 +677,26 @@ object PdfGenerator {
         w.ensureSpace(105f)
         val boxY = w.y + 8f
         w.drawSignatureBox("امضاء و مهر کارفرما", caseItem.clientSignature, RectF(MARGIN, boxY, PAGE_W / 2f - 8f, boxY + 86f))
-        w.drawSignatureBox("امضاء و مهر مجری", caseItem.inspectorSignature, RectF(PAGE_W / 2f + 8f, boxY, PAGE_W - MARGIN, boxY + 86f))
+        val digSig = workspace.directorSignatureBase64.ifBlank { inspectorSigBase64 }
+        w.drawSignatureBox(
+            label = "امضاء و مهر مجری",
+            strokeData = caseItem.inspectorSignature,
+            boxRect = RectF(PAGE_W / 2f + 8f, boxY, PAGE_W - MARGIN - 86f, boxY + 86f),
+            digitalSigBase64 = digSig,
+            useDigitalSig = useDigitalStamp
+        )
+        drawCompanyStamp(
+            canvas = w.canvas,
+            tf = tf,
+            cx = PAGE_W - MARGIN - 42f,
+            cy = boxY + 43f,
+            radius = 38f,
+            companyName = workspace.name,
+            licenseNo = workspace.lic,
+            stampColor = Color.rgb(15, 118, 110),
+            stampImageBase64 = workspace.stampImageBase64,
+            useDigitalStamp = useDigitalStamp
+        )
         val fileName = "contract_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName)
         saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری قرارداد")
@@ -628,7 +711,9 @@ object PdfGenerator {
         service: ServiceTemplate?,
         client: Client? = null,
         equipment: List<EquipmentItem> = emptyList(),
-        photos: List<CasePhoto> = emptyList()
+        photos: List<CasePhoto> = emptyList(),
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        inspectorSigBase64: String = ""
     ) {
         val tf = loadTypeface(context)
         val isFailed = caseItem.overallResult.contains("عدم انطباق") || caseItem.overallResult.contains("مردود")
@@ -820,8 +905,25 @@ object PdfGenerator {
             w.canvas.drawBitmap(qrBmp, null, Rect((MARGIN + 8).toInt(), (boxY + 6).toInt(), (MARGIN + 80).toInt(), (boxY + 78).toInt()), null)
             w.drawStaticLtrOrCenter("استعلام اصالت QR", w.mutedPaint, 84f, MARGIN + 2f, boxY + 80f, center = true)
         }
-        drawCompanyStamp(w.canvas, tf, PAGE_W - MARGIN - 46f, boxY + 48f, 38f, workspace.name, workspace.lic, primaryCol)
-        w.drawSignatureBox("امضاء بازرس مسئول", caseItem.inspectorSignature, RectF(MARGIN + 96f, boxY, MARGIN + 275f, boxY + 96f))
+        drawCompanyStamp(
+            canvas = w.canvas,
+            tf = tf,
+            cx = PAGE_W - MARGIN - 46f,
+            cy = boxY + 48f,
+            radius = 38f,
+            companyName = workspace.name,
+            licenseNo = workspace.lic,
+            stampColor = primaryCol,
+            stampImageBase64 = workspace.stampImageBase64,
+            useDigitalStamp = useDigitalStamp
+        )
+        w.drawSignatureBox(
+            label = "امضاء بازرس مسئول",
+            strokeData = caseItem.inspectorSignature,
+            boxRect = RectF(MARGIN + 96f, boxY, MARGIN + 275f, boxY + 96f),
+            digitalSigBase64 = inspectorSigBase64.ifBlank { workspace.directorSignatureBase64 },
+            useDigitalSig = useDigitalStamp
+        )
         w.drawSignatureBox("تأیید نماینده کارفرما", caseItem.clientSignature, RectF(MARGIN + 283f, boxY, PAGE_W - MARGIN - 96f, boxY + 96f))
 
         val fileName = "report_${caseItem.caseNo.replace("/", "-")}.pdf"
@@ -829,19 +931,17 @@ object PdfGenerator {
         saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری گزارش فنی")
     }
 
-    // ==================== 4. LUXURY LANDSCAPE TRAINING CERTIFICATE PDF ====================
+    // ==================== 4. LUXURY LANDSCAPE TRAINING CERTIFICATE PDF (SINGLE & BATCH) ====================
 
-    fun exportCourseCertificatePdf(
-        context: Context,
+    private fun drawCourseCertificatePage(
+        canvas: Canvas,
+        tf: Typeface,
         workspace: Workspace,
         course: TrainingCourse,
-        attendee: CourseAttendee
+        attendee: CourseAttendee,
+        useDigitalStamp: Boolean,
+        instructorSigBase64: String
     ) {
-        val tf = loadTypeface(context)
-        val doc = PdfDocument()
-        val page = doc.startPage(PdfDocument.PageInfo.Builder(LAND_W, LAND_H, 1).create())
-        val canvas = page.canvas
-
         // Palette based on templateStyle: CLASSIC, MODERN, GOLD
         val templateTheme = course.templateStyle.uppercase()
         val (primaryCol, secondaryCol, bgPaperCol) = when (templateTheme) {
@@ -977,7 +1077,7 @@ object PdfGenerator {
         }
 
         // Bottom Verification Row: Left QR | Center Instructor | Right Stamp & Director
-        val footY = 376f
+        val footY = 372f
         val qrBmp = QrHelper.generateQrBitmap(
             QrHelper.buildCertificateVerifyPayload(certNo, course.courseCode),
             220
@@ -990,30 +1090,53 @@ object PdfGenerator {
             drawTextInBox("استعلام اصالت گواهینامه", mutedPaint, 60f, footY + 109f, 112f, Layout.Alignment.ALIGN_CENTER)
         }
 
+        // Instructor block (Center)
         drawTextInBox(
-            "مدرس تخصصی دوره:\n${course.instructorName.ifBlank { "هیأت علمی مرکز" }}\n\nامضاء مدرس:",
+            "مدرس تخصصی دوره:\n${course.instructorName.ifBlank { "هیأت علمی مرکز" }}",
             bodyPaint,
-            210f,
-            footY + 18f,
-            240f,
+            215f,
+            footY + 10f,
+            230f,
             Layout.Alignment.ALIGN_CENTER
         )
+        if (useDigitalStamp && instructorSigBase64.isNotBlank()) {
+            DigitalSealHelper.decodeSealBitmap(instructorSigBase64)?.let { sigBmp ->
+                val dest = fitBitmapRect(sigBmp.width, sigBmp.height, RectF(265f, footY + 58f, 395f, footY + 114f))
+                canvas.drawBitmap(sigBmp, null, dest, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            }
+        } else {
+            drawTextInBox("امضاء مدرس:", mutedPaint, 230f, footY + 86f, 200f, Layout.Alignment.ALIGN_CENTER)
+        }
 
+        // Stamp & Director block (Right)
         drawCompanyStamp(
             canvas = canvas,
             tf = tf,
             cx = LAND_W - 140f,
-            cy = footY + 62f,
+            cy = footY + 54f,
             radius = 48f,
             companyName = orgName,
             licenseNo = workspace.lic,
-            stampColor = primaryCol
+            stampColor = primaryCol,
+            stampImageBase64 = workspace.stampImageBase64,
+            useDigitalStamp = useDigitalStamp
         )
+        if (useDigitalStamp && workspace.directorSignatureBase64.isNotBlank()) {
+            DigitalSealHelper.decodeSealBitmap(workspace.directorSignatureBase64)?.let { dirBmp ->
+                val dest = fitBitmapRect(dirBmp.width, dirBmp.height, RectF(LAND_W - 295f, footY + 34f, LAND_W - 185f, footY + 96f))
+                canvas.drawBitmap(dirBmp, null, dest, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            }
+        }
+        val dirTitle = buildString {
+            append("مهر و امضاء مدیریت")
+            if (workspace.directorName.isNotBlank()) append(" (${workspace.directorName})")
+            append("\n$orgName")
+        }
         drawTextInBox(
-            "مهر و امضاء مدیریت مرکز آموزش\n$orgName",
+            dirTitle,
             mutedPaint,
             LAND_W - 350f,
-            footY + 114f,
+            footY + 106f,
             280f,
             Layout.Alignment.ALIGN_CENTER
         )
@@ -1028,13 +1151,290 @@ object PdfGenerator {
                 Layout.Alignment.ALIGN_CENTER
             )
         }
+    }
 
+    fun exportCourseCertificatePdf(
+        context: Context,
+        workspace: Workspace,
+        course: TrainingCourse,
+        attendee: CourseAttendee,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        instructorSigBase64: String = ""
+    ) {
+        val tf = loadTypeface(context)
+        val doc = PdfDocument()
+        val page = doc.startPage(PdfDocument.PageInfo.Builder(LAND_W, LAND_H, 1).create())
+        drawCourseCertificatePage(
+            canvas = page.canvas,
+            tf = tf,
+            workspace = workspace,
+            course = course,
+            attendee = attendee,
+            useDigitalStamp = useDigitalStamp,
+            instructorSigBase64 = instructorSigBase64
+        )
         doc.finishPage(page)
+
+        val certNo = attendee.certNo.ifBlank { "${workspace.certPrefix}-${course.courseCode}" }
         val dir = File(context.filesDir, "exports").apply { mkdirs() }
         val fileName = "cert_${certNo.replace("/", "-").replace(" ", "_")}.pdf"
         val outFile = File(dir, fileName)
         FileOutputStream(outFile).use { doc.writeTo(it) }
         doc.close()
         saveToDownloadsAndShare(context, outFile, fileName, "مشاهده / اشتراک‌گذاری گواهینامه")
+    }
+
+    fun exportBatchCertificatesPdf(
+        context: Context,
+        workspace: Workspace,
+        course: TrainingCourse,
+        attendees: List<CourseAttendee>,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        instructorSigBase64: String = ""
+    ) {
+        val issuedList = attendees.filter { it.certNo.isNotBlank() }
+        if (issuedList.isEmpty()) {
+            Toast.makeText(context, "ابتدا گواهینامه‌ها را برای فراگیران صادر کنید.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val tf = loadTypeface(context)
+        val doc = PdfDocument()
+        issuedList.forEachIndexed { idx, att ->
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(LAND_W, LAND_H, idx + 1).create())
+            drawCourseCertificatePage(
+                canvas = page.canvas,
+                tf = tf,
+                workspace = workspace,
+                course = course,
+                attendee = att,
+                useDigitalStamp = useDigitalStamp,
+                instructorSigBase64 = instructorSigBase64
+            )
+            doc.finishPage(page)
+        }
+        val dir = File(context.filesDir, "exports").apply { mkdirs() }
+        val fileName = "certs_${course.courseCode.replace("/", "-")}_all_${issuedList.size}.pdf"
+        val outFile = File(dir, fileName)
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        saveToDownloadsAndShare(
+            context,
+            outFile,
+            fileName,
+            "مشاهده / چاپ گروهی ${ShamsiCalendar.toPersianDigits(issuedList.size.toString())} گواهینامه"
+        )
+    }
+
+    // ==================== 5. COURSE ATTENDANCE & GRADES ROSTER PDF ====================
+
+    fun exportCourseRosterPdf(
+        context: Context,
+        workspace: Workspace,
+        course: TrainingCourse,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        instructorSigBase64: String = ""
+    ) {
+        val tf = loadTypeface(context)
+        val w = PortraitPdfWriter(
+            doc = PdfDocument(),
+            tf = tf,
+            headerTitle = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+            headerSub = "صورتجلسه حضور و غیاب، ارزیابی و نمرات دوره آموزشی",
+            headerMeta = "کد دوره: ${course.courseCode}   |   تاریخ برگزاری: ${course.periodShamsi.ifBlank { ShamsiCalendar.todayShamsi() }}   |   مدت: ${ShamsiCalendar.formatPlainNumber(course.durationHours)} ساعت",
+            footerRef = "${workspace.name} • لیست دوره ${course.courseCode}"
+        )
+
+        w.drawSectionHeading("مشخصات کلی دوره آموزشی")
+        w.drawTwoColumnInfoGrid(
+            listOf(
+                "عنوان دوره" to course.title,
+                "مدرس تخصصی" to course.instructorName.ifBlank { "-" },
+                "محل برگزاری" to course.location.ifBlank { "-" },
+                "نصاب قبولی / سقف غیبت" to "${ShamsiCalendar.formatPlainNumber(course.minPassingScore)} از ۱۰۰ | ${course.maxAbsences} جلسه",
+                "تعداد کل جلسات" to "${course.totalSessions} جلسه",
+                "تعداد فراگیران" to "${course.attendees.size} نفر"
+            )
+        )
+
+        w.drawSectionHeading("جدول حضور، نمرات و وضعیت صدور گواهینامه")
+        val headers = listOf(
+            TableCell("#", 0.45f, center = true),
+            TableCell("نام فراگیر و کد ملی", 2.2f),
+            TableCell("شرکت / کارفرما", 1.5f),
+            TableCell("حضور", 0.75f, center = true),
+            TableCell("نظری", 0.65f, center = true),
+            TableCell("عملی", 0.65f, center = true),
+            TableCell("کل", 0.65f, center = true),
+            TableCell("شماره گواهی / وضعیت", 1.55f, center = true)
+        )
+        val rows = course.attendees.mapIndexed { idx, att ->
+            val presentCount = (1..course.totalSessions).count { s ->
+                att.attendanceBySession["s$s"] == true || att.attendanceBySession[s.toString()] == true
+            }
+            val avg = att.totalScore()
+            val absCount = att.absenceCount(course.totalSessions)
+            val eligible = avg >= course.minPassingScore && absCount <= course.maxAbsences && (!course.requirePaymentForCert || att.feePaid)
+            val statusTxt = when {
+                att.certNo.isNotBlank() -> att.certNo
+                eligible -> "واجد شرایط صدور"
+                else -> "عدم احراز / بدهکار"
+            }
+            val (stColor, stBg) = when {
+                att.certNo.isNotBlank() -> Color.rgb(4, 120, 87) to Color.rgb(220, 252, 231)
+                eligible -> Color.rgb(180, 83, 9) to Color.rgb(254, 243, 199)
+                else -> Color.rgb(185, 28, 28) to Color.rgb(254, 226, 226)
+            }
+            listOf(
+                TableCell((idx + 1).toString(), 0.45f, center = true),
+                TableCell("${att.name}\n${att.nationalId.ifBlank { "-" }}", 2.2f, bold = true),
+                TableCell(att.clientName.ifBlank { "-" }, 1.5f),
+                TableCell("$presentCount از ${course.totalSessions}", 0.75f, center = true),
+                TableCell(ShamsiCalendar.formatPlainNumber(att.theoryScore), 0.65f, center = true),
+                TableCell(ShamsiCalendar.formatPlainNumber(att.practicalScore), 0.65f, center = true),
+                TableCell(ShamsiCalendar.formatPlainNumber(avg), 0.65f, center = true, bold = true),
+                TableCell(statusTxt, 1.55f, center = true, textColor = stColor, bgColor = stBg, bold = true)
+            )
+        }
+        w.drawRtlTable(headers, rows)
+
+        w.ensureSpace(105f)
+        val boxY = w.y + 8f
+        drawCompanyStamp(
+            canvas = w.canvas,
+            tf = tf,
+            cx = PAGE_W - MARGIN - 46f,
+            cy = boxY + 44f,
+            radius = 38f,
+            companyName = workspace.name,
+            licenseNo = workspace.lic,
+            stampColor = Color.rgb(15, 118, 110),
+            stampImageBase64 = workspace.stampImageBase64,
+            useDigitalStamp = useDigitalStamp
+        )
+        w.drawSignatureBox(
+            label = "امضاء مدرس دوره (${course.instructorName.ifBlank { "-" }})",
+            strokeData = "",
+            boxRect = RectF(MARGIN, boxY, MARGIN + 215f, boxY + 86f),
+            digitalSigBase64 = instructorSigBase64,
+            useDigitalSig = useDigitalStamp
+        )
+        w.drawSignatureBox(
+            label = "تأیید واحد آموزش و مدیریت",
+            strokeData = "",
+            boxRect = RectF(MARGIN + 225f, boxY, PAGE_W - MARGIN - 96f, boxY + 86f),
+            digitalSigBase64 = workspace.directorSignatureBase64,
+            useDigitalSig = useDigitalStamp
+        )
+
+        val fileName = "roster_${course.courseCode.replace("/", "-")}.pdf"
+        val file = w.finishAndSave(context, fileName)
+        saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری صورتجلسه دوره")
+    }
+
+    // ==================== 6. PRINTABLE EQUIPMENT QR ASSET TAG CARDS PDF ====================
+
+    fun exportEquipmentQrCardsPdf(
+        context: Context,
+        workspace: Workspace,
+        items: List<EquipmentItem>
+    ) {
+        if (items.isEmpty()) {
+            Toast.makeText(context, "تجهیزی برای چاپ برچسب ثبت نشده است.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val tf = loadTypeface(context)
+        val doc = PdfDocument()
+        val orgName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" }
+
+        val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42); textSize = 10.5f; typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val orgPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE; textSize = 8.5f; typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val metaPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(51, 65, 85); textSize = 8.2f; typeface = tf
+        }
+        val codePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 118, 110); textSize = 8.4f; typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val headerBg = Paint().apply { color = Color.rgb(15, 118, 110); style = Paint.Style.FILL }
+        val cardBg = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL }
+        val cardBorder = Paint().apply { color = Color.rgb(148, 163, 184); style = Paint.Style.STROKE; strokeWidth = 1f }
+
+        val gap = 14f
+        val cols = 2
+        val rowsPerPage = 4
+        val perPage = cols * rowsPerPage
+        val cardW = (PAGE_W - MARGIN * 2 - gap) / 2f
+        val cardH = (PAGE_H - MARGIN * 2 - gap * (rowsPerPage - 1)) / rowsPerPage
+
+        fun drawBoxText(c: Canvas, text: String, paint: TextPaint, x: Float, y: Float, w: Float, align: Layout.Alignment) {
+            val clean = ShamsiCalendar.toPersianDigits(text)
+            val l = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, w.toInt().coerceAtLeast(10))
+                .setAlignment(align)
+                .setLineSpacing(1f, 1.12f)
+                .build()
+            c.save()
+            c.translate(x, y)
+            l.draw(c)
+            c.restore()
+        }
+
+        items.chunked(perPage).forEachIndexed { pageIdx, chunk ->
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageIdx + 1).create())
+            val canvas = page.canvas
+            chunk.forEachIndexed { i, eq ->
+                val r = i / cols
+                val c = i % cols
+                val left = if (c == 0) PAGE_W - MARGIN - cardW else MARGIN
+                val top = MARGIN + r * (cardH + gap)
+                val rect = RectF(left, top, left + cardW, top + cardH)
+                canvas.drawRoundRect(rect, 8f, 8f, cardBg)
+                canvas.drawRoundRect(rect, 8f, 8f, cardBorder)
+
+                // Top header band
+                val headRect = RectF(left, top, left + cardW, top + 24f)
+                canvas.drawRoundRect(headRect, 8f, 8f, headerBg)
+                canvas.drawRect(left, top + 14f, left + cardW, top + 24f, headerBg)
+                drawBoxText(canvas, orgName, orgPaint, left + 8f, top + 5f, cardW - 16f, Layout.Alignment.ALIGN_OPPOSITE)
+
+                // QR on left inside card
+                val qrSize = 96f
+                val qrPayload = QrHelper.buildEquipmentQrPayload(eq.qrCode)
+                val qrBmp = QrHelper.generateQrBitmap(qrPayload, 220)
+                if (qrBmp != null) {
+                    canvas.drawBitmap(
+                        qrBmp,
+                        null,
+                        Rect((left + 10f).toInt(), (top + 32f).toInt(), (left + 10f + qrSize).toInt(), (top + 32f + qrSize).toInt()),
+                        null
+                    )
+                }
+                drawBoxText(canvas, eq.qrCode, codePaint, left + 6f, top + 132f, qrSize + 8f, Layout.Alignment.ALIGN_CENTER)
+
+                // Info on right inside card
+                val infoX = left + qrSize + 18f
+                val infoW = cardW - qrSize - 26f
+                drawBoxText(canvas, eq.name, titlePaint, infoX, top + 32f, infoW, Layout.Alignment.ALIGN_OPPOSITE)
+                val meta = buildString {
+                    appendLine("نوع: ${eq.kindEnum().labelFa}")
+                    if (eq.modelSerial.isNotBlank()) appendLine("سریال/مدل: ${eq.modelSerial}")
+                    if (eq.clientName.isNotBlank()) appendLine("بهره‌بردار: ${eq.clientName}")
+                    if (eq.locationTag.isNotBlank()) appendLine("محل: ${eq.locationTag}")
+                    if (eq.calibrationExpiryShamsi.isNotBlank()) appendLine("کالیبراسیون تا: ${eq.calibrationExpiryShamsi}")
+                    if (eq.lastInspectionDate.isNotBlank()) append("آخرین بازرسی: ${eq.lastInspectionDate}")
+                }
+                drawBoxText(canvas, meta.trimEnd(), metaPaint, infoX, top + 64f, infoW, Layout.Alignment.ALIGN_OPPOSITE)
+            }
+            doc.finishPage(page)
+        }
+
+        val dir = File(context.filesDir, "exports").apply { mkdirs() }
+        val fileName = "qr_tags_${ShamsiCalendar.todayShamsi().replace("/", "-")}.pdf"
+        val outFile = File(dir, fileName)
+        FileOutputStream(outFile).use { doc.writeTo(it) }
+        doc.close()
+        saveToDownloadsAndShare(context, outFile, fileName, "چاپ برچسب‌های QR تجهیزات")
     }
 }

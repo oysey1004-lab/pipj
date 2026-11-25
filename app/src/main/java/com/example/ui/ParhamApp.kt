@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -82,6 +83,7 @@ import com.example.model.EquipmentKind
 import com.example.model.NcStatus
 import com.example.model.Workspace
 import com.example.model.WorkspaceInvite
+import com.example.ui.components.CertificateVerifyDialog
 import com.example.ui.components.ShamsiDatePickerDialog
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.CasesScreen
@@ -153,11 +155,12 @@ fun ParhamApp() {
     ParhamTheme(darkTheme = darkTheme) {
         val user = authUser
         if (user == null) {
-            AuthScreen(onAuthSuccess = {})
+            AuthScreen(db = db, onAuthSuccess = {})
         } else {
             key(user.uid) {
                 AuthenticatedRoot(
                     user = user,
+                    db = db,
                     workspaceRepo = workspaceRepo,
                     opsRepo = opsRepo,
                     acctRepo = acctRepo,
@@ -175,6 +178,7 @@ fun ParhamApp() {
 @Composable
 private fun AuthenticatedRoot(
     user: FirebaseUser,
+    db: FirebaseFirestore,
     workspaceRepo: WorkspaceRepository,
     opsRepo: OperationsRepository,
     acctRepo: AccountingRepository,
@@ -229,6 +233,7 @@ private fun AuthenticatedRoot(
                 key("${user.uid}_${activeWs.id}") {
                     MainWorkspaceShell(
                         user = user,
+                        db = db,
                         workspace = activeWs,
                         allWorkspaces = state.data.workspaces,
                         myInvites = myInvites,
@@ -251,6 +256,7 @@ private fun AuthenticatedRoot(
 @Composable
 private fun MainWorkspaceShell(
     user: FirebaseUser,
+    db: FirebaseFirestore,
     workspace: Workspace,
     allWorkspaces: List<Workspace>,
     myInvites: List<WorkspaceInvite>,
@@ -305,6 +311,7 @@ private fun MainWorkspaceShell(
     var selectedNavTab by rememberSaveable { mutableIntStateOf(0) }
     var extraSnackbar by remember { mutableStateOf<String?>(null) }
     var showGlobalDatePicker by remember { mutableStateOf(false) }
+    var showCertVerifyDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(toastMessage, feedbackMessage, extraSnackbar) {
@@ -403,6 +410,16 @@ private fun MainWorkspaceShell(
                         }
                     },
                     actions = {
+                        IconButton(
+                            onClick = { showCertVerifyDialog = true },
+                            modifier = Modifier.testTag("topbar_verify_cert_button")
+                        ) {
+                            Icon(
+                                Icons.Default.VerifiedUser,
+                                contentDescription = "استعلام آنلاین اصالت گواهینامه",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
                         IconButton(onClick = { showGlobalDatePicker = true }) {
                             Icon(
                                 Icons.Default.CalendarMonth,
@@ -482,6 +499,7 @@ private fun MainWorkspaceShell(
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                         when (selectedNavTab) {
                             0 -> DashboardScreen(
+                                db = db,
                                 workspace = workspace,
                                 userRole = mainViewModel.userRole,
                                 isFinanceUser = mainViewModel.isFinanceUser,
@@ -563,6 +581,16 @@ private fun MainWorkspaceShell(
                 showGlobalDatePicker = false
                 extraSnackbar = ShamsiCalendar.toPersianDigits("تاریخ ثبت سیستم به $picked تغییر یافت.")
             }
+        )
+    }
+
+    if (showCertVerifyDialog) {
+        CertificateVerifyDialog(
+            db = db,
+            localCases = cases,
+            localCourses = courses,
+            workspaceName = workspace.name,
+            onDismiss = { showCertVerifyDialog = false }
         )
     }
 }

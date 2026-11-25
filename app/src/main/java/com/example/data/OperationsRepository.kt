@@ -6,10 +6,12 @@ import com.example.model.EquipmentItem
 import com.example.model.InspectionCase
 import com.example.model.NonConformity
 import com.example.model.PettyCashTx
+import com.example.model.PublicCertificate
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
 import com.example.model.TrainingCourse
 import com.example.util.OperationType
+import com.example.util.QrHelper
 import com.example.util.handleFirestoreError
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -18,6 +20,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -174,6 +177,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                     "commissionRate" to staff.commissionRate.coerceAtLeast(0.0),
                     "partnerSharePercent" to staff.partnerSharePercent.coerceIn(0.0, 100.0),
                     "pettyCashBalance" to staff.pettyCashBalance,
+                    "signatureImageBase64" to staff.signatureImageBase64.take(180000),
                     "active" to staff.active,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -192,6 +196,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                         "commissionMode" to staff.commissionMode,
                         "commissionRate" to staff.commissionRate.coerceAtLeast(0.0),
                         "partnerSharePercent" to staff.partnerSharePercent.coerceIn(0.0, 100.0),
+                        "signatureImageBase64" to staff.signatureImageBase64.take(180000),
                         "active" to staff.active,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -671,6 +676,115 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
+        }
+    }
+
+    // ==================== PUBLIC CERTIFICATE REGISTRY & ONLINE VERIFICATION ====================
+
+    sealed class PublicCertificateLookupResult {
+        data class Found(val certificate: PublicCertificate, val fromServer: Boolean) : PublicCertificateLookupResult()
+        data class NotFound(val normalizedCode: String) : PublicCertificateLookupResult()
+        data class Error(val message: String) : PublicCertificateLookupResult()
+    }
+
+    suspend fun publishPublicCertificate(cert: PublicCertificate): Result<Unit> {
+        val docId = QrHelper.normalizeCertDocId(cert.certCode)
+        if (docId.isBlank()) return Result.failure(IllegalArgumentException("شماره سریال گواهینامه معتبر نیست."))
+        val path = "publicCertificates/$docId"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("publicCertificates").document(docId)
+            val existing = ref.get().await()
+            if (existing.exists()) {
+                ref.update(
+                    mapOf(
+                        "certCode" to cert.certCode.take(128),
+                        "certType" to cert.certType.take(24),
+                        "workspaceName" to cert.workspaceName.take(200),
+                        "holderName" to cert.holderName.take(200),
+                        "clientName" to cert.clientName.take(200),
+                        "title" to cert.title.take(240),
+                        "issuedDateShamsi" to cert.issuedDateShamsi.take(30),
+                        "validUntilShamsi" to cert.validUntilShamsi.take(30),
+                        "scoreOrResult" to cert.scoreOrResult.take(120),
+                        "durationOrRef" to cert.durationOrRef.take(120),
+                        "revoked" to cert.revoked,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                ref.set(
+                    mapOf(
+                        "certCode" to cert.certCode.take(128),
+                        "certType" to cert.certType.take(24),
+                        "workspaceId" to cert.workspaceId,
+                        "workspaceName" to cert.workspaceName.take(200),
+                        "holderName" to cert.holderName.take(200),
+                        "clientName" to cert.clientName.take(200),
+                        "title" to cert.title.take(240),
+                        "issuedDateShamsi" to cert.issuedDateShamsi.take(30),
+                        "validUntilShamsi" to cert.validUntilShamsi.take(30),
+                        "scoreOrResult" to cert.scoreOrResult.take(120),
+                        "durationOrRef" to cert.durationOrRef.take(120),
+                        "revoked" to cert.revoked,
+                        "createdByUid" to uid,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun publishPublicCertificatesBatch(certs: List<PublicCertificate>): Int {
+        var successCount = 0
+        for (cert in certs) {
+            if (publishPublicCertificate(cert).isSuccess) {
+                successCount++
+            }
+        }
+        return successCount
+    }
+
+    suspend fun verifyPublicCertificateOnline(rawInput: String): PublicCertificateLookupResult {
+        val extracted = QrHelper.extractCertCodeFromScan(rawInput)
+        val docId = QrHelper.normalizeCertDocId(extracted)
+        if (docId.isBlank()) {
+            return PublicCertificateLookupResult.Error("کد سریال یا کد رهگیری واردشده معتبر نیست.")
+        }
+        val ref = db.collection("publicCertificates").document(docId)
+        return try {
+            val serverSnap = ref.get(Source.SERVER).await()
+            val cert = serverSnap.toObject(PublicCertificate::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            if (cert != null && serverSnap.exists()) {
+                PublicCertificateLookupResult.Found(cert, fromServer = true)
+            } else {
+                PublicCertificateLookupResult.NotFound(extracted.ifBlank { docId })
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Try cache only as secondary fallback if server unreachable
+            try {
+                val cacheSnap = ref.get(Source.CACHE).await()
+                val cachedCert = cacheSnap.toObject(PublicCertificate::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                if (cachedCert != null && cacheSnap.exists()) {
+                    return PublicCertificateLookupResult.Found(cachedCert, fromServer = false)
+                }
+            } catch (_: Exception) {
+            }
+            val msg = if (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.UNAVAILABLE) {
+                "عدم دسترسی به اینترنت جهت استعلام آنلاین از سرور. لطفاً اتصال شبکه را بررسی کنید."
+            } else {
+                "خطا در استعلام آنلاین: ${e.localizedMessage ?: "نامشخص"}"
+            }
+            PublicCertificateLookupResult.Error(msg)
         }
     }
 }

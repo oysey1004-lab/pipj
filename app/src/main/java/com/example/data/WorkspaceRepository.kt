@@ -151,6 +151,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 "certPrefix" to "PIP",
                 "certNextSeq" to 1001,
                 "certIncludeYear" to true,
+                "useDigitalStampOnPdf" to true,
                 "terms" to "۱. این سند مطابق استانداردهای ایمنی و حفاظت فنی صادر شده است.\n۲. اعتبار گواهینامه منوط به عدم تغییر کاربری یا ساختار تجهیز است.",
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
@@ -389,18 +390,33 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
     }
 
     suspend fun allocateNextCertNumber(workspace: Workspace): Result<String> {
+        return allocateBatchCertNumbers(workspace, 1).map { it.first() }
+    }
+
+    suspend fun allocateBatchCertNumbers(workspace: Workspace, count: Int): Result<List<String>> {
+        if (count <= 0) return Result.success(emptyList())
+        val safeCount = count.coerceAtMost(100)
         val path = "workspaces/${workspace.id}"
         return try {
             requireUserId()
-            val nextSeq = workspace.certNextSeq
-            db.collection("workspaces").document(workspace.id).update(
-                mapOf(
-                    "certNextSeq" to (nextSeq + 1),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            val wsRef = db.collection("workspaces").document(workspace.id)
+            val startSeq = db.runTransaction { tx ->
+                val snap = tx.get(wsRef)
+                val currentSeq = snap.getLong("certNextSeq")?.toInt() ?: workspace.certNextSeq
+                tx.update(
+                    wsRef,
+                    mapOf(
+                        "certNextSeq" to (currentSeq + safeCount),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+                currentSeq
+            }.await()
             val yr = if (workspace.certIncludeYear) "-${com.example.util.ShamsiCalendar.currentShamsiYear()}" else ""
-            Result.success("${workspace.certPrefix}$yr-$nextSeq")
+            val codes = (0 until safeCount).map { offset ->
+                "${workspace.certPrefix}$yr-${startSeq + offset}"
+            }
+            Result.success(codes)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

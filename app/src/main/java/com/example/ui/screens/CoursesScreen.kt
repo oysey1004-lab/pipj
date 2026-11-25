@@ -24,7 +24,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
@@ -196,6 +198,7 @@ fun CoursesScreen(
             workspace = workspace,
             course = liveCourse,
             clients = clients,
+            staff = staff,
             onDismiss = { selectedCourse = null }
         )
     }
@@ -336,6 +339,7 @@ private fun CourseDetailDialog(
     workspace: Workspace,
     course: TrainingCourse,
     clients: List<Client>,
+    staff: List<StaffMember>,
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -345,6 +349,16 @@ private fun CourseDetailDialog(
     var editAttendee by remember { mutableStateOf<CourseAttendee?>(null) }
     var deleteAttendeeTarget by remember { mutableStateOf<CourseAttendee?>(null) }
     var showDeleteCourseConfirm by remember { mutableStateOf(false) }
+    var useDigitalStampOnExport by remember(course.id, workspace.useDigitalStampOnPdf) {
+        mutableStateOf(workspace.useDigitalStampOnPdf)
+    }
+
+    val instructorSigBase64 = remember(staff, course.instructorId, course.instructorUid) {
+        staff.firstOrNull {
+            (course.instructorId.isNotBlank() && it.id == course.instructorId) ||
+                (course.instructorUid.isNotBlank() && it.uid == course.instructorUid)
+        }?.signatureImageBase64.orEmpty()
+    }
 
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -435,11 +449,115 @@ private fun CourseDetailDialog(
                                     Text("ورود از Excel/CSV")
                                 }
                             }
+                            OutlinedButton(
+                                onClick = { ExcelHelper.exportAttendeeSampleXlsx(context, course.title) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("download_sample_excel_button")
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("دانلود فایل نمونه اکسل بارگذاری نفرات (XLSX)")
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "چاپ مهر شرکت و امضای دیجیتال مدرس/مدیریت روی خروجی PDF",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Switch(
+                                    checked = useDigitalStampOnExport,
+                                    onCheckedChange = { useDigitalStampOnExport = it }
+                                )
+                            }
+
+                            val issuedCount = course.attendees.count { it.certNo.isNotBlank() }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Button(
+                                    onClick = { viewModel.issueAllEligibleCertificates(course) },
+                                    enabled = course.attendees.isNotEmpty(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("batch_issue_certs_button")
+                                ) {
+                                    Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("صدور گروهی واجدین")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        PdfGenerator.exportBatchCertificatesPdf(
+                                            context = context,
+                                            workspace = workspace,
+                                            course = course,
+                                            attendees = course.attendees,
+                                            useDigitalStamp = useDigitalStampOnExport,
+                                            instructorSigBase64 = instructorSigBase64
+                                        )
+                                    },
+                                    enabled = issuedCount > 0,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("batch_export_certs_pdf_button")
+                                ) {
+                                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(ShamsiCalendar.toPersianDigits("PDF گروهی ($issuedCount)"))
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    PdfGenerator.exportCourseRosterPdf(
+                                        context = context,
+                                        workspace = workspace,
+                                        course = course,
+                                        useDigitalStamp = useDigitalStampOnExport,
+                                        instructorSigBase64 = instructorSigBase64
+                                    )
+                                },
+                                enabled = course.attendees.isNotEmpty(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("چاپ PDF صورتجلسه حضور و نمرات دوره")
+                            }
                             if (viewModel.isFinanceUser) {
                                 OutlinedButton(onClick = { showAddExpense = true }, modifier = Modifier.fillMaxWidth()) {
                                     Icon(Icons.Default.AttachMoney, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("ثبت هزینه سالن / پذیرایی / جزوه")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (course.attendees.isNotEmpty()) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                ShamsiCalendar.toPersianDigits("ثبت سریع حضور همه فراگیران:"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                (1..course.totalSessions).forEach { sessIdx ->
+                                    OutlinedButton(
+                                        onClick = { viewModel.markAllAttendeesPresentForSession(course, sessIdx) },
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(ShamsiCalendar.toPersianDigits("حاضر همه ج$sessIdx"))
+                                    }
                                 }
                             }
                         }
@@ -517,7 +635,16 @@ private fun CourseDetailDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 if (att.certNo.isNotBlank()) {
                                     Button(
-                                        onClick = { PdfGenerator.exportCourseCertificatePdf(context, workspace, course, att) },
+                                        onClick = {
+                                            PdfGenerator.exportCourseCertificatePdf(
+                                                context = context,
+                                                workspace = workspace,
+                                                course = course,
+                                                attendee = att,
+                                                useDigitalStamp = useDigitalStampOnExport,
+                                                instructorSigBase64 = instructorSigBase64
+                                            )
+                                        },
                                         modifier = Modifier.weight(1f)
                                     ) {
                                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))

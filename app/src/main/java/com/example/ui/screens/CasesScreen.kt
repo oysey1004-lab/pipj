@@ -228,6 +228,7 @@ fun CasesScreen(
             viewModel = viewModel,
             workspace = workspace,
             caseItem = liveSelected,
+            allCases = cases,
             client = clients.firstOrNull { it.id == liveSelected.clientId },
             service = services.firstOrNull { it.code == liveSelected.serviceCode },
             staff = staff,

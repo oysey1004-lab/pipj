@@ -478,3 +478,60 @@ test("6. Strict finance isolation: JournalEntries, Cheques, Suppliers, Purchases
     })
   );
 });
+
+test("7. PublicCertificates allow single-doc exact lookup, block listing, and enforce workspace write ownership", async () => {
+  await seedWorkspaceWithTeam();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const ts = pastTs(5000);
+
+  await assertSucceeds(
+    inspDb.collection("publicCertificates").doc("PIP-1405-1001").set({
+      certCode: "PIP-1405-1001",
+      certType: "TRAINING",
+      workspaceId: WS_ID,
+      workspaceName: "پرهام ایمن پرداز جنوب",
+      createdByUid: INSPECTOR_UID,
+      holderName: "علی محمدی",
+      clientName: "پتروشیمی مارون",
+      title: "کار در ارتفاع",
+      issuedDateShamsi: "1405/01/15",
+      validUntilShamsi: "1406/01/15",
+      scoreOrResult: "92 از 100",
+      durationOrRef: "16 ساعت",
+      revoked: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Unauthenticated exact-code lookup succeeds; listing blocked
+  await assertSucceeds(unauthDb.collection("publicCertificates").doc("PIP-1405-1001").get());
+  await assertFails(unauthDb.collection("publicCertificates").get());
+  await assertFails(inspDb.collection("publicCertificates").get());
+
+  // Outsider cannot forge or overwrite certificates
+  await assertFails(
+    outsiderDb.collection("publicCertificates").doc("PIP-1405-9999").set({
+      certCode: "PIP-1405-9999",
+      certType: "TRAINING",
+      workspaceId: WS_ID,
+      workspaceName: "پرهام ایمن پرداز جنوب",
+      createdByUid: OUTSIDER_UID,
+      holderName: "جعلی",
+      title: "جعلی",
+      issuedDateShamsi: "1405/01/15",
+      revoked: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    outsiderDb.collection("publicCertificates").doc("PIP-1405-1001").update({
+      revoked: true,
+      updatedAt: pastTs(1000),
+    })
+  );
+});
+

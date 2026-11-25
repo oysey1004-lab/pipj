@@ -33,4 +33,25 @@ object QrHelper {
 
     fun buildEquipmentQrPayload(qrCode: String): String =
         if (qrCode.startsWith("PARHAM-ASSET|")) qrCode else "PARHAM-ASSET|$qrCode"
+
+    fun extractCertCodeFromScan(raw: String): String {
+        val trimmed = raw.trim()
+        return when {
+            trimmed.startsWith("PARHAM-CERT|") ->
+                trimmed.split("|").getOrNull(1)?.trim().orEmpty()
+            else -> trimmed
+        }
+    }
+
+    fun normalizeCertDocId(rawCode: String): String {
+        val clean = rawCode.trim()
+            .replace("PARHAM-CERT|", "")
+            .substringBefore("|")
+            .trim()
+            .uppercase()
+            .replace(Regex("[^A-Z0-9_\\-]"), "-")
+            .replace(Regex("-+"), "-")
+            .trim('-')
+        return clean.take(128)
+    }
 }
