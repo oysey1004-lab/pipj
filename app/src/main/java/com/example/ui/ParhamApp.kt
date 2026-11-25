@@ -204,6 +204,7 @@ private fun AuthenticatedRoot(
     val busyMessage by sessionViewModel.busyMessage.collectAsStateWithLifecycle()
     val feedbackMessage by sessionViewModel.feedbackMessage.collectAsStateWithLifecycle()
     val myInvites by sessionViewModel.myInvites.collectAsStateWithLifecycle()
+    val registrationLockState by sessionViewModel.registrationLockState.collectAsStateWithLifecycle()
 
     when (val state = sessionState) {
         is UiState.Loading -> {
@@ -233,8 +234,10 @@ private fun AuthenticatedRoot(
             if (activeWs == null) {
                 WorkspaceSetupScreen(
                     userEmail = user.email ?: "",
+                    registrationLockState = registrationLockState,
                     busyMessage = busyMessage,
                     feedbackMessage = feedbackMessage,
+                    onRetryConnection = { sessionViewModel.refreshRegistrationLock() },
                     onCreateWorkspace = { sessionViewModel.createWorkspace(it) },
                     onJoinByInvite = { sessionViewModel.joinWorkspaceByInvite(it) },
                     onSignOut = onSignOut
@@ -289,6 +292,10 @@ private fun MainWorkspaceShell(
             }
         }
     )
+
+    LaunchedEffect(workspace.id) {
+        sessionViewModel.ensureAdminLockOnActiveWorkspace(workspace)
+    }
 
     val clientsState by mainViewModel.clientsState.collectAsStateWithLifecycle()
     val staffState by mainViewModel.staffState.collectAsStateWithLifecycle()

@@ -21,7 +21,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.GroupAdd
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -33,6 +36,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,12 +47,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.data.RegistrationLockState
 
 @Composable
 fun WorkspaceSetupScreen(
     userEmail: String,
+    registrationLockState: RegistrationLockState,
     busyMessage: String?,
     feedbackMessage: String?,
+    onRetryConnection: () -> Unit,
     onCreateWorkspace: (String) -> Unit,
     onJoinByInvite: (String) -> Unit,
     onSignOut: () -> Unit
@@ -124,87 +131,214 @@ fun WorkspaceSetupScreen(
                     )
                 }
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Business, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Spacer(Modifier.width(8.dp))
-                            Text("ساخت فضای کاری جدید (مدیر سیستم)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        Text(
-                            "تمام ۶ رسته استاندارد بازرسی ایمنی، قالب دوره‌های آموزشی و کدینگ حسابداری دوبل به‌صورت خودکار ایجاد می‌شود.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedTextField(
-                            value = companyName,
-                            onValueChange = { companyName = it },
-                            label = { Text("نام شرکت / مجموعه") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("company_name_input")
-                        )
-                        Button(
-                            onClick = { onCreateWorkspace(companyName) },
-                            enabled = busyMessage == null && companyName.isNotBlank(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("create_workspace_button")
+                when (registrationLockState) {
+                    is RegistrationLockState.Checking -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large
                         ) {
-                            Text("ایجاد فضای کاری شرکت")
+                            Row(
+                                modifier = Modifier.padding(20.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.height(26.dp).width(26.dp), strokeWidth = 2.5.dp)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(
+                                        "در حال استعلام آنلاین وضعیت ثبت مدیر سیستم...",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "برای جلوگیری از ثبت مدیر جدید روی دستگاه‌های دیگر، اولین ورود به‌صورت آنلاین بررسی می‌شود.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
-                }
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = MaterialTheme.shapes.large
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.GroupAdd, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
-                            Spacer(Modifier.width(8.dp))
-                            Text("پیوستن با کد دعوت همکاران", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        }
-                        Text(
-                            "اگر مدیر شرکت برای شما کد دعوت (مثلاً PIP-XXXXXX) ساخته است، آن را وارد کنید تا با نقش تعیین‌شده متصل شوید.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedTextField(
-                            value = inviteCode,
-                            onValueChange = { inviteCode = it },
-                            label = { Text("کد دعوت") },
-                            singleLine = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("invite_code_input")
-                        )
-                        OutlinedButton(
-                            onClick = { onJoinByInvite(inviteCode) },
-                            enabled = busyMessage == null && inviteCode.isNotBlank(),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("join_workspace_button")
+                    is RegistrationLockState.OfflineRequired -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f))
                         ) {
-                            Text("پیوستن به شرکت")
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.CloudOff, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "نیاز به اتصال اینترنت برای اولین ورود",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onErrorContainer
+                                    )
+                                }
+                                Text(
+                                    registrationLockState.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                                Button(
+                                    onClick = onRetryConnection,
+                                    enabled = busyMessage == null,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("retry_connection_button")
+                                ) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("بررسی مجدد اتصال اینترنت")
+                                }
+                            }
                         }
+                    }
+
+                    is RegistrationLockState.LockedByAdmin -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f))
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "سامانه قبلاً توسط مدیر سیستم ثبت و قفل شده است",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    "مدیر سیستم قبلاً روی دستگاه اصلی تعریف شده است؛ بنابراین امکان ایجاد فضای کاری جدید در هیچ دستگاه دیگری وجود ندارد. برای ورود به سامانه، کد دعوت صادرشده توسط مدیر را در کادر زیر وارد کنید.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(onClick = onRetryConnection) {
+                                    Icon(Icons.Default.Refresh, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("به‌روزرسانی وضعیت از سرور")
+                                }
+                            }
+                        }
+
+                        InviteCodeJoinCard(
+                            inviteCode = inviteCode,
+                            onInviteCodeChange = { inviteCode = it },
+                            enabled = busyMessage == null,
+                            onJoinByInvite = onJoinByInvite
+                        )
+                    }
+
+                    is RegistrationLockState.AvailableUnclaimed -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Business, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("ساخت فضای کاری جدید (مدیر سیستم)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                }
+                                Text(
+                                    "با ثبت اولین فضای کاری، شما به عنوان مدیر کل سیستم ثبت می‌شوید و پس از آن هیچ دستگاه دیگری امکان ساخت حساب مدیریت جدید نخواهد داشت.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedTextField(
+                                    value = companyName,
+                                    onValueChange = { companyName = it },
+                                    label = { Text("نام شرکت / مجموعه") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("company_name_input")
+                                )
+                                Button(
+                                    onClick = { onCreateWorkspace(companyName) },
+                                    enabled = busyMessage == null && companyName.isNotBlank(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("create_workspace_button")
+                                ) {
+                                    Text("ثبت مدیر و ایجاد فضای کاری")
+                                }
+                            }
+                        }
+
+                        InviteCodeJoinCard(
+                            inviteCode = inviteCode,
+                            onInviteCodeChange = { inviteCode = it },
+                            enabled = busyMessage == null,
+                            onJoinByInvite = onJoinByInvite
+                        )
                     }
                 }
             }
         }
+        }
+    }
+}
+
+@Composable
+private fun InviteCodeJoinCard(
+    inviteCode: String,
+    onInviteCodeChange: (String) -> Unit,
+    enabled: Boolean,
+    onJoinByInvite: (String) -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.GroupAdd, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
+                Spacer(Modifier.width(8.dp))
+                Text("پیوستن با کد دعوت همکاران", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
+            Text(
+                "اگر مدیر شرکت برای شما کد دعوت (مثلاً PIP-XXXXXX) ساخته است، آن را وارد کنید تا با نقش تعیین‌شده متصل شوید. پس از اولین ورود، نرم‌افزار در حالت آفلاین نیز کار خواهد کرد.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            OutlinedTextField(
+                value = inviteCode,
+                onValueChange = onInviteCodeChange,
+                label = { Text("کد دعوت") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("invite_code_input")
+            )
+            OutlinedButton(
+                onClick = { onJoinByInvite(inviteCode) },
+                enabled = enabled && inviteCode.isNotBlank(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("join_workspace_button")
+            ) {
+                Text("پیوستن به شرکت")
+            }
         }
     }
 }

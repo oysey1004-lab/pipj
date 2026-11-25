@@ -12,12 +12,16 @@ enum class CertElementKey(
     FA_SUBTITLE("تیتر فارسی گواهینامه", supportsCustomText = true, baseHalfW = 0.24f, baseHalfH = 0.040f),
     COMPANY_HEADER("نام مرکز، مجوز و سریال", supportsCustomText = true, baseHalfW = 0.26f, baseHalfH = 0.042f),
     ATTENDEE_NAME("نام فراگیر و خط طلایی", supportsCustomText = false, baseHalfW = 0.25f, baseHalfH = 0.055f),
-    BODY_TEXT("متن اصلی گواهینامه", supportsCustomText = false, baseHalfW = 0.29f, baseHalfH = 0.072f),
+    BODY_TEXT("متن اصلی گواهینامه", supportsCustomText = true, baseHalfW = 0.29f, baseHalfH = 0.072f),
     DETAILS_BAR("جدول نمرات، کد و تاریخ", supportsCustomText = false, baseHalfW = 0.30f, baseHalfH = 0.058f),
-    QR_CODE("کد QR استعلام اصالت", supportsCustomText = false, baseHalfW = 0.068f, baseHalfH = 0.095f),
-    INSTRUCTOR_SIG("خط و امضای مدرس", supportsCustomText = true, baseHalfW = 0.115f, baseHalfH = 0.072f),
-    DIRECTOR_SIG("خط و امضای مدیریت", supportsCustomText = true, baseHalfW = 0.115f, baseHalfH = 0.072f),
-    COMPANY_STAMP("مهر رسمی شرکت", supportsCustomText = false, baseHalfW = 0.072f, baseHalfH = 0.095f)
+    QR_CODE("کد QR استعلام اصالت", supportsCustomText = false, baseHalfW = 0.064f, baseHalfH = 0.090f),
+    INSTRUCTOR_SIG("خط و عنوان مدرس", supportsCustomText = true, baseHalfW = 0.095f, baseHalfH = 0.036f),
+    TECH_DIRECTOR_SIG("خط و عنوان مدیر فنی", supportsCustomText = true, baseHalfW = 0.095f, baseHalfH = 0.036f),
+    DIRECTOR_SIG("خط و عنوان مدیریت", supportsCustomText = true, baseHalfW = 0.095f, baseHalfH = 0.036f),
+    INSTRUCTOR_SIG_IMG("امضای مدرس (مستقل)", supportsCustomText = false, baseHalfW = 0.082f, baseHalfH = 0.056f),
+    TECH_DIRECTOR_SIG_IMG("امضای مدیر فنی (مستقل)", supportsCustomText = false, baseHalfW = 0.082f, baseHalfH = 0.056f),
+    DIRECTOR_SIG_IMG("امضای مدیریت (مستقل)", supportsCustomText = false, baseHalfW = 0.082f, baseHalfH = 0.056f),
+    COMPANY_STAMP("مهر شرکت (مستقل)", supportsCustomText = false, baseHalfW = 0.068f, baseHalfH = 0.092f)
 }
 
 data class CertElementSpec(
@@ -28,9 +32,9 @@ data class CertElementSpec(
     val customText: String = ""
 ) {
     fun clamped(): CertElementSpec = copy(
-        x = x.coerceIn(0.08f, 0.94f),
-        y = y.coerceIn(0.07f, 0.93f),
-        scale = scale.coerceIn(0.55f, 1.75f)
+        x = x.coerceIn(0.06f, 0.95f),
+        y = y.coerceIn(0.06f, 0.94f),
+        scale = scale.coerceIn(0.50f, 1.85f)
     )
 }
 
@@ -60,33 +64,68 @@ data class CertificateLayoutConfig(
     }
 
     companion object {
+        const val DEFAULT_BODY_TEMPLATE =
+            "بدین‌وسیله گواهی می‌شود جناب آقای / سرکار خانم «{نام}» با کد ملی «{کد_ملی}» معرفی‌شده از سوی «{شرکت}»، " +
+                "دوره آموزشی تخصصی «{دوره}» را به مدت {مدت} ساعت آموزشی در تاریخ {تاریخ} با موفقیت به پایان رسانده و امتیاز استاندارد لازم را کسب نموده‌اند."
+
+        fun renderBodyText(
+            template: String,
+            attendeeName: String,
+            nationalId: String,
+            clientName: String,
+            courseTitle: String,
+            durationHoursText: String,
+            periodOrDate: String,
+            certNo: String,
+            scoreText: String
+        ): String {
+            val base = template.ifBlank { DEFAULT_BODY_TEMPLATE }
+            return base
+                .replace("{نام}", attendeeName.ifBlank { "فراگیر" })
+                .replace("{کد_ملی}", nationalId.ifBlank { "-" })
+                .replace("{شرکت}", clientName.ifBlank { "متقاضی آزاد" })
+                .replace("{دوره}", courseTitle)
+                .replace("{مدت}", durationHoursText)
+                .replace("{تاریخ}", periodOrDate)
+                .replace("{شماره}", certNo)
+                .replace("{نمره}", scoreText)
+        }
+
         fun default(): CertificateLayoutConfig = CertificateLayoutConfig(
             mapOf(
-                CertElementKey.EN_TITLE to CertElementSpec(x = 0.59f, y = 0.145f, scale = 1.0f, visible = true, customText = "CERTIFICATE"),
-                CertElementKey.FA_SUBTITLE to CertElementSpec(x = 0.60f, y = 0.235f, scale = 1.0f, visible = true, customText = "گواهینامه پایان دوره آموزشی تخصصی"),
-                CertElementKey.COMPANY_HEADER to CertElementSpec(x = 0.60f, y = 0.305f, scale = 1.0f, visible = true, customText = ""),
-                CertElementKey.ATTENDEE_NAME to CertElementSpec(x = 0.60f, y = 0.420f, scale = 1.0f, visible = true),
-                CertElementKey.BODY_TEXT to CertElementSpec(x = 0.60f, y = 0.540f, scale = 1.0f, visible = true),
-                CertElementKey.DETAILS_BAR to CertElementSpec(x = 0.60f, y = 0.675f, scale = 1.0f, visible = true),
-                CertElementKey.QR_CODE to CertElementSpec(x = 0.345f, y = 0.835f, scale = 1.0f, visible = true),
-                CertElementKey.INSTRUCTOR_SIG to CertElementSpec(x = 0.545f, y = 0.840f, scale = 1.0f, visible = true),
-                CertElementKey.DIRECTOR_SIG to CertElementSpec(x = 0.785f, y = 0.840f, scale = 1.0f, visible = true),
-                CertElementKey.COMPANY_STAMP to CertElementSpec(x = 0.885f, y = 0.775f, scale = 1.0f, visible = true)
+                CertElementKey.EN_TITLE to CertElementSpec(x = 0.59f, y = 0.135f, scale = 1.0f, visible = true, customText = "CERTIFICATE"),
+                CertElementKey.FA_SUBTITLE to CertElementSpec(x = 0.60f, y = 0.220f, scale = 1.0f, visible = true, customText = "گواهینامه پایان دوره آموزشی تخصصی"),
+                CertElementKey.COMPANY_HEADER to CertElementSpec(x = 0.60f, y = 0.288f, scale = 1.0f, visible = true, customText = ""),
+                CertElementKey.ATTENDEE_NAME to CertElementSpec(x = 0.60f, y = 0.395f, scale = 1.0f, visible = true),
+                CertElementKey.BODY_TEXT to CertElementSpec(x = 0.60f, y = 0.510f, scale = 1.0f, visible = true, customText = ""),
+                CertElementKey.DETAILS_BAR to CertElementSpec(x = 0.60f, y = 0.640f, scale = 1.0f, visible = true),
+                CertElementKey.QR_CODE to CertElementSpec(x = 0.315f, y = 0.820f, scale = 1.0f, visible = true),
+                CertElementKey.INSTRUCTOR_SIG to CertElementSpec(x = 0.475f, y = 0.870f, scale = 1.0f, visible = true),
+                CertElementKey.TECH_DIRECTOR_SIG to CertElementSpec(x = 0.665f, y = 0.870f, scale = 1.0f, visible = true),
+                CertElementKey.DIRECTOR_SIG to CertElementSpec(x = 0.855f, y = 0.870f, scale = 1.0f, visible = true),
+                CertElementKey.INSTRUCTOR_SIG_IMG to CertElementSpec(x = 0.475f, y = 0.790f, scale = 1.0f, visible = true),
+                CertElementKey.TECH_DIRECTOR_SIG_IMG to CertElementSpec(x = 0.665f, y = 0.790f, scale = 1.0f, visible = true),
+                CertElementKey.DIRECTOR_SIG_IMG to CertElementSpec(x = 0.855f, y = 0.790f, scale = 1.0f, visible = true),
+                CertElementKey.COMPANY_STAMP to CertElementSpec(x = 0.765f, y = 0.745f, scale = 1.0f, visible = true)
             )
         )
 
         fun classicDefault(): CertificateLayoutConfig = CertificateLayoutConfig(
             mapOf(
                 CertElementKey.EN_TITLE to CertElementSpec(x = 0.50f, y = 0.11f, scale = 0.85f, visible = false, customText = "CERTIFICATE"),
-                CertElementKey.FA_SUBTITLE to CertElementSpec(x = 0.50f, y = 0.245f, scale = 1.0f, visible = true, customText = "گواهینامه پایان دوره آموزشی تخصصی ایمنی و HSE"),
+                CertElementKey.FA_SUBTITLE to CertElementSpec(x = 0.50f, y = 0.240f, scale = 1.0f, visible = true, customText = "گواهینامه پایان دوره آموزشی تخصصی ایمنی و HSE"),
                 CertElementKey.COMPANY_HEADER to CertElementSpec(x = 0.50f, y = 0.145f, scale = 1.0f, visible = true, customText = ""),
-                CertElementKey.ATTENDEE_NAME to CertElementSpec(x = 0.50f, y = 0.34f, scale = 1.0f, visible = true),
-                CertElementKey.BODY_TEXT to CertElementSpec(x = 0.50f, y = 0.45f, scale = 1.0f, visible = true),
-                CertElementKey.DETAILS_BAR to CertElementSpec(x = 0.50f, y = 0.585f, scale = 1.08f, visible = true),
-                CertElementKey.QR_CODE to CertElementSpec(x = 0.155f, y = 0.785f, scale = 1.0f, visible = true),
-                CertElementKey.INSTRUCTOR_SIG to CertElementSpec(x = 0.44f, y = 0.785f, scale = 1.0f, visible = true),
-                CertElementKey.DIRECTOR_SIG to CertElementSpec(x = 0.74f, y = 0.785f, scale = 1.0f, visible = true),
-                CertElementKey.COMPANY_STAMP to CertElementSpec(x = 0.865f, y = 0.76f, scale = 1.0f, visible = true)
+                CertElementKey.ATTENDEE_NAME to CertElementSpec(x = 0.50f, y = 0.335f, scale = 1.0f, visible = true),
+                CertElementKey.BODY_TEXT to CertElementSpec(x = 0.50f, y = 0.445f, scale = 1.0f, visible = true, customText = ""),
+                CertElementKey.DETAILS_BAR to CertElementSpec(x = 0.50f, y = 0.575f, scale = 1.05f, visible = true),
+                CertElementKey.QR_CODE to CertElementSpec(x = 0.140f, y = 0.800f, scale = 1.0f, visible = true),
+                CertElementKey.INSTRUCTOR_SIG to CertElementSpec(x = 0.365f, y = 0.840f, scale = 1.0f, visible = true),
+                CertElementKey.TECH_DIRECTOR_SIG to CertElementSpec(x = 0.585f, y = 0.840f, scale = 1.0f, visible = true),
+                CertElementKey.DIRECTOR_SIG to CertElementSpec(x = 0.805f, y = 0.840f, scale = 1.0f, visible = true),
+                CertElementKey.INSTRUCTOR_SIG_IMG to CertElementSpec(x = 0.365f, y = 0.760f, scale = 1.0f, visible = true),
+                CertElementKey.TECH_DIRECTOR_SIG_IMG to CertElementSpec(x = 0.585f, y = 0.760f, scale = 1.0f, visible = true),
+                CertElementKey.DIRECTOR_SIG_IMG to CertElementSpec(x = 0.805f, y = 0.760f, scale = 1.0f, visible = true),
+                CertElementKey.COMPANY_STAMP to CertElementSpec(x = 0.700f, y = 0.720f, scale = 1.0f, visible = true)
             )
         )
 

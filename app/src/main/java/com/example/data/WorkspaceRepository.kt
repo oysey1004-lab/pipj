@@ -14,6 +14,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -23,6 +24,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
+
+sealed interface RegistrationLockState {
+    data object Checking : RegistrationLockState
+    data object AvailableUnclaimed : RegistrationLockState
+    data object LockedByAdmin : RegistrationLockState
+    data class OfflineRequired(val message: String) : RegistrationLockState
+}
 
 class WorkspaceRepository(private val db: FirebaseFirestore) {
 
@@ -127,6 +135,65 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun checkServerRegistrationLock(uid: String): RegistrationLockState {
+        return try {
+            val lockSnap = db.collection("appConfig").document("adminLock")
+                .get(Source.SERVER)
+                .await()
+            if (lockSnap.exists()) {
+                RegistrationLockState.LockedByAdmin
+            } else {
+                val ownWsSnap = db.collection("workspaces")
+                    .whereArrayContains("memberUids", uid)
+                    .limit(1)
+                    .get(Source.SERVER)
+                    .await()
+                if (!ownWsSnap.isEmpty) {
+                    RegistrationLockState.LockedByAdmin
+                } else {
+                    RegistrationLockState.AvailableUnclaimed
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val fsErr = generateSequence<Throwable>(e) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
+                RegistrationLockState.LockedByAdmin
+            } else {
+                RegistrationLockState.OfflineRequired(
+                    "برای اولین ورود و استعلام آنلاین قفل مدیر سیستم، اتصال اینترنت لازم است. پس از ورود اول، نرم‌افزار بدون اینترنت نیز کار می‌کند."
+                )
+            }
+        }
+    }
+
+    suspend fun ensureAdminLockIfOwner(workspace: Workspace) {
+        val uid = auth.currentUser?.uid ?: return
+        if (uid != workspace.ownerUid) return
+        try {
+            val lockRef = db.collection("appConfig").document("adminLock")
+            val snap = lockRef.get(Source.SERVER).await()
+            if (!snap.exists()) {
+                lockRef.set(
+                    mapOf(
+                        "locked" to true,
+                        "adminUid" to uid,
+                        "workspaceId" to workspace.id,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Silently ignore when offline; will lock automatically on next online session
+        }
+    }
+
     suspend fun createWorkspace(
         companyName: String,
         displayName: String,
@@ -135,7 +202,17 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         val wsId = "ws_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val path = "workspaces/$wsId"
         return try {
-            val uid = requireUserId()
+            val user = auth.currentUser ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
+            val uid = user.uid
+            val lockRef = db.collection("appConfig").document("adminLock")
+            val existingLock = lockRef.get(Source.SERVER).await()
+            if (existingLock.exists()) {
+                return Result.failure(
+                    IllegalStateException("مدیر سیستم قبلاً ثبت و قفل شده است. در این دستگاه فقط با کد دعوت می‌توانید وارد شوید.")
+                )
+            }
+            ensureUserProfile(user)
+
             val cleanName = companyName.trim().ifBlank { "پرهام ایمن پرداز جنوب" }.take(160)
             val wsRef = db.collection("workspaces").document(wsId)
             val wsPayload = mapOf(
@@ -156,9 +233,21 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            wsRef.set(wsPayload).await()
+            val lockPayload = mapOf(
+                "locked" to true,
+                "adminUid" to uid,
+                "workspaceId" to wsId,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
 
-            // Seed default 7 services and owner staff profile
+            // Batch 1: Atomically create workspace + global adminLock
+            val lockBatch = db.batch()
+            lockBatch.set(wsRef, wsPayload)
+            lockBatch.set(lockRef, lockPayload)
+            lockBatch.commit().await()
+
+            // Batch 2: Seed default services, owner staff profile, and activeWorkspaceId
             val batch = db.batch()
             DefaultTemplates.defaultServices(wsId, uid).forEach { svc ->
                 val svcRef = wsRef.collection("services").document("svc_${svc.code}")
@@ -265,11 +354,13 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         val cleanCode = inviteCode.trim().uppercase()
         val invPath = "workspaceInvites/$cleanCode"
         return try {
-            val uid = requireUserId()
+            val user = auth.currentUser ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
+            val uid = user.uid
             require(cleanCode.isNotBlank() && cleanCode.matches(Regex("^[a-zA-Z0-9_\\-]+$"))) {
                 "کد دعوت معتبر نیست."
             }
-            val invSnap = db.collection("workspaceInvites").document(cleanCode).get().await()
+            ensureUserProfile(user)
+            val invSnap = db.collection("workspaceInvites").document(cleanCode).get(Source.SERVER).await()
             val invite = invSnap.toObject(WorkspaceInvite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: error("کد دعوت یافت نشد.")
             check(invite.active) { "این کد دعوت غیرفعال شده است." }

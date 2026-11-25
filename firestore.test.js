@@ -149,8 +149,8 @@ test("3. Workspace create rejects @DocumentId 'id' and extra ghost fields; invit
     })
   );
 
-  // Valid workspace creation
-  await assertSucceeds(
+  // Solo workspace creation without atomic appConfig/adminLock fails
+  await assertFails(
     adminDb.collection("workspaces").doc(WS_ID).set({
       name: "پرهام ایمن پرداز جنوب",
       ownerUid: ADMIN_UID,
@@ -166,6 +166,68 @@ test("3. Workspace create rejects @DocumentId 'id' and extra ghost fields; invit
       certIncludeYear: true,
       createdAt: ts,
       updatedAt: ts,
+    })
+  );
+
+  // Valid atomic workspace + global adminLock batch creation
+  const lockBatch = adminDb.batch();
+  lockBatch.set(adminDb.collection("workspaces").doc(WS_ID), {
+    name: "پرهام ایمن پرداز جنوب",
+    ownerUid: ADMIN_UID,
+    memberUids: [ADMIN_UID],
+    adminUids: [ADMIN_UID],
+    accountantUids: [],
+    inspectorUids: [],
+    instructorUids: [],
+    vatPercent: 10,
+    defaultCommPercent: 25,
+    certPrefix: "PIP",
+    certNextSeq: 1001,
+    certIncludeYear: true,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  lockBatch.set(adminDb.collection("appConfig").doc("adminLock"), {
+    locked: true,
+    adminUid: ADMIN_UID,
+    workspaceId: WS_ID,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  await assertSucceeds(lockBatch.commit());
+
+  // Second user on another device CANNOT create another workspace once adminLock exists
+  const outsiderBatch = outsiderDb.batch();
+  outsiderBatch.set(outsiderDb.collection("workspaces").doc("ws_attacker"), {
+    name: "شرکت جعلی",
+    ownerUid: OUTSIDER_UID,
+    memberUids: [OUTSIDER_UID],
+    adminUids: [OUTSIDER_UID],
+    vatPercent: 10,
+    defaultCommPercent: 25,
+    certPrefix: "ATK",
+    certNextSeq: 1001,
+    certIncludeYear: true,
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  outsiderBatch.set(outsiderDb.collection("appConfig").doc("adminLock"), {
+    locked: true,
+    adminUid: OUTSIDER_UID,
+    workspaceId: "ws_attacker",
+    createdAt: ts,
+    updatedAt: ts,
+  });
+  await assertFails(outsiderBatch.commit());
+
+  // Admin can update technical manager & certificate seals
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).update({
+      techDirectorName: "مهندس فنی",
+      techDirectorSignatureBase64: "b64_tech_sig",
+      directorSignatureBase64: "b64_dir_sig",
+      stampImageBase64: "b64_stamp",
+      updatedAt: pastTs(5000),
     })
   );
 
@@ -355,10 +417,12 @@ test("5. Training course RBAC & PettyCash approval separation", async () => {
     })
   );
 
-  // Instructor can update attendance/grades/status
+  // Instructor can update attendance/grades/status/certLayoutJson/instructorSignatureBase64
   await assertSucceeds(
     instDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_1").update({
       attendees: [{ name: "علی محمدی", theoryScore: 85, practicalScore: 90, feePaid: false }],
+      instructorSignatureBase64: "b64_inst_sig",
+      certLayoutJson: "{\"elements\":[]}",
       status: "COMPLETED",
       updatedAt: pastTs(1000),
     })

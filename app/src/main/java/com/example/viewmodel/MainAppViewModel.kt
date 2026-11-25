@@ -881,17 +881,22 @@ class MainAppViewModel(
         }
     }
 
-    fun updateCourseCertLayout(course: TrainingCourse, templateStyle: String, certLayoutJson: String) {
+    fun updateCourseCertLayout(
+        course: TrainingCourse,
+        templateStyle: String,
+        certLayoutJson: String,
+        instructorSignatureBase64: String? = null
+    ) {
         viewModelScope.launch {
-            val res = opsRepo.updateCourseFields(
-                wsId,
-                course.id,
-                mapOf(
-                    "templateStyle" to templateStyle,
-                    "certLayoutJson" to certLayoutJson
-                )
+            val fields = mutableMapOf<String, Any?>(
+                "templateStyle" to templateStyle,
+                "certLayoutJson" to certLayoutJson
             )
-            res.onSuccess { _toastMessage.value = "چیدمان و قالب گواهینامه دوره ذخیره شد." }
+            if (instructorSignatureBase64 != null) {
+                fields["instructorSignatureBase64"] = instructorSignatureBase64
+            }
+            val res = opsRepo.updateCourseFields(wsId, course.id, fields)
+            res.onSuccess { _toastMessage.value = "قالب، متن و مهر/امضاهای گواهینامه دوره ذخیره شد." }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -907,6 +912,27 @@ class MainAppViewModel(
                 mapOf("defaultCertLayoutJson" to certLayoutJson)
             )
             res.onSuccess { _toastMessage.value = "چیدمان فعلی به عنوان پیش‌فرض کل شرکت ذخیره شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun saveWorkspaceCertificateSeals(
+        stampImageBase64: String,
+        directorSignatureBase64: String,
+        techDirectorName: String,
+        techDirectorSignatureBase64: String
+    ) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val res = workspaceRepo.updateWorkspaceSettings(
+                wsId,
+                mapOf(
+                    "stampImageBase64" to stampImageBase64,
+                    "directorSignatureBase64" to directorSignatureBase64,
+                    "techDirectorName" to techDirectorName.trim().take(160),
+                    "techDirectorSignatureBase64" to techDirectorSignatureBase64
+                )
+            )
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }

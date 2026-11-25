@@ -361,11 +361,13 @@ private fun CourseDetailDialog(
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
 
-    val instructorSigBase64 = remember(staff, course.instructorId, course.instructorUid) {
-        staff.firstOrNull {
-            (course.instructorId.isNotBlank() && it.id == course.instructorId) ||
-                (course.instructorUid.isNotBlank() && it.uid == course.instructorUid)
-        }?.signatureImageBase64.orEmpty()
+    val instructorSigBase64 = remember(staff, course.instructorId, course.instructorUid, course.instructorSignatureBase64) {
+        course.instructorSignatureBase64.ifBlank {
+            staff.firstOrNull {
+                (course.instructorId.isNotBlank() && it.id == course.instructorId) ||
+                    (course.instructorUid.isNotBlank() && it.uid == course.instructorUid)
+            }?.signatureImageBase64.orEmpty()
+        }
     }
 
     val importLauncher = rememberLauncherForActivityResult(
@@ -842,12 +844,15 @@ private fun CourseDetailDialog(
             instructorSigBase64 = instructorSigBase64,
             isAdmin = viewModel.isAdmin,
             onDismiss = { showLayoutEditor = false },
-            onSaveCourseLayout = { newStyle, layoutJson ->
-                viewModel.updateCourseCertLayout(course, newStyle, layoutJson)
+            onSaveCourseLayout = { newStyle, layoutJson, courseInstructorSig ->
+                viewModel.updateCourseCertLayout(course, newStyle, layoutJson, courseInstructorSig)
                 showLayoutEditor = false
             },
             onSaveWorkspaceDefault = { layoutJson ->
                 viewModel.saveWorkspaceDefaultCertLayout(layoutJson)
+            },
+            onSaveWorkspaceSeals = { stampB64, dirSigB64, techName, techSigB64 ->
+                viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
             }
         )
     }

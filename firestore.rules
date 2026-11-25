@@ -41,6 +41,10 @@ service cloud.firestore {
     }
 
     // ==================== WORKSPACE ACCESS HELPERS ====================
+    function appAdminLockPath() {
+      return /databases/$(database)/documents/appConfig/adminLock;
+    }
+
     function wsDocPath(wsId) {
       return /databases/$(database)/documents/workspaces/$(wsId);
     }
@@ -167,9 +171,18 @@ service cloud.firestore {
         (!('lockDateShamsi' in d) || (d.lockDateShamsi is string && d.lockDateShamsi.size() <= 20)) &&
         (!('directorName' in d) || (d.directorName is string && d.directorName.size() <= 160)) &&
         (!('directorSignatureBase64' in d) || (d.directorSignatureBase64 is string && d.directorSignatureBase64.size() <= 250000)) &&
+        (!('techDirectorName' in d) || (d.techDirectorName is string && d.techDirectorName.size() <= 160)) &&
+        (!('techDirectorSignatureBase64' in d) || (d.techDirectorSignatureBase64 is string && d.techDirectorSignatureBase64.size() <= 250000)) &&
         (!('stampImageBase64' in d) || (d.stampImageBase64 is string && d.stampImageBase64.size() <= 250000)) &&
         (!('useDigitalStampOnPdf' in d) || d.useDigitalStampOnPdf is bool) &&
-        (!('defaultCertLayoutJson' in d) || (d.defaultCertLayoutJson is string && d.defaultCertLayoutJson.size() <= 8000)) &&
+        (!('defaultCertLayoutJson' in d) || (d.defaultCertLayoutJson is string && d.defaultCertLayoutJson.size() <= 16000)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidAdminLock(d) {
+      return d.locked == true &&
+        d.adminUid is string && d.adminUid.size() >= 1 && d.adminUid.size() <= 128 &&
+        d.workspaceId is string && d.workspaceId.size() >= 1 && d.workspaceId.size() <= 128 &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -277,7 +290,8 @@ service cloud.firestore {
         (!('attendees' in d) || (d.attendees is list && d.attendees.size() <= 300)) &&
         (!('courseExpenses' in d) || (d.courseExpenses is list && d.courseExpenses.size() <= 100)) &&
         (!('instructorFee' in d) || (d.instructorFee is number && d.instructorFee >= 0)) &&
-        (!('certLayoutJson' in d) || (d.certLayoutJson is string && d.certLayoutJson.size() <= 8000)) &&
+        (!('instructorSignatureBase64' in d) || (d.instructorSignatureBase64 is string && d.instructorSignatureBase64.size() <= 250000)) &&
+        (!('certLayoutJson' in d) || (d.certLayoutJson is string && d.certLayoutJson.size() <= 16000)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -372,6 +386,26 @@ service cloud.firestore {
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
+    // ==================== /appConfig/adminLock ====================
+    match /appConfig/{docId} {
+      allow get: if isSignedIn() && docId == 'adminLock';
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        docId == 'adminLock' &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().locked == true &&
+        incoming().keys().hasAll(['locked', 'adminUid', 'workspaceId', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['locked', 'adminUid', 'workspaceId', 'createdAt', 'updatedAt']) &&
+        isValidAdminLock(incoming()) &&
+        !exists(appAdminLockPath()) &&
+        isValidId(incoming().workspaceId) &&
+        existsAfter(wsDocPath(incoming().workspaceId)) &&
+        getAfter(wsDocPath(incoming().workspaceId)).data.ownerUid == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
     // ==================== /users/{userId} ====================
     match /users/{userId} {
       allow get, list: if isSignedIn() && request.auth.uid == userId;
@@ -463,11 +497,17 @@ service cloud.firestore {
         incoming().ownerUid == request.auth.uid &&
         incoming().memberUids.size() == 1 &&
         incoming().adminUids.size() == 1 &&
+        !exists(appAdminLockPath()) &&
+        existsAfter(appAdminLockPath()) &&
+        getAfter(appAdminLockPath()).data.locked == true &&
+        getAfter(appAdminLockPath()).data.adminUid == request.auth.uid &&
+        getAfter(appAdminLockPath()).data.workspaceId == workspaceId &&
         incoming().keys().hasAll(['name', 'ownerUid', 'memberUids', 'adminUids', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq', 'certIncludeYear', 'createdAt', 'updatedAt']) &&
         incoming().keys().hasOnly([
           'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'lic', 'email', 'web',
           'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
           'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
+          'techDirectorName', 'techDirectorSignatureBase64',
           'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'ownerUid', 'lastInviteId', 'memberUids',
           'adminUids', 'accountantUids', 'inspectorUids', 'instructorUids', 'createdAt', 'updatedAt'
         ]) &&
@@ -483,6 +523,7 @@ service cloud.firestore {
               'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'lic', 'email', 'web',
               'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
               'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
+              'techDirectorName', 'techDirectorSignatureBase64',
               'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'memberUids', 'adminUids', 'accountantUids',
               'inspectorUids', 'instructorUids', 'updatedAt'
             ])) ||
@@ -708,7 +749,7 @@ service cloud.firestore {
           incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'courseCode', 'title', 'status', 'createdAt', 'updatedAt']) &&
           incoming().keys().hasOnly([
             'workspaceId', 'memberUids', 'createdByUid', 'courseCode', 'title', 'durationHours',
-            'periodShamsi', 'location', 'instructorId', 'instructorUid', 'instructorName',
+            'periodShamsi', 'location', 'instructorId', 'instructorUid', 'instructorName', 'instructorSignatureBase64',
             'minPassingScore', 'maxAbsences', 'validMonths', 'requirePaymentForCert',
             'totalSessions', 'sessionDates', 'attendees', 'courseExpenses', 'instructorFee',
             'templateStyle', 'certLayoutJson', 'status', 'createdAt', 'updatedAt'
@@ -724,13 +765,13 @@ service cloud.firestore {
             (isWorkspaceFinance(workspaceId) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'memberUids', 'courseCode', 'title', 'durationHours', 'periodShamsi', 'location',
-                'instructorId', 'instructorUid', 'instructorName', 'minPassingScore', 'maxAbsences',
+                'instructorId', 'instructorUid', 'instructorName', 'instructorSignatureBase64', 'minPassingScore', 'maxAbsences',
                 'validMonths', 'requirePaymentForCert', 'totalSessions', 'sessionDates',
                 'attendees', 'courseExpenses', 'instructorFee', 'templateStyle', 'certLayoutJson', 'status', 'updatedAt'
               ])) ||
             ((isWorkspaceInstructor(workspaceId) || existing().instructorUid == request.auth.uid) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'sessionDates', 'attendees', 'status', 'templateStyle', 'certLayoutJson', 'updatedAt'
+                'sessionDates', 'attendees', 'status', 'templateStyle', 'certLayoutJson', 'instructorSignatureBase64', 'updatedAt'
               ])) ||
             (isWorkspaceMember(workspaceId) &&
               incoming().memberUids == wsData(workspaceId).memberUids &&

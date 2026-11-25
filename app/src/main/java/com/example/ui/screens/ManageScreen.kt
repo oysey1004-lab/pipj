@@ -1705,6 +1705,8 @@ private fun CompanySettingsTab(
     var terms by remember(workspace.id, workspace.terms) { mutableStateOf(workspace.terms) }
     var directorName by remember(workspace.id, workspace.directorName) { mutableStateOf(workspace.directorName) }
     var directorSignatureBase64 by remember(workspace.id, workspace.directorSignatureBase64) { mutableStateOf(workspace.directorSignatureBase64) }
+    var techDirectorName by remember(workspace.id, workspace.techDirectorName) { mutableStateOf(workspace.techDirectorName) }
+    var techDirectorSignatureBase64 by remember(workspace.id, workspace.techDirectorSignatureBase64) { mutableStateOf(workspace.techDirectorSignatureBase64) }
     var stampImageBase64 by remember(workspace.id, workspace.stampImageBase64) { mutableStateOf(workspace.stampImageBase64) }
     var useDigitalStampOnPdf by remember(workspace.id, workspace.useDigitalStampOnPdf) { mutableStateOf(workspace.useDigitalStampOnPdf) }
     var autoRemoveWhiteBg by remember { mutableStateOf(true) }
@@ -1740,6 +1742,22 @@ private fun CompanySettingsTab(
                     onShowMessage("تصویر امضای مدیرعامل بارگذاری شد. برای ذخیره نهایی دکمه «ذخیره تنظیمات شرکت» را بزنید.")
                 } else {
                     Toast.makeText(context, "خطا در پردازش تصویر امضا", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val techDirectorSigPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            isProcessingSeal = true
+            scope.launch {
+                val encoded = DigitalSealHelper.processSealOrSignatureFromUri(context, uri, autoRemoveWhiteBg)
+                isProcessingSeal = false
+                if (encoded != null) {
+                    techDirectorSignatureBase64 = encoded
+                    onShowMessage("تصویر امضای مدیر فنی بارگذاری شد. برای ذخیره نهایی دکمه «ذخیره تنظیمات شرکت» را بزنید.")
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر امضای مدیر فنی", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -1873,7 +1891,8 @@ private fun CompanySettingsTab(
                     )
                 }
                 OutlinedTextField(value = certPrefix, onValueChange = { certPrefix = it }, enabled = viewModel.isAdmin, label = { Text("پیشوند سریال گواهینامه‌ها (مثلاً PIP)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = directorName, onValueChange = { directorName = it }, enabled = viewModel.isAdmin, label = { Text("نام مدیرعامل / مسئول فنی امضاکننده") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = directorName, onValueChange = { directorName = it }, enabled = viewModel.isAdmin, label = { Text("نام مدیرعامل / مدیریت مرکز") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = techDirectorName, onValueChange = { techDirectorName = it }, enabled = viewModel.isAdmin, label = { Text("نام مدیر فنی امضاکننده") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = terms, onValueChange = { terms = it }, enabled = viewModel.isAdmin, label = { Text("شرایط و توضیحات انتهای گواهینامه و پیش‌فاکتور") }, modifier = Modifier.fillMaxWidth())
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -1951,6 +1970,33 @@ private fun CompanySettingsTab(
                             }
                         }
                     }
+
+                    // Tech Director Signature Uploader
+                    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val techBmp = remember(techDirectorSignatureBase64) { DigitalSealHelper.decodeSealBitmap(techDirectorSignatureBase64) }
+                        if (techBmp != null) {
+                            Surface(color = androidx.compose.ui.graphics.Color.White, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                Image(
+                                    bitmap = techBmp.asImageBitmap(),
+                                    contentDescription = "امضای مدیر فنی",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxWidth().height(72.dp).padding(4.dp)
+                                )
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = { techDirectorSigPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            enabled = !isProcessingSeal,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(if (techDirectorSignatureBase64.isBlank()) "بارگذاری امضای مدیر فنی" else "تغییر امضای مدیر فنی")
+                        }
+                        if (techDirectorSignatureBase64.isNotBlank()) {
+                            TextButton(onClick = { techDirectorSignatureBase64 = "" }, modifier = Modifier.fillMaxWidth()) {
+                                Text("حذف امضای مدیر فنی", color = FailCrimson)
+                            }
+                        }
+                    }
                 }
 
                 if (viewModel.isAdmin) {
@@ -1973,6 +2019,8 @@ private fun CompanySettingsTab(
                                     "terms" to terms.trim(),
                                     "directorName" to directorName.trim(),
                                     "directorSignatureBase64" to directorSignatureBase64,
+                                    "techDirectorName" to techDirectorName.trim(),
+                                    "techDirectorSignatureBase64" to techDirectorSignatureBase64,
                                     "stampImageBase64" to stampImageBase64,
                                     "useDigitalStampOnPdf" to useDigitalStampOnPdf
                                 )

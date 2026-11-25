@@ -1,9 +1,14 @@
 package com.example.ui.components
 
 import android.graphics.Typeface
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,18 +38,25 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.BookmarkAdded
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,22 +67,25 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
@@ -86,8 +101,11 @@ import com.example.model.CertificateLayoutConfig
 import com.example.model.CourseAttendee
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
+import com.example.ui.theme.FailCrimson
 import com.example.util.CertificateRenderer
+import com.example.util.DigitalSealHelper
 import com.example.util.ShamsiCalendar
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private val editorTemplateOptions = listOf(
@@ -95,6 +113,17 @@ private val editorTemplateOptions = listOf(
     "CLASSIC" to "کلاسیک فیروزه‌ای",
     "MODERN" to "مدرن سرمه‌ای",
     "GOLD" to "لوکس طلایی"
+)
+
+private val bodyPlaceholders = listOf(
+    "{نام}" to "نام فراگیر",
+    "{کد_ملی}" to "کد ملی",
+    "{شرکت}" to "شرکت",
+    "{دوره}" to "عنوان دوره",
+    "{مدت}" to "مدت ساعت",
+    "{تاریخ}" to "تاریخ دوره",
+    "{شماره}" to "شماره گواهی",
+    "{نمره}" to "نمره کل"
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -106,11 +135,18 @@ fun CertificateLayoutEditorDialog(
     instructorSigBase64: String,
     isAdmin: Boolean,
     onDismiss: () -> Unit,
-    onSaveCourseLayout: (templateStyle: String, layoutJson: String) -> Unit,
-    onSaveWorkspaceDefault: (layoutJson: String) -> Unit
+    onSaveCourseLayout: (templateStyle: String, layoutJson: String, courseInstructorSigBase64: String) -> Unit,
+    onSaveWorkspaceDefault: (layoutJson: String) -> Unit,
+    onSaveWorkspaceSeals: (
+        stampImageBase64: String,
+        directorSignatureBase64: String,
+        techDirectorName: String,
+        techDirectorSignatureBase64: String
+    ) -> Unit
 ) {
     BackHandler(onBack = onDismiss)
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val tf = remember(context) {
         try {
             ResourcesCompat.getFont(context, R.font.vazirmatn) ?: Typeface.DEFAULT
@@ -131,7 +167,104 @@ fun CertificateLayoutEditorDialog(
             )
         )
     }
-    var selectedKey by remember { mutableStateOf(CertElementKey.ATTENDEE_NAME) }
+    var selectedKey by remember { mutableStateOf(CertElementKey.BODY_TEXT) }
+
+    // Editable seal & signature assets right inside Template Settings
+    var stampB64 by remember(workspace.id, workspace.stampImageBase64) {
+        mutableStateOf(workspace.stampImageBase64)
+    }
+    var directorSigB64 by remember(workspace.id, workspace.directorSignatureBase64) {
+        mutableStateOf(workspace.directorSignatureBase64)
+    }
+    var techDirectorName by remember(workspace.id, workspace.techDirectorName) {
+        mutableStateOf(workspace.techDirectorName)
+    }
+    var techDirectorSigB64 by remember(workspace.id, workspace.techDirectorSignatureBase64) {
+        mutableStateOf(workspace.techDirectorSignatureBase64)
+    }
+    var courseInstructorSigB64 by remember(course.id, course.instructorSignatureBase64, instructorSigBase64) {
+        mutableStateOf(course.instructorSignatureBase64.ifBlank { instructorSigBase64 })
+    }
+    var showSealsPanel by remember { mutableStateOf(false) }
+    var autoRemoveWhiteBg by remember { mutableStateOf(true) }
+    var isProcessingImage by remember { mutableStateOf(false) }
+    var previewDigitalStamp by remember(useDigitalStamp) { mutableStateOf(true) }
+
+    val stampPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            isProcessingImage = true
+            scope.launch {
+                val enc = DigitalSealHelper.processSealOrSignatureFromUri(context, uri, autoRemoveWhiteBg)
+                isProcessingImage = false
+                if (enc != null) {
+                    stampB64 = enc
+                    selectedKey = CertElementKey.COMPANY_STAMP
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر مهر", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    val directorSigPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            isProcessingImage = true
+            scope.launch {
+                val enc = DigitalSealHelper.processSealOrSignatureFromUri(context, uri, autoRemoveWhiteBg)
+                isProcessingImage = false
+                if (enc != null) {
+                    directorSigB64 = enc
+                    selectedKey = CertElementKey.DIRECTOR_SIG_IMG
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر امضای مدیریت", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    val techSigPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            isProcessingImage = true
+            scope.launch {
+                val enc = DigitalSealHelper.processSealOrSignatureFromUri(context, uri, autoRemoveWhiteBg)
+                isProcessingImage = false
+                if (enc != null) {
+                    techDirectorSigB64 = enc
+                    selectedKey = CertElementKey.TECH_DIRECTOR_SIG_IMG
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر امضای مدیر فنی", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+    val instructorSigPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            isProcessingImage = true
+            scope.launch {
+                val enc = DigitalSealHelper.processSealOrSignatureFromUri(context, uri, autoRemoveWhiteBg)
+                isProcessingImage = false
+                if (enc != null) {
+                    courseInstructorSigB64 = enc
+                    selectedKey = CertElementKey.INSTRUCTOR_SIG_IMG
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر امضای مدرس", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val previewWorkspace = remember(workspace, stampB64, directorSigB64, techDirectorName, techDirectorSigB64) {
+        workspace.copy(
+            stampImageBase64 = stampB64,
+            directorSignatureBase64 = directorSigB64,
+            techDirectorName = techDirectorName,
+            techDirectorSignatureBase64 = techDirectorSigB64
+        )
+    }
+    val previewCourse = remember(course, templateStyle, courseInstructorSigB64) {
+        course.copy(
+            templateStyle = templateStyle,
+            instructorSignatureBase64 = courseInstructorSigB64
+        )
+    }
 
     val sampleAttendee = remember(course.attendees) {
         course.attendees.firstOrNull() ?: CourseAttendee(
@@ -149,6 +282,17 @@ fun CertificateLayoutEditorDialog(
     val latestConfig by rememberUpdatedState(config)
     val latestSelected by rememberUpdatedState(selectedKey)
 
+    fun saveAllSealsIfChanged() {
+        if (!isAdmin) return
+        val changed = stampB64 != workspace.stampImageBase64 ||
+            directorSigB64 != workspace.directorSignatureBase64 ||
+            techDirectorName != workspace.techDirectorName ||
+            techDirectorSigB64 != workspace.techDirectorSignatureBase64
+        if (changed) {
+            onSaveWorkspaceSeals(stampB64, directorSigB64, techDirectorName, techDirectorSigB64)
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
@@ -163,12 +307,12 @@ fun CertificateLayoutEditorDialog(
                     title = {
                         Column {
                             Text(
-                                "طراحی و جابجایی چیدمان گواهینامه",
+                                "طراحی قالب، متن و مهر/امضاهای گواهینامه",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                "لمس و کشیدن روی پیش‌نمایش برای جابجایی هر بخش",
+                                "مهر، امضاها، خطوط و متن‌ها کاملاً مستقل و قابل جابجایی هستند",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -216,11 +360,10 @@ fun CertificateLayoutEditorDialog(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 265.dp)
+                            .heightIn(max = 245.dp)
                             .aspectRatio(CertificateRenderer.PAGE_W / CertificateRenderer.PAGE_H)
                             .shadow(6.dp, RoundedCornerShape(10.dp))
                     ) {
-                        // Force LTR coordinates for drag/tap matching native Android Canvas pixels
                         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                             Canvas(
                                 modifier = Modifier
@@ -281,13 +424,14 @@ fun CertificateLayoutEditorDialog(
                                         targetW = size.width,
                                         targetH = size.height,
                                         tf = tf,
-                                        workspace = workspace,
-                                        course = course.copy(templateStyle = templateStyle),
+                                        workspace = previewWorkspace,
+                                        course = previewCourse,
                                         attendee = sampleAttendee,
-                                        useDigitalStamp = useDigitalStamp,
-                                        instructorSigBase64 = instructorSigBase64,
+                                        useDigitalStamp = previewDigitalStamp,
+                                        instructorSigBase64 = courseInstructorSigB64,
                                         layoutOverride = config,
-                                        selectedKey = selectedKey
+                                        selectedKey = selectedKey,
+                                        isEditorPreview = true
                                     )
                                 }
                             }
@@ -320,7 +464,7 @@ fun CertificateLayoutEditorDialog(
                     }
                 }
 
-                // Controls pane (scrollable so small screens never clip bottom save buttons)
+                // Scrollable Inspector + Seals Panel + Save Actions
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -342,7 +486,6 @@ fun CertificateLayoutEditorDialog(
                                 selected = templateStyle.equals(key, true),
                                 onClick = {
                                     templateStyle = key
-                                    // Reset EN_TITLE visibility sensibly if default was untouched
                                     if (course.certLayoutJson.isBlank() && workspace.defaultCertLayoutJson.isBlank()) {
                                         config = if (key == "BLACK_GOLD") CertificateLayoutConfig.default() else CertificateLayoutConfig.classicDefault()
                                     }
@@ -441,27 +584,214 @@ fun CertificateLayoutEditorDialog(
                                     onValueChange = { sc ->
                                         config = config.withUpdated(selectedKey) { it.copy(scale = sc) }
                                     },
-                                    valueRange = 0.55f..1.75f
+                                    valueRange = 0.50f..1.85f
                                 )
                             }
 
                             if (selectedKey.supportsCustomText) {
+                                val maxChars = if (selectedKey == CertElementKey.BODY_TEXT) 650 else 160
                                 OutlinedTextField(
                                     value = activeSpec.customText,
                                     onValueChange = { txt ->
-                                        config = config.withUpdated(selectedKey) { it.copy(customText = txt.take(160)) }
+                                        config = config.withUpdated(selectedKey) { it.copy(customText = txt.take(maxChars)) }
                                     },
-                                    label = { Text("متن دلخواه (خالی = متن خودکار پیش‌فرض)") },
-                                    singleLine = selectedKey != CertElementKey.COMPANY_HEADER,
-                                    modifier = Modifier.fillMaxWidth()
+                                    label = {
+                                        Text(
+                                            if (selectedKey == CertElementKey.BODY_TEXT) {
+                                                "متن اصلی گواهینامه (خالی = متن خودکار پیش‌فرض)"
+                                            } else {
+                                                "متن دلخواه (خالی = متن خودکار پیش‌فرض)"
+                                            }
+                                        )
+                                    },
+                                    minLines = if (selectedKey == CertElementKey.BODY_TEXT) 3 else 1,
+                                    maxLines = if (selectedKey == CertElementKey.BODY_TEXT) 6 else 2,
+                                    singleLine = selectedKey != CertElementKey.COMPANY_HEADER && selectedKey != CertElementKey.BODY_TEXT,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("cert_custom_text_input")
                                 )
+
+                                if (selectedKey == CertElementKey.BODY_TEXT) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                config = config.withUpdated(CertElementKey.BODY_TEXT) {
+                                                    it.copy(customText = CertificateLayoutConfig.DEFAULT_BODY_TEMPLATE)
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("load_default_body_text_button")
+                                        ) {
+                                            Text("درج متن پیش‌فرض برای ویرایش")
+                                        }
+                                        if (activeSpec.customText.isNotBlank()) {
+                                            TextButton(
+                                                onClick = {
+                                                    config = config.withUpdated(CertElementKey.BODY_TEXT) { it.copy(customText = "") }
+                                                }
+                                            ) {
+                                                Text("بازگشت به حالت خودکار", color = FailCrimson)
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        "افزودن متغیر خودکار به متن (با لمس اضافه می‌شود):",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        bodyPlaceholders.forEach { (token, desc) ->
+                                            AssistChip(
+                                                onClick = {
+                                                    config = config.withUpdated(CertElementKey.BODY_TEXT) { cur ->
+                                                        val base = cur.customText.ifBlank { CertificateLayoutConfig.DEFAULT_BODY_TEMPLATE }
+                                                        cur.copy(customText = "$base $token".take(650))
+                                                    }
+                                                },
+                                                label = { Text("$desc $token") }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Upload & Manage Seals and Signatures directly in Certificate Template Settings
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Draw, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "بارگذاری مهر شرکت و امضاهای قالب گواهینامه",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showSealsPanel = !showSealsPanel },
+                                    modifier = Modifier.testTag("toggle_cert_seals_panel")
+                                ) {
+                                    Icon(
+                                        if (showSealsPanel) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = "باز و بسته کردن بخش مهر و امضا"
+                                    )
+                                }
+                            }
+
+                            if (showSealsPanel) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("نمایش مهر و امضا در پیش‌نمایش زنده", style = MaterialTheme.typography.bodySmall)
+                                    Switch(checked = previewDigitalStamp, onCheckedChange = { previewDigitalStamp = it })
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("حذف خودکار پس‌زمینه سفید هنگام بارگذاری", style = MaterialTheme.typography.bodySmall)
+                                    Switch(checked = autoRemoveWhiteBg, onCheckedChange = { autoRemoveWhiteBg = it })
+                                }
+
+                                if (isAdmin) {
+                                    OutlinedTextField(
+                                        value = techDirectorName,
+                                        onValueChange = { techDirectorName = it.take(160) },
+                                        label = { Text("نام مدیر فنی امضاکننده") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+
+                                HorizontalDivider()
+
+                                // Row 1: Company Stamp & Director Signature
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    SealSlotCard(
+                                        title = "مهر شرکت",
+                                        base64 = stampB64,
+                                        enabled = isAdmin && !isProcessingImage,
+                                        onUpload = { stampPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        onRemove = { stampB64 = "" },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    SealSlotCard(
+                                        title = "امضای مدیریت",
+                                        base64 = directorSigB64,
+                                        enabled = isAdmin && !isProcessingImage,
+                                        onUpload = { directorSigPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        onRemove = { directorSigB64 = "" },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                // Row 2: Tech Director Signature & Course Instructor Signature
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    SealSlotCard(
+                                        title = "امضای مدیر فنی",
+                                        base64 = techDirectorSigB64,
+                                        enabled = isAdmin && !isProcessingImage,
+                                        onUpload = { techSigPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        onRemove = { techDirectorSigB64 = "" },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    SealSlotCard(
+                                        title = "امضای مدرس دوره",
+                                        base64 = courseInstructorSigB64,
+                                        enabled = !isProcessingImage,
+                                        onUpload = { instructorSigPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        onRemove = { courseInstructorSigB64 = "" },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                if (!isAdmin) {
+                                    Text(
+                                        "نکته: مهر شرکت و امضای مدیریت/مدیر فنی فقط توسط مدیر سیستم قابل تغییر است؛ امضای مدرس این دوره را می‌توانید بارگذاری کنید.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                         }
                     }
 
                     // Action Buttons
                     Button(
-                        onClick = { onSaveCourseLayout(templateStyle, config.toJson()) },
+                        onClick = {
+                            saveAllSealsIfChanged()
+                            onSaveCourseLayout(templateStyle, config.toJson(), courseInstructorSigB64)
+                        },
+                        enabled = !isProcessingImage,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -469,12 +799,16 @@ fun CertificateLayoutEditorDialog(
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("ذخیره چیدمان و قالب برای این دوره")
+                        Text("ذخیره قالب، متن و مهر/امضاها")
                     }
 
                     if (isAdmin) {
                         OutlinedButton(
-                            onClick = { onSaveWorkspaceDefault(config.toJson()) },
+                            onClick = {
+                                saveAllSealsIfChanged()
+                                onSaveWorkspaceDefault(config.toJson())
+                            },
+                            enabled = !isProcessingImage,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -482,11 +816,65 @@ fun CertificateLayoutEditorDialog(
                         ) {
                             Icon(Icons.Default.BookmarkAdded, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("ذخیره به عنوان چیدمان پیش‌فرض تمام دوره‌های شرکت")
+                            Text("ذخیره به عنوان پیش‌فرض تمام دوره‌های شرکت")
                         }
                     }
 
                     Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SealSlotCard(
+    title: String,
+    base64: String,
+    enabled: Boolean,
+    onUpload: () -> Unit,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bmp = remember(base64) { DigitalSealHelper.decodeSealBitmap(base64) }
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+            if (bmp != null) {
+                Surface(color = Color.White, shape = RoundedCornerShape(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = title,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .padding(4.dp)
+                    )
+                }
+            }
+            OutlinedButton(
+                onClick = onUpload,
+                enabled = enabled,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (bmp == null) "بارگذاری" else "تغییر", maxLines = 1)
+            }
+            if (bmp != null && enabled) {
+                TextButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Delete, contentDescription = null, tint = FailCrimson, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("حذف", color = FailCrimson, style = MaterialTheme.typography.labelSmall)
                 }
             }
         }

@@ -37,6 +37,8 @@ object CertificateRenderer {
     private var cachedStampBitmap: Bitmap? = null
     private var cachedDirSigB64: String = ""
     private var cachedDirSigBitmap: Bitmap? = null
+    private var cachedTechSigB64: String = ""
+    private var cachedTechSigBitmap: Bitmap? = null
     private var cachedInstSigB64: String = ""
     private var cachedInstSigBitmap: Bitmap? = null
 
@@ -66,6 +68,15 @@ object CertificateRenderer {
         return cachedDirSigBitmap
     }
 
+    private fun getCachedTechSig(b64: String): Bitmap? {
+        if (b64.isBlank()) return null
+        if (b64 != cachedTechSigB64 || cachedTechSigBitmap == null) {
+            cachedTechSigB64 = b64
+            cachedTechSigBitmap = DigitalSealHelper.decodeSealBitmap(b64)
+        }
+        return cachedTechSigBitmap
+    }
+
     private fun getCachedInstSig(b64: String): Bitmap? {
         if (b64.isBlank()) return null
         if (b64 != cachedInstSigB64 || cachedInstSigBitmap == null) {
@@ -86,7 +97,8 @@ object CertificateRenderer {
         useDigitalStamp: Boolean,
         instructorSigBase64: String,
         layoutOverride: CertificateLayoutConfig? = null,
-        selectedKey: CertElementKey? = null
+        selectedKey: CertElementKey? = null,
+        isEditorPreview: Boolean = false
     ) {
         if (targetW <= 0f || targetH <= 0f) return
         val templateTheme = course.templateStyle.uppercase().ifBlank { "BLACK_GOLD" }
@@ -255,18 +267,24 @@ object CertificateRenderer {
             canvas.drawLine(-195f, 16f, 195f, 16f, barPaint)
         }
 
-        // 5. BODY_TEXT
-        drawScaledElement(CertElementKey.BODY_TEXT) { _ ->
+        // 5. BODY_TEXT (Editable main attestation text with dynamic placeholders)
+        drawScaledElement(CertElementKey.BODY_TEXT) { spec ->
             val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(39, 39, 42)
                 textSize = 11.4f
                 typeface = tf
             }
-            val bodyText =
-                "بدین‌وسیله گواهی می‌شود جناب آقای / سرکار خانم «${attendee.name.ifBlank { "فراگیر" }}» " +
-                    "با کد ملی «${attendee.nationalId.ifBlank { "-" }}» معرفی‌شده از سوی «${attendee.clientName.ifBlank { "متقاضی آزاد" }}»، " +
-                    "دوره آموزشی تخصصی «${course.title}» را به مدت ${ShamsiCalendar.formatPlainNumber(course.durationHours)} ساعت آموزشی " +
-                    "در تاریخ ${course.periodShamsi.ifBlank { issueDate }} با موفقیت به پایان رسانده و امتیاز استاندارد لازم را کسب نموده‌اند."
+            val bodyText = CertificateLayoutConfig.renderBodyText(
+                template = spec.customText,
+                attendeeName = attendee.name,
+                nationalId = attendee.nationalId,
+                clientName = attendee.clientName,
+                courseTitle = course.title,
+                durationHoursText = ShamsiCalendar.formatPlainNumber(course.durationHours),
+                periodOrDate = course.periodShamsi.ifBlank { issueDate },
+                certNo = certNo,
+                scoreText = "${ShamsiCalendar.formatPlainNumber(attendee.totalScore())}/۱۰۰"
+            )
             drawTextInBox(bodyText, bodyPaint, -240f, -34f, 480f, Layout.Alignment.ALIGN_CENTER)
         }
 
@@ -342,60 +360,88 @@ object CertificateRenderer {
             drawTextInBox("استعلام اصالت آنلاین", qrCaption, -44f, 33f, 88f, Layout.Alignment.ALIGN_CENTER)
         }
 
-        // 8. INSTRUCTOR_SIG
+        // 8. Signature lines & titles (completely detached from signature images)
+        fun drawSignatureLineBlock(defaultTitle: String, personName: String, customTitle: String) {
+            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(45, 45, 50)
+                strokeWidth = 1.15f
+            }
+            val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = darkInk; textSize = 9.0f; typeface = Typeface.create(tf, Typeface.BOLD)
+            }
+            val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = mutedInk; textSize = 8.4f; typeface = tf
+            }
+            canvas.drawLine(-72f, -10f, 72f, -10f, linePaint)
+            drawTextInBox(customTitle.ifBlank { defaultTitle }, labelPaint, -78f, -5f, 156f, Layout.Alignment.ALIGN_CENTER)
+            drawTextInBox(personName, subPaint, -78f, 11f, 156f, Layout.Alignment.ALIGN_CENTER)
+        }
+
         drawScaledElement(CertElementKey.INSTRUCTOR_SIG) { spec ->
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(45, 45, 50)
-                strokeWidth = 1.2f
-            }
-            val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = darkInk; textSize = 9.5f; typeface = Typeface.create(tf, Typeface.BOLD)
-            }
-            val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = mutedInk; textSize = 8.8f; typeface = tf
-            }
-            if (useDigitalStamp && instructorSigBase64.isNotBlank()) {
-                getCachedInstSig(instructorSigBase64)?.let { sigBmp ->
-                    val dest = fitBitmapRect(sigBmp.width, sigBmp.height, RectF(-62f, -44f, 62f, 4f))
-                    canvas.drawBitmap(sigBmp, null, dest, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-                }
-            }
-            canvas.drawLine(-85f, 8f, 85f, 8f, linePaint)
-            val title = spec.customText.ifBlank { "مدرس تخصصی دوره" }
-            drawTextInBox(title, labelPaint, -90f, 13f, 180f, Layout.Alignment.ALIGN_CENTER)
-            drawTextInBox(course.instructorName.ifBlank { "هیأت علمی مرکز" }, subPaint, -90f, 29f, 180f, Layout.Alignment.ALIGN_CENTER)
+            drawSignatureLineBlock(
+                defaultTitle = "مدرس تخصصی دوره",
+                personName = course.instructorName.ifBlank { "هیأت علمی مرکز" },
+                customTitle = spec.customText
+            )
         }
 
-        // 9. DIRECTOR_SIG
+        drawScaledElement(CertElementKey.TECH_DIRECTOR_SIG) { spec ->
+            drawSignatureLineBlock(
+                defaultTitle = "مدیر فنی مرکز",
+                personName = workspace.techDirectorName.ifBlank { "مسئول فنی" },
+                customTitle = spec.customText
+            )
+        }
+
         drawScaledElement(CertElementKey.DIRECTOR_SIG) { spec ->
-            val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(45, 45, 50)
-                strokeWidth = 1.2f
-            }
-            val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = darkInk; textSize = 9.5f; typeface = Typeface.create(tf, Typeface.BOLD)
-            }
-            val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = mutedInk; textSize = 8.8f; typeface = tf
-            }
-            if (useDigitalStamp && workspace.directorSignatureBase64.isNotBlank()) {
-                getCachedDirSig(workspace.directorSignatureBase64)?.let { dirBmp ->
-                    val dest = fitBitmapRect(dirBmp.width, dirBmp.height, RectF(-62f, -44f, 62f, 4f))
-                    canvas.drawBitmap(dirBmp, null, dest, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
-                }
-            }
-            canvas.drawLine(-85f, 8f, 85f, 8f, linePaint)
-            val title = spec.customText.ifBlank { "مدیریت و مسئول فنی مرکز" }
-            drawTextInBox(title, labelPaint, -90f, 13f, 180f, Layout.Alignment.ALIGN_CENTER)
-            drawTextInBox(workspace.directorName.ifBlank { orgName }, subPaint, -90f, 29f, 180f, Layout.Alignment.ALIGN_CENTER)
+            drawSignatureLineBlock(
+                defaultTitle = "مدیریت و رئیس مرکز",
+                personName = workspace.directorName.ifBlank { orgName },
+                customTitle = spec.customText
+            )
         }
 
-        // 10. COMPANY_STAMP
+        // 9. Standalone Signature Images (independently movable, NOT attached to lines/text)
+        fun drawStandaloneSigImage(bmp: Bitmap?, placeholderLabel: String) {
+            if (useDigitalStamp && bmp != null) {
+                val dest = fitBitmapRect(bmp.width, bmp.height, RectF(-64f, -30f, 64f, 30f))
+                canvas.drawBitmap(bmp, null, dest, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            } else if (isEditorPreview) {
+                val phStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(115, 110, 110, 120)
+                    style = Paint.Style.STROKE
+                    strokeWidth = 1f
+                    pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
+                }
+                val phText = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(145, 95, 95, 105)
+                    textSize = 7.6f
+                    typeface = tf
+                }
+                canvas.drawRoundRect(RectF(-56f, -20f, 56f, 20f), 6f, 6f, phStroke)
+                drawTextInBox(placeholderLabel, phText, -54f, -7f, 108f, Layout.Alignment.ALIGN_CENTER)
+            }
+        }
+
+        val resolvedInstructorSig = course.instructorSignatureBase64.ifBlank { instructorSigBase64 }
+        drawScaledElement(CertElementKey.INSTRUCTOR_SIG_IMG) { _ ->
+            drawStandaloneSigImage(getCachedInstSig(resolvedInstructorSig), "جایگاه امضای مدرس")
+        }
+
+        drawScaledElement(CertElementKey.TECH_DIRECTOR_SIG_IMG) { _ ->
+            drawStandaloneSigImage(getCachedTechSig(workspace.techDirectorSignatureBase64), "جایگاه امضای مدیر فنی")
+        }
+
+        drawScaledElement(CertElementKey.DIRECTOR_SIG_IMG) { _ ->
+            drawStandaloneSigImage(getCachedDirSig(workspace.directorSignatureBase64), "جایگاه امضای مدیریت")
+        }
+
+        // 10. COMPANY_STAMP (standalone movable)
         drawScaledElement(CertElementKey.COMPANY_STAMP) { _ ->
             drawSealAtOrigin(
                 canvas = canvas,
                 tf = tf,
-                radius = 46f,
+                radius = 44f,
                 companyName = orgName,
                 licenseNo = workspace.lic,
                 stampColor = if (isBlackGold) accentGold else primaryInk,
@@ -782,12 +828,16 @@ object CertificateRenderer {
     }
 
     fun hitTestElement(normX: Float, normY: Float, config: CertificateLayoutConfig): CertElementKey? {
-        // Iterate in reverse visual priority so smaller/foreground items (stamp, sigs, QR) win over big background texts
+        // Iterate in reverse visual priority so standalone movable stamps/signatures win over lines and background text
         val order = listOf(
             CertElementKey.COMPANY_STAMP,
+            CertElementKey.DIRECTOR_SIG_IMG,
+            CertElementKey.TECH_DIRECTOR_SIG_IMG,
+            CertElementKey.INSTRUCTOR_SIG_IMG,
             CertElementKey.QR_CODE,
-            CertElementKey.INSTRUCTOR_SIG,
             CertElementKey.DIRECTOR_SIG,
+            CertElementKey.TECH_DIRECTOR_SIG,
+            CertElementKey.INSTRUCTOR_SIG,
             CertElementKey.ATTENDEE_NAME,
             CertElementKey.EN_TITLE,
             CertElementKey.FA_SUBTITLE,

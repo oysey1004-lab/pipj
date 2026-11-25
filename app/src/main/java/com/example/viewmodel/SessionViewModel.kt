@@ -3,6 +3,7 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.RegistrationLockState
 import com.example.data.WorkspaceRepository
 import com.example.model.UserProfile
 import com.example.model.UserRole
@@ -41,9 +42,30 @@ class SessionViewModel(
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
 
+    private val _registrationLockState = MutableStateFlow<RegistrationLockState>(RegistrationLockState.Checking)
+    val registrationLockState: StateFlow<RegistrationLockState> = _registrationLockState.asStateFlow()
+
+    private var lockEnsuredForWorkspaceId: String? = null
+
     init {
         viewModelScope.launch {
             workspaceRepo.ensureUserProfile(currentUser)
+        }
+        refreshRegistrationLock()
+    }
+
+    fun refreshRegistrationLock() {
+        viewModelScope.launch {
+            _registrationLockState.value = RegistrationLockState.Checking
+            _registrationLockState.value = workspaceRepo.checkServerRegistrationLock(uid)
+        }
+    }
+
+    fun ensureAdminLockOnActiveWorkspace(workspace: Workspace) {
+        if (lockEnsuredForWorkspaceId == workspace.id) return
+        lockEnsuredForWorkspaceId = workspace.id
+        viewModelScope.launch {
+            workspaceRepo.ensureAdminLockIfOwner(workspace)
         }
     }
 
@@ -91,7 +113,10 @@ class SessionViewModel(
                 email = currentUser.email ?: ""
             )
             _busyMessage.value = null
-            res.onFailure { _feedbackMessage.value = it.toPersianFirestoreMessage() }
+            res.onFailure {
+                _feedbackMessage.value = it.toPersianFirestoreMessage()
+                refreshRegistrationLock()
+            }
             res.onSuccess { _feedbackMessage.value = "فضای کاری شرکت با استانداردهای کامل آماده شد." }
         }
     }

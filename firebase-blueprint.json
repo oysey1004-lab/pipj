@@ -39,6 +39,8 @@
         "lockDateShamsi": { "type": "string" },
         "directorName": { "type": "string" },
         "directorSignatureBase64": { "type": "string" },
+        "techDirectorName": { "type": "string" },
+        "techDirectorSignatureBase64": { "type": "string" },
         "stampImageBase64": { "type": "string" },
         "useDigitalStampOnPdf": { "type": "boolean" },
         "defaultCertLayoutJson": { "type": "string" },
@@ -255,6 +257,7 @@
         "instructorId": { "type": "string" },
         "instructorUid": { "type": "string" },
         "instructorName": { "type": "string" },
+        "instructorSignatureBase64": { "type": "string" },
         "minPassingScore": { "type": "number" },
         "maxAbsences": { "type": "integer" },
         "validMonths": { "type": "integer" },
@@ -425,9 +428,26 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["certCode", "certType", "workspaceId", "workspaceName", "createdByUid", "holderName", "title", "issuedDateShamsi", "revoked", "createdAt", "updatedAt"]
+    },
+    "AdminLock": {
+      "title": "AdminLock",
+      "description": "Global singleton lock created when the first system Admin registers, preventing any other device/account from registering a new Admin workspace",
+      "type": "object",
+      "properties": {
+        "locked": { "type": "boolean" },
+        "adminUid": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["locked", "adminUid", "workspaceId", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "#/entities/AdminLock" },
+      "description": "Global system singleton lock at /appConfig/adminLock"
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Authenticated user profile and active workspace"
