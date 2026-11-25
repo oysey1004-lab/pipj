@@ -339,6 +339,7 @@ data class Workspace(
     val directorSignatureBase64: String = "",
     val stampImageBase64: String = "",
     val useDigitalStampOnPdf: Boolean = true,
+    val defaultCertLayoutJson: String = "",
     val ownerUid: String = "",
     val lastInviteId: String = "",
     val memberUids: List<String> = emptyList(),
@@ -569,7 +570,8 @@ data class TrainingCourse(
     val attendees: List<CourseAttendee> = emptyList(),
     val courseExpenses: List<CourseExpense> = emptyList(),
     val instructorFee: Double = 0.0,
-    val templateStyle: String = "CLASSIC",
+    val templateStyle: String = "BLACK_GOLD",
+    val certLayoutJson: String = "",
     val status: String = CourseStatus.PLANNED.name,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

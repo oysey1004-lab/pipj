@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,6 +35,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -76,6 +80,7 @@ import com.example.model.CourseStatus
 import com.example.model.StaffMember
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
+import com.example.ui.components.CertificateLayoutEditorDialog
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ShamsiDateField
 import com.example.ui.theme.FailCrimson
@@ -98,6 +103,7 @@ fun CoursesScreen(
     var selectedCourse by remember { mutableStateOf<TrainingCourse?>(null) }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             if (viewModel.isFinanceUser || viewModel.userRole == com.example.model.UserRole.INSTRUCTOR) {
                 FloatingActionButton(
@@ -205,6 +211,7 @@ fun CoursesScreen(
 }
 
 private val certTemplateOptions = listOf(
+    "BLACK_GOLD" to "طلایی-مشکی مدرن (طرح لوکس)",
     "CLASSIC" to "کلاسیک فیروزه‌ای-طلایی",
     "MODERN" to "مدرن سرمه‌ای",
     "GOLD" to "لوکس طلایی"
@@ -231,7 +238,7 @@ private fun CreateCourseDialog(
     var sessionsStr by remember { mutableStateOf("2") }
     var instructorFeeStr by remember { mutableStateOf("0") }
     var requirePayment by remember { mutableStateOf(true) }
-    var templateStyle by remember { mutableStateOf("CLASSIC") }
+    var templateStyle by remember { mutableStateOf("BLACK_GOLD") }
     var expInst by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -349,6 +356,7 @@ private fun CourseDetailDialog(
     var editAttendee by remember { mutableStateOf<CourseAttendee?>(null) }
     var deleteAttendeeTarget by remember { mutableStateOf<CourseAttendee?>(null) }
     var showDeleteCourseConfirm by remember { mutableStateOf(false) }
+    var showLayoutEditor by remember { mutableStateOf(false) }
     var useDigitalStampOnExport by remember(course.id, workspace.useDigitalStampOnPdf) {
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
@@ -371,8 +379,12 @@ private fun CourseDetailDialog(
         }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
         Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 TopAppBar(
                     title = {
@@ -395,8 +407,11 @@ private fun CourseDetailDialog(
             }
         ) { padding ->
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(16.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .imePadding(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Course P&L, Template Style & Actions
@@ -425,6 +440,16 @@ private fun CourseDetailDialog(
                                         label = { Text(label) }
                                     )
                                 }
+                            }
+                            OutlinedButton(
+                                onClick = { showLayoutEditor = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("open_cert_layout_editor_button")
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("تنظیم و جابجایی چیدمان گواهینامه (پیش‌نمایش زنده)")
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(onClick = { showAddAttendee = true }, modifier = Modifier.weight(1f)) {
@@ -806,6 +831,24 @@ private fun CourseDetailDialog(
                 ) { Text("حذف دائمی") }
             },
             dismissButton = { TextButton(onClick = { showDeleteCourseConfirm = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (showLayoutEditor) {
+        CertificateLayoutEditorDialog(
+            workspace = workspace,
+            course = course,
+            useDigitalStamp = useDigitalStampOnExport,
+            instructorSigBase64 = instructorSigBase64,
+            isAdmin = viewModel.isAdmin,
+            onDismiss = { showLayoutEditor = false },
+            onSaveCourseLayout = { newStyle, layoutJson ->
+                viewModel.updateCourseCertLayout(course, newStyle, layoutJson)
+                showLayoutEditor = false
+            },
+            onSaveWorkspaceDefault = { layoutJson ->
+                viewModel.saveWorkspaceDefaultCertLayout(layoutJson)
+            }
         )
     }
 }

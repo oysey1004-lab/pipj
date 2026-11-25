@@ -41,6 +41,7 @@
         "directorSignatureBase64": { "type": "string" },
         "stampImageBase64": { "type": "string" },
         "useDigitalStampOnPdf": { "type": "boolean" },
+        "defaultCertLayoutJson": { "type": "string" },
         "ownerUid": { "type": "string" },
         "lastInviteId": { "type": "string" },
         "memberUids": { "type": "array" },
@@ -264,6 +265,7 @@
         "courseExpenses": { "type": "array" },
         "instructorFee": { "type": "number" },
         "templateStyle": { "type": "string" },
+        "certLayoutJson": { "type": "string" },
         "status": { "type": "string", "enum": ["PLANNED", "ONGOING", "COMPLETED"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }

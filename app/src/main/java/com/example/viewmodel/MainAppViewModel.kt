@@ -881,6 +881,36 @@ class MainAppViewModel(
         }
     }
 
+    fun updateCourseCertLayout(course: TrainingCourse, templateStyle: String, certLayoutJson: String) {
+        viewModelScope.launch {
+            val res = opsRepo.updateCourseFields(
+                wsId,
+                course.id,
+                mapOf(
+                    "templateStyle" to templateStyle,
+                    "certLayoutJson" to certLayoutJson
+                )
+            )
+            res.onSuccess { _toastMessage.value = "چیدمان و قالب گواهینامه دوره ذخیره شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun saveWorkspaceDefaultCertLayout(certLayoutJson: String) {
+        if (!isAdmin) {
+            _toastMessage.value = "تغییر چیدمان پیش‌فرض شرکت فقط برای مدیر مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val res = workspaceRepo.updateWorkspaceSettings(
+                wsId,
+                mapOf("defaultCertLayoutJson" to certLayoutJson)
+            )
+            res.onSuccess { _toastMessage.value = "چیدمان فعلی به عنوان پیش‌فرض کل شرکت ذخیره شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
     fun addCourseExpense(course: TrainingCourse, title: String, amount: Double) {
         if (!isFinanceUser) {
             _toastMessage.value = "ثبت هزینه دوره فقط برای مدیر یا حسابدار مجاز است."

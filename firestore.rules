@@ -169,6 +169,7 @@ service cloud.firestore {
         (!('directorSignatureBase64' in d) || (d.directorSignatureBase64 is string && d.directorSignatureBase64.size() <= 250000)) &&
         (!('stampImageBase64' in d) || (d.stampImageBase64 is string && d.stampImageBase64.size() <= 250000)) &&
         (!('useDigitalStampOnPdf' in d) || d.useDigitalStampOnPdf is bool) &&
+        (!('defaultCertLayoutJson' in d) || (d.defaultCertLayoutJson is string && d.defaultCertLayoutJson.size() <= 8000)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -276,6 +277,7 @@ service cloud.firestore {
         (!('attendees' in d) || (d.attendees is list && d.attendees.size() <= 300)) &&
         (!('courseExpenses' in d) || (d.courseExpenses is list && d.courseExpenses.size() <= 100)) &&
         (!('instructorFee' in d) || (d.instructorFee is number && d.instructorFee >= 0)) &&
+        (!('certLayoutJson' in d) || (d.certLayoutJson is string && d.certLayoutJson.size() <= 8000)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -466,7 +468,7 @@ service cloud.firestore {
           'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'lic', 'email', 'web',
           'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
           'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
-          'stampImageBase64', 'useDigitalStampOnPdf', 'ownerUid', 'lastInviteId', 'memberUids',
+          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'ownerUid', 'lastInviteId', 'memberUids',
           'adminUids', 'accountantUids', 'inspectorUids', 'instructorUids', 'createdAt', 'updatedAt'
         ]) &&
         isValidWorkspace(incoming());
@@ -481,7 +483,7 @@ service cloud.firestore {
               'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'lic', 'email', 'web',
               'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
               'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
-              'stampImageBase64', 'useDigitalStampOnPdf', 'memberUids', 'adminUids', 'accountantUids',
+              'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'memberUids', 'adminUids', 'accountantUids',
               'inspectorUids', 'instructorUids', 'updatedAt'
             ])) ||
           (isWsMemberData(existing()) &&
@@ -709,7 +711,7 @@ service cloud.firestore {
             'periodShamsi', 'location', 'instructorId', 'instructorUid', 'instructorName',
             'minPassingScore', 'maxAbsences', 'validMonths', 'requirePaymentForCert',
             'totalSessions', 'sessionDates', 'attendees', 'courseExpenses', 'instructorFee',
-            'templateStyle', 'status', 'createdAt', 'updatedAt'
+            'templateStyle', 'certLayoutJson', 'status', 'createdAt', 'updatedAt'
           ]) &&
           isValidTrainingCourse(incoming()) &&
           (isWorkspaceFinance(workspaceId) || isWorkspaceInstructor(workspaceId));
@@ -724,11 +726,11 @@ service cloud.firestore {
                 'memberUids', 'courseCode', 'title', 'durationHours', 'periodShamsi', 'location',
                 'instructorId', 'instructorUid', 'instructorName', 'minPassingScore', 'maxAbsences',
                 'validMonths', 'requirePaymentForCert', 'totalSessions', 'sessionDates',
-                'attendees', 'courseExpenses', 'instructorFee', 'templateStyle', 'status', 'updatedAt'
+                'attendees', 'courseExpenses', 'instructorFee', 'templateStyle', 'certLayoutJson', 'status', 'updatedAt'
               ])) ||
             ((isWorkspaceInstructor(workspaceId) || existing().instructorUid == request.auth.uid) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'sessionDates', 'attendees', 'status', 'templateStyle', 'updatedAt'
+                'sessionDates', 'attendees', 'status', 'templateStyle', 'certLayoutJson', 'updatedAt'
               ])) ||
             (isWorkspaceMember(workspaceId) &&
               incoming().memberUids == wsData(workspaceId).memberUids &&
