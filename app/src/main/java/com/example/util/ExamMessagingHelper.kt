@@ -1,14 +1,26 @@
 package com.example.util
 
+import android.content.ContentValues
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import com.example.model.CourseAttendee
 import com.example.model.TrainingCourse
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.math.BigDecimal
+import java.net.HttpURLConnection
+import java.net.URL
 
 object ExamMessagingHelper {
 
@@ -160,5 +172,96 @@ object ExamMessagingHelper {
         context.startActivity(
             Intent.createChooser(intent, "ارسال لینک آزمون برای $attendeeName (ایتا، روبیکا، بله، تلگرام، واتساپ)")
         )
+    }
+
+    suspend fun checkExamPortalReachable(rawBaseUrl: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val urlStr = rawBaseUrl.trim()
+        if (!urlStr.startsWith("http://") && !urlStr.startsWith("https://")) {
+            return@withContext false to "نشانی باید با https:// شروع شود."
+        }
+        var conn: HttpURLConnection? = null
+        return@withContext try {
+            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                instanceFollowRedirects = true
+                connectTimeout = 9000
+                readTimeout = 9000
+                requestMethod = "GET"
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                val body = conn.inputStream.bufferedReader().use { it.readText().take(4000) }
+                if (body.contains("سامانه آزمون آنلاین") || body.contains("publicExams")) {
+                    true to "صفحه وب آزمون آنلاین فعال و آماده استفاده است (کد $code)."
+                } else {
+                    false to "آدرس باز شد (کد $code)، اما فایل صفحه آزمون (index.html) در آن یافت نشد."
+                }
+            } else if (code == 404) {
+                false to "خطای ۴۰۴: هنوز صفحه وبی در این نشانی منتشر نشده است. اگر مخزن گیت‌هاب شما Private است، GitHub Pages روی مخزن خصوصی رایگان فعال نمی‌شود."
+            } else {
+                false to "خطا در دسترسی به صفحه وب (کد HTTP $code)."
+            }
+        } catch (e: Exception) {
+            false to "عدم دسترسی به نشانی: ${e.localizedMessage ?: "اتصال اینترنت را بررسی کنید."}"
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    fun openPortalInBrowser(context: Context, rawUrl: String) {
+        val url = rawUrl.trim()
+        if (!url.startsWith("http://") && !url.startsWith("https://")) {
+            Toast.makeText(context, "آدرس معتبر با https:// وارد کنید.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            Toast.makeText(context, "مرورگر روی دستگاه یافت نشد.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun exportExamPortalHtml(context: Context) {
+        try {
+            val dir = File(context.filesDir, "exports").apply { mkdirs() }
+            val outFile = File(dir, "index.html")
+            context.assets.open("exam_portal.html").use { input ->
+                FileOutputStream(outFile).use { output -> input.copyTo(output) }
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                try {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, "index.html")
+                        put(MediaStore.Downloads.MIME_TYPE, "text/html")
+                        put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/ParhamImenPardaz")
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val resolver = context.contentResolver
+                    val dlUri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                    if (dlUri != null) {
+                        resolver.openOutputStream(dlUri)?.use { out ->
+                            FileInputStream(outFile).use { input -> input.copyTo(out) }
+                        }
+                        values.clear()
+                        values.put(MediaStore.Downloads.IS_PENDING, 0)
+                        resolver.update(dlUri, values, null, null)
+                    }
+                } catch (_: Exception) {
+                }
+            }
+            Toast.makeText(
+                context,
+                "فایل index.html در پوشه Downloads/ParhamImenPardaz ذخیره شد.",
+                Toast.LENGTH_LONG
+            ).show()
+            val shareUri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/html"
+                putExtra(Intent.EXTRA_STREAM, shareUri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "ذخیره / ارسال فایل index.html صفحه آزمون"))
+        } catch (_: Exception) {
+            Toast.makeText(context, "خطا در خروجی گرفتن فایل index.html", Toast.LENGTH_SHORT).show()
+        }
     }
 }

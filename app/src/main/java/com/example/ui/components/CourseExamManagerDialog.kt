@@ -31,9 +31,11 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Quiz
@@ -68,7 +70,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -128,9 +132,12 @@ fun CourseExamManagerDialog(
     var showBatchDispatch by remember { mutableStateOf(false) }
     var qrPreviewData by remember { mutableStateOf<Pair<String, String>?>(null) }
 
+    val scope = rememberCoroutineScope()
     var portalUrlInput by remember(workspace.id, workspace.examPortalBaseUrl) {
         mutableStateOf(workspace.effectiveExamPortalBaseUrl())
     }
+    var checkingPortal by remember { mutableStateOf(false) }
+    var portalCheckResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     val hasUnsavedExamChanges = remember(
         durationStr,
@@ -786,6 +793,78 @@ fun CourseExamManagerDialog(
                                             }
                                         }
                                     }
+
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        OutlinedButton(
+                                            enabled = !checkingPortal,
+                                            onClick = {
+                                                checkingPortal = true
+                                                portalCheckResult = null
+                                                scope.launch {
+                                                    portalCheckResult = ExamMessagingHelper.checkExamPortalReachable(portalUrlInput)
+                                                    checkingPortal = false
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(17.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (checkingPortal) "در حال بررسی..." else "تست آنلاین پورتال")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { ExamMessagingHelper.openPortalInBrowser(context, portalUrlInput) },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(17.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("باز کردن در مرورگر")
+                                        }
+                                    }
+
+                                    portalCheckResult?.let { (ok, msg) ->
+                                        Surface(
+                                            color = (if (ok) PassEmerald else FailCrimson).copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = msg,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (ok) PassEmerald else FailCrimson,
+                                                modifier = Modifier.padding(10.dp)
+                                            )
+                                        }
+                                    }
+
+                                    OutlinedButton(
+                                        onClick = { ExamMessagingHelper.exportExamPortalHtml(context) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("خروجی / اشتراک‌گذاری فایل index.html صفحه آزمون")
+                                    }
+                                }
+                            }
+
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        "راهنمای رفع خطای ۴۰۴ صفحه آزمون در مرورگر",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = AmberSecondary
+                                    )
+                                    Text(
+                                        "۱. اگر مخزن گیت‌هاب شما Private (خصوصی) است، سرویس رایگان GitHub Pages روی مخزن خصوصی فعال نمی‌شود و خطای ۴۰۴ می‌دهد.\n" +
+                                            "۲. برای رفع فوری بدون عمومی کردن سورس برنامه: فایل index.html را با دکمه بالا ذخیره کنید، یک مخزن Public جدید در گیت‌هاب با نام oysey1004-lab.github.io بسازید، فقط فایل index.html را در آن آپلود کرده و از Settings → Pages شاخه main را فعال کنید؛ سپس آدرس https://oysey1004-lab.github.io/ را در کادر بالا ذخیره کنید.\n" +
+                                            "۳. همچنین می‌توانید پوشه docs را روی سرویس رایگان Netlify Drop یا Firebase Hosting آپلود کرده و لینک آن را در کادر بالا ثبت کنید.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }

@@ -1,0 +1,823 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <title>سامانه آزمون آنلاین | پرهام ایمن پرداز جنوب</title>
+  <style>
+    :root {
+      --bg: #f4f7f6;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --primary: #0f766e;
+      --primary-dark: #115e59;
+      --primary-soft: #ccfbf1;
+      --border: #e2e8f0;
+      --emerald: #059669;
+      --emerald-soft: #d1fae5;
+      --amber: #d97706;
+      --amber-soft: #fef3c7;
+      --crimson: #dc2626;
+      --crimson-soft: #fee2e2;
+      --gold: #b45309;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: Vazirmatn, Tahoma, "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.7;
+      -webkit-font-smoothing: antialiased;
+    }
+    .header {
+      background: linear-gradient(135deg, #0f172a 0%, #0f766e 100%);
+      color: #fff;
+      padding: 18px 16px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
+    }
+    .header-inner {
+      max-width: 780px;
+      margin: 0 auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .brand-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+    }
+    .brand-sub {
+      font-size: 0.82rem;
+      opacity: 0.88;
+    }
+    .timer-pill {
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 0.98rem;
+      display: none;
+      align-items: center;
+      gap: 8px;
+      direction: ltr;
+    }
+    .timer-pill.warning {
+      background: #dc2626;
+      border-color: #fecaca;
+      animation: pulse 1.1s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.04); }
+    }
+    .container {
+      max-width: 780px;
+      margin: 18px auto 48px;
+      padding: 0 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      margin-bottom: 14px;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+    .title {
+      font-size: 1.15rem;
+      font-weight: 700;
+      margin: 0 0 8px;
+    }
+    .muted {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+    .meta-box {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    .meta-label {
+      font-size: 0.76rem;
+      color: var(--muted);
+      display: block;
+    }
+    .meta-val {
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 48px;
+      padding: 10px 20px;
+      border-radius: 12px;
+      border: none;
+      font-family: inherit;
+      font-size: 0.96rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.08s;
+      width: 100%;
+    }
+    .btn:active { transform: scale(0.99); }
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--primary-dark); }
+    .btn-primary:disabled {
+      background: #94a3b8;
+      cursor: not-allowed;
+    }
+    .btn-outline {
+      background: #fff;
+      color: var(--text);
+      border: 1.5px solid var(--border);
+    }
+    .btn-outline:hover { background: #f8fafc; }
+    .input {
+      width: 100%;
+      min-height: 48px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      font-family: inherit;
+      font-size: 1rem;
+      direction: ltr;
+      text-align: center;
+      margin: 10px 0 12px;
+    }
+    .input:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    .progress-bar-wrap {
+      background: #e2e8f0;
+      height: 8px;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .progress-bar-fill {
+      background: var(--primary);
+      height: 100%;
+      width: 0%;
+      transition: width 0.25s ease;
+    }
+    .q-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .q-prompt {
+      font-weight: 700;
+      font-size: 1rem;
+      margin: 0;
+    }
+    .badge {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-primary { background: var(--primary-soft); color: var(--primary-dark); }
+    .badge-emerald { background: var(--emerald-soft); color: var(--emerald); }
+    .badge-amber { background: var(--amber-soft); color: var(--amber); }
+    .badge-crimson { background: var(--crimson-soft); color: var(--crimson); }
+    .options {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .option-item {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 48px;
+      padding: 10px 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+      user-select: none;
+    }
+    .option-item:hover { border-color: #94a3b8; }
+    .option-item.selected {
+      border-color: var(--primary);
+      background: #f0fdfa;
+    }
+    .option-radio {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      border: 2px solid #94a3b8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .option-item.selected .option-radio {
+      border-color: var(--primary);
+    }
+    .option-item.selected .option-radio::after {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--primary);
+    }
+    .alert {
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 0.9rem;
+      margin-bottom: 12px;
+    }
+    .alert-amber { background: var(--amber-soft); color: #92400e; border: 1px solid #fde68a; }
+    .alert-emerald { background: var(--emerald-soft); color: #065f46; border: 1px solid #a7f3d0; }
+    .alert-crimson { background: var(--crimson-soft); color: #991b1b; border: 1px solid #fecaca; }
+    .center-card { text-align: center; padding: 28px 18px; }
+    .score-circle {
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      margin: 12px auto 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      border: 6px solid var(--emerald);
+      background: var(--emerald-soft);
+      color: #065f46;
+    }
+    .score-circle.fail {
+      border-color: var(--amber);
+      background: var(--amber-soft);
+      color: #92400e;
+    }
+    .score-num { font-size: 2rem; line-height: 1.1; }
+    .score-sub { font-size: 0.78rem; }
+    .spinner {
+      width: 38px;
+      height: 38px;
+      border: 4px solid var(--border);
+      border-top-color: var(--primary);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 12px;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .sticky-footer {
+      position: sticky;
+      bottom: 10px;
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(8px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+    }
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-title" id="hdrWorkspace">سامانه آزمون آنلاین پرهام ایمن پرداز</div>
+        <div class="brand-sub" id="hdrCourse">ارزیابی دوره‌های آموزشی ایمنی و حفاظت فنی</div>
+      </div>
+      <div class="timer-pill" id="timerPill">
+        <span id="timerText">00:00</span>
+        <span>⏱</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" id="appRoot">
+    <div class="card center-card">
+      <div class="spinner"></div>
+      <div class="title">در حال بارگذاری اطلاعات آزمون...</div>
+      <div class="muted">لطفاً چند لحظه صبر کنید</div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const PROJECT_ID = "gen-lang-client-0350100910";
+      const DATABASE_ID = "ai-studio-android-59e6a630-f5d8-4876-bc03-49a655a6f5cb";
+      const API_KEY = "AIzaSyCT83xhc5lUBpBPI8i4g44c2XGY2HXtr8Y";
+      const DOC_PATH_PREFIX = "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/publicExams/";
+      const BASE_URL = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/" + DATABASE_ID;
+
+      const rootEl = document.getElementById("appRoot");
+      const hdrWorkspace = document.getElementById("hdrWorkspace");
+      const hdrCourse = document.getElementById("hdrCourse");
+      const timerPill = document.getElementById("timerPill");
+      const timerText = document.getElementById("timerText");
+
+      let currentToken = "";
+      let examDoc = null;
+      let answers = [];
+      let timerInterval = null;
+      let examStarted = false;
+      let isSubmitting = false;
+
+      function toFa(val) {
+        const map = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
+        return String(val).replace(/[0-9]/g, function (d) { return map[Number(d)]; });
+      }
+
+      function escHtml(str) {
+        return String(str || "")
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function decodeVal(v) {
+        if (!v || typeof v !== "object") return null;
+        if ("stringValue" in v) return v.stringValue;
+        if ("integerValue" in v) return Number(v.integerValue);
+        if ("doubleValue" in v) return Number(v.doubleValue);
+        if ("booleanValue" in v) return Boolean(v.booleanValue);
+        if ("nullValue" in v) return null;
+        if ("timestampValue" in v) return v.timestampValue;
+        if ("arrayValue" in v) {
+          const vals = (v.arrayValue && v.arrayValue.values) || [];
+          return vals.map(decodeVal);
+        }
+        if ("mapValue" in v) {
+          const out = {};
+          const f = (v.mapValue && v.mapValue.fields) || {};
+          Object.keys(f).forEach(function (k) { out[k] = decodeVal(f[k]); });
+          return out;
+        }
+        return null;
+      }
+
+      function decodeFirestoreDoc(json) {
+        const fields = (json && json.fields) || {};
+        const obj = {};
+        Object.keys(fields).forEach(function (k) {
+          obj[k] = decodeVal(fields[k]);
+        });
+        return obj;
+      }
+
+      function getTokenFromUrl() {
+        const params = new URLSearchParams(window.location.search);
+        let t = (params.get("token") || "").trim();
+        if (!t && window.location.hash) {
+          const hp = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+          t = (hp.get("token") || "").trim();
+        }
+        return t.toUpperCase();
+      }
+
+      function saveDraftToStorage() {
+        if (!currentToken) return;
+        try {
+          const startedAtKey = "pip_exam_start_" + currentToken;
+          const ansKey = "pip_exam_ans_" + currentToken;
+          localStorage.setItem(ansKey, JSON.stringify(answers));
+          if (!localStorage.getItem(startedAtKey)) {
+            localStorage.setItem(startedAtKey, String(Date.now()));
+          }
+        } catch (_) {}
+      }
+
+      function loadDraftFromStorage(qLen) {
+        answers = new Array(qLen).fill(-1);
+        try {
+          const saved = localStorage.getItem("pip_exam_ans_" + currentToken);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (Array.isArray(parsed) && parsed.length === qLen) {
+              answers = parsed.map(function (x) { return typeof x === "number" ? x : -1; });
+            }
+          }
+        } catch (_) {}
+      }
+
+      function clearDraftStorage() {
+        try {
+          localStorage.removeItem("pip_exam_ans_" + currentToken);
+          localStorage.removeItem("pip_exam_start_" + currentToken);
+        } catch (_) {}
+      }
+
+      function stopTimer() {
+        if (timerInterval) {
+          clearInterval(timerInterval);
+          timerInterval = null;
+        }
+        timerPill.style.display = "none";
+      }
+
+      function startTimer(durationMinutes) {
+        stopTimer();
+        const totalMs = Math.max(1, Number(durationMinutes) || 30) * 60 * 1000;
+        let startedAt = Date.now();
+        try {
+          const prev = Number(localStorage.getItem("pip_exam_start_" + currentToken));
+          if (prev > 0 && prev <= Date.now()) {
+            startedAt = prev;
+          } else {
+            localStorage.setItem("pip_exam_start_" + currentToken, String(startedAt));
+          }
+        } catch (_) {}
+
+        timerPill.style.display = "inline-flex";
+
+        function tick() {
+          const remMs = Math.max(0, totalMs - (Date.now() - startedAt));
+          const totalSec = Math.ceil(remMs / 1000);
+          const mins = Math.floor(totalSec / 60);
+          const secs = totalSec % 60;
+          const formatted = String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
+          timerText.textContent = toFa(formatted);
+          if (totalSec <= 120) {
+            timerPill.classList.add("warning");
+          } else {
+            timerPill.classList.remove("warning");
+          }
+          if (remMs <= 0 && !isSubmitting) {
+            stopTimer();
+            submitExam(true);
+          }
+        }
+        tick();
+        timerInterval = setInterval(tick, 1000);
+      }
+
+      async function fetchExamDoc(token) {
+        const url = BASE_URL + "/documents/publicExams/" + encodeURIComponent(token) + "?key=" + encodeURIComponent(API_KEY);
+        const res = await fetch(url, { cache: "no-store" });
+        if (res.status === 404) {
+          return { notFound: true };
+        }
+        if (!res.ok) {
+          const txt = await res.text();
+          throw new Error("خطا در ارتباط با سرور (" + res.status + "): " + txt);
+        }
+        const json = await res.json();
+        return { doc: decodeFirestoreDoc(json) };
+      }
+
+      function renderTokenEntry(errorMsg) {
+        stopTimer();
+        rootEl.innerHTML =
+          '<div class="card">' +
+            '<div class="title">ورود به آزمون آنلاین</div>' +
+            '<div class="muted">لطفاً کد اختصاصی ورود به آزمون دریافتی از مدرس یا مدیریت دوره را وارد نمایید.</div>' +
+            (errorMsg ? '<div class="alert alert-crimson" style="margin-top:12px;">' + escHtml(errorMsg) + '</div>' : '') +
+            '<input id="manualTokenInput" class="input" placeholder="مثال: EXM-XXXXXXXXXXXX" value="' + escHtml(currentToken) + '" />' +
+            '<button id="manualTokenBtn" class="btn btn-primary">ورود به صفحه آزمون</button>' +
+          '</div>';
+        document.getElementById("manualTokenBtn").onclick = function () {
+          const val = document.getElementById("manualTokenInput").value.trim().toUpperCase();
+          if (!val) return;
+          const nextUrl = window.location.pathname + "?token=" + encodeURIComponent(val);
+          window.history.replaceState(null, "", nextUrl);
+          loadExam(val);
+        };
+      }
+
+      function renderErrorCard(title, message, allowRetry) {
+        stopTimer();
+        rootEl.innerHTML =
+          '<div class="card center-card">' +
+            '<div class="alert alert-crimson">' +
+              '<div style="font-weight:700;margin-bottom:4px;">' + escHtml(title) + '</div>' +
+              '<div>' + escHtml(message) + '</div>' +
+            '</div>' +
+            (allowRetry ? '<button id="retryBtn" class="btn btn-outline" style="margin-top:8px;">تلاش مجدد</button>' : '') +
+          '</div>';
+        if (allowRetry) {
+          document.getElementById("retryBtn").onclick = function () { loadExam(currentToken); };
+        }
+      }
+
+      function renderIntroCard(doc) {
+        stopTimer();
+        const questions = Array.isArray(doc.questions) ? doc.questions : [];
+        rootEl.innerHTML =
+          '<div class="card">' +
+            '<div class="badge badge-primary">آزمون آنلاین دوره آموزشی</div>' +
+            '<h1 class="title" style="margin-top:10px;">' + escHtml(doc.courseTitle || "آزمون دوره") + '</h1>' +
+            '<div class="muted">برگزارکننده: ' + escHtml(doc.workspaceName || "پرهام ایمن پرداز جنوب") + '</div>' +
+            '<div class="meta-grid">' +
+              '<div class="meta-box"><span class="meta-label">نام فراگیر</span><span class="meta-val">' + escHtml(doc.attendeeName || "-") + '</span></div>' +
+              '<div class="meta-box"><span class="meta-label">کد ملی</span><span class="meta-val">' + toFa(escHtml(doc.attendeeNationalId || "-")) + '</span></div>' +
+              '<div class="meta-box"><span class="meta-label">نوبت آزمون</span><span class="meta-val">' + toFa("نوبت " + (doc.attemptNumber || 1)) + '</span></div>' +
+              '<div class="meta-box"><span class="meta-label">تعداد سوالات و زمان</span><span class="meta-val">' + toFa(questions.length + " سوال • " + (doc.durationMinutes || 30) + " دقیقه") + '</span></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="card">' +
+            '<div class="title">راهنمای پیش از شروع</div>' +
+            '<ul class="muted" style="padding-right:18px;margin:8px 0 14px;">' +
+              '<li>پاسخنامه تنها یک بار پس از زدن دکمه «اتمام و ثبت نهایی» ثبت می‌شود.</li>' +
+              '<li>با اتمام زمان شمارش معکوس، گزینه‌های انتخاب‌شده به‌صورت خودکار ارسال می‌شوند.</li>' +
+              '<li>پس از ثبت نهایی، پاسخ شما مستقیماً به نرم‌افزار مدرس و مدیریت ارسال و نمره‌گذاری می‌شود.</li>' +
+            '</ul>' +
+            '<button id="startExamBtn" class="btn btn-primary">شروع آزمون (' + toFa(doc.durationMinutes || 30) + ' دقیقه)</button>' +
+          '</div>';
+
+        document.getElementById("startExamBtn").onclick = function () {
+          examStarted = true;
+          loadDraftFromStorage(questions.length);
+          saveDraftToStorage();
+          startTimer(doc.durationMinutes || 30);
+          renderQuestionsScreen();
+        };
+      }
+
+      function renderQuestionsScreen() {
+        const doc = examDoc;
+        const questions = Array.isArray(doc.questions) ? doc.questions : [];
+        const answeredCount = answers.filter(function (a) { return a >= 0; }).length;
+        const pct = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
+
+        let html =
+          '<div class="card">' +
+            '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">' +
+              '<div><strong>' + escHtml(doc.attendeeName || "") + '</strong> <span class="muted">(' + toFa("نوبت " + (doc.attemptNumber || 1)) + ')</span></div>' +
+              '<span class="badge badge-primary" id="progressLabel">' + toFa("پاسخ داده‌شده: " + answeredCount + " از " + questions.length) + '</span>' +
+            '</div>' +
+            '<div class="progress-bar-wrap"><div class="progress-bar-fill" id="progressFill" style="width:' + pct + '%;"></div></div>' +
+          '</div>';
+
+        questions.forEach(function (q, qIdx) {
+          const opts = Array.isArray(q.options) ? q.options : [];
+          html +=
+            '<div class="card" id="qCard_' + qIdx + '">' +
+              '<div class="q-header">' +
+                '<p class="q-prompt">' + toFa((qIdx + 1) + ". ") + escHtml(q.prompt) + '</p>' +
+                '<span class="badge badge-amber">' + toFa((q.points || 10) + " امتیاز") + '</span>' +
+              '</div>' +
+              '<div class="options">';
+          opts.forEach(function (optText, optIdx) {
+            const isSel = answers[qIdx] === optIdx;
+            html +=
+              '<div class="option-item' + (isSel ? ' selected' : '') + '" data-q="' + qIdx + '" data-opt="' + optIdx + '">' +
+                '<div class="option-radio"></div>' +
+                '<div>' + toFa((optIdx + 1) + ") ") + escHtml(optText) + '</div>' +
+              '</div>';
+          });
+          html += '</div></div>';
+        });
+
+        html +=
+          '<div class="sticky-footer">' +
+            '<div id="submitConfirmArea"></div>' +
+            '<button id="finishExamBtn" class="btn btn-primary">اتمام و ثبت نهایی آزمون</button>' +
+          '</div>';
+
+        rootEl.innerHTML = html;
+
+        document.querySelectorAll(".option-item").forEach(function (el) {
+          el.onclick = function () {
+            const qIdx = Number(el.getAttribute("data-q"));
+            const optIdx = Number(el.getAttribute("data-opt"));
+            answers[qIdx] = optIdx;
+            saveDraftToStorage();
+            const card = document.getElementById("qCard_" + qIdx);
+            if (card) {
+              card.querySelectorAll(".option-item").forEach(function (sib) {
+                sib.classList.toggle("selected", Number(sib.getAttribute("data-opt")) === optIdx);
+              });
+            }
+            const done = answers.filter(function (a) { return a >= 0; }).length;
+            const pLbl = document.getElementById("progressLabel");
+            const pFill = document.getElementById("progressFill");
+            if (pLbl) pLbl.textContent = toFa("پاسخ داده‌شده: " + done + " از " + questions.length);
+            if (pFill) pFill.style.width = (questions.length > 0 ? Math.round((done / questions.length) * 100) : 0) + "%";
+            const confirmArea = document.getElementById("submitConfirmArea");
+            if (confirmArea) confirmArea.innerHTML = "";
+          };
+        });
+
+        document.getElementById("finishExamBtn").onclick = function () {
+          const unanswered = [];
+          answers.forEach(function (a, i) { if (a < 0) unanswered.push(i + 1); });
+          if (unanswered.length > 0) {
+            const confirmArea = document.getElementById("submitConfirmArea");
+            confirmArea.innerHTML =
+              '<div class="alert alert-amber">' +
+                '<div>' + toFa("شما به " + unanswered.length + " سوال (" + unanswered.join("، ") + ") هنوز پاسخ نداده‌اید. آیا مطمئن به ثبت نهایی هستید؟") + '</div>' +
+                '<div class="row-2" style="margin-top:8px;">' +
+                  '<button id="confirmForceSubmit" class="btn btn-primary" style="min-height:42px;">بله، ثبت نهایی شود</button>' +
+                  '<button id="cancelForceSubmit" class="btn btn-outline" style="min-height:42px;">برگشت به سوالات</button>' +
+                '</div>' +
+              '</div>';
+            document.getElementById("confirmForceSubmit").onclick = function () { submitExam(false); };
+            document.getElementById("cancelForceSubmit").onclick = function () { confirmArea.innerHTML = ""; };
+          } else {
+            submitExam(false);
+          }
+        };
+      }
+
+      function renderResultCard(doc) {
+        stopTimer();
+        const isGraded = doc.status === "GRADED";
+        const scoreVal = Number(doc.score || 0);
+        const minPass = Number(doc.minPassingScore || 70);
+        const passed = scoreVal >= minPass;
+
+        if (isGraded) {
+          rootEl.innerHTML =
+            '<div class="card center-card">' +
+              '<div class="badge ' + (passed ? 'badge-emerald' : 'badge-amber') + '">' +
+                (passed ? "قبول در آزمون نظری" : "نمره زیر حد نصاب دوره") +
+              '</div>' +
+              '<div class="score-circle' + (passed ? '' : ' fail') + '">' +
+                '<div class="score-num">' + toFa(Math.round(scoreVal)) + '</div>' +
+                '<div class="score-sub">از ۱۰۰</div>' +
+              '</div>' +
+              '<div class="title">' + escHtml(doc.attendeeName || "") + '</div>' +
+              '<div class="muted">' + escHtml(doc.courseTitle || "") + ' • ' + toFa("نوبت " + (doc.attemptNumber || 1)) + '</div>' +
+              '<div class="meta-grid" style="text-align:right;">' +
+                '<div class="meta-box"><span class="meta-label">تعداد پاسخ صحیح</span><span class="meta-val">' + toFa((doc.correctCount || 0) + " از " + (doc.totalQuestions || 0)) + '</span></div>' +
+                '<div class="meta-box"><span class="meta-label">حد نصاب نمره دوره</span><span class="meta-val">' + toFa(Math.round(minPass) + " از ۱۰۰") + '</span></div>' +
+              '</div>' +
+              '<div class="alert alert-emerald" style="margin-top:14px;">نتیجه شما به‌صورت خودکار در پرونده دوره آموزشی ثبت گردید.</div>' +
+            '</div>';
+        } else {
+          rootEl.innerHTML =
+            '<div class="card center-card">' +
+              '<div class="badge badge-emerald">پاسخنامه با موفقیت ثبت شد ✓</div>' +
+              '<h2 class="title" style="margin-top:12px;">' + escHtml(doc.attendeeName || "") + ' گرامی، آزمون شما به پایان رسید</h2>' +
+              '<div class="muted">پاسخنامه شما در سرور ثبت شد و به‌محض اتصال برنامه مدرس یا مدیر دوره، نمره نظری به‌صورت خودکار محاسبه و در کارنامه شما درج خواهد شد.</div>' +
+              '<button id="pollGradeBtn" class="btn btn-outline" style="margin-top:16px;">بررسی مجدد وضعیت نمره</button>' +
+            '</div>';
+          document.getElementById("pollGradeBtn").onclick = function () { loadExam(currentToken); };
+        }
+      }
+
+      async function submitExam(isAutoTimeout) {
+        if (isSubmitting) return;
+        isSubmitting = true;
+        const btn = document.getElementById("finishExamBtn");
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = isAutoTimeout ? "پایان زمان — در حال ارسال پاسخنامه..." : "در حال ارسال پاسخنامه...";
+        }
+        try {
+          const commitBody = {
+            writes: [
+              {
+                update: {
+                  name: DOC_PATH_PREFIX + currentToken,
+                  fields: {
+                    submitted: { booleanValue: true },
+                    status: { stringValue: "SUBMITTED" },
+                    answers: {
+                      arrayValue: {
+                        values: answers.map(function (a) { return { integerValue: String(a) }; })
+                      }
+                    }
+                  }
+                },
+                updateMask: {
+                  fieldPaths: ["submitted", "status", "answers"]
+                },
+                updateTransforms: [
+                  { fieldPath: "submittedAt", setToServerValue: "REQUEST_TIME" },
+                  { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
+                ],
+                currentDocument: { exists: true }
+              }
+            ]
+          };
+
+          const res = await fetch(BASE_URL + "/documents:commit?key=" + encodeURIComponent(API_KEY), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(commitBody)
+          });
+
+          if (!res.ok) {
+            const errTxt = await res.text();
+            throw new Error("ثبت آزمون با خطا مواجه شد (" + res.status + "): " + errTxt);
+          }
+
+          clearDraftStorage();
+          stopTimer();
+          examDoc.status = "SUBMITTED";
+          examDoc.submitted = true;
+          renderResultCard(examDoc);
+
+          // Poll briefly in case the instructor's app is online and grades immediately
+          let checks = 0;
+          const pollTimer = setInterval(async function () {
+            checks++;
+            try {
+              const latest = await fetchExamDoc(currentToken);
+              if (latest.doc && latest.doc.status === "GRADED") {
+                clearInterval(pollTimer);
+                examDoc = latest.doc;
+                renderResultCard(examDoc);
+              }
+            } catch (_) {}
+            if (checks >= 6) clearInterval(pollTimer);
+          }, 2200);
+        } catch (err) {
+          isSubmitting = false;
+          alert(err.message || "خطا در ارسال پاسخنامه. لطفاً اتصال اینترنت را بررسی و دوباره تلاش کنید.");
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = "اتمام و ثبت نهایی آزمون";
+          }
+        }
+      }
+
+      async function loadExam(token) {
+        currentToken = token;
+        if (!token) {
+          renderTokenEntry("");
+          return;
+        }
+        try {
+          const result = await fetchExamDoc(token);
+          if (result.notFound) {
+            renderTokenEntry("آزمون با کد «" + token + "» یافت نشد. لطفاً صحت لینک یا کد دریافتی را بررسی کنید.");
+            return;
+          }
+          examDoc = result.doc;
+          hdrWorkspace.textContent = examDoc.workspaceName || "سامانه آزمون آنلاین پرهام ایمن پرداز";
+          hdrCourse.textContent = (examDoc.courseTitle || "آزمون دوره آموزشی") + (examDoc.courseCode ? " (" + examDoc.courseCode + ")" : "");
+
+          if (examDoc.status === "REVOKED") {
+            renderErrorCard(
+              "این لینک آزمون غیرفعال شده است",
+              "احتمالاً لینک نوبت جدیدتری توسط مدرس یا مدیر دوره برای شما صادر شده است. لطفاً از لینک جدید استفاده کنید.",
+              false
+            );
+            return;
+          }
+          if (examDoc.submitted || examDoc.status === "SUBMITTED" || examDoc.status === "GRADED") {
+            renderResultCard(examDoc);
+            return;
+          }
+          const questions = Array.isArray(examDoc.questions) ? examDoc.questions : [];
+          if (questions.length === 0) {
+            renderErrorCard("سوالی تعریف نشده است", "برای این آزمون هنوز سوالی ثبت نشده است.", false);
+            return;
+          }
+
+          // Resume automatically if student already started on this device
+          let hasStartedPreviously = false;
+          try {
+            hasStartedPreviously = Boolean(localStorage.getItem("pip_exam_start_" + currentToken));
+          } catch (_) {}
+          if (hasStartedPreviously || examStarted) {
+            examStarted = true;
+            loadDraftFromStorage(questions.length);
+            startTimer(examDoc.durationMinutes || 30);
+            renderQuestionsScreen();
+          } else {
+            renderIntroCard(examDoc);
+          }
+        } catch (err) {
+          renderErrorCard("خطا در دریافت آزمون", err.message || "لطفاً اتصال اینترنت را بررسی کنید.", true);
+        }
+      }
+
+      loadExam(getTokenFromUrl());
+    })();
+  </script>
+</body>
+</html>

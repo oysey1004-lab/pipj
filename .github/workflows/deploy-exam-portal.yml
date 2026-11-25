@@ -2,9 +2,9 @@ name: Deploy Online Exam Portal
 
 on:
   push:
-    paths:
-      - 'docs/**'
-      - '.github/workflows/deploy-exam-portal.yml'
+    branches:
+      - main
+      - master
   workflow_dispatch:
 
 permissions:
