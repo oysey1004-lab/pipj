@@ -15,11 +15,15 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -67,6 +71,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -111,7 +116,7 @@ private val sellerSigSourceOptions = listOf(
     "EXPERT" to "فقط امضای کارشناس/مدرس"
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun InvoiceLayoutEditorDialog(
     workspace: Workspace,
@@ -233,7 +238,7 @@ fun InvoiceLayoutEditorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+            decorFitsSystemWindows = true
         )
     ) {
         Scaffold(
@@ -270,19 +275,24 @@ fun InvoiceLayoutEditorDialog(
                 )
             }
         ) { padding ->
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .imePadding(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .consumeWindowInsets(padding)
+                    .imePadding()
             ) {
+                val previewMaxHeight = (maxHeight * 0.25f).coerceIn(115.dp, 200.dp)
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                 // Live WYSIWYG Footer Zone Preview
                 Box(
                     modifier = Modifier
                         .widthIn(max = 580.dp)
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
@@ -290,7 +300,7 @@ fun InvoiceLayoutEditorDialog(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 205.dp)
+                            .heightIn(max = previewMaxHeight)
                             .aspectRatio(InvoiceSealRenderer.FOOTER_W / InvoiceSealRenderer.FOOTER_H)
                             .shadow(5.dp, RoundedCornerShape(10.dp))
                     ) {
@@ -448,41 +458,42 @@ fun InvoiceLayoutEditorDialog(
                                 }
                             }
 
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     ShamsiCalendar.toPersianDigits(
                                         "موقعیت: افقی ${(activeSpec.x * 100).roundToInt()}٪ • عمودی ${(activeSpec.y * 100).roundToInt()}٪"
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
                                 )
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         FilledTonalIconButton(
                                             onClick = { config = config.withUpdated(selectedKey) { it.copy(x = it.x - 0.02f) } },
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
                                         ) {
                                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "انتقال به چپ")
                                         }
                                         FilledTonalIconButton(
                                             onClick = { config = config.withUpdated(selectedKey) { it.copy(y = it.y - 0.025f) } },
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
                                         ) {
                                             Icon(Icons.Default.KeyboardArrowUp, contentDescription = "انتقال به بالا")
                                         }
                                         FilledTonalIconButton(
                                             onClick = { config = config.withUpdated(selectedKey) { it.copy(y = it.y + 0.025f) } },
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
                                         ) {
                                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = "انتقال به پایین")
                                         }
                                         FilledTonalIconButton(
                                             onClick = { config = config.withUpdated(selectedKey) { it.copy(x = it.x + 0.02f) } },
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
                                         ) {
                                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "انتقال به راست")
                                         }
@@ -622,14 +633,18 @@ fun InvoiceLayoutEditorDialog(
                                     Switch(checked = autoRemoveWhiteBg, onCheckedChange = { autoRemoveWhiteBg = it })
                                 }
                                 HorizontalDivider()
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     InvoiceSealSlotCard(
                                         title = "مهر شرکت",
                                         base64 = stampB64,
                                         enabled = isAdmin && !isProcessingImage,
                                         onUpload = { stampPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                                         onRemove = { stampB64 = "" },
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f).widthIn(min = 100.dp)
                                     )
                                     InvoiceSealSlotCard(
                                         title = "امضای مدیریت",
@@ -637,7 +652,7 @@ fun InvoiceLayoutEditorDialog(
                                         enabled = isAdmin && !isProcessingImage,
                                         onUpload = { directorSigPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                                         onRemove = { directorSigB64 = "" },
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f).widthIn(min = 100.dp)
                                     )
                                     InvoiceSealSlotCard(
                                         title = "امضای مدیر فنی",
@@ -645,7 +660,7 @@ fun InvoiceLayoutEditorDialog(
                                         enabled = isAdmin && !isProcessingImage,
                                         onUpload = { techSigPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                                         onRemove = { techDirectorSigB64 = "" },
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f).widthIn(min = 100.dp)
                                     )
                                 }
                                 if (!isAdmin) {
@@ -674,7 +689,8 @@ fun InvoiceLayoutEditorDialog(
                         Spacer(Modifier.width(6.dp))
                         Text("ذخیره چیدمان و تنظیمات مهر/امضای فاکتور")
                     }
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(36.dp))
+                }
                 }
             }
         }

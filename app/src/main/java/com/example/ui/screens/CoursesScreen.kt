@@ -6,17 +6,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
@@ -138,9 +143,10 @@ fun CoursesScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(16.dp)
+                .padding(horizontal = 16.dp)
         ) {
             if (courses.isEmpty()) {
+                Spacer(Modifier.height(16.dp))
                 EmptyStateCard(
                     icon = Icons.Default.School,
                     title = "هنوز دوره آموزشی ثبت نشده",
@@ -148,7 +154,7 @@ fun CoursesScreen(
                 )
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 84.dp),
+                    contentPadding = PaddingValues(top = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(courses, key = { it.id }) { crs ->
@@ -369,7 +375,7 @@ private fun CreateCourseDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun CourseDetailDialog(
     viewModel: MainAppViewModel,
@@ -428,7 +434,7 @@ private fun CourseDetailDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -457,8 +463,9 @@ private fun CourseDetailDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .consumeWindowInsets(padding)
                     .imePadding(),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 // Course P&L, Template Style & Actions
@@ -515,8 +522,12 @@ private fun CourseDetailDialog(
                                     )
                                 )
                             }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                Button(onClick = { showAddAttendee = true }, modifier = Modifier.weight(1f)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(onClick = { showAddAttendee = true }, modifier = Modifier.weight(1f).widthIn(min = 135.dp)) {
                                     Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("افزودن فراگیر")
@@ -531,7 +542,7 @@ private fun CourseDetailDialog(
                                             )
                                         )
                                     },
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                 ) {
                                     Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -565,12 +576,17 @@ private fun CourseDetailDialog(
                             }
 
                             val issuedCount = course.attendees.count { it.certNo.isNotBlank() }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Button(
                                     onClick = { viewModel.issueAllEligibleCertificates(course) },
                                     enabled = course.attendees.isNotEmpty(),
                                     modifier = Modifier
                                         .weight(1f)
+                                        .widthIn(min = 135.dp)
                                         .testTag("batch_issue_certs_button")
                                 ) {
                                     Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -591,6 +607,7 @@ private fun CourseDetailDialog(
                                     enabled = issuedCount > 0,
                                     modifier = Modifier
                                         .weight(1f)
+                                        .widthIn(min = 135.dp)
                                         .testTag("batch_export_certs_pdf_button")
                                 ) {
                                     Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -721,11 +738,16 @@ private fun CourseDetailDialog(
                                 }
 
                                 if (course.invoiceStage == 0) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         OutlinedButton(
                                             onClick = { showInvoiceEditor = true },
                                             modifier = Modifier
                                                 .weight(1f)
+                                                .widthIn(min = 135.dp)
                                                 .testTag("edit_course_invoice_button")
                                         ) {
                                             Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -737,6 +759,7 @@ private fun CourseDetailDialog(
                                                 onClick = { viewModel.confirmAndInvoiceCourse(course) },
                                                 modifier = Modifier
                                                     .weight(1f)
+                                                    .widthIn(min = 135.dp)
                                                     .testTag("confirm_course_invoice_button")
                                             ) {
                                                 Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -879,7 +902,10 @@ private fun CourseDetailDialog(
                             }
 
                             // Session attendance chips
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 (1..course.totalSessions).forEach { sessIdx ->
                                     val key = "s$sessIdx"
                                     val present = att.attendanceBySession[key] == true
@@ -1015,7 +1041,10 @@ private fun CourseDetailDialog(
             onDismissRequest = { editAttendee = null },
             title = { Text("نمرات، موبایل و تسویه — ${target.name}") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(value = phoneStr, onValueChange = { phoneStr = it }, label = { Text("شماره موبایل فراگیر") }, placeholder = { Text("09123456789") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = theoryStr, onValueChange = { theoryStr = it }, label = { Text("نمره آزمون نظری (۰ تا ۱۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = practicalStr, onValueChange = { practicalStr = it }, label = { Text("نمره ارزیابی عملی (۰ تا ۱۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
@@ -1051,7 +1080,10 @@ private fun CourseDetailDialog(
             onDismissRequest = { showAddExpense = false },
             title = { Text("ثبت هزینه برگزاری دوره") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(value = expTitle, onValueChange = { expTitle = it }, label = { Text("شرح هزینه (سالن / پذیرایی / جزوه)") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = expAmt, onValueChange = { expAmt = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 }
@@ -1433,6 +1465,7 @@ private fun CourseInvoiceEditorDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CoursePaymentDialog(
     balance: Double,
@@ -1448,7 +1481,10 @@ private fun CoursePaymentDialog(
         onDismissRequest = onDismiss,
         title = { Text("ثبت دریافت وجه فاکتور دوره", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Text("مانده قابل دریافت: ${ShamsiCalendar.formatRial(balance)}", style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = amountStr,
@@ -1457,9 +1493,9 @@ private fun CoursePaymentDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     methods.forEach { m ->
                         FilterChip(selected = method == m, onClick = { method = m }, label = { Text(m) })

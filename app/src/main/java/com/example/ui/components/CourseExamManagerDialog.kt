@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -160,7 +161,7 @@ fun CourseExamManagerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -197,6 +198,7 @@ fun CourseExamManagerDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .consumeWindowInsets(padding)
                     .imePadding()
             ) {
                 TabRow(selectedTabIndex = selectedTab) {
@@ -221,7 +223,7 @@ fun CourseExamManagerDialog(
                     0 -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(16.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item {
@@ -424,7 +426,7 @@ fun CourseExamManagerDialog(
                     1 -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(16.dp),
+                            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             item {
@@ -746,7 +748,7 @@ fun CourseExamManagerDialog(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(16.dp),
+                                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Card(shape = MaterialTheme.shapes.medium) {
@@ -899,7 +901,8 @@ fun CourseExamManagerDialog(
                 Text(
                     ShamsiCalendar.toPersianDigits(
                         "لینک قبلی این فراگیر غیرفعال شده و یک لینک اختصاصی نوبت جدید فقط برای «${target.name}» ساخته می‌شود (سایر فراگیران تغییری نمی‌کنند). پس از اتمام آزمون مجدد، نمره نظری جدید جایگزین نمره قبلی می‌شود."
-                    )
+                    ),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
                 )
             },
             confirmButton = {
@@ -924,7 +927,10 @@ fun CourseExamManagerDialog(
             onDismissRequest = { scoreEditTarget = null },
             title = { Text("ویرایش نمره — ${target.name}", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(
                         value = theoryStr,
                         onValueChange = { theoryStr = it },
@@ -973,15 +979,17 @@ fun CourseExamManagerDialog(
             onDismissRequest = { phoneEditTarget = null },
             title = { Text("شماره موبایل — ${target.name}", fontWeight = FontWeight.Bold) },
             text = {
-                OutlinedTextField(
-                    value = phoneInput,
-                    onValueChange = { phoneInput = it },
-                    label = { Text("شماره موبایل فراگیر") },
-                    placeholder = { Text("09123456789") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = phoneInput,
+                        onValueChange = { phoneInput = it },
+                        label = { Text("شماره موبایل فراگیر") },
+                        placeholder = { Text("09123456789") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 Button(

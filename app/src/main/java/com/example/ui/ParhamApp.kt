@@ -15,14 +15,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
@@ -419,7 +424,8 @@ private fun MainWorkspaceShell(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWideScreen = maxWidth >= 600.dp
+        val isWideScreen = maxWidth >= 600.dp || (maxWidth > maxHeight && maxWidth >= 480.dp)
+        val isCompactHeight = maxHeight < 580.dp
 
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -431,13 +437,19 @@ private fun MainWorkspaceShell(
                             Text(
                                 workspace.name,
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
-                            Text(
-                                mainViewModel.userRole.labelFa,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
+                            if (!isCompactHeight) {
+                                Text(
+                                    mainViewModel.userRole.labelFa,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     },
                     actions = {
@@ -468,7 +480,11 @@ private fun MainWorkspaceShell(
             },
             bottomBar = {
                 if (!isWideScreen) {
-                    NavigationBar {
+                    NavigationBar(
+                        windowInsets = WindowInsets.navigationBars.union(
+                            WindowInsets.displayCutout.only(WindowInsetsSides.Bottom)
+                        )
+                    ) {
                         navItems.forEach { item ->
                             NavigationBarItem(
                                 selected = selectedNavTab == item.index,
@@ -477,6 +493,7 @@ private fun MainWorkspaceShell(
                                 label = {
                                     Text(
                                         item.label,
+                                        style = MaterialTheme.typography.labelSmall,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis

@@ -114,7 +114,7 @@ fun DashboardScreen(
     var onlineVerifyCode by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 32.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 44.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -310,9 +310,10 @@ fun DashboardScreen(
                             trainRev = summary.trainingRevenue,
                             trainExp = summary.trainingExpenses
                         )
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 "درآمد بازرسی: ${ShamsiCalendar.formatRial(summary.inspectionRevenue)}",

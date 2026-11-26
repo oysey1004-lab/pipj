@@ -15,11 +15,15 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -69,6 +73,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -126,7 +131,7 @@ private val bodyPlaceholders = listOf(
     "{نمره}" to "نمره کل"
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CertificateLayoutEditorDialog(
     workspace: Workspace,
@@ -297,7 +302,7 @@ fun CertificateLayoutEditorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+            decorFitsSystemWindows = true
         )
     ) {
         Scaffold(
@@ -340,19 +345,24 @@ fun CertificateLayoutEditorDialog(
                 )
             }
         ) { padding ->
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .imePadding(),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .consumeWindowInsets(padding)
+                    .imePadding()
             ) {
+                val previewMaxHeight = (maxHeight * 0.27f).coerceIn(120.dp, 235.dp)
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                 // Interactive live A4 Landscape Preview
                 Box(
                     modifier = Modifier
                         .widthIn(max = 560.dp)
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
@@ -360,7 +370,7 @@ fun CertificateLayoutEditorDialog(
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 245.dp)
+                            .heightIn(max = previewMaxHeight)
                             .aspectRatio(CertificateRenderer.PAGE_W / CertificateRenderer.PAGE_H)
                             .shadow(6.dp, RoundedCornerShape(10.dp))
                     ) {
@@ -531,41 +541,42 @@ fun CertificateLayoutEditorDialog(
                             }
 
                             // Precision 4-way nudge + coordinate display
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     ShamsiCalendar.toPersianDigits(
                                         "موقعیت: افقی ${(activeSpec.x * 100).roundToInt()}٪ • عمودی ${(activeSpec.y * 100).roundToInt()}٪"
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
                                 )
                                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         FilledTonalIconButton(
                                             onClick = { config = config.withUpdated(selectedKey) { it.copy(x = it.x - 0.015f) } },
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
                                         ) {
                                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "انتقال به چپ")
                                         }
                                         FilledTonalIconButton(
                                             onClick = { config = config.withUpdated(selectedKey) { it.copy(y = it.y - 0.015f) } },
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
                                         ) {
                                             Icon(Icons.Default.KeyboardArrowUp, contentDescription = "انتقال به بالا")
                                         }
                                         FilledTonalIconButton(
                                             onClick = { config = config.withUpdated(selectedKey) { it.copy(y = it.y + 0.015f) } },
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
                                         ) {
                                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = "انتقال به پایین")
                                         }
                                         FilledTonalIconButton(
                                             onClick = { config = config.withUpdated(selectedKey) { it.copy(x = it.x + 0.015f) } },
-                                            modifier = Modifier.size(40.dp)
+                                            modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
                                         ) {
                                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "انتقال به راست")
                                         }
@@ -820,7 +831,8 @@ fun CertificateLayoutEditorDialog(
                         }
                     }
 
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(36.dp))
+                }
                 }
             }
         }

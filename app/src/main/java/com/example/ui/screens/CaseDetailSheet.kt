@@ -13,10 +13,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -135,7 +139,7 @@ import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun CaseDetailSheet(
     viewModel: MainAppViewModel,
@@ -305,7 +309,7 @@ fun CaseDetailSheet(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -337,6 +341,7 @@ fun CaseDetailSheet(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
+                    .consumeWindowInsets(padding)
                     .imePadding()
             ) {
                 TabRow(selectedTabIndex = selectedTab) {
@@ -346,7 +351,7 @@ fun CaseDetailSheet(
 
                 if (selectedTab == 0) {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         // Stage stepper actions
@@ -354,11 +359,15 @@ fun CaseDetailSheet(
                             Card(shape = MaterialTheme.shapes.medium) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("گردش کار ۵ مرحله‌ای پرونده", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         if (caseItem.stage == 0 && viewModel.isFinanceUser) {
                                             Button(
                                                 onClick = { viewModel.confirmAndInvoiceCase(caseItem) },
-                                                modifier = Modifier.weight(1f).testTag("confirm_invoice_button")
+                                                modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("confirm_invoice_button")
                                             ) {
                                                 Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
@@ -368,7 +377,7 @@ fun CaseDetailSheet(
                                         if (caseItem.stage <= 2) {
                                             OutlinedButton(
                                                 onClick = { showDispatchDialog = true },
-                                                modifier = Modifier.weight(1f)
+                                                modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                             ) {
                                                 Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
@@ -516,7 +525,11 @@ fun CaseDetailSheet(
                                             onCheckedChange = { useDigitalStampOnExport = it }
                                         )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         OutlinedButton(
                                             onClick = {
                                                 PdfGenerator.exportInvoicePdf(
@@ -529,7 +542,7 @@ fun CaseDetailSheet(
                                                     inspectorSigBase64 = expertDigitalSig
                                                 )
                                             },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
                                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -546,14 +559,18 @@ fun CaseDetailSheet(
                                                     inspectorSigBase64 = expertDigitalSig
                                                 )
                                             },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
                                             Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text("PDF قرارداد")
                                         }
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         Button(
                                             onClick = {
                                                 PdfGenerator.exportInspectionReportPdf(
@@ -568,7 +585,7 @@ fun CaseDetailSheet(
                                                     inspectorSigBase64 = expertDigitalSig
                                                 )
                                             },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f).widthIn(min = 160.dp)
                                         ) {
                                             Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -631,7 +648,7 @@ fun CaseDetailSheet(
                     }
 
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         // Completion Progress Card
@@ -706,12 +723,13 @@ fun CaseDetailSheet(
                                     Text("اطلاعات میدانی و فیلتر هوشمند", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             "مختصات GPS: ${gpsCoords.ifBlank { "ثبت‌نشده" }}",
-                                            style = MaterialTheme.typography.bodyMedium
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.weight(1f)
                                         )
                                         OutlinedButton(
                                             onClick = {
@@ -884,9 +902,10 @@ fun CaseDetailSheet(
                         // Batch checklist helper buttons
                         if (visibleSections.isNotEmpty()) {
                             item {
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     OutlinedButton(
                                         onClick = {
@@ -894,7 +913,7 @@ fun CaseDetailSheet(
                                                 checkAnswers[ci.code] = "منطبق"
                                             }
                                         },
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                     ) {
                                         Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp), tint = PassEmerald)
                                         Spacer(Modifier.width(4.dp))
@@ -906,7 +925,7 @@ fun CaseDetailSheet(
                                                 checkAnswers.remove(ci.code)
                                             }
                                         },
-                                        modifier = Modifier.weight(0.75f)
+                                        modifier = Modifier.weight(0.75f).widthIn(min = 110.dp)
                                     ) {
                                         Icon(Icons.Default.ClearAll, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
@@ -956,7 +975,10 @@ fun CaseDetailSheet(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
                                             listOf("منطبق" to PassEmerald, "نامنطبق" to FailCrimson, "عدم شمول" to AmberSecondary).forEach { (opt, _) ->
                                                 FilterChip(
                                                     selected = ans == opt,
@@ -987,11 +1009,15 @@ fun CaseDetailSheet(
                                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                                         Text("در حال پردازش و درج واترمارک تاریخ و GPS...", style = MaterialTheme.typography.labelSmall)
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         OutlinedButton(
                                             onClick = { requestCameraCapture("camera", "عکس میدانی ${caseItem.caseNo}") },
                                             enabled = !isProcessingPhoto,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
                                             Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
@@ -1004,7 +1030,7 @@ fun CaseDetailSheet(
                                                 photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                             },
                                             enabled = !isProcessingPhoto,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
                                             Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
@@ -1064,10 +1090,14 @@ fun CaseDetailSheet(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         OutlinedButton(
                                             onClick = { sigTarget = "inspector" },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
                                             Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -1075,7 +1105,7 @@ fun CaseDetailSheet(
                                         }
                                         OutlinedButton(
                                             onClick = { sigTarget = "client" },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
                                             Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -1083,7 +1113,11 @@ fun CaseDetailSheet(
                                         }
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         OutlinedButton(
                                             onClick = {
                                                 viewModel.saveFieldInspection(
@@ -1104,7 +1138,7 @@ fun CaseDetailSheet(
                                                     issueCertificate = false
                                                 )
                                             },
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) { Text("ذخیره موقت") }
 
                                         Button(
@@ -1127,7 +1161,7 @@ fun CaseDetailSheet(
                                                     issueCertificate = true
                                                 )
                                             },
-                                            modifier = Modifier.weight(1f).testTag("issue_certificate_button")
+                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("issue_certificate_button")
                                         ) { Text("تأیید و صدور گواهی") }
                                     }
                                 }
@@ -1147,7 +1181,10 @@ fun CaseDetailSheet(
             onDismissRequest = { showPaymentDialog = false },
             title = { Text("ثبت دریافت وجه") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ دریافتی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = method, onValueChange = { method = it }, label = { Text("روش پرداخت (واریز / کارتخوان / نقد)") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text("شماره پیگیری") }, modifier = Modifier.fillMaxWidth())
@@ -1171,7 +1208,10 @@ fun CaseDetailSheet(
             onDismissRequest = { showDispatchDialog = false },
             title = { Text("اعزام کارشناس") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     if (viewModel.isFinanceUser && staff.isNotEmpty()) {
                         ExposedDropdownMenuBox(expanded = exp, onExpandedChange = { exp = it }) {
                             OutlinedTextField(

@@ -11,18 +11,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -30,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
@@ -74,12 +79,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -261,7 +268,7 @@ private fun ClientsTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -469,7 +476,7 @@ private fun EquipmentTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -664,7 +671,7 @@ private fun EquipmentTab(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun EquipmentEditorDialog(
     initial: EquipmentItem,
@@ -689,14 +696,17 @@ private fun EquipmentEditorDialog(
         title = { Text(if (initial.id.isBlank()) "ثبت تجهیز جدید" else "ویرایش تجهیز", fontWeight = FontWeight.Bold) },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام تجهیز / دستگاه *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = modelSerial, onValueChange = { modelSerial = it }, label = { Text("مدل / شماره سریال") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = qrCode, onValueChange = { qrCode = it }, label = { Text("کد QR یکتا") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     EquipmentKind.entries.forEach { k ->
                         FilterChip(
                             selected = kind == k,
@@ -862,7 +872,7 @@ private fun NonConformitiesTab(
     }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -998,7 +1008,10 @@ private fun NonConformitiesTab(
             onDismissRequest = { editingNc = null },
             title = { Text("پیگیری عدم انطباق", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(nc.source, fontWeight = FontWeight.Bold)
                     NcStatus.entries.forEach { st ->
                         FilterChip(
@@ -1059,6 +1072,7 @@ private fun NonConformitiesTab(
 
 // ==================== TAB 3: STAFF, COMMISSIONS & TEAM INVITES ====================
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun StaffAndTeamTab(
     viewModel: MainAppViewModel,
@@ -1073,7 +1087,7 @@ private fun StaffAndTeamTab(
     var inviteRole by remember { mutableStateOf(UserRole.INSPECTOR) }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         if (viewModel.isAdmin) {
@@ -1104,19 +1118,20 @@ private fun StaffAndTeamTab(
                                 )
                             }
                         }
-                        Row(
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
                                 onClick = { sessionViewModel.createInvite(workspace, inviteRole) },
-                                modifier = Modifier.weight(1f).testTag("create_invite_button")
+                                modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("create_invite_button")
                             ) {
                                 Text("ساخت کد دعوت")
                             }
                             OutlinedButton(
                                 onClick = { sessionViewModel.syncTeamAccess(workspace) },
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                             ) {
                                 Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -1226,7 +1241,7 @@ private fun StaffAndTeamTab(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun StaffEditorDialog(
     initial: StaffMember,
@@ -1345,13 +1360,17 @@ private fun StaffEditorDialog(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     OutlinedButton(
                         onClick = {
                             sigPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                         },
                         enabled = !isProcessingSig,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                     ) {
                         Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -1404,7 +1423,7 @@ private fun ServicesBuilderTab(
     var showRestoreServicesConfirm by remember { mutableStateOf(false) }
 
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         if (viewModel.isFinanceUser) {
@@ -1503,6 +1522,7 @@ private fun ServicesBuilderTab(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ServiceBuilderDialog(
     initial: ServiceTemplate,
@@ -1532,24 +1552,25 @@ private fun ServiceBuilderDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxSize()
-                .safeDrawingPadding()
-                .imePadding(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("فرم‌ساز خدمت، آزمون و چک‌لیست", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = onDismiss) { Text("بستن") }
+        Scaffold(
+            contentWindowInsets = WindowInsets.safeDrawing,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            "فرم‌ساز خدمت، آزمون و چک‌لیست",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بستن")
+                        }
+                    },
+                    actions = {
                         Button(
                             onClick = {
                                 val sections = if (checkItems.isEmpty()) initial.sections
@@ -1567,83 +1588,118 @@ private fun ServiceBuilderDialog(
                                     )
                                 )
                             },
-                            enabled = name.isNotBlank() && code.isNotBlank()
+                            enabled = name.isNotBlank() && code.isNotBlank(),
+                            modifier = Modifier.padding(end = 8.dp)
                         ) { Text("ذخیره فرم") }
                     }
-                }
-                HorizontalDivider()
-                Column(
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                )
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .consumeWindowInsets(padding)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("عنوان خدمت *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("کد یکتای خدمت *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = reportTitle, onValueChange = { reportTitle = it }, label = { Text("تیتر رسمی گزارش PDF") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("عنوان خدمت *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("کد یکتای خدمت *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = reportTitle, onValueChange = { reportTitle = it }, label = { Text("تیتر رسمی گزارش PDF") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(CostCenter.INSPECTION, CostCenter.TRAINING).forEach { cc ->
-                            FilterChip(selected = category == cc, onClick = { category = cc }, label = { Text(cc.labelFa) })
-                        }
+                    listOf(CostCenter.INSPECTION, CostCenter.TRAINING).forEach { cc ->
+                        FilterChip(selected = category == cc, onClick = { category = cc }, label = { Text(cc.labelFa) })
                     }
+                }
 
-                    HorizontalDivider()
-                    Text("ردیف‌های تعرفه پیش‌فاکتور", fontWeight = FontWeight.Bold)
-                    subItems.forEachIndexed { idx, s ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${s.name} — ${ShamsiCalendar.formatRial(s.price)}", modifier = Modifier.weight(1f))
-                            IconButton(onClick = { subItems.removeAt(idx) }) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
-                        }
+                HorizontalDivider()
+                Text("ردیف‌های تعرفه پیش‌فاکتور", fontWeight = FontWeight.Bold)
+                subItems.forEachIndexed { idx, s ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${s.name} — ${ShamsiCalendar.formatRial(s.price)}", modifier = Modifier.weight(1f))
+                        IconButton(onClick = { subItems.removeAt(idx) }) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(value = newSubName, onValueChange = { newSubName = it }, label = { Text("شرح تعرفه") }, modifier = Modifier.weight(1.3f))
-                        OutlinedTextField(value = newSubPrice, onValueChange = { newSubPrice = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        IconButton(onClick = {
+                }
+                OutlinedTextField(value = newSubName, onValueChange = { newSubName = it }, label = { Text("شرح تعرفه") }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = newSubPrice,
+                        onValueChange = { newSubPrice = it },
+                        label = { Text("مبلغ (ریال)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = {
                             if (newSubName.isNotBlank()) {
                                 subItems.add(ServiceSubItem(newSubName.trim(), ShamsiCalendar.parseAmount(newSubPrice)))
                                 newSubName = ""; newSubPrice = ""
                             }
-                        }) { Icon(Icons.Default.Add, contentDescription = "افزودن ردیف") }
+                        },
+                        enabled = newSubName.isNotBlank()
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("افزودن ردیف")
                     }
+                }
 
-                    HorizontalDivider()
-                    Text("آزمون‌های اندازه‌گیری و حد مجاز", fontWeight = FontWeight.Bold)
-                    tests.forEachIndexed { idx, t ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${t.label} (${t.operator} ${t.defaultLimit} ${t.unit})", modifier = Modifier.weight(1f))
-                            IconButton(onClick = { tests.removeAt(idx) }) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
-                        }
+                HorizontalDivider()
+                Text("آزمون‌های اندازه‌گیری و حد مجاز", fontWeight = FontWeight.Bold)
+                tests.forEachIndexed { idx, t ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${t.label} (${t.operator} ${t.defaultLimit} ${t.unit})", modifier = Modifier.weight(1f))
+                        IconButton(onClick = { tests.removeAt(idx) }) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(value = newTestLabel, onValueChange = { newTestLabel = it }, label = { Text("عنوان آزمون") }, modifier = Modifier.weight(1.3f))
-                        OutlinedTextField(value = newTestUnit, onValueChange = { newTestUnit = it }, label = { Text("واحد") }, modifier = Modifier.weight(0.7f))
-                        OutlinedTextField(value = newTestLimit, onValueChange = { newTestLimit = it }, label = { Text("حد مجاز <=") }, modifier = Modifier.weight(0.8f))
-                        IconButton(onClick = {
+                }
+                OutlinedTextField(value = newTestLabel, onValueChange = { newTestLabel = it }, label = { Text("عنوان آزمون") }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(value = newTestUnit, onValueChange = { newTestUnit = it }, label = { Text("واحد") }, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = newTestLimit, onValueChange = { newTestLimit = it }, label = { Text("حد مجاز <=") }, modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = {
                             if (newTestLabel.isNotBlank()) {
                                 tests.add(TestTemplateDef(newTestLabel.trim(), newTestUnit.trim(), "<=", newTestLimit.trim()))
                                 newTestLabel = ""; newTestUnit = ""; newTestLimit = ""
                             }
-                        }) { Icon(Icons.Default.Add, contentDescription = "افزودن آزمون") }
+                        },
+                        enabled = newTestLabel.isNotBlank()
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("افزودن")
                     }
+                }
 
-                    HorizontalDivider()
-                    Text("بندهای چک‌لیست انطباق", fontWeight = FontWeight.Bold)
-                    checkItems.forEachIndexed { idx, ci ->
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("${ci.code}: ${ci.text} (${ci.standardRef})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            IconButton(onClick = { checkItems.removeAt(idx) }) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
-                        }
+                HorizontalDivider()
+                Text("بندهای چک‌لیست انطباق", fontWeight = FontWeight.Bold)
+                checkItems.forEachIndexed { idx, ci ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("${ci.code}: ${ci.text} (${ci.standardRef})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        IconButton(onClick = { checkItems.removeAt(idx) }) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(value = newCheckText, onValueChange = { newCheckText = it }, label = { Text("شرح بند چک‌لیست") }, modifier = Modifier.weight(1.4f))
-                        OutlinedTextField(value = newCheckStd, onValueChange = { newCheckStd = it }, label = { Text("مرجع استاندارد") }, modifier = Modifier.weight(0.9f))
-                        IconButton(onClick = {
+                }
+                OutlinedTextField(value = newCheckText, onValueChange = { newCheckText = it }, label = { Text("شرح بند چک‌لیست") }, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(value = newCheckStd, onValueChange = { newCheckStd = it }, label = { Text("مرجع استاندارد") }, modifier = Modifier.weight(1f))
+                    OutlinedButton(
+                        onClick = {
                             if (newCheckText.isNotBlank()) {
                                 checkItems.add(ChecklistItemDef("C-${checkItems.size + 1}", newCheckText.trim(), newCheckStd.ifBlank { "استاندارد ایمنی" }.trim()))
                                 newCheckText = ""; newCheckStd = ""
                             }
-                        }) { Icon(Icons.Default.Add, contentDescription = "افزودن بند") }
+                        },
+                        enabled = newCheckText.isNotBlank()
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("افزودن")
                     }
                 }
             }
@@ -1676,6 +1732,7 @@ private enum class ResetActionType(val title: String, val warning: String) {
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CompanySettingsTab(
     viewModel: MainAppViewModel,
@@ -1817,7 +1874,7 @@ private fun CompanySettingsTab(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Account & Theme Card
@@ -1932,8 +1989,12 @@ private fun CompanySettingsTab(
                         Text("حذف خودکار پس‌زمینه سفید هنگام بارگذاری مهر/امضا", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                         Switch(checked = autoRemoveWhiteBg, onCheckedChange = { autoRemoveWhiteBg = it })
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.weight(1f).widthIn(min = 135.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             val stampBmp = remember(stampImageBase64) { DigitalSealHelper.decodeSealBitmap(stampImageBase64) }
                             if (stampBmp != null) {
                                 Surface(color = androidx.compose.ui.graphics.Color.White, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1958,7 +2019,7 @@ private fun CompanySettingsTab(
                                 }
                             }
                         }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Column(modifier = Modifier.weight(1f).widthIn(min = 135.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             val dirBmp = remember(directorSignatureBase64) { DigitalSealHelper.decodeSealBitmap(directorSignatureBase64) }
                             if (dirBmp != null) {
                                 Surface(color = androidx.compose.ui.graphics.Color.White, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -2092,20 +2153,24 @@ private fun CompanySettingsTab(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Button(
                         onClick = {
                             val fn = "parham_backup_${ShamsiCalendar.todayShamsi().replace("/", "-")}.json"
                             exportBackupLauncher.launch(fn)
                         },
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                     ) {
                         Text("خروجی پشتیبان")
                     }
                     if (viewModel.isAdmin) {
                         OutlinedButton(
                             onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                         ) {
                             Text("بازیابی از فایل")
                         }
@@ -2180,7 +2245,10 @@ private fun CompanySettingsTab(
             onDismissRequest = { pendingResetAction = null },
             title = { Text(action.title, color = FailCrimson, fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Text(action.warning)
                     OutlinedTextField(
                         value = confirmWord,

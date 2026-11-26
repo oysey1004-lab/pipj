@@ -2,6 +2,7 @@ package com.example.ui.components
 
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +36,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -242,7 +244,7 @@ fun InvoiceLineItemsEditor(
                                 onClick = {
                                     onItemsChange(draftItems.filterIndexed { i, _ -> i != idx })
                                 },
-                                modifier = Modifier.size(36.dp)
+                                modifier = Modifier.minimumInteractiveComponentSize().size(40.dp)
                             ) {
                                 Icon(
                                     Icons.Default.Delete,
@@ -417,41 +419,77 @@ fun InvoiceLineItemsEditor(
             }
         }
 
-        // Discount + PO Number
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = discountText,
-                onValueChange = { if (!readOnly) onDiscountChange(it) },
-                readOnly = readOnly,
-                label = { Text("تخفیف کل (ریال)") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-            OutlinedTextField(
-                value = poNumber,
-                onValueChange = { if (!readOnly) onPoNumberChange(it) },
-                readOnly = readOnly,
-                label = { Text("شماره سفارش / قرارداد (PO)") },
-                singleLine = true,
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        // Validity & Due dates
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ShamsiDateField(
-                value = pfUntilShamsi,
-                label = "اعتبار پیش‌فاکتور",
-                onDateSelected = { if (!readOnly) onPfUntilChange(it) },
-                modifier = Modifier.weight(1f)
-            )
-            ShamsiDateField(
-                value = invoiceDueShamsi,
-                label = "سررسید پرداخت",
-                onDateSelected = { if (!readOnly) onInvoiceDueChange(it) },
-                modifier = Modifier.weight(1f)
-            )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val isNarrow = maxWidth < 330.dp
+            if (isNarrow) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = discountText,
+                        onValueChange = { if (!readOnly) onDiscountChange(it) },
+                        readOnly = readOnly,
+                        label = { Text("تخفیف کل (ریال)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = poNumber,
+                        onValueChange = { if (!readOnly) onPoNumberChange(it) },
+                        readOnly = readOnly,
+                        label = { Text("شماره سفارش / قرارداد (PO)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ShamsiDateField(
+                        value = pfUntilShamsi,
+                        label = "اعتبار پیش‌فاکتور",
+                        onDateSelected = { if (!readOnly) onPfUntilChange(it) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    ShamsiDateField(
+                        value = invoiceDueShamsi,
+                        label = "سررسید پرداخت",
+                        onDateSelected = { if (!readOnly) onInvoiceDueChange(it) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = discountText,
+                            onValueChange = { if (!readOnly) onDiscountChange(it) },
+                            readOnly = readOnly,
+                            label = { Text("تخفیف کل (ریال)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = poNumber,
+                            onValueChange = { if (!readOnly) onPoNumberChange(it) },
+                            readOnly = readOnly,
+                            label = { Text("شماره سفارش / قرارداد (PO)") },
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ShamsiDateField(
+                            value = pfUntilShamsi,
+                            label = "اعتبار پیش‌فاکتور",
+                            onDateSelected = { if (!readOnly) onPfUntilChange(it) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        ShamsiDateField(
+                            value = invoiceDueShamsi,
+                            label = "سررسید پرداخت",
+                            onDateSelected = { if (!readOnly) onInvoiceDueChange(it) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
         }
 
         // Payment terms + presets

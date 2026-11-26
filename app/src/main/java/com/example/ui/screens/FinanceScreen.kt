@@ -3,14 +3,18 @@ package com.example.ui.screens
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -83,6 +87,7 @@ import com.example.util.ExcelHelper
 import com.example.util.ShamsiCalendar
 import com.example.viewmodel.MainAppViewModel
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun FinanceScreen(
     viewModel: MainAppViewModel,
@@ -141,7 +146,7 @@ fun FinanceScreen(
 
         when (selectedTab) {
             0 -> LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -167,15 +172,19 @@ fun FinanceScreen(
                     }
                 }
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        Button(onClick = { showManualJournal = true }, modifier = Modifier.weight(1f)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Button(onClick = { showManualJournal = true }, modifier = Modifier.weight(1f).widthIn(min = 135.dp)) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("ثبت سند دستی")
                         }
                         OutlinedButton(
                             onClick = { ExcelHelper.exportFinancialAndCasesWorkbook(context, cases, courses, journals) },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
@@ -190,7 +199,7 @@ fun FinanceScreen(
                     journals.filter { showVoidedJournals || !it.voided }.sortedByDescending { it.entryNo }
                 }
                 LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item {
@@ -248,7 +257,7 @@ fun FinanceScreen(
             }
 
             2 -> LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
@@ -284,7 +293,7 @@ fun FinanceScreen(
             }
 
             3 -> LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
@@ -331,13 +340,17 @@ fun FinanceScreen(
             }
 
             4 -> LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { showNewSupplier = true }, modifier = Modifier.weight(1f)) { Text("تأمین‌کننده جدید") }
-                        Button(onClick = { showNewPurchase = true }, enabled = suppliers.isNotEmpty(), modifier = Modifier.weight(1f)) { Text("ثبت فاکتور خرید") }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(onClick = { showNewSupplier = true }, modifier = Modifier.weight(1f).widthIn(min = 135.dp)) { Text("تأمین‌کننده جدید") }
+                        Button(onClick = { showNewPurchase = true }, enabled = suppliers.isNotEmpty(), modifier = Modifier.weight(1f).widthIn(min = 135.dp)) { Text("ثبت فاکتور خرید") }
                     }
                 }
                 items(purchases.sortedByDescending { it.dateShamsi }, key = { it.id }) { p ->
@@ -363,7 +376,7 @@ fun FinanceScreen(
             }
 
             5 -> LazyColumn(
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
@@ -490,7 +503,10 @@ fun FinanceScreen(
             onDismissRequest = { showNewSupplier = false },
             title = { Text("تأمین‌کننده جدید") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام تأمین‌کننده / فروشنده") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("شماره تماس") }, modifier = Modifier.fillMaxWidth())
                 }
@@ -519,13 +535,15 @@ fun FinanceScreen(
             onDismissRequest = { endorseTargetCheque = null },
             title = { Text("خرج چک شماره ${chq.chequeNo}") },
             text = {
-                OutlinedTextField(
-                    value = recipient,
-                    onValueChange = { recipient = it },
-                    label = { Text("نام گیرنده / تأمین‌کننده") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                    OutlinedTextField(
+                        value = recipient,
+                        onValueChange = { recipient = it },
+                        label = { Text("نام گیرنده / تأمین‌کننده") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             },
             confirmButton = {
                 Button(
@@ -609,7 +627,7 @@ private fun SubLedgersTab(
     purchases: List<PurchaseInvoice>
 ) {
     LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 36.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
@@ -725,14 +743,21 @@ private fun FieldPettyCashOnlyView(
     pettyCash: List<PettyCashTx>
 ) {
     var showSubmit by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Spacer(Modifier.height(4.dp))
         Text("تنخواه و هزینه‌های میدانی من", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Button(onClick = { showSubmit = true }, enabled = staff.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Default.Add, contentDescription = null)
             Spacer(Modifier.width(6.dp))
             Text("ثبت هزینه میدانی (ایاب‌ذهاب / ملزومات)")
         }
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = 48.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             items(pettyCash.sortedByDescending { it.dateShamsi }, key = { it.id }) { tx ->
                 Card(shape = MaterialTheme.shapes.small) {
                     Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -807,6 +832,7 @@ private fun ManualJournalDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NewChequeDialog(
     defaultDueDate: String,
@@ -822,8 +848,14 @@ private fun NewChequeDialog(
         onDismissRequest = onDismiss,
         title = { Text("ثبت چک") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     ChequeDirection.entries.forEach { d ->
                         androidx.compose.material3.FilterChip(selected = dir == d, onClick = { dir = d }, label = { Text(d.labelFa) })
                     }
@@ -864,7 +896,10 @@ private fun NewPurchaseDialog(
         onDismissRequest = onDismiss,
         title = { Text("ثبت فاکتور خرید / هزینه") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 ExposedDropdownMenuBox(expanded = expS, onExpandedChange = { expS = it }) {
                     OutlinedTextField(value = sup.name, onValueChange = {}, readOnly = true, label = { Text("تأمین‌کننده") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expS) }, modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable))
                     ExposedDropdownMenu(expanded = expS, onDismissRequest = { expS = false }) {
@@ -887,7 +922,7 @@ private fun NewPurchaseDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PettyCashSubmitDialog(
     staff: List<StaffMember>,
@@ -905,7 +940,10 @@ private fun PettyCashSubmitDialog(
         onDismissRequest = onDismiss,
         title = { Text("ثبت تراکنش تنخواه") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 ExposedDropdownMenuBox(expanded = expSt, onExpandedChange = { expSt = it }) {
                     OutlinedTextField(value = st.name, onValueChange = {}, readOnly = true, label = { Text("کارشناس") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expSt) }, modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable))
                     ExposedDropdownMenu(expanded = expSt, onDismissRequest = { expSt = false }) {
@@ -913,7 +951,10 @@ private fun PettyCashSubmitDialog(
                     }
                 }
                 if (allowAdvance) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         PettyCashType.entries.forEach { t ->
                             androidx.compose.material3.FilterChip(selected = tp == t, onClick = { tp = t }, label = { Text(t.labelFa) })
                         }
