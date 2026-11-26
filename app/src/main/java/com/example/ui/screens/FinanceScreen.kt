@@ -628,13 +628,24 @@ private fun SubLedgersTab(
         }
         when (subLedgerFilter) {
             0 -> {
-                val grouped = cases.filter { it.stage >= 1 }.groupBy { it.clientName.ifBlank { "سایر کارفرمایان" } }
-                if (grouped.isEmpty()) {
-                    item { EmptyStateCard(Icons.Default.People, "صورت‌حساب کارفرمایی وجود ندارد", "پس از تایید فاکتور پرونده‌ها، مانده حساب هر کارفرما اینجا نمایش داده می‌شود.") }
+                data class ClientBillEntry(val total: Double, val paid: Double)
+                val entriesByClient = mutableMapOf<String, MutableList<ClientBillEntry>>()
+                cases.filter { it.stage >= 1 }.forEach { c ->
+                    val key = c.clientName.ifBlank { "سایر کارفرمایان" }
+                    entriesByClient.getOrPut(key) { mutableListOf() }
+                        .add(ClientBillEntry(c.totalAmount(), c.paidAmount))
+                }
+                courses.filter { it.invoiceStage >= 1 && it.invoiceTotalAmount() > 0.0 }.forEach { crs ->
+                    val key = crs.clientName.ifBlank { "دوره ${crs.title}" }
+                    entriesByClient.getOrPut(key) { mutableListOf() }
+                        .add(ClientBillEntry(crs.invoiceTotalAmount(), crs.paidAmount))
+                }
+                if (entriesByClient.isEmpty()) {
+                    item { EmptyStateCard(Icons.Default.People, "صورت‌حساب کارفرمایی وجود ندارد", "پس از تایید فاکتور پرونده‌ها یا دوره‌های آموزشی، مانده حساب هر کارفرما اینجا نمایش داده می‌شود.") }
                 } else {
-                    grouped.forEach { (clientName, list) ->
-                        val billed = list.sumOf { it.totalAmount() }
-                        val paid = list.sumOf { it.paidAmount }
+                    entriesByClient.forEach { (clientName, list) ->
+                        val billed = list.sumOf { it.total }
+                        val paid = list.sumOf { it.paid }
                         val due = (billed - paid).coerceAtLeast(0.0)
                         item(key = "cl_$clientName") {
                             Card(shape = MaterialTheme.shapes.small) {

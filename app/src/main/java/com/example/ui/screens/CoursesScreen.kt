@@ -30,13 +30,17 @@ import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -49,6 +53,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -78,13 +83,18 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.model.Client
 import com.example.model.CourseAttendee
 import com.example.model.CourseStatus
+import com.example.model.LineItem
 import com.example.model.PublicExam
 import com.example.model.StaffMember
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.CertificateLayoutEditorDialog
 import com.example.ui.components.CourseExamManagerDialog
+import com.example.ui.components.DraftLineItem
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InvoiceLineItemsEditor
+import com.example.ui.components.InvoiceLineItemsPreviewList
+import com.example.ui.components.QuickLinePreset
 import com.example.ui.components.ShamsiDateField
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
@@ -178,10 +188,20 @@ fun CoursesScreen(
                                 )
                                 if (viewModel.isFinanceUser) {
                                     Text(
-                                        "درآمد شهریه: ${ShamsiCalendar.formatRial(crs.totalTuition())}  |  سود خالص دوره: ${ShamsiCalendar.formatRial(crs.netProfit())}",
+                                        "درآمد دوره: ${ShamsiCalendar.formatRial(crs.effectiveRevenue())}  |  سود خالص دوره: ${ShamsiCalendar.formatRial(crs.netProfit())}",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = if (crs.netProfit() >= 0) PassEmerald else FailCrimson
                                     )
+                                    if (crs.invoiceTotalAmount() > 0.0) {
+                                        val invKind = if (crs.invoiceStage >= 1) "فاکتور رسمی" else "پیش‌فاکتور"
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits(
+                                                "$invKind ${crs.invoiceNo.ifBlank { crs.courseCode }}: ${ShamsiCalendar.formatRial(crs.invoiceTotalAmount())} | مانده: ${ShamsiCalendar.formatRial(crs.invoiceBalanceDue())}"
+                                            ),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (crs.invoiceBalanceDue() > 0) AmberSecondary else PassEmerald
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -367,6 +387,10 @@ private fun CourseDetailDialog(
     var showDeleteCourseConfirm by remember { mutableStateOf(false) }
     var showLayoutEditor by remember { mutableStateOf(false) }
     var showExamManager by remember { mutableStateOf(false) }
+    var showInvoiceEditor by remember { mutableStateOf(false) }
+    var showInvoicePaymentDialog by remember { mutableStateOf(false) }
+    var voidPaymentIdx by remember { mutableStateOf<Int?>(null) }
+    var showRevertInvoiceConfirm by remember { mutableStateOf(false) }
     var useDigitalStampOnExport by remember(course.id, workspace.useDigitalStampOnPdf) {
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
@@ -440,7 +464,10 @@ private fun CourseDetailDialog(
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (viewModel.isFinanceUser) {
                                 Text("گزارش مالی و سودآوری دوره", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("جمع شهریه فراگیران: ${ShamsiCalendar.formatRial(course.totalTuition())} (وصول‌شده: ${ShamsiCalendar.formatRial(course.collectedTuition())})")
+                                Text("جمع شهریه فراگیران: ${ShamsiCalendar.formatRial(course.totalTuition())} (وصول‌شده فراگیران: ${ShamsiCalendar.formatRial(course.collectedTuition())})")
+                                if (course.invoiceStage >= 1 && course.invoiceTotalAmount() > 0.0) {
+                                    Text("مبلغ خالص فاکتور رسمی دوره: ${ShamsiCalendar.formatRial(course.netAmount)} (وصول‌شده فاکتور: ${ShamsiCalendar.formatRial(course.paidAmount)})")
+                                }
                                 Text("حق‌التدریس + هزینه‌های برگزاری: ${ShamsiCalendar.formatRial(course.totalExpenses())}")
                                 Text(
                                     "سود خالص دوره: ${ShamsiCalendar.formatRial(course.netProfit())}",
@@ -590,6 +617,176 @@ private fun CourseDetailDialog(
                                     Icon(Icons.Default.AttachMoney, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("ثبت هزینه سالن / پذیرایی / جزوه")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Course Proforma & Official Invoicing Section (Finance Users)
+                if (viewModel.isFinanceUser) {
+                    item {
+                        val linkedClient = clients.firstOrNull {
+                            (course.clientId.isNotBlank() && it.id == course.clientId) ||
+                                (course.clientName.isNotBlank() && it.name == course.clientName)
+                        }
+                        Card(shape = MaterialTheme.shapes.medium) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Icon(Icons.Default.ReceiptLong, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text("پیش‌فاکتور و فاکتور رسمی دوره", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                    Surface(
+                                        color = if (course.invoiceStage >= 1) PassEmerald.copy(alpha = 0.16f) else AmberSecondary.copy(alpha = 0.16f),
+                                        shape = MaterialTheme.shapes.small
+                                    ) {
+                                        Text(
+                                            when {
+                                                course.invoiceStage >= 1 -> "فاکتور رسمی"
+                                                course.lineItems.isNotEmpty() -> "پیش‌فاکتور"
+                                                else -> "تنظیم‌نشده"
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (course.invoiceStage >= 1) PassEmerald else AmberSecondary,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+
+                                if (course.lineItems.isNotEmpty() || course.invoiceTotalAmount() > 0.0) {
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits(
+                                            "شماره: ${course.invoiceNo.ifBlank { "TRN-INV-${course.courseCode}" }}  |  کارفرما / طرف حساب: ${course.clientName.ifBlank { "متقاضیان دوره" }}"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    InvoiceLineItemsPreviewList(
+                                        lineItems = course.lineItems,
+                                        vatPercent = workspace.vatPercent,
+                                        discount = course.discount,
+                                        subTotal = course.subTotal,
+                                        netAmount = course.netAmount,
+                                        vatAmount = course.vatAmount,
+                                        paidAmount = course.paidAmount,
+                                        poNumber = course.poNumber,
+                                        paymentTerms = course.paymentTerms,
+                                        pfUntilShamsi = course.pfUntilShamsi,
+                                        invoiceDateShamsi = course.invoiceDateShamsi,
+                                        invoiceDueShamsi = course.invoiceDueShamsi,
+                                        financialNote = course.financialNote
+                                    )
+                                    if (course.payments.isNotEmpty()) {
+                                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                        Text("سوابق دریافت وجه فاکتور دوره:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                        course.payments.forEachIndexed { idx, pay ->
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        ShamsiCalendar.toPersianDigits("${pay.dateShamsi} • ${pay.method} (${pay.refNo.ifBlank { "-" }})"),
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                    Text(
+                                                        ShamsiCalendar.formatRial(pay.amount),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = PassEmerald
+                                                    )
+                                                }
+                                                IconButton(onClick = { voidPaymentIdx = idx }) {
+                                                    Icon(Icons.Default.Undo, contentDescription = "ابطال دریافت", tint = FailCrimson)
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        "برای صدور پیش‌فاکتور یا فاکتور رسمی با ستون‌های تعداد، واحد، تخفیف، شماره سفارش و مالیات ارزش افزوده قابل تیک زدن، اقلام دوره را تنظیم کنید.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                if (course.invoiceStage == 0) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        OutlinedButton(
+                                            onClick = { showInvoiceEditor = true },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("edit_course_invoice_button")
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(if (course.lineItems.isEmpty()) "تنظیم پیش‌فاکتور" else "ویرایش اقلام")
+                                        }
+                                        if (course.lineItems.isNotEmpty() && course.invoiceTotalAmount() > 0.0) {
+                                            Button(
+                                                onClick = { viewModel.confirmAndInvoiceCourse(course) },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .testTag("confirm_course_invoice_button")
+                                            ) {
+                                                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("تأیید و صدور فاکتور")
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = { showInvoicePaymentDialog = true },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("record_course_payment_button")
+                                    ) {
+                                        Icon(Icons.Default.Payment, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("ثبت دریافت وجه فاکتور دوره")
+                                    }
+                                    OutlinedButton(
+                                        onClick = { showRevertInvoiceConfirm = true },
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = FailCrimson),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("برگشت به پیش‌فاکتور (صدور سند معکوس)")
+                                    }
+                                }
+
+                                if (course.lineItems.isNotEmpty()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            PdfGenerator.exportCourseInvoicePdf(
+                                                context = context,
+                                                workspace = workspace,
+                                                course = course,
+                                                client = linkedClient,
+                                                useDigitalStamp = useDigitalStampOnExport,
+                                                instructorSigBase64 = instructorSigBase64
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("export_course_invoice_pdf_button")
+                                    ) {
+                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            if (course.invoiceStage >= 1) "چاپ PDF فاکتور رسمی دوره"
+                                            else "چاپ PDF پیش‌فاکتور دوره"
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -930,4 +1127,331 @@ private fun CourseDetailDialog(
             onDismiss = { showExamManager = false }
         )
     }
+
+    if (showInvoiceEditor) {
+        CourseInvoiceEditorDialog(
+            workspace = workspace,
+            course = course,
+            clients = clients,
+            defaultDate = viewModel.effectiveDateShamsi(),
+            onDismiss = { showInvoiceEditor = false },
+            onSave = { selectedClient, customName, items, discount, po, terms, pfUntil, invDue, note ->
+                viewModel.saveCourseInvoice(
+                    course = course,
+                    client = selectedClient,
+                    customClientName = customName,
+                    lineItems = items,
+                    discount = discount,
+                    poNumber = po,
+                    paymentTerms = terms,
+                    pfUntilShamsi = pfUntil,
+                    invoiceDueShamsi = invDue,
+                    financialNote = note
+                )
+                showInvoiceEditor = false
+            }
+        )
+    }
+
+    if (showInvoicePaymentDialog) {
+        CoursePaymentDialog(
+            balance = course.invoiceBalanceDue(),
+            onDismiss = { showInvoicePaymentDialog = false },
+            onSave = { amount, method, refNo ->
+                viewModel.recordCourseInvoicePayment(course, amount, method, refNo)
+                showInvoicePaymentDialog = false
+            }
+        )
+    }
+
+    if (voidPaymentIdx != null) {
+        val idx = voidPaymentIdx!!
+        val target = course.payments.getOrNull(idx)
+        AlertDialog(
+            onDismissRequest = { voidPaymentIdx = null },
+            title = { Text("ابطال دریافت وجه فاکتور دوره") },
+            text = {
+                Text(
+                    if (target != null) "آیا دریافت ${ShamsiCalendar.formatRial(target.amount)} (${target.method}) با ثبت سند برگشتی در دفتر روزنامه ابطال شود؟"
+                    else "آیا این دریافت ابطال شود؟"
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.voidCourseInvoicePayment(course, idx)
+                        voidPaymentIdx = null
+                    }
+                ) { Text("ابطال دریافت") }
+            },
+            dismissButton = { TextButton(onClick = { voidPaymentIdx = null }) { Text("انصراف") } }
+        )
+    }
+
+    if (showRevertInvoiceConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRevertInvoiceConfirm = false },
+            title = { Text("برگشت فاکتور دوره به پیش‌فاکتور") },
+            text = {
+                Text(
+                    if (course.paidAmount > 0.0) {
+                        "برای این فاکتور دریافت وجه ثبت شده است. ابتدا دریافت‌های ثبت‌شده را ابطال کنید و سپس فاکتور را برگردانید."
+                    } else {
+                        "آیا فاکتور رسمی این دوره با صدور سند برگشتی در دفتر روزنامه به مرحله پیش‌فاکتور برگردد؟"
+                    }
+                )
+            },
+            confirmButton = {
+                if (course.paidAmount <= 0.0) {
+                    Button(
+                        colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                        onClick = {
+                            viewModel.revertCourseInvoiceToProforma(course)
+                            showRevertInvoiceConfirm = false
+                        }
+                    ) { Text("تأیید برگشت") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { showRevertInvoiceConfirm = false }) { Text("بستن") } }
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun CourseInvoiceEditorDialog(
+    workspace: Workspace,
+    course: TrainingCourse,
+    clients: List<Client>,
+    defaultDate: String,
+    onDismiss: () -> Unit,
+    onSave: (Client?, String, List<LineItem>, Double, String, String, String, String, String) -> Unit
+) {
+    var selectedClient by remember(course.id, clients) {
+        mutableStateOf(
+            clients.firstOrNull {
+                (course.clientId.isNotBlank() && it.id == course.clientId) ||
+                    (course.clientName.isNotBlank() && it.name == course.clientName)
+            }
+        )
+    }
+    var customClientName by remember(course.id) {
+        mutableStateOf(course.clientName.ifBlank { "متقاضیان دوره ${course.title}" })
+    }
+    var expClient by remember { mutableStateOf(false) }
+
+    var draftItems by remember(course.id) {
+        mutableStateOf(
+            if (course.lineItems.isNotEmpty()) {
+                course.lineItems.map { DraftLineItem.fromLineItem(it) }
+            } else {
+                val count = course.attendees.size.coerceAtLeast(1)
+                val avgFee = if (course.attendees.isNotEmpty()) {
+                    (course.totalTuition() / count).toDouble()
+                } else 5_000_000.0
+                listOf(
+                    DraftLineItem(
+                        key = DraftLineItem.nextKey(),
+                        description = "برگزاری دوره آموزشی ${course.title} (${course.durationHours.toInt()} ساعت)",
+                        qtyText = count.toString(),
+                        unit = "نفر",
+                        unitPriceText = avgFee.toLong().toString(),
+                        vatApplicable = true
+                    )
+                )
+            }
+        )
+    }
+    var discountStr by remember(course.id) { mutableStateOf(course.discount.toLong().toString()) }
+    var poNumber by remember(course.id) { mutableStateOf(course.poNumber) }
+    var pfUntilShamsi by remember(course.id) {
+        mutableStateOf(course.pfUntilShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(defaultDate, 15) })
+    }
+    var invoiceDueShamsi by remember(course.id) { mutableStateOf(course.invoiceDueShamsi) }
+    var paymentTerms by remember(course.id) { mutableStateOf(course.paymentTerms) }
+    var financialNote by remember(course.id) { mutableStateOf(course.financialNote) }
+
+    val presets = remember(course) {
+        val list = mutableListOf<QuickLinePreset>()
+        if (course.attendees.isNotEmpty()) {
+            val totalAtt = course.attendees.size
+            val avgFee = (course.totalTuition() / totalAtt).coerceAtLeast(0.0)
+            list += QuickLinePreset(
+                label = "کل فراگیران (${totalAtt} نفر)",
+                lineItem = LineItem(
+                    description = "شهریه دوره آموزشی ${course.title}",
+                    qty = totalAtt.toDouble(),
+                    unit = "نفر",
+                    unitPrice = avgFee,
+                    vatApplicable = true
+                )
+            )
+            course.attendees
+                .filter { it.clientName.isNotBlank() }
+                .groupBy { it.clientName.trim() }
+                .forEach { (compName, members) ->
+                    val compAvg = members.sumOf { it.tuitionFee } / members.size
+                    list += QuickLinePreset(
+                        label = "$compName (${members.size} نفر)",
+                        lineItem = LineItem(
+                            description = "شهریه دوره ${course.title} — معرفی‌شدگان $compName",
+                            qty = members.size.toDouble(),
+                            unit = "نفر",
+                            unitPrice = compAvg,
+                            vatApplicable = true
+                        )
+                    )
+                }
+        }
+        list += QuickLinePreset(
+            label = "دوره شرکتی (۱ دوره)",
+            lineItem = LineItem(
+                description = "قرارداد برگزاری اختصاصی دوره ${course.title} (${course.durationHours.toInt()} ساعت)",
+                qty = 1.0,
+                unit = "دوره",
+                unitPrice = course.totalTuition().takeIf { it > 0.0 } ?: 50_000_000.0,
+                vatApplicable = true
+            )
+        )
+        list
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("اقلام پیش‌فاکتور دوره ${course.courseCode}", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ExposedDropdownMenuBox(expanded = expClient, onExpandedChange = { expClient = it }) {
+                    OutlinedTextField(
+                        value = selectedClient?.name ?: "طرف حساب دلخواه / فراگیران آزاد",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("کارفرما / خریدار حقوقی") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expClient) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    )
+                    ExposedDropdownMenu(expanded = expClient, onDismissRequest = { expClient = false }) {
+                        DropdownMenuItem(
+                            text = { Text("طرف حساب دلخواه / فراگیران آزاد") },
+                            onClick = {
+                                selectedClient = null
+                                expClient = false
+                            }
+                        )
+                        clients.forEach { cl ->
+                            DropdownMenuItem(
+                                text = { Text(cl.name) },
+                                onClick = {
+                                    selectedClient = cl
+                                    customClientName = cl.name
+                                    expClient = false
+                                }
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = customClientName,
+                    onValueChange = { customClientName = it },
+                    label = { Text("نام خریدار درج‌شده روی فاکتور") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                InvoiceLineItemsEditor(
+                    draftItems = draftItems,
+                    onItemsChange = { draftItems = it },
+                    discountText = discountStr,
+                    onDiscountChange = { discountStr = it },
+                    vatPercent = workspace.vatPercent,
+                    poNumber = poNumber,
+                    onPoNumberChange = { poNumber = it },
+                    pfUntilShamsi = pfUntilShamsi,
+                    onPfUntilChange = { pfUntilShamsi = it },
+                    invoiceDueShamsi = invoiceDueShamsi,
+                    onInvoiceDueChange = { invoiceDueShamsi = it },
+                    paymentTerms = paymentTerms,
+                    onPaymentTermsChange = { paymentTerms = it },
+                    financialNote = financialNote,
+                    onFinancialNoteChange = { financialNote = it },
+                    presets = presets
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = draftItems.isNotEmpty(),
+                onClick = {
+                    onSave(
+                        selectedClient,
+                        customClientName,
+                        draftItems.map { it.toLineItem() },
+                        ShamsiCalendar.parseAmount(discountStr).coerceAtLeast(0.0),
+                        poNumber,
+                        paymentTerms,
+                        pfUntilShamsi,
+                        invoiceDueShamsi,
+                        financialNote
+                    )
+                }
+            ) { Text("ذخیره پیش‌فاکتور") }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
+    )
+}
+
+@Composable
+private fun CoursePaymentDialog(
+    balance: Double,
+    onDismiss: () -> Unit,
+    onSave: (Double, String, String) -> Unit
+) {
+    var amountStr by remember(balance) { mutableStateOf(balance.toLong().coerceAtLeast(0L).toString()) }
+    var method by remember { mutableStateOf("واریز به حساب بانکی") }
+    var refNo by remember { mutableStateOf("") }
+    val methods = listOf("واریز به حساب بانکی", "چک", "کارتخوان", "نقدی")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ثبت دریافت وجه فاکتور دوره", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("مانده قابل دریافت: ${ShamsiCalendar.formatRial(balance)}", style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = amountStr,
+                    onValueChange = { amountStr = it },
+                    label = { Text("مبلغ دریافتی (ریال)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    methods.forEach { m ->
+                        FilterChip(selected = method == m, onClick = { method = m }, label = { Text(m) })
+                    }
+                }
+                OutlinedTextField(
+                    value = refNo,
+                    onValueChange = { refNo = it },
+                    label = { Text("شماره پیگیری / چک") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = ShamsiCalendar.parseAmount(amountStr) > 0,
+                onClick = { onSave(ShamsiCalendar.parseAmount(amountStr), method, refNo) }
+            ) { Text("ثبت دریافت و سند") }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
+    )
 }

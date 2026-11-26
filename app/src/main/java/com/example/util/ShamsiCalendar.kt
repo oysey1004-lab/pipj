@@ -26,7 +26,8 @@ object ShamsiCalendar {
             when (ch) {
                 in '۰'..'۹' -> sb.append(('0'.code + (ch - '۰')).toChar())
                 in '٠'..'٩' -> sb.append(('0'.code + (ch - '٠')).toChar())
-                ',' , '٬', ' ' -> {}
+                '٫' -> sb.append('.')
+                ',', '٬', ' ' -> {}
                 else -> sb.append(ch)
             }
         }
@@ -41,17 +42,18 @@ object ShamsiCalendar {
 
     fun formatRial(amount: Double, suffix: String = " ریال"): String {
         val df = DecimalFormat("#,###")
-        val absStr = df.format(abs(amount).toLong())
+        val absStr = df.format(kotlin.math.round(abs(amount)).toLong())
         val sign = if (amount < 0) "-" else ""
         return toPersianDigits("$sign$absStr$suffix")
     }
 
     fun formatPlainNumber(value: Double): String {
-        val longVal = value.toLong()
-        val str = if (value == longVal.toDouble()) {
+        val rounded = kotlin.math.round(value * 100.0) / 100.0
+        val longVal = rounded.toLong()
+        val str = if (rounded == longVal.toDouble()) {
             DecimalFormat("#,###").format(longVal)
         } else {
-            String.format(Locale.US, "%.2f", value)
+            String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
         }
         return toPersianDigits(str)
     }

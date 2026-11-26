@@ -60,8 +60,12 @@ import com.example.model.InspectionCase
 import com.example.model.LineItem
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
+import com.example.model.TrainingCourse
 import com.example.model.Workspace
+import com.example.ui.components.DraftLineItem
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InvoiceLineItemsEditor
+import com.example.ui.components.QuickLinePreset
 import com.example.ui.components.ResultChip
 import com.example.ui.components.StageBadge
 import com.example.util.ShamsiCalendar
@@ -213,12 +217,27 @@ fun CasesScreen(
             services = services,
             staff = staff,
             equipment = equipment,
+            defaultDate = viewModel.effectiveDateShamsi(),
             onDismiss = { showCreateDialog = false },
             onQuickCreateClient = { name ->
                 viewModel.saveClient(Client(name = name))
             },
-            onCreate = { cli, svc, desc, lines, discount, vat, expert, eqId, eqFilter ->
-                viewModel.createNewCase(cli, svc, desc, lines, discount, vat, expert, eqId, eqFilter)
+            onCreate = { cli, svc, desc, lines, discount, expert, eqId, eqFilter, po, terms, pfUntil, invDue, finNote ->
+                viewModel.createNewCase(
+                    client = cli,
+                    service = svc,
+                    description = desc,
+                    lineItems = lines,
+                    discount = discount,
+                    expert = expert,
+                    equipmentId = eqId,
+                    equipTypeFilter = eqFilter,
+                    poNumber = po,
+                    paymentTerms = terms,
+                    pfUntilShamsi = pfUntil,
+                    invoiceDueShamsi = invDue,
+                    financialNote = finNote
+                )
                 showCreateDialog = false
             }
         )
@@ -248,9 +267,10 @@ private fun CreateCaseDialog(
     services: List<ServiceTemplate>,
     staff: List<StaffMember>,
     equipment: List<EquipmentItem>,
+    defaultDate: String,
     onDismiss: () -> Unit,
     onQuickCreateClient: (String) -> Unit,
-    onCreate: (Client, ServiceTemplate, String, List<LineItem>, Double, Boolean, StaffMember?, String, String) -> Unit
+    onCreate: (Client, ServiceTemplate, String, List<LineItem>, Double, StaffMember?, String, String, String, String, String, String, String) -> Unit
 ) {
     var selectedClient by remember(clients) { mutableStateOf(clients.firstOrNull()) }
     var quickClientName by remember { mutableStateOf("") }
@@ -259,16 +279,47 @@ private fun CreateCaseDialog(
     var selectedEquip by remember { mutableStateOf<EquipmentItem?>(null) }
     var equipTypeFilter by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var priceStr by remember(selectedService) {
-        mutableStateOf((selectedService?.defaultPrice()?.toLong() ?: 18_000_000L).toString())
+
+    var draftItems by remember {
+        mutableStateOf(
+            listOf(
+                DraftLineItem(
+                    key = DraftLineItem.nextKey(),
+                    description = selectedService?.name ?: "خدمات بازرسی ایمنی",
+                    qtyText = "1",
+                    unit = if (selectedService?.category == "TRAINING") "دوره" else "دستگاه",
+                    unitPriceText = (selectedService?.defaultPrice()?.toLong() ?: 18_000_000L).toString(),
+                    vatApplicable = true
+                )
+            )
+        )
     }
     var discountStr by remember { mutableStateOf("0") }
-    var applyVat by remember { mutableStateOf(true) }
+    var poNumber by remember { mutableStateOf("") }
+    var pfUntilShamsi by remember(defaultDate) { mutableStateOf(ShamsiCalendar.addDaysShamsi(defaultDate, 15)) }
+    var invoiceDueShamsi by remember(defaultDate) { mutableStateOf(ShamsiCalendar.addDaysShamsi(defaultDate, 30)) }
+    var paymentTerms by remember { mutableStateOf("") }
+    var financialNote by remember { mutableStateOf("") }
 
     var expandClient by remember { mutableStateOf(false) }
     var expandService by remember { mutableStateOf(false) }
     var expandExpert by remember { mutableStateOf(false) }
     var expandFilter by remember { mutableStateOf(false) }
+
+    val presets = remember(selectedService) {
+        selectedService?.subItems.orEmpty().map { sub ->
+            QuickLinePreset(
+                label = "+ ${sub.name}",
+                lineItem = LineItem(
+                    description = sub.name,
+                    qty = 1.0,
+                    unit = if (selectedService?.category == "TRAINING") "نفر" else "دستگاه",
+                    unitPrice = sub.price,
+                    vatApplicable = true
+                )
+            )
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -331,8 +382,17 @@ private fun CreateCaseDialog(
                                 text = { Text(s.name) },
                                 onClick = {
                                     selectedService = s
-                                    priceStr = s.defaultPrice().toLong().toString()
                                     equipTypeFilter = ""
+                                    draftItems = listOf(
+                                        DraftLineItem(
+                                            key = DraftLineItem.nextKey(),
+                                            description = s.name,
+                                            qtyText = "1",
+                                            unit = if (s.category == "TRAINING") "دوره" else "دستگاه",
+                                            unitPriceText = s.defaultPrice().toLong().toString(),
+                                            vatApplicable = true
+                                        )
+                                    )
                                     expandService = false
                                 }
                             )
@@ -402,41 +462,53 @@ private fun CreateCaseDialog(
                     label = { Text("شرح پروژه / محل بازرسی") },
                     modifier = Modifier.fillMaxWidth()
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = priceStr,
-                        onValueChange = { priceStr = it },
-                        label = { Text("مبلغ پایه (ریال)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                    OutlinedTextField(
-                        value = discountStr,
-                        onValueChange = { discountStr = it },
-                        label = { Text("تخفیف (ریال)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = applyVat, onCheckedChange = { applyVat = it })
-                    Text(ShamsiCalendar.toPersianDigits("اعمال ${workspace.vatPercent.toInt()}٪ مالیات ارزش افزوده"))
-                }
+
+                InvoiceLineItemsEditor(
+                    draftItems = draftItems,
+                    onItemsChange = { draftItems = it },
+                    discountText = discountStr,
+                    onDiscountChange = { discountStr = it },
+                    vatPercent = workspace.vatPercent,
+                    poNumber = poNumber,
+                    onPoNumberChange = { poNumber = it },
+                    pfUntilShamsi = pfUntilShamsi,
+                    onPfUntilChange = { pfUntilShamsi = it },
+                    invoiceDueShamsi = invoiceDueShamsi,
+                    onInvoiceDueChange = { invoiceDueShamsi = it },
+                    paymentTerms = paymentTerms,
+                    onPaymentTermsChange = { paymentTerms = it },
+                    financialNote = financialNote,
+                    onFinancialNoteChange = { financialNote = it },
+                    presets = presets
+                )
             }
         },
         confirmButton = {
             Button(
-                enabled = selectedClient != null && selectedService != null,
+                enabled = selectedClient != null && selectedService != null && draftItems.isNotEmpty(),
                 onClick = {
                     val cli = selectedClient ?: return@Button
                     val svc = selectedService ?: return@Button
-                    val amount = ShamsiCalendar.parseAmount(priceStr).coerceAtLeast(0.0)
+                    val items = draftItems.map { it.toLineItem() }
                     val disc = ShamsiCalendar.parseAmount(discountStr).coerceAtLeast(0.0)
-                    val items = listOf(LineItem(svc.name + if (description.isNotBlank()) " — $description" else "", 1.0, amount, applyVat))
-                    onCreate(cli, svc, description, items, disc, applyVat, selectedExpert, selectedEquip?.id.orEmpty(), equipTypeFilter)
+                    onCreate(
+                        cli,
+                        svc,
+                        description,
+                        items,
+                        disc,
+                        selectedExpert,
+                        selectedEquip?.id.orEmpty(),
+                        equipTypeFilter,
+                        poNumber,
+                        paymentTerms,
+                        pfUntilShamsi,
+                        invoiceDueShamsi,
+                        financialNote
+                    )
                 },
                 modifier = Modifier.testTag("confirm_create_case_button")
-            ) { Text("ایجاد پرونده") }
+            ) { Text("ایجاد پرونده و پیش‌فاکتور") }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) { Text("انصراف") }

@@ -28,8 +28,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddAPhoto
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -102,11 +105,16 @@ import com.example.model.Client
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
+import com.example.model.LineItem
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
 import com.example.model.TestResultItem
 import com.example.model.Workspace
+import com.example.ui.components.DraftLineItem
+import com.example.ui.components.InvoiceLineItemsEditor
+import com.example.ui.components.InvoiceLineItemsPreviewList
 import com.example.ui.components.QrDisplayDialog
+import com.example.ui.components.QuickLinePreset
 import com.example.ui.components.ResultChip
 import com.example.ui.components.ShamsiDateField
 import com.example.ui.components.SignaturePadDialog
@@ -166,6 +174,7 @@ fun CaseDetailSheet(
 
     val scope = rememberCoroutineScope()
     var showPaymentDialog by remember { mutableStateOf(false) }
+    var showEditFinancialsDialog by remember { mutableStateOf(false) }
     var showDispatchDialog by remember { mutableStateOf(false) }
     var sigTarget by remember { mutableStateOf<String?>(null) } // "inspector" or "client"
     var showQrModal by remember { mutableStateOf(false) }
@@ -386,22 +395,49 @@ fun CaseDetailSheet(
                             item {
                                 Card(shape = MaterialTheme.shapes.medium) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("خلاصه مالی پرونده", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        Text("مبلغ خالص: ${ShamsiCalendar.formatRial(caseItem.netAmount)}")
-                                        Text("مالیات ارزش افزوده: ${ShamsiCalendar.formatRial(caseItem.vatAmount)}")
-                                        Text("جمع کل: ${ShamsiCalendar.formatRial(caseItem.totalAmount())}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                        Text("دریافتی تاکنون: ${ShamsiCalendar.formatRial(caseItem.paidAmount)}  |  مانده: ${ShamsiCalendar.formatRial(caseItem.balanceDue())}")
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("خلاصه مالی و اقلام فاکتور", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            if (caseItem.stage == 0) {
+                                                TextButton(
+                                                    onClick = { showEditFinancialsDialog = true },
+                                                    modifier = Modifier.testTag("edit_case_financials_button")
+                                                ) {
+                                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("ویرایش اقلام")
+                                                }
+                                            }
+                                        }
+                                        InvoiceLineItemsPreviewList(
+                                            lineItems = caseItem.lineItems,
+                                            vatPercent = workspace.vatPercent,
+                                            discount = caseItem.discount,
+                                            subTotal = caseItem.subTotal,
+                                            netAmount = caseItem.netAmount,
+                                            vatAmount = caseItem.vatAmount,
+                                            paidAmount = caseItem.paidAmount,
+                                            poNumber = caseItem.poNumber,
+                                            paymentTerms = caseItem.paymentTerms,
+                                            pfUntilShamsi = caseItem.pfUntilShamsi,
+                                            invoiceDateShamsi = caseItem.invoiceDateShamsi,
+                                            invoiceDueShamsi = caseItem.invoiceDueShamsi,
+                                            financialNote = caseItem.financialNote
+                                        )
                                         if (caseItem.commissionAmount > 0) {
                                             Text("کارمزد کارشناس محاسبه‌شده: ${ShamsiCalendar.formatRial(caseItem.commissionAmount)}", color = AmberSecondary)
                                         }
-                                    Button(
-                                        onClick = { showPaymentDialog = true },
-                                        modifier = Modifier.fillMaxWidth().testTag("record_payment_button")
-                                    ) {
-                                        Icon(Icons.Default.Payment, contentDescription = null)
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("ثبت دریافت وجه از کارفرما")
-                                    }
+                                        Button(
+                                            onClick = { showPaymentDialog = true },
+                                            modifier = Modifier.fillMaxWidth().testTag("record_payment_button")
+                                        ) {
+                                            Icon(Icons.Default.Payment, contentDescription = null)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text("ثبت دریافت وجه از کارفرما")
+                                        }
 
                                     if (caseItem.payments.isNotEmpty()) {
                                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
@@ -1204,4 +1240,133 @@ fun CaseDetailSheet(
             dismissButton = { TextButton(onClick = { showDeleteCaseConfirm = false }) { Text("انصراف") } }
         )
     }
+
+    if (showEditFinancialsDialog) {
+        EditCaseFinancialsDialog(
+            workspace = workspace,
+            caseItem = caseItem,
+            service = service,
+            onDismiss = { showEditFinancialsDialog = false },
+            onSave = { desc, items, disc, po, terms, pfUntil, invDue, finNote ->
+                viewModel.updateCaseFinancials(
+                    caseItem = caseItem,
+                    description = desc,
+                    lineItems = items,
+                    discount = disc,
+                    poNumber = po,
+                    paymentTerms = terms,
+                    pfUntilShamsi = pfUntil,
+                    invoiceDueShamsi = invDue,
+                    financialNote = finNote
+                )
+                showEditFinancialsDialog = false
+            }
+        )
+    }
+}
+
+@Composable
+private fun EditCaseFinancialsDialog(
+    workspace: Workspace,
+    caseItem: InspectionCase,
+    service: ServiceTemplate?,
+    onDismiss: () -> Unit,
+    onSave: (String, List<LineItem>, Double, String, String, String, String, String) -> Unit
+) {
+    var description by remember(caseItem.id) { mutableStateOf(caseItem.description) }
+    var draftItems by remember(caseItem.id) {
+        mutableStateOf(
+            if (caseItem.lineItems.isNotEmpty()) {
+                caseItem.lineItems.map { DraftLineItem.fromLineItem(it) }
+            } else {
+                listOf(
+                    DraftLineItem(
+                        key = DraftLineItem.nextKey(),
+                        description = caseItem.serviceName,
+                        qtyText = "1",
+                        unit = "دستگاه",
+                        unitPriceText = caseItem.subTotal.toLong().toString(),
+                        vatApplicable = caseItem.vatAmount > 0.0
+                    )
+                )
+            }
+        )
+    }
+    var discountStr by remember(caseItem.id) { mutableStateOf(caseItem.discount.toLong().toString()) }
+    var poNumber by remember(caseItem.id) { mutableStateOf(caseItem.poNumber) }
+    var pfUntilShamsi by remember(caseItem.id) { mutableStateOf(caseItem.pfUntilShamsi) }
+    var invoiceDueShamsi by remember(caseItem.id) { mutableStateOf(caseItem.invoiceDueShamsi) }
+    var paymentTerms by remember(caseItem.id) { mutableStateOf(caseItem.paymentTerms) }
+    var financialNote by remember(caseItem.id) { mutableStateOf(caseItem.financialNote) }
+
+    val presets = remember(service) {
+        service?.subItems.orEmpty().map { sub ->
+            QuickLinePreset(
+                label = "+ ${sub.name}",
+                lineItem = LineItem(
+                    description = sub.name,
+                    qty = 1.0,
+                    unit = if (service?.category == "TRAINING") "نفر" else "دستگاه",
+                    unitPrice = sub.price,
+                    vatApplicable = true
+                )
+            )
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("ویرایش اقلام و جزئیات پیش‌فاکتور ${caseItem.caseNo}", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("شرح پروژه / محل بازرسی") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                InvoiceLineItemsEditor(
+                    draftItems = draftItems,
+                    onItemsChange = { draftItems = it },
+                    discountText = discountStr,
+                    onDiscountChange = { discountStr = it },
+                    vatPercent = workspace.vatPercent,
+                    poNumber = poNumber,
+                    onPoNumberChange = { poNumber = it },
+                    pfUntilShamsi = pfUntilShamsi,
+                    onPfUntilChange = { pfUntilShamsi = it },
+                    invoiceDueShamsi = invoiceDueShamsi,
+                    onInvoiceDueChange = { invoiceDueShamsi = it },
+                    paymentTerms = paymentTerms,
+                    onPaymentTermsChange = { paymentTerms = it },
+                    financialNote = financialNote,
+                    onFinancialNoteChange = { financialNote = it },
+                    presets = presets
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = draftItems.isNotEmpty(),
+                onClick = {
+                    onSave(
+                        description,
+                        draftItems.map { it.toLineItem() },
+                        ShamsiCalendar.parseAmount(discountStr).coerceAtLeast(0.0),
+                        poNumber,
+                        paymentTerms,
+                        pfUntilShamsi,
+                        invoiceDueShamsi,
+                        financialNote
+                    )
+                }
+            ) { Text("ذخیره تغییرات") }
+        },
+        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
+    )
 }

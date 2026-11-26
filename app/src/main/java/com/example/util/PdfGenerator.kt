@@ -542,17 +542,25 @@ object PdfGenerator {
         client: Client?,
         isProforma: Boolean,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
-        inspectorSigBase64: String = ""
+        inspectorSigBase64: String = "",
+        docTitleOverride: String? = null,
+        fileNamePrefix: String = "invoice"
     ) {
         val tf = loadTypeface(context)
-        val docType = if (isProforma) "پیش‌فاکتور خدمات ایمنی و بازرسی" else "صورتحساب رسمی فروش خدمات"
+        val docType = docTitleOverride ?: if (isProforma) "پیش‌فاکتور خدمات ایمنی و بازرسی" else "صورتحساب رسمی فروش خدمات"
+        val dateLabel = if (isProforma) {
+            "تاریخ صدور: ${caseItem.dateShamsi}   |   اعتبار پیش‌فاکتور: ${caseItem.pfUntilShamsi.ifBlank { "-" }}"
+        } else {
+            "تاریخ فاکتور: ${caseItem.invoiceDateShamsi.ifBlank { caseItem.dateShamsi }}   |   سررسید: ${caseItem.invoiceDueShamsi.ifBlank { "-" }}"
+        }
+        val poMeta = if (caseItem.poNumber.isNotBlank()) "   |   شماره سفارش: ${caseItem.poNumber}" else ""
         val w = PortraitPdfWriter(
             doc = PdfDocument(),
             tf = tf,
             headerTitle = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
             headerSub = docType,
-            headerMeta = "شماره: ${caseItem.caseNo}   |   تاریخ: ${caseItem.dateShamsi}   |   اعتبار پیش‌فاکتور: ${caseItem.pfUntilShamsi.ifBlank { "-" }}",
-            footerRef = "${workspace.name} • صورتحساب پرونده ${caseItem.caseNo}"
+            headerMeta = "شماره: ${caseItem.caseNo}   |   $dateLabel$poMeta",
+            footerRef = "${workspace.name} • صورتحساب ${caseItem.caseNo}"
         )
 
         w.drawSectionHeading("مشخصات فروشنده و خریدار")
@@ -569,45 +577,79 @@ object PdfGenerator {
             )
         )
 
-        w.drawSectionHeading("شرح اقلام خدمات و تعرفه‌ها")
+        w.drawSectionHeading("شرح اقلام کالا و خدمات (${ShamsiCalendar.toPersianDigits(caseItem.lineItems.size.toString())} ردیف)")
         val headers = listOf(
-            TableCell("ردیف", 0.6f, center = true),
-            TableCell("شرح کالا / خدمات", 3.2f),
-            TableCell("تعداد", 0.7f, center = true),
-            TableCell("مبلغ واحد (ریال)", 1.5f, center = true),
-            TableCell("جمع کل (ریال)", 1.6f, center = true)
+            TableCell("ردیف", 0.5f, center = true),
+            TableCell("شرح کالا / خدمات", 2.5f),
+            TableCell("تعداد", 0.65f, center = true),
+            TableCell("واحد", 0.7f, center = true),
+            TableCell("فی (ریال)", 1.2f, center = true),
+            TableCell(ShamsiCalendar.toPersianDigits("مالیات ${workspace.vatPercent.toInt()}٪"), 1.0f, center = true),
+            TableCell("جمع کل (ریال)", 1.45f, center = true)
         )
         val rows = caseItem.lineItems.mapIndexed { idx, li ->
-            val lineTotal = li.qty * li.unitPrice
+            val lineGross = li.qty * li.unitPrice
+            val rowVat = if (li.vatApplicable && workspace.vatPercent > 0.0) {
+                kotlin.math.round(lineGross * workspace.vatPercent / 100.0)
+            } else 0.0
+            val vatText = if (li.vatApplicable) ShamsiCalendar.formatRial(rowVat, "") else "معاف"
             listOf(
-                TableCell((idx + 1).toString(), 0.6f, center = true),
-                TableCell(li.description, 3.2f),
-                TableCell(ShamsiCalendar.formatPlainNumber(li.qty), 0.7f, center = true),
-                TableCell(ShamsiCalendar.formatRial(li.unitPrice, ""), 1.5f, center = true),
-                TableCell(ShamsiCalendar.formatRial(lineTotal, ""), 1.6f, center = true, bold = true)
+                TableCell((idx + 1).toString(), 0.5f, center = true),
+                TableCell(li.description, 2.5f),
+                TableCell(ShamsiCalendar.formatPlainNumber(li.qty), 0.65f, center = true),
+                TableCell(li.unit.ifBlank { "عدد" }, 0.7f, center = true),
+                TableCell(ShamsiCalendar.formatRial(li.unitPrice, ""), 1.2f, center = true),
+                TableCell(vatText, 1.0f, center = true),
+                TableCell(ShamsiCalendar.formatRial(lineGross + rowVat, ""), 1.45f, center = true, bold = true)
             )
         }
         w.drawRtlTable(headers, rows)
 
         w.drawSectionHeading("جمع‌بندی مالی و وضعیت تسویه")
-        w.drawTwoColumnInfoGrid(
-            listOf(
-                "جمع کل قبل از تخفیف" to ShamsiCalendar.formatRial(caseItem.subTotal),
-                "تخفیف" to ShamsiCalendar.formatRial(caseItem.discount),
-                "مبلغ خالص مشمول" to ShamsiCalendar.formatRial(caseItem.netAmount),
-                "مالیات بر ارزش افزوده" to ShamsiCalendar.formatRial(caseItem.vatAmount),
-                "جمع کل قابل پرداخت" to ShamsiCalendar.formatRial(caseItem.totalAmount()),
-                "پرداخت‌شده تاکنون" to ShamsiCalendar.formatRial(caseItem.paidAmount),
-                "مانده قابل پرداخت" to ShamsiCalendar.formatRial(caseItem.balanceDue()),
-                "مبلغ کل به حروف" to "${ShamsiCalendar.numberToPersianWords(caseItem.totalAmount().toLong())} ریال"
-            )
+        val summaryGrid = mutableListOf(
+            "جمع کل قبل از تخفیف" to ShamsiCalendar.formatRial(caseItem.subTotal),
+            "تخفیف" to ShamsiCalendar.formatRial(caseItem.discount),
+            "مبلغ خالص" to ShamsiCalendar.formatRial(caseItem.netAmount),
+            ShamsiCalendar.toPersianDigits("مالیات بر ارزش افزوده (${workspace.vatPercent.toInt()}٪)") to ShamsiCalendar.formatRial(caseItem.vatAmount),
+            "جمع کل قابل پرداخت" to ShamsiCalendar.formatRial(caseItem.totalAmount()),
+            "پرداخت‌شده تاکنون" to ShamsiCalendar.formatRial(caseItem.paidAmount),
+            "مانده قابل پرداخت" to ShamsiCalendar.formatRial(caseItem.balanceDue()),
+            "مبلغ کل به حروف" to "${ShamsiCalendar.numberToPersianWords(caseItem.totalAmount().toLong())} ریال"
         )
+        if (caseItem.poNumber.isNotBlank()) summaryGrid += "شماره سفارش / قرارداد" to caseItem.poNumber
+        if (caseItem.paymentTerms.isNotBlank()) summaryGrid += "شرایط پرداخت" to caseItem.paymentTerms
+        w.drawTwoColumnInfoGrid(summaryGrid)
+
+        if (caseItem.payments.isNotEmpty()) {
+            w.drawSectionHeading("سوابق پرداخت و واریزی‌های ثبت‌شده")
+            val payHeaders = listOf(
+                TableCell("ردیف", 0.6f, center = true),
+                TableCell("تاریخ", 1.3f, center = true),
+                TableCell("روش پرداخت", 2.0f),
+                TableCell("شماره پیگیری", 1.6f, center = true),
+                TableCell("مبلغ (ریال)", 1.8f, center = true)
+            )
+            val payRows = caseItem.payments.mapIndexed { idx, p ->
+                listOf(
+                    TableCell((idx + 1).toString(), 0.6f, center = true),
+                    TableCell(p.dateShamsi, 1.3f, center = true),
+                    TableCell(p.method, 2.0f),
+                    TableCell(p.refNo.ifBlank { "-" }, 1.6f, center = true),
+                    TableCell(ShamsiCalendar.formatRial(p.amount, ""), 1.8f, center = true, bold = true)
+                )
+            }
+            w.drawRtlTable(payHeaders, payRows)
+        }
 
         if (workspace.bankInfo.isNotBlank()) {
             w.drawParagraphBox("اطلاعات واریز وجه / شماره حساب و شبا:\n${workspace.bankInfo}", w.boldBodyPaint, fillBox = true)
         }
-        if (workspace.terms.isNotBlank()) {
-            w.drawParagraphBox("شرایط و توضیحات:\n${workspace.terms}", w.mutedPaint, fillBox = false)
+        val combinedNotes = buildList {
+            if (caseItem.financialNote.isNotBlank()) add("توضیحات فاکتور: ${caseItem.financialNote}")
+            if (workspace.terms.isNotBlank()) add(workspace.terms)
+        }.joinToString("\n")
+        if (combinedNotes.isNotBlank()) {
+            w.drawParagraphBox("شرایط و توضیحات:\n$combinedNotes", w.mutedPaint, fillBox = false)
         }
 
         w.ensureSpace(105f)
@@ -634,9 +676,53 @@ object PdfGenerator {
         )
         w.drawSignatureBox("تأیید کارفرما", caseItem.clientSignature, RectF(MARGIN, boxY, MARGIN + 140f, boxY + 82f))
 
-        val fileName = "invoice_${caseItem.caseNo.replace("/", "-")}.pdf"
+        val fileName = "${fileNamePrefix}_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName)
         saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری $docType")
+    }
+
+    fun exportCourseInvoicePdf(
+        context: Context,
+        workspace: Workspace,
+        course: TrainingCourse,
+        client: Client?,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        instructorSigBase64: String = ""
+    ) {
+        val isProforma = course.invoiceStage == 0
+        val projected = InspectionCase(
+            caseNo = course.invoiceNo.ifBlank { "TRN-${course.courseCode}" },
+            clientId = course.clientId,
+            clientName = course.clientName.ifBlank { client?.name ?: "متقاضیان دوره ${course.title}" },
+            serviceCode = course.courseCode,
+            serviceName = course.title,
+            stage = course.invoiceStage,
+            dateShamsi = course.periodShamsi.ifBlank { ShamsiCalendar.todayShamsi() },
+            pfUntilShamsi = course.pfUntilShamsi,
+            invoiceDateShamsi = course.invoiceDateShamsi,
+            invoiceDueShamsi = course.invoiceDueShamsi,
+            poNumber = course.poNumber,
+            paymentTerms = course.paymentTerms,
+            financialNote = course.financialNote,
+            lineItems = course.lineItems,
+            discount = course.discount,
+            subTotal = course.subTotal,
+            netAmount = course.netAmount,
+            vatAmount = course.vatAmount,
+            paidAmount = course.paidAmount,
+            payments = course.payments
+        )
+        exportInvoicePdf(
+            context = context,
+            workspace = workspace,
+            caseItem = projected,
+            client = client,
+            isProforma = isProforma,
+            useDigitalStamp = useDigitalStamp,
+            inspectorSigBase64 = instructorSigBase64,
+            docTitleOverride = if (isProforma) "پیش‌فاکتور خدمات آموزشی ایمنی" else "صورتحساب رسمی دوره آموزشی",
+            fileNamePrefix = "course_invoice"
+        )
     }
 
     // ==================== 2. CONTRACT PDF ====================

@@ -79,14 +79,55 @@ enum class PettyCashType(val labelFa: String) {
 data class LineItem(
     val description: String = "",
     val qty: Double = 1.0,
+    val unit: String = "عدد",
     val unitPrice: Double = 0.0,
     val vatApplicable: Boolean = true
 ) {
+    fun lineTotal(): Double = (qty.coerceAtLeast(0.0) * unitPrice.coerceAtLeast(0.0))
+
     fun toMap(): Map<String, Any> = mapOf(
         "description" to description,
         "qty" to qty,
+        "unit" to unit.ifBlank { "عدد" },
         "unitPrice" to unitPrice,
         "vatApplicable" to vatApplicable
+    )
+}
+
+data class InvoiceTotals(
+    val subTotal: Double,
+    val discount: Double,
+    val netAmount: Double,
+    val taxableNet: Double,
+    val exemptNet: Double,
+    val vatAmount: Double,
+    val grandTotal: Double
+)
+
+fun computeInvoiceTotals(
+    items: List<LineItem>,
+    discount: Double,
+    vatPercent: Double
+): InvoiceTotals {
+    val subTotal = items.sumOf { (it.qty.coerceAtLeast(0.0) * it.unitPrice.coerceAtLeast(0.0)) }
+    val effDisc = discount.coerceIn(0.0, subTotal)
+    val net = (subTotal - effDisc).coerceAtLeast(0.0)
+    val taxableGross = items.filter { it.vatApplicable }
+        .sumOf { (it.qty.coerceAtLeast(0.0) * it.unitPrice.coerceAtLeast(0.0)) }
+    val factor = if (subTotal > 0.0) net / subTotal else 0.0
+    val taxableNet = kotlin.math.round(taxableGross * factor)
+    val exemptNet = (net - taxableNet).coerceAtLeast(0.0)
+    val vat = if (vatPercent > 0.0 && taxableNet > 0.0) {
+        kotlin.math.round(taxableNet * vatPercent / 100.0)
+    } else 0.0
+    return InvoiceTotals(
+        subTotal = subTotal,
+        discount = effDisc,
+        netAmount = net,
+        taxableNet = taxableNet,
+        exemptNet = exemptNet,
+        vatAmount = vat,
+        grandTotal = net + vat
     )
 }
 
@@ -556,6 +597,9 @@ data class InspectionCase(
     val pfUntilShamsi: String = "",
     val invoiceDateShamsi: String = "",
     val invoiceDueShamsi: String = "",
+    val poNumber: String = "",
+    val paymentTerms: String = "",
+    val financialNote: String = "",
     val description: String = "",
     val lineItems: List<LineItem> = emptyList(),
     val discount: Double = 0.0,
@@ -644,6 +688,23 @@ data class TrainingCourse(
     val examDurationMinutes: Int = 30,
     val examQuestions: List<ExamQuestion> = emptyList(),
     val status: String = CourseStatus.PLANNED.name,
+    val clientId: String = "",
+    val clientName: String = "",
+    val invoiceNo: String = "",
+    val invoiceStage: Int = 0, // 0: پیش‌فاکتور، 1: فاکتور رسمی قطعی
+    val pfUntilShamsi: String = "",
+    val invoiceDateShamsi: String = "",
+    val invoiceDueShamsi: String = "",
+    val poNumber: String = "",
+    val paymentTerms: String = "",
+    val financialNote: String = "",
+    val lineItems: List<LineItem> = emptyList(),
+    val discount: Double = 0.0,
+    val subTotal: Double = 0.0,
+    val netAmount: Double = 0.0,
+    val vatAmount: Double = 0.0,
+    val paidAmount: Double = 0.0,
+    val payments: List<PaymentRecord> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -651,7 +712,10 @@ data class TrainingCourse(
     fun totalTuition(): Double = attendees.sumOf { it.tuitionFee }
     fun collectedTuition(): Double = attendees.filter { it.feePaid }.sumOf { it.tuitionFee }
     fun totalExpenses(): Double = courseExpenses.sumOf { it.amount } + instructorFee
-    fun netProfit(): Double = totalTuition() - totalExpenses()
+    fun invoiceTotalAmount(): Double = netAmount + vatAmount
+    fun invoiceBalanceDue(): Double = (invoiceTotalAmount() - paidAmount).coerceAtLeast(0.0)
+    fun effectiveRevenue(): Double = if (invoiceStage >= 1 && netAmount > 0.0) netAmount else totalTuition()
+    fun netProfit(): Double = effectiveRevenue() - totalExpenses()
 
     fun computeNormalizedScore(answers: List<Int>): Triple<Double, Int, Int> {
         if (examQuestions.isEmpty()) return Triple(0.0, 0, 0)

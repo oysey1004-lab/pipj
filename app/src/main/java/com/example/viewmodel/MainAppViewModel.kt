@@ -25,6 +25,7 @@ import com.example.model.JournalLine
 import com.example.model.LineItem
 import com.example.model.NcLogItem
 import com.example.model.NcStatus
+import com.example.model.computeInvoiceTotals
 import com.example.model.NonConformity
 import com.example.model.PaymentRecord
 import com.example.model.PettyCashTx
@@ -186,15 +187,25 @@ class MainAppViewModel(
         description: String,
         lineItems: List<LineItem>,
         discount: Double,
-        applyVat: Boolean,
         expert: StaffMember?,
         equipmentId: String = "",
-        equipTypeFilter: String = ""
+        equipTypeFilter: String = "",
+        poNumber: String = "",
+        paymentTerms: String = "",
+        pfUntilShamsi: String = "",
+        invoiceDueShamsi: String = "",
+        financialNote: String = ""
     ) {
         viewModelScope.launch {
-            val subTotal = lineItems.sumOf { it.qty * it.unitPrice }
-            val net = (subTotal - discount).coerceAtLeast(0.0)
-            val vat = if (applyVat) round(net * workspace.vatPercent / 100.0) else 0.0
+            val cleanItems = lineItems.map {
+                it.copy(
+                    description = it.description.ifBlank { service.name },
+                    qty = it.qty.coerceAtLeast(0.0),
+                    unit = it.unit.ifBlank { "عدد" },
+                    unitPrice = it.unitPrice.coerceAtLeast(0.0)
+                )
+            }
+            val totals = computeInvoiceTotals(cleanItems, discount, workspace.vatPercent)
             val year = ShamsiCalendar.currentShamsiYear()
             val seq = casesState.value.items().size + 101
             val caseNo = "P-$year-$seq"
@@ -218,13 +229,17 @@ class MainAppViewModel(
                 stage = 0,
                 dateShamsi = today,
                 timeStr = ShamsiCalendar.nowTimeStr(),
-                pfUntilShamsi = ShamsiCalendar.addDaysShamsi(today, 15),
+                pfUntilShamsi = pfUntilShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(today, 15) },
+                invoiceDueShamsi = invoiceDueShamsi,
+                poNumber = poNumber.trim(),
+                paymentTerms = paymentTerms.trim(),
+                financialNote = financialNote.trim(),
                 description = description,
-                lineItems = lineItems,
-                discount = discount,
-                subTotal = subTotal,
-                netAmount = net,
-                vatAmount = vat,
+                lineItems = cleanItems,
+                discount = totals.discount,
+                subTotal = totals.subTotal,
+                netAmount = totals.netAmount,
+                vatAmount = totals.vatAmount,
                 expertId = expert?.id.orEmpty(),
                 expertUid = expert?.uid.orEmpty(),
                 expertName = expert?.name.orEmpty(),
@@ -233,7 +248,58 @@ class MainAppViewModel(
                 testResults = initialTests
             )
             val res = opsRepo.createCase(wsId, workspace.memberUids, newCase)
-            res.onSuccess { _toastMessage.value = "پرونده $caseNo با موفقیت ایجاد شد." }
+            res.onSuccess { _toastMessage.value = "پرونده و پیش‌فاکتور $caseNo با موفقیت ایجاد شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun updateCaseFinancials(
+        caseItem: InspectionCase,
+        description: String,
+        lineItems: List<LineItem>,
+        discount: Double,
+        poNumber: String,
+        paymentTerms: String,
+        pfUntilShamsi: String,
+        invoiceDueShamsi: String,
+        financialNote: String
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ویرایش اقلام مالی فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (caseItem.stage >= 1) {
+            _toastMessage.value = "برای حفظ تراز دفتر روزنامه، ابتدا فاکتور را به پیش‌فاکتور برگردانید و سپس مبالغ را ویرایش کنید."
+            return
+        }
+        viewModelScope.launch {
+            val cleanItems = lineItems.map {
+                it.copy(
+                    description = it.description.ifBlank { caseItem.serviceName },
+                    qty = it.qty.coerceAtLeast(0.0),
+                    unit = it.unit.ifBlank { "عدد" },
+                    unitPrice = it.unitPrice.coerceAtLeast(0.0)
+                )
+            }
+            val totals = computeInvoiceTotals(cleanItems, discount, workspace.vatPercent)
+            val res = opsRepo.updateCaseFields(
+                wsId,
+                caseItem.id,
+                mapOf(
+                    "description" to description.trim().take(1000),
+                    "lineItems" to cleanItems.map { it.toMap() },
+                    "discount" to totals.discount,
+                    "subTotal" to totals.subTotal,
+                    "netAmount" to totals.netAmount,
+                    "vatAmount" to totals.vatAmount,
+                    "poNumber" to poNumber.trim().take(120),
+                    "paymentTerms" to paymentTerms.trim().take(300),
+                    "pfUntilShamsi" to pfUntilShamsi.trim(),
+                    "invoiceDueShamsi" to invoiceDueShamsi.trim(),
+                    "financialNote" to financialNote.trim().take(1000)
+                )
+            )
+            res.onSuccess { _toastMessage.value = "اقلام و اطلاعات مالی پیش‌فاکتور ${caseItem.caseNo} به‌روزرسانی شد." }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -243,9 +309,13 @@ class MainAppViewModel(
             _toastMessage.value = "صدور فاکتور قطعی فقط توسط مدیر یا حسابدار مجاز است."
             return
         }
+        val today = effectiveDateShamsi()
+        if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است و صدور فاکتور در آن مجاز نیست."
+            return
+        }
         viewModelScope.launch {
-            val today = effectiveDateShamsi()
-            val due = ShamsiCalendar.addDaysShamsi(today, 30)
+            val due = caseItem.invoiceDueShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(today, 30) }
             val res = opsRepo.updateCaseFields(
                 wsId,
                 caseItem.id,
@@ -294,8 +364,12 @@ class MainAppViewModel(
             return
         }
         if (amount <= 0) return
+        val today = effectiveDateShamsi()
+        if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است و ثبت دریافت مجاز نیست."
+            return
+        }
         viewModelScope.launch {
-            val today = effectiveDateShamsi()
             val newPayments = caseItem.payments + PaymentRecord(today, amount, method, refNo)
             val newPaid = caseItem.paidAmount + amount
             val res = opsRepo.updateCaseFields(
@@ -333,6 +407,11 @@ class MainAppViewModel(
             _toastMessage.value = "ابطال دریافت مالی فقط برای مدیر یا حسابدار مجاز است."
             return
         }
+        val today = effectiveDateShamsi()
+        if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
         val target = caseItem.payments.getOrNull(paymentIndex) ?: return
         viewModelScope.launch {
             val updatedPayments = caseItem.payments.toMutableList().apply { removeAt(paymentIndex) }
@@ -351,7 +430,7 @@ class MainAppViewModel(
                     financeUids = workspace.financeUids(),
                     lockDateShamsi = workspace.lockDateShamsi,
                     entryNo = nextJournalNo(),
-                    dateShamsi = effectiveDateShamsi(),
+                    dateShamsi = today,
                     memo = "ابطال دریافت وجه پرونده ${caseItem.caseNo} (${target.method})",
                     costCenter = caseItem.costCenterEnum(),
                     lines = listOf(
@@ -375,6 +454,11 @@ class MainAppViewModel(
         if (caseItem.stage == 0) return
         if (caseItem.paidAmount > 0.0) {
             _toastMessage.value = "ابتدا دریافت‌های ثبت‌شده این پرونده را از بخش پرداخت‌ها ابطال کنید."
+            return
+        }
+        val today = effectiveDateShamsi()
+        if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
             return
         }
         viewModelScope.launch {
@@ -404,7 +488,7 @@ class MainAppViewModel(
                             financeUids = workspace.financeUids(),
                             lockDateShamsi = workspace.lockDateShamsi,
                             entryNo = nextJournalNo(),
-                            dateShamsi = effectiveDateShamsi(),
+                            dateShamsi = today,
                             memo = "ابطال و برگشت فاکتور پرونده ${caseItem.caseNo} به پیش‌فاکتور",
                             costCenter = caseItem.costCenterEnum(),
                             lines = lines,
@@ -1358,6 +1442,270 @@ class MainAppViewModel(
         }
     }
 
+    // ==================== TRAINING COURSE INVOICING ====================
+
+    fun saveCourseInvoice(
+        course: TrainingCourse,
+        client: Client?,
+        customClientName: String,
+        lineItems: List<LineItem>,
+        discount: Double,
+        poNumber: String,
+        paymentTerms: String,
+        pfUntilShamsi: String,
+        invoiceDueShamsi: String,
+        financialNote: String
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تنظیم پیش‌فاکتور دوره فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (course.invoiceStage >= 1) {
+            _toastMessage.value = "برای ویرایش اقلام فاکتور دوره، ابتدا فاکتور را به پیش‌فاکتور برگردانید."
+            return
+        }
+        viewModelScope.launch {
+            val today = effectiveDateShamsi()
+            val cleanItems = lineItems.map {
+                it.copy(
+                    description = it.description.ifBlank { "برگزاری دوره آموزشی ${course.title}" },
+                    qty = it.qty.coerceAtLeast(0.0),
+                    unit = it.unit.ifBlank { "نفر" },
+                    unitPrice = it.unitPrice.coerceAtLeast(0.0)
+                )
+            }
+            val totals = computeInvoiceTotals(cleanItems, discount, workspace.vatPercent)
+            val resolvedClientName = client?.name?.ifBlank { customClientName.trim() }
+                ?: customClientName.trim().ifBlank { "متقاضیان دوره ${course.title}" }
+            val invNo = course.invoiceNo.ifBlank { "TRN-INV-${course.courseCode}" }
+
+            val res = opsRepo.updateCourseFields(
+                wsId,
+                course.id,
+                mapOf(
+                    "clientId" to client?.id.orEmpty(),
+                    "clientName" to resolvedClientName,
+                    "invoiceNo" to invNo.take(80),
+                    "pfUntilShamsi" to pfUntilShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(today, 15) },
+                    "invoiceDueShamsi" to invoiceDueShamsi,
+                    "poNumber" to poNumber.trim().take(120),
+                    "paymentTerms" to paymentTerms.trim().take(300),
+                    "financialNote" to financialNote.trim().take(1000),
+                    "lineItems" to cleanItems.map { it.toMap() },
+                    "discount" to totals.discount,
+                    "subTotal" to totals.subTotal,
+                    "netAmount" to totals.netAmount,
+                    "vatAmount" to totals.vatAmount
+                )
+            )
+            res.onSuccess { _toastMessage.value = "پیش‌فاکتور دوره $invNo ذخیره شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun confirmAndInvoiceCourse(course: TrainingCourse) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "صدور فاکتور قطعی دوره فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (course.invoiceStage >= 1) return
+        if (course.lineItems.isEmpty() || course.invoiceTotalAmount() <= 0.0) {
+            _toastMessage.value = "ابتدا اقلام پیش‌فاکتور دوره را ثبت و ذخیره کنید."
+            return
+        }
+        val today = effectiveDateShamsi()
+        if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است و صدور فاکتور مجاز نیست."
+            return
+        }
+        viewModelScope.launch {
+            val invNo = course.invoiceNo.ifBlank { "TRN-INV-${course.courseCode}" }
+            val due = course.invoiceDueShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(today, 30) }
+            val party = course.clientName.ifBlank { "فراگیران دوره ${course.title}" }
+            val res = opsRepo.updateCourseFields(
+                wsId,
+                course.id,
+                mapOf(
+                    "invoiceNo" to invNo,
+                    "invoiceStage" to 1,
+                    "invoiceDateShamsi" to today,
+                    "invoiceDueShamsi" to due
+                )
+            )
+            if (res.isSuccess) {
+                val lines = mutableListOf(
+                    JournalLine("1200", course.invoiceTotalAmount(), 0.0, "بدهکار کارفرما/فراگیران: $party")
+                )
+                if (course.netAmount > 0.0) {
+                    lines += JournalLine("4200", 0.0, course.netAmount, "درآمد آموزش ${course.title}")
+                }
+                if (course.vatAmount > 0.0) {
+                    lines += JournalLine("2300", 0.0, course.vatAmount, "مالیات ارزش افزوده آموزش")
+                }
+                if (lines.size >= 2) {
+                    acctRepo.postJournalEntry(
+                        wsId = wsId,
+                        financeUids = workspace.financeUids(),
+                        lockDateShamsi = workspace.lockDateShamsi,
+                        entryNo = nextJournalNo(),
+                        dateShamsi = today,
+                        memo = "صدور فاکتور دوره آموزشی $invNo ($party)",
+                        costCenter = CostCenter.TRAINING,
+                        lines = lines,
+                        refNo = invNo
+                    )
+                }
+                _toastMessage.value = "فاکتور رسمی دوره تأیید و سند فروش آموزش در دفتر روزنامه ثبت شد."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun recordCourseInvoicePayment(course: TrainingCourse, amount: Double, method: String, refNo: String) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ثبت دریافت مالی دوره فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (amount <= 0.0) return
+        val today = effectiveDateShamsi()
+        if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        viewModelScope.launch {
+            val newPayments = course.payments + PaymentRecord(today, amount, method, refNo)
+            val newPaid = course.paidAmount + amount
+            val invNo = course.invoiceNo.ifBlank { course.courseCode }
+            val party = course.clientName.ifBlank { course.title }
+            val res = opsRepo.updateCourseFields(
+                wsId,
+                course.id,
+                mapOf(
+                    "paidAmount" to newPaid,
+                    "payments" to newPayments.map { it.toMap() }
+                )
+            )
+            if (res.isSuccess) {
+                acctRepo.postJournalEntry(
+                    wsId = wsId,
+                    financeUids = workspace.financeUids(),
+                    lockDateShamsi = workspace.lockDateShamsi,
+                    entryNo = nextJournalNo(),
+                    dateShamsi = today,
+                    memo = "دریافت وجه فاکتور دوره $invNo ($method)",
+                    costCenter = CostCenter.TRAINING,
+                    lines = listOf(
+                        JournalLine("1100", amount, 0.0, method),
+                        JournalLine("1200", 0.0, amount, party)
+                    ),
+                    refNo = refNo.ifBlank { invNo }
+                )
+                _toastMessage.value = "دریافت مبلغ ${ShamsiCalendar.formatRial(amount)} بابت دوره ثبت شد."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun voidCourseInvoicePayment(course: TrainingCourse, paymentIndex: Int) {
+        if (!isFinanceUser) return
+        val today = effectiveDateShamsi()
+        if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val target = course.payments.getOrNull(paymentIndex) ?: return
+        viewModelScope.launch {
+            val updatedPayments = course.payments.toMutableList().apply { removeAt(paymentIndex) }
+            val updatedPaid = (course.paidAmount - target.amount).coerceAtLeast(0.0)
+            val invNo = course.invoiceNo.ifBlank { course.courseCode }
+            val party = course.clientName.ifBlank { course.title }
+            val res = opsRepo.updateCourseFields(
+                wsId,
+                course.id,
+                mapOf(
+                    "paidAmount" to updatedPaid,
+                    "payments" to updatedPayments.map { it.toMap() }
+                )
+            )
+            if (res.isSuccess) {
+                acctRepo.postJournalEntry(
+                    wsId = wsId,
+                    financeUids = workspace.financeUids(),
+                    lockDateShamsi = workspace.lockDateShamsi,
+                    entryNo = nextJournalNo(),
+                    dateShamsi = today,
+                    memo = "ابطال دریافت وجه دوره $invNo (${target.method})",
+                    costCenter = CostCenter.TRAINING,
+                    lines = listOf(
+                        JournalLine("1200", target.amount, 0.0, "برگشت بدهی $party"),
+                        JournalLine("1100", 0.0, target.amount, "برگشت از بانک/صندوق")
+                    ),
+                    refNo = target.refNo.ifBlank { invNo }
+                )
+                _toastMessage.value = "دریافت مبلغ ${ShamsiCalendar.formatRial(target.amount)} ابطال و سند برگشتی ثبت شد."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun revertCourseInvoiceToProforma(course: TrainingCourse) {
+        if (!isFinanceUser) return
+        if (course.invoiceStage == 0) return
+        if (course.paidAmount > 0.0) {
+            _toastMessage.value = "ابتدا دریافت‌های ثبت‌شده فاکتور دوره را ابطال کنید."
+            return
+        }
+        val today = effectiveDateShamsi()
+        if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        viewModelScope.launch {
+            val res = opsRepo.updateCourseFields(
+                wsId,
+                course.id,
+                mapOf(
+                    "invoiceStage" to 0,
+                    "invoiceDateShamsi" to "",
+                    "invoiceDueShamsi" to ""
+                )
+            )
+            if (res.isSuccess) {
+                if (course.invoiceTotalAmount() > 0.0) {
+                    val invNo = course.invoiceNo.ifBlank { course.courseCode }
+                    val party = course.clientName.ifBlank { course.title }
+                    val lines = mutableListOf<JournalLine>()
+                    if (course.netAmount > 0.0) {
+                        lines += JournalLine("4200", course.netAmount, 0.0, "برگشت درآمد فاکتور دوره $invNo")
+                    }
+                    if (course.vatAmount > 0.0) {
+                        lines += JournalLine("2300", course.vatAmount, 0.0, "برگشت مالیات ارزش افزوده آموزش")
+                    }
+                    lines += JournalLine("1200", 0.0, course.invoiceTotalAmount(), "برگشت بدهی $party")
+                    if (lines.size >= 2) {
+                        acctRepo.postJournalEntry(
+                            wsId = wsId,
+                            financeUids = workspace.financeUids(),
+                            lockDateShamsi = workspace.lockDateShamsi,
+                            entryNo = nextJournalNo(),
+                            dateShamsi = today,
+                            memo = "ابطال و برگشت فاکتور دوره $invNo به پیش‌فاکتور",
+                            costCenter = CostCenter.TRAINING,
+                            lines = lines,
+                            refNo = invNo
+                        )
+                    }
+                }
+                _toastMessage.value = "فاکتور دوره با سند برگشتی به پیش‌فاکتور بازگشت."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
     // ==================== NON-CONFORMITIES, EQUIPMENT, CLIENTS, STAFF, SERVICES ====================
 
     fun updateNcStatus(nc: NonConformity, newStatus: NcStatus, fixNote: String, fixThumb: String = nc.fixPhotoThumb) {
@@ -1785,6 +2133,10 @@ class MainAppViewModel(
 
     fun deleteCourse(course: TrainingCourse, onDeleted: () -> Unit = {}) {
         if (!isAdmin) return
+        if (course.invoiceStage >= 1 || course.paidAmount > 0.0) {
+            _toastMessage.value = "این دوره دارای فاکتور رسمی یا دریافت وجه است؛ ابتدا دریافت‌ها و فاکتور را ابطال کنید."
+            return
+        }
         viewModelScope.launch {
             val res = opsRepo.deleteCourse(wsId, course.id)
             res.onSuccess {

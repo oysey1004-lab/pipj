@@ -260,6 +260,9 @@ service cloud.firestore {
         (!('vatAmount' in d) || (d.vatAmount is number && d.vatAmount >= 0)) &&
         (!('paidAmount' in d) || (d.paidAmount is number && d.paidAmount >= 0)) &&
         (!('commissionAmount' in d) || (d.commissionAmount is number && d.commissionAmount >= 0)) &&
+        (!('poNumber' in d) || (d.poNumber is string && d.poNumber.size() <= 120)) &&
+        (!('paymentTerms' in d) || (d.paymentTerms is string && d.paymentTerms.size() <= 300)) &&
+        (!('financialNote' in d) || (d.financialNote is string && d.financialNote.size() <= 1000)) &&
         (!('lineItems' in d) || (d.lineItems is list && d.lineItems.size() <= 100)) &&
         (!('payments' in d) || (d.payments is list && d.payments.size() <= 100)) &&
         (!('testResults' in d) || (d.testResults is list && d.testResults.size() <= 200)) &&
@@ -295,6 +298,18 @@ service cloud.firestore {
         (!('certLayoutJson' in d) || (d.certLayoutJson is string && d.certLayoutJson.size() <= 16000)) &&
         (!('examDurationMinutes' in d) || (d.examDurationMinutes is int && d.examDurationMinutes >= 1 && d.examDurationMinutes <= 600)) &&
         (!('examQuestions' in d) || (d.examQuestions is list && d.examQuestions.size() <= 200)) &&
+        (!('invoiceStage' in d) || (d.invoiceStage is int && d.invoiceStage >= 0 && d.invoiceStage <= 1)) &&
+        (!('invoiceNo' in d) || (d.invoiceNo is string && d.invoiceNo.size() <= 80)) &&
+        (!('poNumber' in d) || (d.poNumber is string && d.poNumber.size() <= 120)) &&
+        (!('paymentTerms' in d) || (d.paymentTerms is string && d.paymentTerms.size() <= 300)) &&
+        (!('financialNote' in d) || (d.financialNote is string && d.financialNote.size() <= 1000)) &&
+        (!('lineItems' in d) || (d.lineItems is list && d.lineItems.size() <= 100)) &&
+        (!('payments' in d) || (d.payments is list && d.payments.size() <= 100)) &&
+        (!('discount' in d) || (d.discount is number && d.discount >= 0)) &&
+        (!('subTotal' in d) || (d.subTotal is number && d.subTotal >= 0)) &&
+        (!('netAmount' in d) || (d.netAmount is number && d.netAmount >= 0)) &&
+        (!('vatAmount' in d) || (d.vatAmount is number && d.vatAmount >= 0)) &&
+        (!('paidAmount' in d) || (d.paidAmount is number && d.paidAmount >= 0)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -757,7 +772,7 @@ service cloud.firestore {
           incoming().keys().hasOnly([
             'workspaceId', 'memberUids', 'createdByUid', 'caseNo', 'clientId', 'clientName',
             'serviceCode', 'serviceName', 'costCenter', 'stage', 'dateShamsi', 'timeStr',
-            'pfUntilShamsi', 'invoiceDateShamsi', 'invoiceDueShamsi', 'description',
+            'pfUntilShamsi', 'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote', 'description',
             'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments',
             'expertId', 'expertUid', 'expertName', 'visitDateShamsi', 'gpsCoords', 'kind',
             'equipTypeFilter', 'equipmentId', 'specs', 'instrumentIds', 'testResults',
@@ -778,7 +793,7 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'memberUids', 'caseNo', 'clientId', 'clientName', 'serviceCode', 'serviceName',
                 'costCenter', 'stage', 'dateShamsi', 'timeStr', 'pfUntilShamsi',
-                'invoiceDateShamsi', 'invoiceDueShamsi', 'description', 'lineItems', 'discount',
+                'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote', 'description', 'lineItems', 'discount',
                 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'expertId',
                 'expertUid', 'expertName', 'visitDateShamsi', 'gpsCoords', 'kind',
                 'equipTypeFilter', 'equipmentId', 'specs', 'instrumentIds', 'testResults',
@@ -846,7 +861,11 @@ service cloud.firestore {
             'periodShamsi', 'location', 'instructorId', 'instructorUid', 'instructorName', 'instructorSignatureBase64',
             'minPassingScore', 'maxAbsences', 'validMonths', 'requirePaymentForCert',
             'totalSessions', 'sessionDates', 'attendees', 'courseExpenses', 'instructorFee',
-            'templateStyle', 'certLayoutJson', 'examDurationMinutes', 'examQuestions', 'status', 'createdAt', 'updatedAt'
+            'templateStyle', 'certLayoutJson', 'examDurationMinutes', 'examQuestions', 'status',
+            'clientId', 'clientName', 'invoiceNo', 'invoiceStage', 'pfUntilShamsi',
+            'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote',
+            'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments',
+            'createdAt', 'updatedAt'
           ]) &&
           isValidTrainingCourse(incoming()) &&
           (isWorkspaceFinance(workspaceId) || isWorkspaceInstructor(workspaceId));
@@ -861,7 +880,11 @@ service cloud.firestore {
                 'memberUids', 'courseCode', 'title', 'durationHours', 'periodShamsi', 'location',
                 'instructorId', 'instructorUid', 'instructorName', 'instructorSignatureBase64', 'minPassingScore', 'maxAbsences',
                 'validMonths', 'requirePaymentForCert', 'totalSessions', 'sessionDates',
-                'attendees', 'courseExpenses', 'instructorFee', 'templateStyle', 'certLayoutJson', 'examDurationMinutes', 'examQuestions', 'status', 'updatedAt'
+                'attendees', 'courseExpenses', 'instructorFee', 'templateStyle', 'certLayoutJson', 'examDurationMinutes', 'examQuestions', 'status',
+                'clientId', 'clientName', 'invoiceNo', 'invoiceStage', 'pfUntilShamsi',
+                'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote',
+                'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments',
+                'updatedAt'
               ])) ||
             ((isWorkspaceInstructor(workspaceId) || existing().instructorUid == request.auth.uid) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
