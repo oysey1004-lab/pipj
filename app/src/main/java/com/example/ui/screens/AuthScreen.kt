@@ -159,14 +159,14 @@ fun AuthScreen(
                         }
                     }
 
-                    if (errorMessage != null) {
+                    errorMessage?.let { err ->
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
                             shape = MaterialTheme.shapes.small,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = errorMessage!!,
+                                text = err,
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(12.dp)

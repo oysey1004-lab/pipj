@@ -457,9 +457,11 @@ object ExcelHelper {
                     rowsXml.append("<row r=\"${rIdx + 1}\">")
                     cols.forEachIndexed { cIdx, cellVal ->
                         val ref = "${colRef(cIdx)}${rIdx + 1}"
-                        val num = cellVal.toDoubleOrNull()
-                        if (num != null && rIdx > 0 && !cellVal.startsWith("0")) {
-                            rowsXml.append("<c r=\"$ref\"><v>$cellVal</v></c>")
+                        val latinNum = ShamsiCalendar.toLatinDigits(cellVal.trim())
+                        val num = latinNum.toDoubleOrNull()?.takeIf { it.isFinite() }
+                        val keepAsText = latinNum.startsWith("0") && latinNum != "0" && !latinNum.startsWith("0.")
+                        if (num != null && rIdx > 0 && !keepAsText) {
+                            rowsXml.append("<c r=\"$ref\"><v>$latinNum</v></c>")
                         } else {
                             rowsXml.append("<c r=\"$ref\" t=\"inlineStr\"><is><t>${escXml(cellVal)}</t></is></c>")
                         }

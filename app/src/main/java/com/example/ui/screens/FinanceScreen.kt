@@ -513,8 +513,7 @@ fun FinanceScreen(
             showNewPettyCash = false
         }
     }
-    if (endorseTargetCheque != null) {
-        val chq = endorseTargetCheque!!
+    endorseTargetCheque?.let { chq ->
         var recipient by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { endorseTargetCheque = null },
@@ -540,8 +539,7 @@ fun FinanceScreen(
             dismissButton = { TextButton(onClick = { endorseTargetCheque = null }) { Text("انصراف") } }
         )
     }
-    if (voidChequeTarget != null) {
-        val chq = voidChequeTarget!!
+    voidChequeTarget?.let { chq ->
         AlertDialog(
             onDismissRequest = { voidChequeTarget = null },
             title = { Text("ابطال چک با سند معکوس") },
@@ -558,8 +556,7 @@ fun FinanceScreen(
             dismissButton = { TextButton(onClick = { voidChequeTarget = null }) { Text("انصراف") } }
         )
     }
-    if (deletePurchaseTarget != null) {
-        val pur = deletePurchaseTarget!!
+    deletePurchaseTarget?.let { pur ->
         AlertDialog(
             onDismissRequest = { deletePurchaseTarget = null },
             title = { Text("حذف فاکتور خرید و برگشت سند") },
@@ -576,8 +573,7 @@ fun FinanceScreen(
             dismissButton = { TextButton(onClick = { deletePurchaseTarget = null }) { Text("انصراف") } }
         )
     }
-    if (reversePettyTarget != null) {
-        val tx = reversePettyTarget!!
+    reversePettyTarget?.let { tx ->
         AlertDialog(
             onDismissRequest = { reversePettyTarget = null },
             title = { Text("حذف / برگشت تراکنش تنخواه") },

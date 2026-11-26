@@ -357,19 +357,20 @@ private fun ClientsTab(
         }
     }
 
-    if (showDialog && editingClient != null) {
-        ClientEditorDialog(
-            initial = editingClient!!,
-            onDismiss = { showDialog = false },
-            onSave = {
-                viewModel.saveClient(it)
-                showDialog = false
-            }
-        )
+    if (showDialog) {
+        editingClient?.let { editClient ->
+            ClientEditorDialog(
+                initial = editClient,
+                onDismiss = { showDialog = false },
+                onSave = {
+                    viewModel.saveClient(it)
+                    showDialog = false
+                }
+            )
+        }
     }
 
-    if (deleteClientTarget != null) {
-        val target = deleteClientTarget!!
+    deleteClientTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteClientTarget = null },
             title = { Text("حذف کارفرما") },
@@ -600,9 +601,9 @@ private fun EquipmentTab(
         }
     }
 
-    if (editingEq != null) {
+    editingEq?.let { eqTarget ->
         EquipmentEditorDialog(
-            initial = editingEq!!,
+            initial = eqTarget,
             clients = clients,
             services = services,
             onDismiss = { editingEq = null },
@@ -613,8 +614,7 @@ private fun EquipmentTab(
         )
     }
 
-    if (showQrFor != null) {
-        val eq = showQrFor!!
+    showQrFor?.let { eq ->
         QrDisplayDialog(
             title = "شناسه QR تجهیز",
             qrPayload = "PARHAM-ASSET|${eq.qrCode}",
@@ -623,10 +623,10 @@ private fun EquipmentTab(
         )
     }
 
-    if (historyEq != null) {
+    historyEq?.let { eq ->
         EquipmentHistoryDialog(
-            eq = historyEq!!,
-            eqCases = cases.filter { it.equipmentId == historyEq!!.id }.sortedByDescending { it.dateShamsi },
+            eq = eq,
+            eqCases = cases.filter { it.equipmentId == eq.id }.sortedByDescending { it.dateShamsi },
             onDismiss = { historyEq = null }
         )
     }
@@ -637,14 +637,15 @@ private fun EquipmentTab(
             onCodeScanned = { code ->
                 showScanner = false
                 val clean = code.removePrefix("PARHAM-ASSET|").trim()
-                val match = equipment.firstOrNull { it.qrCode.equals(clean, true) || code.contains(it.qrCode) }
+                val match = equipment.firstOrNull {
+                    it.qrCode.isNotBlank() && (it.qrCode.equals(clean, true) || code.contains(it.qrCode))
+                }
                 if (match != null) historyEq = match
             }
         )
     }
 
-    if (deleteEqTarget != null) {
-        val target = deleteEqTarget!!
+    deleteEqTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteEqTarget = null },
             title = { Text("حذف تجهیز") },
@@ -968,10 +969,9 @@ private fun NonConformitiesTab(
         }
     }
 
-    if (editingNc != null) {
+    editingNc?.let { nc ->
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
-        val nc = editingNc!!
         var newStatus by remember(nc.id) { mutableStateOf(nc.statusEnum()) }
         var fixNote by remember(nc.id) { mutableStateOf(nc.fixNote) }
         var fixThumb by remember(nc.id) { mutableStateOf(nc.fixPhotoThumb) }
@@ -1038,8 +1038,7 @@ private fun NonConformitiesTab(
         )
     }
 
-    if (deleteNcTarget != null) {
-        val target = deleteNcTarget!!
+    deleteNcTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteNcTarget = null },
             title = { Text("حذف عدم انطباق") },
@@ -1215,9 +1214,9 @@ private fun StaffAndTeamTab(
         }
     }
 
-    if (editingStaff != null) {
+    editingStaff?.let { stTarget ->
         StaffEditorDialog(
-            initial = editingStaff!!,
+            initial = stTarget,
             onDismiss = { editingStaff = null },
             onSave = {
                 viewModel.saveStaff(it)
@@ -1378,8 +1377,8 @@ private fun StaffEditorDialog(
                             bankAccount = bankAcc.trim(),
                             role = role.name,
                             commissionMode = commMode.name,
-                            commissionRate = commRate.toDoubleOrNull() ?: 0.0,
-                            partnerSharePercent = partnerShare.toDoubleOrNull() ?: 0.0,
+                            commissionRate = ShamsiCalendar.parseDoubleOrNull(commRate) ?: 0.0,
+                            partnerSharePercent = ShamsiCalendar.parseDoubleOrNull(partnerShare) ?: 0.0,
                             signatureImageBase64 = sigBase64,
                             active = active
                         )
@@ -1477,9 +1476,9 @@ private fun ServicesBuilderTab(
         }
     }
 
-    if (editingService != null) {
+    editingService?.let { svcTarget ->
         ServiceBuilderDialog(
-            initial = editingService!!,
+            initial = svcTarget,
             onDismiss = { editingService = null },
             onSave = {
                 viewModel.saveServiceTemplate(it)
@@ -1602,7 +1601,7 @@ private fun ServiceBuilderDialog(
                         OutlinedTextField(value = newSubPrice, onValueChange = { newSubPrice = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                         IconButton(onClick = {
                             if (newSubName.isNotBlank()) {
-                                subItems.add(ServiceSubItem(newSubName.trim(), newSubPrice.toDoubleOrNull() ?: 0.0))
+                                subItems.add(ServiceSubItem(newSubName.trim(), ShamsiCalendar.parseAmount(newSubPrice)))
                                 newSubName = ""; newSubPrice = ""
                             }
                         }) { Icon(Icons.Default.Add, contentDescription = "افزودن ردیف") }
@@ -2041,8 +2040,8 @@ private fun CompanySettingsTab(
                                     "phone" to phone.trim(),
                                     "addr" to addr.trim(),
                                     "bankInfo" to bankInfo.trim(),
-                                    "vatPercent" to (vatPercent.toDoubleOrNull() ?: 10.0),
-                                    "defaultCommPercent" to (defaultComm.toDoubleOrNull() ?: 25.0),
+                                    "vatPercent" to (ShamsiCalendar.parseDoubleOrNull(vatPercent) ?: 10.0),
+                                    "defaultCommPercent" to (ShamsiCalendar.parseDoubleOrNull(defaultComm) ?: 25.0),
                                     "certPrefix" to certPrefix.trim().ifBlank { "PIP" },
                                     "terms" to terms.trim(),
                                     "directorName" to directorName.trim(),
@@ -2175,8 +2174,7 @@ private fun CompanySettingsTab(
         )
     }
 
-    if (pendingResetAction != null) {
-        val action = pendingResetAction!!
+    pendingResetAction?.let { action ->
         var confirmWord by remember(action) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { pendingResetAction = null },

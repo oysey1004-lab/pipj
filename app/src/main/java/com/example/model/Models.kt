@@ -160,10 +160,8 @@ data class TestResultItem(
 ) {
     fun evaluate(): String {
         if (operator == "manual") return manualResult
-        val cleanM = com.example.util.ShamsiCalendar.toLatinDigits(measured.trim()).replace(",", "")
-        val cleanL = com.example.util.ShamsiCalendar.toLatinDigits(limit.trim()).replace(",", "")
-        val m = cleanM.toDoubleOrNull() ?: return ""
-        val l = cleanL.toDoubleOrNull() ?: return ""
+        val m = com.example.util.ShamsiCalendar.parseDoubleOrNull(measured) ?: return ""
+        val l = com.example.util.ShamsiCalendar.parseDoubleOrNull(limit) ?: return ""
         val ok = when (operator) {
             "<=" -> m <= l
             ">=" -> m >= l
@@ -939,4 +937,30 @@ data class PublicExam(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+fun nextCaseSequence(existing: List<InspectionCase>, year: Int): Int {
+    val prefix = "P-$year-"
+    val maxSeq = existing.mapNotNull { c ->
+        val clean = com.example.util.ShamsiCalendar.toLatinDigits(c.caseNo).trim()
+        if (clean.startsWith(prefix)) {
+            clean.removePrefix(prefix).toIntOrNull()
+        } else {
+            Regex("(\\d+)$").find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }
+    }.maxOrNull() ?: 100
+    return maxOf(maxSeq + 1, 101)
+}
+
+fun nextCourseSequence(existing: List<TrainingCourse>, year: Int): Int {
+    val prefix = "TRN-$year-"
+    val maxSeq = existing.mapNotNull { c ->
+        val clean = com.example.util.ShamsiCalendar.toLatinDigits(c.courseCode).trim()
+        if (clean.startsWith(prefix)) {
+            clean.removePrefix(prefix).toIntOrNull()
+        } else {
+            Regex("(\\d+)$").find(clean)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }
+    }.maxOrNull() ?: 100
+    return maxOf(maxSeq + 1, 101)
+}
 

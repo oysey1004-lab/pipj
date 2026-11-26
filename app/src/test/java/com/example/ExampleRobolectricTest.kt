@@ -7,13 +7,17 @@ import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
 import com.example.model.InvoiceSealElementKey
 import com.example.model.InvoiceSealLayoutConfig
+import com.example.model.InspectionCase
 import com.example.model.LineItem
 import com.example.model.TestResultItem
 import com.example.model.TrainingCourse
 import com.example.model.computeInvoiceTotals
+import com.example.model.nextCaseSequence
+import com.example.model.nextCourseSequence
 import com.example.util.ShamsiCalendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,6 +53,9 @@ class ExampleRobolectricTest {
   @Test
   fun `persian decimal quantity and training course effective revenue compute cleanly`() {
     assertEquals(1.5, ShamsiCalendar.parseAmount("۱٫۵"), 0.001)
+    assertEquals(85, ShamsiCalendar.parseIntOrNull("۸۵"))
+    assertNull(ShamsiCalendar.parseDoubleOrNull("NaN"))
+    assertNull(ShamsiCalendar.parseDoubleOrNull("   "))
     val course = TrainingCourse(
       courseCode = "TRN-1",
       title = "کار در ارتفاع",
@@ -61,6 +68,38 @@ class ExampleRobolectricTest {
     )
     assertEquals(10_000_000.0, course.effectiveRevenue(), 0.01)
     assertEquals(6_500_000.0, course.netProfit(), 0.01)
+  }
+
+  @Test
+  fun `nextCaseSequence and nextCourseSequence do not collide after deletions`() {
+    val cases = listOf(
+      InspectionCase(caseNo = "P-1404-101"),
+      InspectionCase(caseNo = "P-1404-103")
+    )
+    assertEquals(104, nextCaseSequence(cases, 1404))
+    assertEquals(101, nextCaseSequence(emptyList(), 1405))
+
+    val courses = listOf(
+      TrainingCourse(courseCode = "TRN-1404-102"),
+      TrainingCourse(courseCode = "TRN-1404-105")
+    )
+    assertEquals(106, nextCourseSequence(courses, 1404))
+  }
+
+  @Test
+  fun `computeInvoiceTotals clamps excessive discount and handles zero subtotal safely`() {
+    val items = listOf(LineItem(description = "آموزش", qty = 0.0, unit = "نفر", unitPrice = 5_000_000.0, vatApplicable = true))
+    val zeroTotals = computeInvoiceTotals(items, discount = 1_000_000.0, vatPercent = 10.0)
+    assertEquals(0.0, zeroTotals.subTotal, 0.01)
+    assertEquals(0.0, zeroTotals.netAmount, 0.01)
+    assertEquals(0.0, zeroTotals.vatAmount, 0.01)
+    assertEquals(0.0, zeroTotals.grandTotal, 0.01)
+
+    val single = listOf(LineItem(description = "بازرسی", qty = 1.0, unit = "دستگاه", unitPrice = 10_000_000.0, vatApplicable = true))
+    val overDiscount = computeInvoiceTotals(single, discount = 25_000_000.0, vatPercent = 10.0)
+    assertEquals(10_000_000.0, overDiscount.discount, 0.01)
+    assertEquals(0.0, overDiscount.netAmount, 0.01)
+    assertEquals(0.0, overDiscount.grandTotal, 0.01)
   }
 
   @Test

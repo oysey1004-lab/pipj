@@ -52,6 +52,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -243,7 +244,8 @@ private fun AuthenticatedRoot(
                     onSignOut = onSignOut
                 )
             } else {
-                key("${user.uid}_${activeWs.id}") {
+                val activeRole = activeWs.roleForUid(user.uid).name
+                key("${user.uid}_${activeWs.id}_$activeRole") {
                     MainWorkspaceShell(
                         user = user,
                         db = db,
@@ -283,8 +285,9 @@ private fun MainWorkspaceShell(
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
+    val roleKey = workspace.roleForUid(user.uid).name
     val mainViewModel: MainAppViewModel = viewModel(
-        key = "main_${user.uid}_${workspace.id}",
+        key = "main_${user.uid}_${workspace.id}_$roleKey",
         factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -292,6 +295,9 @@ private fun MainWorkspaceShell(
             }
         }
     )
+    SideEffect {
+        mainViewModel.syncWorkspace(workspace)
+    }
 
     LaunchedEffect(workspace.id) {
         sessionViewModel.ensureAdminLockOnActiveWorkspace(workspace)

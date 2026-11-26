@@ -682,8 +682,8 @@ fun CaseDetailSheet(
                                         }.take(4)
                                         comparable.forEach { (cur, prev) ->
                                             val prevValStr = if (prev.operator == "manual") prev.manualResult else "${prev.measured} ${prev.unit}"
-                                            val prevNum = prev.measured.toDoubleOrNull()
-                                            val curNum = cur.measured.toDoubleOrNull()
+                                            val prevNum = ShamsiCalendar.parseDoubleOrNull(prev.measured)
+                                            val curNum = ShamsiCalendar.parseDoubleOrNull(cur.measured)
                                             val deltaStr = if (prevNum != null && curNum != null) {
                                                 val diff = curNum - prevNum
                                                 val sign = if (diff > 0) "+" else ""
@@ -1097,7 +1097,7 @@ fun CaseDetailSheet(
                                                     checklistAnswers = checkAnswers.toMap(),
                                                     checklistNotes = checkNotes.toMap(),
                                                     inspectorNote = inspectorNote,
-                                                    hoursWorked = hoursWorkedStr.toDoubleOrNull() ?: 0.0,
+                                                    hoursWorked = ShamsiCalendar.parseDoubleOrNull(hoursWorkedStr) ?: 0.0,
                                                     fieldExpense = ShamsiCalendar.parseAmount(fieldExpenseStr),
                                                     inspectorSig = inspectorSig,
                                                     clientSig = clientSig,
@@ -1120,7 +1120,7 @@ fun CaseDetailSheet(
                                                     checklistAnswers = checkAnswers.toMap(),
                                                     checklistNotes = checkNotes.toMap(),
                                                     inspectorNote = inspectorNote,
-                                                    hoursWorked = hoursWorkedStr.toDoubleOrNull() ?: 0.0,
+                                                    hoursWorked = ShamsiCalendar.parseDoubleOrNull(hoursWorkedStr) ?: 0.0,
                                                     fieldExpense = ShamsiCalendar.parseAmount(fieldExpenseStr),
                                                     inspectorSig = inspectorSig,
                                                     clientSig = clientSig,
@@ -1229,8 +1229,7 @@ fun CaseDetailSheet(
         )
     }
 
-    if (voidPaymentIdx != null) {
-        val idx = voidPaymentIdx!!
+    voidPaymentIdx?.let { idx ->
         val targetPay = caseItem.payments.getOrNull(idx)
         AlertDialog(
             onDismissRequest = { voidPaymentIdx = null },

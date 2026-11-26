@@ -88,6 +88,7 @@ import com.example.model.PublicExam
 import com.example.model.StaffMember
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
+import com.example.model.nextCourseSequence
 import com.example.ui.components.CertificateLayoutEditorDialog
 import com.example.ui.components.CourseExamManagerDialog
 import com.example.ui.components.DraftLineItem
@@ -215,7 +216,7 @@ fun CoursesScreen(
     if (showCreate) {
         CreateCourseDialog(
             staff = staff,
-            existingCount = courses.size,
+            existingCourses = courses,
             defaultDate = viewModel.effectiveDateShamsi(),
             onDismiss = { showCreate = false },
             onSave = { crs ->
@@ -250,14 +251,14 @@ private val certTemplateOptions = listOf(
 @Composable
 private fun CreateCourseDialog(
     staff: List<StaffMember>,
-    existingCount: Int,
+    existingCourses: List<TrainingCourse>,
     defaultDate: String,
     onDismiss: () -> Unit,
     onSave: (TrainingCourse) -> Unit
 ) {
     val yr = ShamsiCalendar.currentShamsiYear()
     var title by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("TRN-$yr-${existingCount + 101}") }
+    var code by remember { mutableStateOf("TRN-$yr-${nextCourseSequence(existingCourses, yr)}") }
     var hoursStr by remember { mutableStateOf("16") }
     var period by remember { mutableStateOf(defaultDate) }
     var location by remember { mutableStateOf("سالن آموزش شرکت پرهام") }
@@ -340,19 +341,19 @@ private fun CreateCourseDialog(
             Button(
                 enabled = title.isNotBlank() && code.isNotBlank(),
                 onClick = {
-                    val totSess = sessionsStr.toIntOrNull()?.coerceIn(1, 30) ?: 2
+                    val totSess = ShamsiCalendar.parseIntOrNull(sessionsStr)?.coerceIn(1, 30) ?: 2
                     onSave(
                         TrainingCourse(
                             courseCode = code.trim(),
                             title = title.trim(),
-                            durationHours = hoursStr.toDoubleOrNull() ?: 8.0,
+                            durationHours = ShamsiCalendar.parseDoubleOrNull(hoursStr) ?: 8.0,
                             periodShamsi = period,
                             location = location,
                             instructorId = instructor?.id.orEmpty(),
                             instructorUid = instructor?.uid.orEmpty(),
                             instructorName = instructor?.name.orEmpty(),
-                            minPassingScore = minScoreStr.toDoubleOrNull() ?: 70.0,
-                            maxAbsences = maxAbsStr.toIntOrNull() ?: 1,
+                            minPassingScore = ShamsiCalendar.parseDoubleOrNull(minScoreStr) ?: 70.0,
+                            maxAbsences = ShamsiCalendar.parseIntOrNull(maxAbsStr) ?: 1,
                             totalSessions = totSess,
                             sessionDates = (1..totSess).map { "جلسه $it" },
                             instructorFee = ShamsiCalendar.parseAmount(instructorFeeStr),
@@ -1005,8 +1006,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (editAttendee != null) {
-        val target = editAttendee!!
+    editAttendee?.let { target ->
         var phoneStr by remember(target.attendeeId) { mutableStateOf(target.phone) }
         var theoryStr by remember(target.attendeeId) { mutableStateOf(target.theoryScore.toInt().toString()) }
         var practicalStr by remember(target.attendeeId) { mutableStateOf(target.practicalScore.toInt().toString()) }
@@ -1032,8 +1032,8 @@ private fun CourseDetailDialog(
                     viewModel.updateAttendeeManualScores(
                         course = course,
                         attendeeId = target.attendeeId,
-                        theoryScore = theoryStr.toDoubleOrNull() ?: target.theoryScore,
-                        practicalScore = practicalStr.toDoubleOrNull() ?: target.practicalScore,
+                        theoryScore = ShamsiCalendar.parseDoubleOrNull(theoryStr) ?: target.theoryScore,
+                        practicalScore = ShamsiCalendar.parseDoubleOrNull(practicalStr) ?: target.practicalScore,
                         feePaid = feePaid,
                         phone = phoneStr
                     )
@@ -1069,8 +1069,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (deleteAttendeeTarget != null) {
-        val target = deleteAttendeeTarget!!
+    deleteAttendeeTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteAttendeeTarget = null },
             title = { Text("حذف فراگیر") },
@@ -1193,8 +1192,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (voidPaymentIdx != null) {
-        val idx = voidPaymentIdx!!
+    voidPaymentIdx?.let { idx ->
         val target = course.payments.getOrNull(idx)
         AlertDialog(
             onDismissRequest = { voidPaymentIdx = null },

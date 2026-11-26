@@ -802,7 +802,8 @@ object CertificateRenderer {
             color = stampColor; textSize = 6.5f; typeface = tf; alpha = 210
         }
         val boxW = (radius * 1.55f).toInt().coerceAtLeast(30)
-        val lTop = StaticLayout.Builder.obtain("مهر رسمی و تأییدیه", 0, 18, topPaint, boxW)
+        val sealTopLabel = "مهر رسمی و تأییدیه"
+        val lTop = StaticLayout.Builder.obtain(sealTopLabel, 0, sealTopLabel.length, topPaint, boxW)
             .setTextDirection(TextDirectionHeuristics.RTL)
             .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
         canvas.save(); canvas.translate(-boxW / 2f, -radius * 0.44f); lTop.draw(canvas); canvas.restore()

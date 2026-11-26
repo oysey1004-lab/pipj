@@ -394,7 +394,9 @@ fun DashboardScreen(
                     return@QrScannerDialog
                 }
                 val clean = code.removePrefix("PARHAM-ASSET|").removePrefix("PARHAM-CERT|").trim()
-                val eqMatch = equipment.firstOrNull { it.qrCode.equals(clean, ignoreCase = true) || code.contains(it.qrCode) }
+                val eqMatch = equipment.firstOrNull {
+                    it.qrCode.isNotBlank() && (it.qrCode.equals(clean, ignoreCase = true) || code.contains(it.qrCode))
+                }
                 val caseMatch = cases.firstOrNull {
                     it.trackingCode.equals(clean, ignoreCase = true) ||
                         it.caseNo.equals(clean, ignoreCase = true) ||
@@ -426,19 +428,19 @@ fun DashboardScreen(
         )
     }
 
-    if (scannedLookupResult != null) {
+    scannedLookupResult?.let { lookupText ->
         AlertDialog(
             onDismissRequest = { scannedLookupResult = null },
             title = { Text("نتیجه استعلام QR", fontWeight = FontWeight.Bold) },
-            text = { Text(ShamsiCalendar.toPersianDigits(scannedLookupResult!!), style = MaterialTheme.typography.bodyMedium) },
+            text = { Text(ShamsiCalendar.toPersianDigits(lookupText), style = MaterialTheme.typography.bodyMedium) },
             confirmButton = { Button(onClick = { scannedLookupResult = null }) { Text("تأیید") } }
         )
     }
 
-    if (onlineVerifyCode != null) {
+    onlineVerifyCode?.let { verifyCode ->
         CertificateVerifyDialog(
             db = db,
-            initialCode = onlineVerifyCode!!,
+            initialCode = verifyCode,
             localCases = cases,
             localCourses = courses,
             workspaceName = workspace.name,

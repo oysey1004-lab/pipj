@@ -145,7 +145,7 @@ fun CourseExamManagerDialog(
         course.examDurationMinutes,
         course.examQuestions
     ) {
-        (durationStr.toIntOrNull() ?: course.examDurationMinutes) != course.examDurationMinutes ||
+        (ShamsiCalendar.parseIntOrNull(durationStr) ?: course.examDurationMinutes) != course.examDurationMinutes ||
             questions.toList() != course.examQuestions
     }
 
@@ -307,7 +307,7 @@ fun CourseExamManagerDialog(
                                                 }
                                                 Button(
                                                     onClick = {
-                                                        val dur = durationStr.toIntOrNull()?.coerceIn(1, 600) ?: 30
+                                                        val dur = ShamsiCalendar.parseIntOrNull(durationStr)?.coerceIn(1, 600) ?: 30
                                                         viewModel.saveCourseExamConfig(course, dur, questions.toList())
                                                     },
                                                     modifier = Modifier
@@ -891,8 +891,7 @@ fun CourseExamManagerDialog(
         )
     }
 
-    if (retakeTarget != null) {
-        val target = retakeTarget!!
+    retakeTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { retakeTarget = null },
             title = { Text("برگزاری مجدد آزمون برای ${target.name}", fontWeight = FontWeight.Bold) },
@@ -917,8 +916,7 @@ fun CourseExamManagerDialog(
         )
     }
 
-    if (scoreEditTarget != null) {
-        val target = scoreEditTarget!!
+    scoreEditTarget?.let { target ->
         var theoryStr by remember(target.attendeeId) { mutableStateOf(target.theoryScore.toInt().toString()) }
         var practicalStr by remember(target.attendeeId) { mutableStateOf(target.practicalScore.toInt().toString()) }
         var feePaid by remember(target.attendeeId) { mutableStateOf(target.feePaid) }
@@ -955,8 +953,8 @@ fun CourseExamManagerDialog(
                         viewModel.updateAttendeeManualScores(
                             course = course,
                             attendeeId = target.attendeeId,
-                            theoryScore = theoryStr.toDoubleOrNull() ?: target.theoryScore,
-                            practicalScore = practicalStr.toDoubleOrNull() ?: target.practicalScore,
+                            theoryScore = ShamsiCalendar.parseDoubleOrNull(theoryStr) ?: target.theoryScore,
+                            practicalScore = ShamsiCalendar.parseDoubleOrNull(practicalStr) ?: target.practicalScore,
                             feePaid = feePaid
                         )
                         scoreEditTarget = null
@@ -969,8 +967,7 @@ fun CourseExamManagerDialog(
         )
     }
 
-    if (phoneEditTarget != null) {
-        val target = phoneEditTarget!!
+    phoneEditTarget?.let { target ->
         var phoneInput by remember(target.attendeeId) { mutableStateOf(target.phone) }
         AlertDialog(
             onDismissRequest = { phoneEditTarget = null },
@@ -1000,8 +997,7 @@ fun CourseExamManagerDialog(
         )
     }
 
-    if (shareTarget != null) {
-        val (targetAtt, targetToken) = shareTarget!!
+    shareTarget?.let { (targetAtt, targetToken) ->
         val liveAtt = course.attendees.firstOrNull { it.attendeeId == targetAtt.attendeeId } ?: targetAtt
         val examUrl = workspace.buildExamUrl(targetToken)
         SendExamInviteDialog(
@@ -1026,8 +1022,7 @@ fun CourseExamManagerDialog(
         )
     }
 
-    if (qrPreviewData != null) {
-        val (payload, subtitle) = qrPreviewData!!
+    qrPreviewData?.let { (payload, subtitle) ->
         QrDisplayDialog(
             title = "رمزینه QR ورود به آزمون",
             qrPayload = payload,
@@ -1355,7 +1350,7 @@ private fun QuestionEditorDialog(
                             prompt = prompt.trim(),
                             options = optionsList.map { it.trim() },
                             correctIndex = correctIdx,
-                            points = (pointsStr.toDoubleOrNull() ?: 10.0).coerceAtLeast(1.0)
+                            points = (ShamsiCalendar.parseDoubleOrNull(pointsStr) ?: 10.0).coerceAtLeast(1.0)
                         )
                     )
                 }

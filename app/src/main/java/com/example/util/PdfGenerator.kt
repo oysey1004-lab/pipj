@@ -561,7 +561,7 @@ object PdfGenerator {
             headerTitle = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
             headerSub = docType,
             headerMeta = "شماره: ${caseItem.caseNo}   |   $dateLabel$poMeta",
-            footerRef = "${workspace.name} • صورتحساب ${caseItem.caseNo}"
+            footerRef = "${workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" }} • صورتحساب ${caseItem.caseNo}"
         )
 
         w.drawSectionHeading("مشخصات فروشنده و خریدار")
@@ -739,7 +739,7 @@ object PdfGenerator {
             headerTitle = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
             headerSub = "قرارداد ارائه خدمات مهندسی، بازرسی ایمنی و آموزش",
             headerMeta = "شماره قرارداد/پرونده: ${caseItem.caseNo}   |   تاریخ: ${caseItem.dateShamsi}",
-            footerRef = "${workspace.name} • قرارداد ${caseItem.caseNo}"
+            footerRef = "${workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" }} • قرارداد ${caseItem.caseNo}"
         )
         w.drawSectionHeading("ماده ۱: مشخصات طرفین قرارداد")
         w.drawTwoColumnInfoGrid(
@@ -819,7 +819,7 @@ object PdfGenerator {
             headerTitle = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
             headerSub = service?.reportTitle?.ifBlank { "گزارش بازرسی فنی و گواهی ایمنی" } ?: "گزارش بازرسی فنی و گواهی ایمنی",
             headerMeta = "کد رهگیری: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}   |   صدور: ${caseItem.issuedDateShamsi.ifBlank { caseItem.dateShamsi }}   |   اعتبار تا: ${caseItem.validUntilShamsi.ifBlank { "-" }}",
-            footerRef = "${workspace.name} • کد رهگیری اصالت: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}",
+            footerRef = "${workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" }} • کد رهگیری اصالت: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}",
             primaryColor = primaryCol
         )
 
@@ -1137,7 +1137,7 @@ object PdfGenerator {
             headerTitle = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
             headerSub = "صورتجلسه حضور و غیاب، ارزیابی و نمرات دوره آموزشی",
             headerMeta = "کد دوره: ${course.courseCode}   |   تاریخ برگزاری: ${course.periodShamsi.ifBlank { ShamsiCalendar.todayShamsi() }}   |   مدت: ${ShamsiCalendar.formatPlainNumber(course.durationHours)} ساعت",
-            footerRef = "${workspace.name} • لیست دوره ${course.courseCode}"
+            footerRef = "${workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" }} • لیست دوره ${course.courseCode}"
         )
 
         w.drawSectionHeading("مشخصات کلی دوره آموزشی")

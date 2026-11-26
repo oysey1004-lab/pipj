@@ -34,11 +34,19 @@ object ShamsiCalendar {
         return sb.toString()
     }
 
-    fun parseAmount(raw: String): Double {
+    fun parseDoubleOrNull(raw: String): Double? {
         val cleaned = toLatinDigits(raw).trim()
-        if (cleaned.isEmpty()) return 0.0
-        return cleaned.toDoubleOrNull() ?: 0.0
+        if (cleaned.isEmpty()) return null
+        return cleaned.toDoubleOrNull()?.takeIf { it.isFinite() }
     }
+
+    fun parseIntOrNull(raw: String): Int? {
+        val cleaned = toLatinDigits(raw).trim()
+        if (cleaned.isEmpty()) return null
+        return cleaned.toIntOrNull()
+    }
+
+    fun parseAmount(raw: String): Double = parseDoubleOrNull(raw) ?: 0.0
 
     fun formatRial(amount: Double, suffix: String = " ریال"): String {
         val df = DecimalFormat("#,###")
