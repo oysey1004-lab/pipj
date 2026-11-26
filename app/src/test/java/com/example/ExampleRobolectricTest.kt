@@ -2,13 +2,19 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.DefaultTemplates
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
+import com.example.model.InvoiceSealElementKey
+import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.LineItem
+import com.example.model.TestResultItem
 import com.example.model.TrainingCourse
 import com.example.model.computeInvoiceTotals
 import com.example.util.ShamsiCalendar
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -55,5 +61,46 @@ class ExampleRobolectricTest {
     )
     assertEquals(10_000_000.0, course.effectiveRevenue(), 0.01)
     assertEquals(6_500_000.0, course.netProfit(), 0.01)
+  }
+
+  @Test
+  fun `invoice seal layout config roundtrips json with optional visibility and movable coords`() {
+    val custom = InvoiceSealLayoutConfig.default()
+      .copy(showSealsOnProforma = false, sellerSigSource = "TECH_DIRECTOR")
+      .withUpdated(InvoiceSealElementKey.COMPANY_STAMP) {
+        it.copy(x = 0.25f, y = 0.80f, scale = 1.4f, visible = false)
+      }
+      .withUpdated(InvoiceSealElementKey.SELLER_BOX) {
+        it.copy(customText = "مهر و تأیید واحد فروش")
+      }
+    val parsed = InvoiceSealLayoutConfig.fromJson(custom.toJson())
+    assertFalse(parsed.showSealsOnProforma)
+    assertEquals("TECH_DIRECTOR", parsed.sellerSigSource)
+    val stamp = parsed.spec(InvoiceSealElementKey.COMPANY_STAMP)
+    assertFalse(stamp.visible)
+    assertEquals(0.25f, stamp.x, 0.001f)
+    assertEquals(0.80f, stamp.y, 0.001f)
+    assertEquals(1.4f, stamp.scale, 0.001f)
+    assertEquals("مهر و تأیید واحد فروش", parsed.spec(InvoiceSealElementKey.SELLER_BOX).customText)
+  }
+
+  @Test
+  fun `safety inspection templates expanded while training template stays untouched`() {
+    val services = DefaultTemplates.defaultServices("ws_test", "uid_test")
+    val inspCodes = DefaultTemplates.inspectionServiceCodes()
+    assertEquals(8, inspCodes.size)
+
+    services.filter { it.code in inspCodes }.forEach { svc ->
+      assertTrue("${svc.code} tests should be expanded (>=10)", svc.tests.size >= 10)
+      val checklistCount = svc.sections.sumOf { it.items.size }
+      assertTrue("${svc.code} checklist should be expanded (>=15)", checklistCount >= 15)
+    }
+
+    val training = services.first { it.code == "training" }
+    assertEquals(2, training.tests.size)
+    assertEquals(3, training.sections.sumOf { it.items.size })
+
+    val pfTest = TestResultItem("ضریب توان", "", ">=", "۰٫۹", "۰٫۹۴")
+    assertEquals("قبول", pfTest.evaluate())
   }
 }

@@ -92,6 +92,7 @@ import com.example.ui.components.CertificateLayoutEditorDialog
 import com.example.ui.components.CourseExamManagerDialog
 import com.example.ui.components.DraftLineItem
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InvoiceLayoutEditorDialog
 import com.example.ui.components.InvoiceLineItemsEditor
 import com.example.ui.components.InvoiceLineItemsPreviewList
 import com.example.ui.components.QuickLinePreset
@@ -388,6 +389,7 @@ private fun CourseDetailDialog(
     var showLayoutEditor by remember { mutableStateOf(false) }
     var showExamManager by remember { mutableStateOf(false) }
     var showInvoiceEditor by remember { mutableStateOf(false) }
+    var showInvoiceLayoutEditor by remember { mutableStateOf(false) }
     var showInvoicePaymentDialog by remember { mutableStateOf(false) }
     var voidPaymentIdx by remember { mutableStateOf<Int?>(null) }
     var showRevertInvoiceConfirm by remember { mutableStateOf(false) }
@@ -788,6 +790,16 @@ private fun CourseDetailDialog(
                                         )
                                     }
                                 }
+                                OutlinedButton(
+                                    onClick = { showInvoiceLayoutEditor = true },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("open_course_invoice_layout_editor_button")
+                                ) {
+                                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تنظیم و جابجایی مهر و امضای پیش‌فاکتور و فاکتور")
+                                }
                             }
                         }
                     }
@@ -1113,6 +1125,23 @@ private fun CourseDetailDialog(
                 viewModel.saveWorkspaceDefaultCertLayout(layoutJson)
             },
             onSaveWorkspaceSeals = { stampB64, dirSigB64, techName, techSigB64 ->
+                viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
+            }
+        )
+    }
+
+    if (showInvoiceLayoutEditor) {
+        InvoiceLayoutEditorDialog(
+            workspace = workspace,
+            isProforma = course.invoiceStage == 0,
+            expertDigitalSigBase64 = instructorSigBase64,
+            isAdmin = viewModel.isAdmin,
+            onDismiss = { showInvoiceLayoutEditor = false },
+            onSaveLayout = { json ->
+                viewModel.saveWorkspaceInvoiceLayout(json)
+                showInvoiceLayoutEditor = false
+            },
+            onSaveSeals = { stampB64, dirSigB64, techName, techSigB64 ->
                 viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
             }
         )

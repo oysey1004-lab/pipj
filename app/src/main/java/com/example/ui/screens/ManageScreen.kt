@@ -52,6 +52,8 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.RestorePage
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Upgrade
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -1425,13 +1427,23 @@ private fun ServicesBuilderTab(
                         Text("ساخت خدمت و فرم چک‌لیست جدید (فرم‌ساز)")
                     }
                     if (viewModel.isAdmin) {
+                        Button(
+                            onClick = { viewModel.upgradeInspectionTemplatesOnly(forceOverwrite = true) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("upgrade_inspection_templates_button")
+                        ) {
+                            Icon(Icons.Default.Upgrade, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("به‌روزرسانی تست‌ها و چک‌لیست‌های ارزیابی ایمنی")
+                        }
                         OutlinedButton(
                             onClick = { showRestoreServicesConfirm = true },
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("بازگردانی ۹ خدمت و چک‌لیست استاندارد")
+                            Text("بازگردانی کامل ۹ خدمت (شامل آموزش) به پیش‌فرض")
                         }
                     }
                 }
@@ -1714,6 +1726,7 @@ private fun CompanySettingsTab(
     var isProcessingSeal by remember { mutableStateOf(false) }
 
     var showRestoreSettingsConfirm by remember { mutableStateOf(false) }
+    var showInvoiceLayoutEditor by remember { mutableStateOf(false) }
     var pendingResetAction by remember { mutableStateOf<ResetActionType?>(null) }
 
     val stampPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -2001,6 +2014,19 @@ private fun CompanySettingsTab(
                     }
                 }
 
+                if (viewModel.isFinanceUser) {
+                    OutlinedButton(
+                        onClick = { showInvoiceLayoutEditor = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("manage_invoice_seal_layout_button")
+                    ) {
+                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("تنظیم، جابجایی و اختیاری‌کردن مهر و امضای پیش‌فاکتور و فاکتور")
+                    }
+                }
+
                 if (viewModel.isAdmin) {
                     Button(
                         onClick = {
@@ -2184,6 +2210,26 @@ private fun CompanySettingsTab(
                 ) { Text("اجرای ریست") }
             },
             dismissButton = { TextButton(onClick = { pendingResetAction = null }) { Text("انصراف") } }
+        )
+    }
+
+    if (showInvoiceLayoutEditor) {
+        com.example.ui.components.InvoiceLayoutEditorDialog(
+            workspace = workspace,
+            isProforma = false,
+            isAdmin = viewModel.isAdmin,
+            onDismiss = { showInvoiceLayoutEditor = false },
+            onSaveLayout = { json ->
+                viewModel.saveWorkspaceInvoiceLayout(json)
+                showInvoiceLayoutEditor = false
+            },
+            onSaveSeals = { stampB64, dirSigB64, techName, techSigB64 ->
+                stampImageBase64 = stampB64
+                directorSignatureBase64 = dirSigB64
+                techDirectorName = techName
+                techDirectorSignatureBase64 = techSigB64
+                viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
+            }
         )
     }
 }

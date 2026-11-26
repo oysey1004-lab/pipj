@@ -130,6 +130,7 @@ class MainAppViewModel(
         opsRepo.observePettyCash(wsId, currentUserId).asSafeState("pettyCash")
 
     private val gradingTokensInFlight = mutableSetOf<String>()
+    private var inspectedTemplatesChecked = false
 
     init {
         if (isFinanceUser || userRole == UserRole.INSTRUCTOR) {
@@ -141,6 +142,16 @@ class MainAppViewModel(
                 }.collect { (pendingExams, courses) ->
                     if (pendingExams.isNotEmpty() && courses.isNotEmpty()) {
                         gradeSubmittedExamsInternal(pendingExams, courses, showToast = true)
+                    }
+                }
+            }
+        }
+        if (isAdmin && wsId.isNotBlank()) {
+            viewModelScope.launch {
+                servicesState.collect { st ->
+                    if (!inspectedTemplatesChecked && st is UiState.Success && st.data.isNotEmpty()) {
+                        inspectedTemplatesChecked = true
+                        workspaceRepo.upgradeInspectionServicesOnly(workspace, st.data, forceOverwrite = false)
                     }
                 }
             }
@@ -1042,6 +1053,43 @@ class MainAppViewModel(
                     "techDirectorSignatureBase64" to techDirectorSignatureBase64
                 )
             )
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun saveWorkspaceInvoiceLayout(invoiceLayoutJson: String) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تغییر تنظیمات مهر و امضای پیش‌فاکتور و فاکتور فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val res = workspaceRepo.updateWorkspaceSettings(
+                wsId,
+                mapOf("invoiceLayoutJson" to invoiceLayoutJson)
+            )
+            res.onSuccess { _toastMessage.value = "چیدمان و تنظیمات مهر و امضای پیش‌فاکتور و فاکتور ذخیره شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun upgradeInspectionTemplatesOnly(forceOverwrite: Boolean = true) {
+        if (!isAdmin) {
+            _toastMessage.value = "به‌روزرسانی تست‌ها و چک‌لیست‌های ارزیابی ایمنی فقط برای مدیر مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val res = workspaceRepo.upgradeInspectionServicesOnly(
+                workspace = workspace,
+                currentServices = servicesState.value.items(),
+                forceOverwrite = forceOverwrite
+            )
+            res.onSuccess { count ->
+                _toastMessage.value = if (count > 0) {
+                    ShamsiCalendar.toPersianDigits("$count قالب ارزیابی ایمنی با تست‌ها و چک‌لیست‌های استاندارد گسترش‌یافته به‌روزرسانی شد (دوره‌های آموزشی بدون تغییر ماندند).")
+                } else {
+                    "تمام قالب‌های ارزیابی ایمنی هم‌اکنون به‌روز هستند."
+                }
+            }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }

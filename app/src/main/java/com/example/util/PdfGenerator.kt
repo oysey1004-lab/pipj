@@ -28,6 +28,7 @@ import com.example.model.Client
 import com.example.model.CourseAttendee
 import com.example.model.EquipmentItem
 import com.example.model.InspectionCase
+import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.ServiceTemplate
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
@@ -652,29 +653,25 @@ object PdfGenerator {
             w.drawParagraphBox("شرایط و توضیحات:\n$combinedNotes", w.mutedPaint, fillBox = false)
         }
 
-        w.ensureSpace(105f)
-        val boxY = w.y + 6f
-        val digSig = workspace.directorSignatureBase64.ifBlank { inspectorSigBase64 }
-        drawCompanyStamp(
+        val sealConfig = InvoiceSealLayoutConfig.fromJson(workspace.invoiceLayoutJson)
+        w.ensureSpace(InvoiceSealRenderer.FOOTER_H + 8f)
+        val footerTop = w.y + 4f
+        InvoiceSealRenderer.drawFooter(
             canvas = w.canvas,
             tf = tf,
-            cx = PAGE_W - MARGIN - 60f,
-            cy = boxY + 42f,
-            radius = 38f,
-            companyName = workspace.name,
-            licenseNo = workspace.lic,
-            stampColor = Color.rgb(15, 118, 110),
-            stampImageBase64 = workspace.stampImageBase64,
-            useDigitalStamp = useDigitalStamp
+            originX = MARGIN,
+            originY = footerTop,
+            config = sealConfig,
+            workspace = workspace,
+            isProforma = isProforma,
+            useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = caseItem.inspectorSignature,
+            clientStrokeData = caseItem.clientSignature,
+            expertDigitalSigBase64 = inspectorSigBase64,
+            selectedKey = null,
+            isEditorPreview = false
         )
-        w.drawSignatureBox(
-            label = "مهر و امضاء مجری",
-            strokeData = caseItem.inspectorSignature,
-            boxRect = RectF(MARGIN + 150f, boxY, PAGE_W - MARGIN - 115f, boxY + 82f),
-            digitalSigBase64 = digSig,
-            useDigitalSig = useDigitalStamp
-        )
-        w.drawSignatureBox("تأیید کارفرما", caseItem.clientSignature, RectF(MARGIN, boxY, MARGIN + 140f, boxY + 82f))
+        w.y = footerTop + InvoiceSealRenderer.FOOTER_H + 4f
 
         val fileName = "${fileNamePrefix}_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName)

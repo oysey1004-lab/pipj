@@ -1,6 +1,7 @@
 package com.example.data
 
 import com.example.model.CommissionMode
+import com.example.model.ServiceTemplate
 import com.example.model.UserProfile
 import com.example.model.UserRole
 import com.example.model.Workspace
@@ -575,9 +576,89 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 "defaultCommPercent" to 25.0,
                 "certPrefix" to "PIP",
                 "certIncludeYear" to true,
+                "invoiceLayoutJson" to "",
                 "terms" to "۱. این سند مطابق استانداردهای ایمنی و حفاظت فنی صادر شده است.\n۲. اعتبار گواهینامه منوط به عدم تغییر کاربری یا ساختار تجهیز است."
             )
         )
+    }
+
+    /**
+     * Upgrades ONLY the 8 safety inspection templates (never touching "training" courses
+     * or user-customized services when forceOverwrite == false).
+     */
+    suspend fun upgradeInspectionServicesOnly(
+        workspace: Workspace,
+        currentServices: List<ServiceTemplate>,
+        forceOverwrite: Boolean = false
+    ): Result<Int> {
+        val wsRef = db.collection("workspaces").document(workspace.id)
+        val path = "workspaces/${workspace.id}/services"
+        return try {
+            val uid = requireUserId()
+            val memberUids = workspace.memberUids.ifEmpty { listOf(uid) }
+            val inspectionCodes = DefaultTemplates.inspectionServiceCodes()
+            val inspectionDefaults = DefaultTemplates.defaultServices(workspace.id, uid)
+                .filter { it.code in inspectionCodes }
+            val currentByCode = currentServices.associateBy { it.code }
+            var updatedCount = 0
+
+            for (svc in inspectionDefaults) {
+                val existing = currentByCode[svc.code]
+                if (!forceOverwrite && existing != null) {
+                    if (existing.customDefined) continue
+                    val curCheckCount = existing.sections.sumOf { it.items.size }
+                    val stdCheckCount = svc.sections.sumOf { it.items.size }
+                    if (existing.tests.size >= svc.tests.size && curCheckCount >= stdCheckCount) {
+                        continue
+                    }
+                }
+                val docRef = wsRef.collection("services").document("svc_${svc.code}")
+                val snap = docRef.get().await()
+                if (snap.exists()) {
+                    docRef.update(
+                        mapOf(
+                            "memberUids" to memberUids,
+                            "code" to svc.code,
+                            "name" to svc.name,
+                            "category" to svc.category,
+                            "reportTitle" to svc.reportTitle,
+                            "subItems" to svc.subItems.map { it.toMap() },
+                            "specFields" to svc.specFields.map { it.toMap() },
+                            "tests" to svc.tests.map { it.toMap() },
+                            "sections" to svc.sections.map { it.toMap() },
+                            "customDefined" to false,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else {
+                    docRef.set(
+                        mapOf(
+                            "workspaceId" to workspace.id,
+                            "memberUids" to memberUids,
+                            "createdByUid" to uid,
+                            "code" to svc.code,
+                            "name" to svc.name,
+                            "category" to svc.category,
+                            "reportTitle" to svc.reportTitle,
+                            "subItems" to svc.subItems.map { it.toMap() },
+                            "specFields" to svc.specFields.map { it.toMap() },
+                            "tests" to svc.tests.map { it.toMap() },
+                            "sections" to svc.sections.map { it.toMap() },
+                            "customDefined" to false,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+                updatedCount++
+            }
+            Result.success(updatedCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun restoreDefaultServices(workspace: Workspace): Result<Unit> {

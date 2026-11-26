@@ -160,8 +160,10 @@ data class TestResultItem(
 ) {
     fun evaluate(): String {
         if (operator == "manual") return manualResult
-        val m = measured.trim().toDoubleOrNull() ?: return ""
-        val l = limit.trim().toDoubleOrNull() ?: return ""
+        val cleanM = com.example.util.ShamsiCalendar.toLatinDigits(measured.trim()).replace(",", "")
+        val cleanL = com.example.util.ShamsiCalendar.toLatinDigits(limit.trim()).replace(",", "")
+        val m = cleanM.toDoubleOrNull() ?: return ""
+        val l = cleanL.toDoubleOrNull() ?: return ""
         val ok = when (operator) {
             "<=" -> m <= l
             ">=" -> m >= l
@@ -436,6 +438,7 @@ data class Workspace(
     val stampImageBase64: String = "",
     val useDigitalStampOnPdf: Boolean = true,
     val defaultCertLayoutJson: String = "",
+    val invoiceLayoutJson: String = "",
     val examPortalBaseUrl: String = DEFAULT_EXAM_PORTAL_URL,
     val ownerUid: String = "",
     val lastInviteId: String = "",

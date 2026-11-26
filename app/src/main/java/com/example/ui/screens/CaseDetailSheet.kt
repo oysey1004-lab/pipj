@@ -46,9 +46,11 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.AlertDialog
@@ -111,6 +113,7 @@ import com.example.model.StaffMember
 import com.example.model.TestResultItem
 import com.example.model.Workspace
 import com.example.ui.components.DraftLineItem
+import com.example.ui.components.InvoiceLayoutEditorDialog
 import com.example.ui.components.InvoiceLineItemsEditor
 import com.example.ui.components.InvoiceLineItemsPreviewList
 import com.example.ui.components.QrDisplayDialog
@@ -175,6 +178,7 @@ fun CaseDetailSheet(
     val scope = rememberCoroutineScope()
     var showPaymentDialog by remember { mutableStateOf(false) }
     var showEditFinancialsDialog by remember { mutableStateOf(false) }
+    var showInvoiceLayoutEditor by remember { mutableStateOf(false) }
     var showDispatchDialog by remember { mutableStateOf(false) }
     var sigTarget by remember { mutableStateOf<String?>(null) } // "inspector" or "client"
     var showQrModal by remember { mutableStateOf(false) }
@@ -578,6 +582,18 @@ fun CaseDetailSheet(
                                             }
                                         }
                                     }
+                                    if (viewModel.isFinanceUser) {
+                                        OutlinedButton(
+                                            onClick = { showInvoiceLayoutEditor = true },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("open_case_invoice_layout_editor_button")
+                                        ) {
+                                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("تنظیم، جابجایی و اختیاری‌کردن مهر و امضای فاکتور")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -585,6 +601,9 @@ fun CaseDetailSheet(
                 } else {
                     // Tab 1: Field Inspection Execution
                     val filterOpts = DefaultTemplates.filterOptionsForService(caseItem.serviceCode)
+                    val missingStandardTests = service?.tests.orEmpty().filter { st ->
+                        testList.value.none { it.label == st.label }
+                    }
                     val visibleTests = testList.value.mapIndexed { idx, t -> idx to t }.filter { (_, t) ->
                         showAllFiltered || equipTypeFilter.isBlank() || t.equipTypeFilter.isBlank() ||
                             t.equipTypeFilter.split(",").any { it.trim() == equipTypeFilter }
@@ -777,6 +796,35 @@ fun CaseDetailSheet(
                         }
 
                         // Dynamic Filtered Tests
+                        if (missingStandardTests.isNotEmpty()) {
+                            item {
+                                OutlinedButton(
+                                    onClick = {
+                                        val appended = missingStandardTests.map { st ->
+                                            TestResultItem(
+                                                label = st.label,
+                                                unit = st.unit,
+                                                operator = st.operator,
+                                                limit = st.defaultLimit,
+                                                equipTypeFilter = st.equipTypeFilter
+                                            )
+                                        }
+                                        testList.value = testList.value + appended
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("append_missing_standard_tests_button")
+                                ) {
+                                    Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits(
+                                            "افزودن ${missingStandardTests.size} آزمون جدید استاندارد به این پرونده"
+                                        )
+                                    )
+                                }
+                            }
+                        }
                         if (visibleTests.isNotEmpty()) {
                             item {
                                 Text("نتایج اندازه‌گیری و آزمون‌ها (${ShamsiCalendar.toPersianDigits(visibleTests.size.toString())} مورد)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -811,7 +859,7 @@ fun CaseDetailSheet(
                                                         mutable[origIdx] = test.copy(measured = v)
                                                         testList.value = mutable
                                                     },
-                                                    label = { Text("مقدار (${test.unit})") },
+                                                    label = { Text(if (test.unit.isNotBlank()) "مقدار (${test.unit})" else "مقدار") },
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                                     modifier = Modifier.weight(1.2f)
                                                 )
@@ -1260,6 +1308,25 @@ fun CaseDetailSheet(
                     financialNote = finNote
                 )
                 showEditFinancialsDialog = false
+            }
+        )
+    }
+
+    if (showInvoiceLayoutEditor) {
+        InvoiceLayoutEditorDialog(
+            workspace = workspace,
+            isProforma = caseItem.stage == 0,
+            expertDigitalSigBase64 = expertDigitalSig,
+            inspectorStrokeData = inspectorSig,
+            clientStrokeData = clientSig,
+            isAdmin = viewModel.isAdmin,
+            onDismiss = { showInvoiceLayoutEditor = false },
+            onSaveLayout = { json ->
+                viewModel.saveWorkspaceInvoiceLayout(json)
+                showInvoiceLayoutEditor = false
+            },
+            onSaveSeals = { stampB64, dirSigB64, techName, techSigB64 ->
+                viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
             }
         )
     }

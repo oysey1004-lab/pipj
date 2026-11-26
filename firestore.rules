@@ -176,6 +176,7 @@ service cloud.firestore {
         (!('stampImageBase64' in d) || (d.stampImageBase64 is string && d.stampImageBase64.size() <= 250000)) &&
         (!('useDigitalStampOnPdf' in d) || d.useDigitalStampOnPdf is bool) &&
         (!('defaultCertLayoutJson' in d) || (d.defaultCertLayoutJson is string && d.defaultCertLayoutJson.size() <= 16000)) &&
+        (!('invoiceLayoutJson' in d) || (d.invoiceLayoutJson is string && d.invoiceLayoutJson.size() <= 16000)) &&
         (!('examPortalBaseUrl' in d) || (d.examPortalBaseUrl is string && d.examPortalBaseUrl.size() <= 300)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
@@ -617,7 +618,7 @@ service cloud.firestore {
           'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
           'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
           'techDirectorName', 'techDirectorSignatureBase64',
-          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'examPortalBaseUrl', 'ownerUid', 'lastInviteId', 'memberUids',
+          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'examPortalBaseUrl', 'ownerUid', 'lastInviteId', 'memberUids',
           'adminUids', 'accountantUids', 'inspectorUids', 'instructorUids', 'createdAt', 'updatedAt'
         ]) &&
         isValidWorkspace(incoming());
@@ -633,9 +634,11 @@ service cloud.firestore {
               'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
               'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
               'techDirectorName', 'techDirectorSignatureBase64',
-              'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'examPortalBaseUrl', 'memberUids', 'adminUids', 'accountantUids',
+              'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'examPortalBaseUrl', 'memberUids', 'adminUids', 'accountantUids',
               'inspectorUids', 'instructorUids', 'updatedAt'
             ])) ||
+          (isWsFinanceData(existing()) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['invoiceLayoutJson', 'updatedAt'])) ||
           (isWsMemberData(existing()) &&
             incoming().certNextSeq >= existing().certNextSeq &&
             incoming().certNextSeq <= existing().certNextSeq + 100 &&
