@@ -347,9 +347,12 @@
       const timerText = document.getElementById("timerText");
 
       let currentToken = "";
+      let currentNationalId = "";
       let examDoc = null;
+      let participantDoc = null;
       let answers = [];
       let timerInterval = null;
+      let pollInterval = null;
       let examStarted = false;
       let isSubmitting = false;
 
@@ -358,12 +361,45 @@
         return String(val).replace(/[0-9]/g, function (d) { return map[Number(d)]; });
       }
 
+      function toLatinDigits(str) {
+        return String(str || "")
+          .replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); })
+          .replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); });
+      }
+
+      function normalizeNationalId(raw) {
+        return toLatinDigits(raw)
+          .trim()
+          .replace(/[^a-zA-Z0-9_-]/g, "")
+          .slice(0, 40);
+      }
+
       function escHtml(str) {
         return String(str || "")
           .replace(/&/g, "&amp;")
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;")
           .replace(/"/g, "&quot;");
+      }
+
+      function isSharedExam(doc) {
+        return Boolean((doc && doc.sessionMode === "SHARED") || String(currentToken || "").indexOf("CRS-") === 0);
+      }
+
+      function getDisplayDoc() {
+        if (isSharedExam(examDoc) && participantDoc) {
+          return Object.assign({}, examDoc, {
+            attendeeName: participantDoc.attendeeName,
+            attendeeNationalId: participantDoc.nationalId || currentNationalId,
+            attemptNumber: participantDoc.attemptNumber || 1,
+            status: participantDoc.status,
+            submitted: participantDoc.submitted,
+            score: participantDoc.score,
+            correctCount: participantDoc.correctCount,
+            totalQuestions: participantDoc.totalQuestions || (Array.isArray(examDoc.questions) ? examDoc.questions.length : 0)
+          });
+        }
+        return examDoc;
       }
 
       function decodeVal(v) {
@@ -406,11 +442,29 @@
         return t.toUpperCase();
       }
 
+      function getNidFromUrl() {
+        const params = new URLSearchParams(window.location.search);
+        let nid = (params.get("nid") || "").trim();
+        if (!nid && window.location.hash) {
+          const hp = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+          nid = (hp.get("nid") || "").trim();
+        }
+        return normalizeNationalId(nid);
+      }
+
+      function draftKeySuffix() {
+        if (isSharedExam(examDoc) && currentNationalId && participantDoc) {
+          return currentToken + "__" + currentNationalId + "__att_" + (participantDoc.attemptNumber || 1);
+        }
+        return currentToken;
+      }
+
       function saveDraftToStorage() {
-        if (!currentToken) return;
+        const suf = draftKeySuffix();
+        if (!suf) return;
         try {
-          const startedAtKey = "pip_exam_start_" + currentToken;
-          const ansKey = "pip_exam_ans_" + currentToken;
+          const startedAtKey = "pip_exam_start_" + suf;
+          const ansKey = "pip_exam_ans_" + suf;
           localStorage.setItem(ansKey, JSON.stringify(answers));
           if (!localStorage.getItem(startedAtKey)) {
             localStorage.setItem(startedAtKey, String(Date.now()));
@@ -420,8 +474,9 @@
 
       function loadDraftFromStorage(qLen) {
         answers = new Array(qLen).fill(-1);
+        const suf = draftKeySuffix();
         try {
-          const saved = localStorage.getItem("pip_exam_ans_" + currentToken);
+          const saved = localStorage.getItem("pip_exam_ans_" + suf);
           if (saved) {
             const parsed = JSON.parse(saved);
             if (Array.isArray(parsed) && parsed.length === qLen) {
@@ -432,10 +487,18 @@
       }
 
       function clearDraftStorage() {
+        const suf = draftKeySuffix();
         try {
-          localStorage.removeItem("pip_exam_ans_" + currentToken);
-          localStorage.removeItem("pip_exam_start_" + currentToken);
+          localStorage.removeItem("pip_exam_ans_" + suf);
+          localStorage.removeItem("pip_exam_start_" + suf);
         } catch (_) {}
+      }
+
+      function stopPoll() {
+        if (pollInterval) {
+          clearInterval(pollInterval);
+          pollInterval = null;
+        }
       }
 
       function stopTimer() {
@@ -448,14 +511,15 @@
 
       function startTimer(durationMinutes) {
         stopTimer();
+        const suf = draftKeySuffix();
         const totalMs = Math.max(1, Number(durationMinutes) || 30) * 60 * 1000;
         let startedAt = Date.now();
         try {
-          const prev = Number(localStorage.getItem("pip_exam_start_" + currentToken));
+          const prev = Number(localStorage.getItem("pip_exam_start_" + suf));
           if (prev > 0 && prev <= Date.now()) {
             startedAt = prev;
           } else {
-            localStorage.setItem("pip_exam_start_" + currentToken, String(startedAt));
+            localStorage.setItem("pip_exam_start_" + suf, String(startedAt));
           }
         } catch (_) {}
 
@@ -496,27 +560,94 @@
         return { doc: decodeFirestoreDoc(json) };
       }
 
+      async function fetchParticipantDoc(token, nationalId) {
+        const url = BASE_URL + "/documents/publicExams/" + encodeURIComponent(token) +
+          "/participants/" + encodeURIComponent(nationalId) + "?key=" + encodeURIComponent(API_KEY);
+        const res = await fetch(url, { cache: "no-store" });
+        if (res.status === 404) {
+          return { notFound: true };
+        }
+        if (!res.ok) {
+          const txt = await res.text();
+          throw new Error("خطا در بررسی کد ملی (" + res.status + "): " + txt);
+        }
+        const json = await res.json();
+        return { doc: decodeFirestoreDoc(json) };
+      }
+
       function renderTokenEntry(errorMsg) {
         stopTimer();
+        stopPoll();
         rootEl.innerHTML =
           '<div class="card">' +
             '<div class="title">ورود به آزمون آنلاین</div>' +
-            '<div class="muted">لطفاً کد اختصاصی ورود به آزمون دریافتی از مدرس یا مدیریت دوره را وارد نمایید.</div>' +
+            '<div class="muted">لطفاً کد آزمون دوره دریافتی از مدرس یا مدیریت آموزش را وارد نمایید.</div>' +
             (errorMsg ? '<div class="alert alert-crimson" style="margin-top:12px;">' + escHtml(errorMsg) + '</div>' : '') +
-            '<input id="manualTokenInput" class="input" placeholder="مثال: EXM-XXXXXXXXXXXX" value="' + escHtml(currentToken) + '" />' +
+            '<input id="manualTokenInput" class="input" placeholder="مثال: CRS-XXXXXXXXXXXX" value="' + escHtml(currentToken) + '" />' +
             '<button id="manualTokenBtn" class="btn btn-primary">ورود به صفحه آزمون</button>' +
           '</div>';
-        document.getElementById("manualTokenBtn").onclick = function () {
-          const val = document.getElementById("manualTokenInput").value.trim().toUpperCase();
+        const btn = document.getElementById("manualTokenBtn");
+        const inp = document.getElementById("manualTokenInput");
+        function go() {
+          const val = inp.value.trim().toUpperCase();
           if (!val) return;
+          currentNationalId = "";
+          participantDoc = null;
+          examStarted = false;
           const nextUrl = window.location.pathname + "?token=" + encodeURIComponent(val);
           window.history.replaceState(null, "", nextUrl);
           loadExam(val);
-        };
+        }
+        btn.onclick = go;
+        inp.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+      }
+
+      function renderNationalIdEntry(doc, errorMsg, prefillNid) {
+        stopTimer();
+        stopPoll();
+        const questions = Array.isArray(doc.questions) ? doc.questions : [];
+        rootEl.innerHTML =
+          '<div class="card">' +
+            '<div class="badge badge-primary">ورود فراگیر به آزمون دوره</div>' +
+            '<h1 class="title" style="margin-top:10px;">' + escHtml(doc.courseTitle || "آزمون دوره آموزشی") + '</h1>' +
+            '<div class="muted">برگزارکننده: ' + escHtml(doc.workspaceName || "پرهام ایمن پرداز جنوب") + '</div>' +
+            '<div class="meta-grid">' +
+              '<div class="meta-box"><span class="meta-label">کد دوره</span><span class="meta-val">' + escHtml(doc.courseCode || "-") + '</span></div>' +
+              '<div class="meta-box"><span class="meta-label">تعداد سوالات و زمان</span><span class="meta-val">' + toFa(questions.length + " سوال • " + (doc.durationMinutes || 30) + " دقیقه") + '</span></div>' +
+            '</div>' +
+          '</div>' +
+          '<div class="card">' +
+            '<div class="title">احراز هویت با کد ملی</div>' +
+            '<div class="muted">برای ورود به آزمون و ثبت نمره به نام خودتان، کد ملی ثبت‌شده در دوره را وارد کنید:</div>' +
+            (errorMsg ? '<div class="alert alert-crimson" style="margin-top:12px;">' + escHtml(errorMsg) + '</div>' : '') +
+            '<input id="nationalIdInput" class="input" inputmode="numeric" autocomplete="off" placeholder="کد ملی (مثال: ۰۰۱۲۳۴۵۶۷۸)" value="' + escHtml(prefillNid || currentNationalId || "") + '" />' +
+            '<button id="nationalIdBtn" class="btn btn-primary">تأیید کد ملی و ادامه</button>' +
+          '</div>';
+
+        const inp = document.getElementById("nationalIdInput");
+        const btn = document.getElementById("nationalIdBtn");
+        async function submitNid() {
+          const norm = normalizeNationalId(inp.value);
+          if (!norm) {
+            renderNationalIdEntry(doc, "لطفاً کد ملی خود را به‌صورت صحیح وارد کنید.", inp.value);
+            return;
+          }
+          btn.disabled = true;
+          btn.textContent = "در حال بررسی کد ملی...";
+          try {
+            await loadSharedParticipant(norm);
+          } catch (err) {
+            renderNationalIdEntry(doc, err.message || "خطا در بررسی کد ملی. دوباره تلاش کنید.", inp.value);
+          }
+        }
+        btn.onclick = submitNid;
+        inp.addEventListener("keydown", function (e) { if (e.key === "Enter") submitNid(); });
+        setTimeout(function () { try { inp.focus(); } catch (_) {} }, 50);
       }
 
       function renderErrorCard(title, message, allowRetry) {
         stopTimer();
+        stopPoll();
         rootEl.innerHTML =
           '<div class="card center-card">' +
             '<div class="alert alert-crimson">' +
@@ -532,7 +663,9 @@
 
       function renderIntroCard(doc) {
         stopTimer();
+        stopPoll();
         const questions = Array.isArray(doc.questions) ? doc.questions : [];
+        const shared = isSharedExam(examDoc);
         rootEl.innerHTML =
           '<div class="card">' +
             '<div class="badge badge-primary">آزمون آنلاین دوره آموزشی</div>' +
@@ -544,16 +677,26 @@
               '<div class="meta-box"><span class="meta-label">نوبت آزمون</span><span class="meta-val">' + toFa("نوبت " + (doc.attemptNumber || 1)) + '</span></div>' +
               '<div class="meta-box"><span class="meta-label">تعداد سوالات و زمان</span><span class="meta-val">' + toFa(questions.length + " سوال • " + (doc.durationMinutes || 30) + " دقیقه") + '</span></div>' +
             '</div>' +
+            (shared ? '<button id="switchNidBtn" class="btn btn-outline" style="margin-top:12px;">تغییر کد ملی / ورود فراگیر دیگر</button>' : '') +
           '</div>' +
           '<div class="card">' +
             '<div class="title">راهنمای پیش از شروع</div>' +
             '<ul class="muted" style="padding-right:18px;margin:8px 0 14px;">' +
-              '<li>پاسخنامه تنها یک بار پس از زدن دکمه «اتمام و ثبت نهایی» ثبت می‌شود.</li>' +
+              '<li>مشخصات و کد ملی بالا متعلق به شماست؛ پاسخنامه تنها یک بار پس از زدن دکمه «اتمام و ثبت نهایی» ثبت می‌شود.</li>' +
               '<li>با اتمام زمان شمارش معکوس، گزینه‌های انتخاب‌شده به‌صورت خودکار ارسال می‌شوند.</li>' +
               '<li>پس از ثبت نهایی، پاسخ شما مستقیماً به نرم‌افزار مدرس و مدیریت ارسال و نمره‌گذاری می‌شود.</li>' +
             '</ul>' +
             '<button id="startExamBtn" class="btn btn-primary">شروع آزمون (' + toFa(doc.durationMinutes || 30) + ' دقیقه)</button>' +
           '</div>';
+
+        if (shared) {
+          document.getElementById("switchNidBtn").onclick = function () {
+            currentNationalId = "";
+            participantDoc = null;
+            examStarted = false;
+            renderNationalIdEntry(examDoc, "", "");
+          };
+        }
 
         document.getElementById("startExamBtn").onclick = function () {
           examStarted = true;
@@ -565,7 +708,7 @@
       }
 
       function renderQuestionsScreen() {
-        const doc = examDoc;
+        const doc = getDisplayDoc();
         const questions = Array.isArray(doc.questions) ? doc.questions : [];
         const answeredCount = answers.filter(function (a) { return a >= 0; }).length;
         const pct = questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0;
@@ -656,8 +799,10 @@
         const scoreVal = Number(doc.score || 0);
         const minPass = Number(doc.minPassingScore || 70);
         const passed = scoreVal >= minPass;
+        const shared = isSharedExam(examDoc);
 
         if (isGraded) {
+          stopPoll();
           rootEl.innerHTML =
             '<div class="card center-card">' +
               '<div class="badge ' + (passed ? 'badge-emerald' : 'badge-amber') + '">' +
@@ -674,7 +819,16 @@
                 '<div class="meta-box"><span class="meta-label">حد نصاب نمره دوره</span><span class="meta-val">' + toFa(Math.round(minPass) + " از ۱۰۰") + '</span></div>' +
               '</div>' +
               '<div class="alert alert-emerald" style="margin-top:14px;">نتیجه شما به‌صورت خودکار در پرونده دوره آموزشی ثبت گردید.</div>' +
+              (shared ? '<button id="resultSwitchNidBtn" class="btn btn-outline" style="margin-top:8px;">ورود فراگیر دیگر با کد ملی</button>' : '') +
             '</div>';
+          if (shared) {
+            document.getElementById("resultSwitchNidBtn").onclick = function () {
+              currentNationalId = "";
+              participantDoc = null;
+              examStarted = false;
+              renderNationalIdEntry(examDoc, "", "");
+            };
+          }
         } else {
           rootEl.innerHTML =
             '<div class="card center-card">' +
@@ -682,8 +836,24 @@
               '<h2 class="title" style="margin-top:12px;">' + escHtml(doc.attendeeName || "") + ' گرامی، آزمون شما به پایان رسید</h2>' +
               '<div class="muted">پاسخنامه شما در سرور ثبت شد و به‌محض اتصال برنامه مدرس یا مدیر دوره، نمره نظری به‌صورت خودکار محاسبه و در کارنامه شما درج خواهد شد.</div>' +
               '<button id="pollGradeBtn" class="btn btn-outline" style="margin-top:16px;">بررسی مجدد وضعیت نمره</button>' +
+              (shared ? '<button id="resultSwitchNidBtn" class="btn btn-outline" style="margin-top:8px;">ورود فراگیر دیگر با کد ملی</button>' : '') +
             '</div>';
-          document.getElementById("pollGradeBtn").onclick = function () { loadExam(currentToken); };
+          document.getElementById("pollGradeBtn").onclick = function () {
+            if (shared && currentNationalId) {
+              loadSharedParticipant(currentNationalId);
+            } else {
+              loadExam(currentToken);
+            }
+          };
+          if (shared) {
+            document.getElementById("resultSwitchNidBtn").onclick = function () {
+              stopPoll();
+              currentNationalId = "";
+              participantDoc = null;
+              examStarted = false;
+              renderNationalIdEntry(examDoc, "", "");
+            };
+          }
         }
       }
 
@@ -696,11 +866,16 @@
           btn.textContent = isAutoTimeout ? "پایان زمان — در حال ارسال پاسخنامه..." : "در حال ارسال پاسخنامه...";
         }
         try {
+          const shared = isSharedExam(examDoc);
+          const targetName = shared
+            ? (DOC_PATH_PREFIX + currentToken + "/participants/" + currentNationalId)
+            : (DOC_PATH_PREFIX + currentToken);
+
           const commitBody = {
             writes: [
               {
                 update: {
-                  name: DOC_PATH_PREFIX + currentToken,
+                  name: targetName,
                   fields: {
                     submitted: { booleanValue: true },
                     status: { stringValue: "SUBMITTED" },
@@ -736,23 +911,38 @@
 
           clearDraftStorage();
           stopTimer();
-          examDoc.status = "SUBMITTED";
-          examDoc.submitted = true;
-          renderResultCard(examDoc);
+          if (shared && participantDoc) {
+            participantDoc.status = "SUBMITTED";
+            participantDoc.submitted = true;
+          } else {
+            examDoc.status = "SUBMITTED";
+            examDoc.submitted = true;
+          }
+          isSubmitting = false;
+          renderResultCard(getDisplayDoc());
 
-          // Poll briefly in case the instructor's app is online and grades immediately
+          stopPoll();
           let checks = 0;
-          const pollTimer = setInterval(async function () {
+          pollInterval = setInterval(async function () {
             checks++;
             try {
-              const latest = await fetchExamDoc(currentToken);
-              if (latest.doc && latest.doc.status === "GRADED") {
-                clearInterval(pollTimer);
-                examDoc = latest.doc;
-                renderResultCard(examDoc);
+              if (shared && currentNationalId) {
+                const latestP = await fetchParticipantDoc(currentToken, currentNationalId);
+                if (latestP.doc && latestP.doc.status === "GRADED") {
+                  stopPoll();
+                  participantDoc = latestP.doc;
+                  renderResultCard(getDisplayDoc());
+                }
+              } else {
+                const latest = await fetchExamDoc(currentToken);
+                if (latest.doc && latest.doc.status === "GRADED") {
+                  stopPoll();
+                  examDoc = latest.doc;
+                  renderResultCard(getDisplayDoc());
+                }
               }
             } catch (_) {}
-            if (checks >= 6) clearInterval(pollTimer);
+            if (checks >= 8) stopPoll();
           }, 2200);
         } catch (err) {
           isSubmitting = false;
@@ -764,7 +954,50 @@
         }
       }
 
+      async function loadSharedParticipant(normNid) {
+        const res = await fetchParticipantDoc(currentToken, normNid);
+        if (res.notFound || !res.doc) {
+          renderNationalIdEntry(
+            examDoc,
+            "کد ملی «" + toFa(normNid) + "» در لیست فراگیران مجاز این دوره یافت نشد. لطفاً با مدرس یا مدیریت آموزش تماس بگیرید.",
+            normNid
+          );
+          return;
+        }
+        currentNationalId = normNid;
+        participantDoc = res.doc;
+        examStarted = false;
+
+        if (participantDoc.status === "REVOKED") {
+          renderErrorCard(
+            "آزمون این کد ملی موقتاً غیرفعال است",
+            "لطفاً با مدرس یا مدیریت دوره هماهنگ کنید یا کد ملی دیگری وارد نمایید.",
+            true
+          );
+          return;
+        }
+        if (participantDoc.submitted || participantDoc.status === "SUBMITTED" || participantDoc.status === "GRADED") {
+          renderResultCard(getDisplayDoc());
+          return;
+        }
+
+        const questions = Array.isArray(examDoc.questions) ? examDoc.questions : [];
+        let hasStartedPreviously = false;
+        try {
+          hasStartedPreviously = Boolean(localStorage.getItem("pip_exam_start_" + draftKeySuffix()));
+        } catch (_) {}
+        if (hasStartedPreviously || examStarted) {
+          examStarted = true;
+          loadDraftFromStorage(questions.length);
+          startTimer(examDoc.durationMinutes || 30);
+          renderQuestionsScreen();
+        } else {
+          renderIntroCard(getDisplayDoc());
+        }
+      }
+
       async function loadExam(token) {
+        stopPoll();
         currentToken = token;
         if (!token) {
           renderTokenEntry("");
@@ -783,25 +1016,37 @@
           if (examDoc.status === "REVOKED") {
             renderErrorCard(
               "این لینک آزمون غیرفعال شده است",
-              "احتمالاً لینک نوبت جدیدتری توسط مدرس یا مدیر دوره برای شما صادر شده است. لطفاً از لینک جدید استفاده کنید.",
+              "احتمالاً لینک جدیدتری توسط مدرس یا مدیر دوره صادر شده است. لطفاً از لینک جدید استفاده کنید.",
               false
             );
             return;
           }
-          if (examDoc.submitted || examDoc.status === "SUBMITTED" || examDoc.status === "GRADED") {
-            renderResultCard(examDoc);
-            return;
-          }
+
           const questions = Array.isArray(examDoc.questions) ? examDoc.questions : [];
           if (questions.length === 0) {
             renderErrorCard("سوالی تعریف نشده است", "برای این آزمون هنوز سوالی ثبت نشده است.", false);
             return;
           }
 
+          if (isSharedExam(examDoc)) {
+            const urlNid = currentNationalId || getNidFromUrl();
+            if (urlNid) {
+              await loadSharedParticipant(urlNid);
+            } else {
+              renderNationalIdEntry(examDoc, "", "");
+            }
+            return;
+          }
+
+          if (examDoc.submitted || examDoc.status === "SUBMITTED" || examDoc.status === "GRADED") {
+            renderResultCard(examDoc);
+            return;
+          }
+
           // Resume automatically if student already started on this device
           let hasStartedPreviously = false;
           try {
-            hasStartedPreviously = Boolean(localStorage.getItem("pip_exam_start_" + currentToken));
+            hasStartedPreviously = Boolean(localStorage.getItem("pip_exam_start_" + draftKeySuffix()));
           } catch (_) {}
           if (hasStartedPreviously || examStarted) {
             examStarted = true;

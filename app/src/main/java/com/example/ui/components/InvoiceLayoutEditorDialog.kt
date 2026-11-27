@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -150,7 +151,7 @@ fun InvoiceLayoutEditorDialog(
     }
     var selectedKey by remember { mutableStateOf(InvoiceSealElementKey.COMPANY_STAMP) }
     var previewAsProforma by remember(isProforma) { mutableStateOf(isProforma) }
-    var previewDigitalStamp by remember(workspace.useDigitalStampOnPdf) {
+    var previewDigitalStamp by remember(workspace.id) {
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
 
@@ -541,7 +542,9 @@ fun InvoiceLayoutEditorDialog(
                         ) {
                             Text("تنظیمات اختیاری پیش‌فاکتور و منبع امضا", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { config = config.copy(showSealsOnProforma = !config.showSealsOnProforma) },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -553,29 +556,54 @@ fun InvoiceLayoutEditorDialog(
                                 Spacer(Modifier.width(8.dp))
                                 Switch(
                                     checked = config.showSealsOnProforma,
-                                    onCheckedChange = { config = config.copy(showSealsOnProforma = it) }
+                                    onCheckedChange = { config = config.copy(showSealsOnProforma = it) },
+                                    modifier = Modifier.testTag("invoice_proforma_seals_switch")
                                 )
                             }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { previewAsProforma = !previewAsProforma },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("پیش‌نمایش در حالت پیش‌فاکتور", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "پیش‌نمایش در حالت پیش‌فاکتور",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Spacer(Modifier.width(8.dp))
                                 Switch(
                                     checked = previewAsProforma,
-                                    onCheckedChange = { previewAsProforma = it }
+                                    onCheckedChange = { previewAsProforma = it },
+                                    modifier = Modifier.testTag("invoice_preview_proforma_switch")
                                 )
                             }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { previewDigitalStamp = !previewDigitalStamp },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("نمایش مهر و امضای دیجیتال در پیش‌نمایش", style = MaterialTheme.typography.bodySmall)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "نمایش مهر و امضای دیجیتال در پیش‌نمایش",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    if (!previewDigitalStamp) {
+                                        Text(
+                                            "مهر و امضای دیجیتال در پیش‌نمایش خاموش است",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
                                 Switch(
                                     checked = previewDigitalStamp,
-                                    onCheckedChange = { previewDigitalStamp = it }
+                                    onCheckedChange = { previewDigitalStamp = it },
+                                    modifier = Modifier.testTag("invoice_preview_digital_stamp_switch")
                                 )
                             }
                             Text("منبع تصویر امضای فروشنده / مجری:", style = MaterialTheme.typography.labelMedium)

@@ -721,7 +721,12 @@ fun CertificateLayoutEditorDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("نمایش مهر و امضا در پیش‌نمایش زنده", style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        "نمایش مهر و امضا در پیش‌نمایش زنده",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
                                     Switch(checked = previewDigitalStamp, onCheckedChange = { previewDigitalStamp = it })
                                 }
                                 Row(
@@ -729,7 +734,12 @@ fun CertificateLayoutEditorDialog(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("حذف خودکار پس‌زمینه سفید هنگام بارگذاری", style = MaterialTheme.typography.bodySmall)
+                                    Text(
+                                        "حذف خودکار پس‌زمینه سفید هنگام بارگذاری",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(Modifier.width(8.dp))
                                     Switch(checked = autoRemoveWhiteBg, onCheckedChange = { autoRemoveWhiteBg = it })
                                 }
 

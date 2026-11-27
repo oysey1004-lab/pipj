@@ -713,4 +713,150 @@ test("8. PublicExams allow single-token lookup, single-use student submission, a
   );
 });
 
+test("9. Shared course exam with National ID participants enforces single-doc lookup, single submit, and retake reset", async () => {
+  await seedWorkspaceWithTeam();
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const ts = pastTs(9000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+  const sharedToken = "CRS-SHARED987654";
+  const nid = "0012345678";
 
+  await assertSucceeds(
+    instDb.collection("publicExams").doc(sharedToken).set({
+      examToken: sharedToken,
+      sessionMode: "SHARED",
+      workspaceId: WS_ID,
+      workspaceName: "پرهام ایمن پرداز جنوب",
+      memberUids,
+      createdByUid: INSTRUCTOR_UID,
+      courseId: "crs_1",
+      courseCode: "TRN-1404-01",
+      courseTitle: "کار در ارتفاع",
+      attendeeId: "SHARED",
+      attendeeName: "همه فراگیران دوره",
+      attendeeNationalId: "",
+      attemptNumber: 1,
+      durationMinutes: 30,
+      minPassingScore: 70,
+      questions: [
+        { id: "q1", prompt: "حداکثر وزن مجاز؟", options: ["۱۰۰", "۱۲۰", "۱۵۰", "۲۰۰"], points: 10 },
+        { id: "q2", prompt: "ارتفاع الزامی؟", options: ["۱.۲", "۱.۸", "۲.۵", "۳"], points: 10 },
+      ],
+      status: "OPEN",
+      submitted: false,
+      answers: [],
+      score: 0,
+      correctCount: 0,
+      totalQuestions: 2,
+      createdAtShamsi: "1405/01/15",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    instDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).set({
+      examToken: sharedToken,
+      nationalId: nid,
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSTRUCTOR_UID,
+      courseId: "crs_1",
+      attendeeId: "att_1",
+      attendeeName: "علی محمدی",
+      attemptNumber: 1,
+      status: "OPEN",
+      submitted: false,
+      answers: [],
+      score: 0,
+      correctCount: 0,
+      totalQuestions: 2,
+      createdAtShamsi: "1405/01/15",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Unauthenticated attendee can look up exact National ID doc, CANNOT list participants
+  await assertSucceeds(unauthDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).get());
+  await assertFails(unauthDb.collection("publicExams").doc(sharedToken).collection("participants").get());
+  await assertFails(outsiderDb.collection("publicExams").doc(sharedToken).collection("participants").get());
+
+  // Unauthenticated student cannot write directly into parent SHARED doc
+  await assertFails(
+    unauthDb.collection("publicExams").doc(sharedToken).update({
+      submitted: true,
+      status: "SUBMITTED",
+      answers: [0, 1],
+      submittedAt: pastTs(3000),
+      updatedAt: pastTs(3000),
+    })
+  );
+
+  // Unauthenticated student cannot forge score on participant doc
+  await assertFails(
+    unauthDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).update({
+      submitted: true,
+      status: "GRADED",
+      score: 100,
+      answers: [0, 1],
+      submittedAt: pastTs(2500),
+      updatedAt: pastTs(2500),
+    })
+  );
+
+  // Valid single-use submission by attendee using National ID succeeds
+  await assertSucceeds(
+    unauthDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).update({
+      submitted: true,
+      status: "SUBMITTED",
+      answers: [1, 1],
+      submittedAt: pastTs(2000),
+      updatedAt: pastTs(2000),
+    })
+  );
+
+  // Double-submission is blocked
+  await assertFails(
+    unauthDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).update({
+      submitted: true,
+      status: "SUBMITTED",
+      answers: [0, 0],
+      submittedAt: pastTs(1500),
+      updatedAt: pastTs(1500),
+    })
+  );
+
+  // Instructor grades and then resets participant for retake attempt #2
+  await assertSucceeds(
+    instDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).update({
+      status: "GRADED",
+      score: 100,
+      correctCount: 2,
+      totalQuestions: 2,
+      gradedByUid: INSTRUCTOR_UID,
+      updatedAt: pastTs(1000),
+    })
+  );
+
+  await assertSucceeds(
+    instDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).update({
+      attemptNumber: 2,
+      status: "OPEN",
+      submitted: false,
+      answers: [],
+      score: 0,
+      correctCount: 0,
+      submittedAt: null,
+      updatedAt: pastTs(500),
+    })
+  );
+
+  // Instructor query aligned with OperationsRepository
+  await assertSucceeds(
+    instDb.collection("publicExams").doc(sharedToken).collection("participants")
+      .where("memberUids", "array-contains", INSTRUCTOR_UID).get()
+  );
+});

@@ -89,9 +89,8 @@ object InvoiceSealRenderer {
                 }
 
                 InvoiceSealElementKey.COMPANY_STAMP -> {
-                    if (sealsAllowed || isEditorPreview) {
+                    if (sealsAllowed) {
                         val radius = 38f * spec.scale
-                        val alpha = if (sealsAllowed) 255 else 65
                         drawStamp(
                             canvas = canvas,
                             tf = tf,
@@ -101,8 +100,17 @@ object InvoiceSealRenderer {
                             companyName = workspace.name,
                             licenseNo = workspace.lic,
                             stampImageBase64 = workspace.stampImageBase64,
-                            useVectorFallback = sealsAllowed,
-                            alpha = alpha
+                            useVectorFallback = true,
+                            alpha = 255
+                        )
+                    } else if (isEditorPreview && key == selectedKey) {
+                        val r = 38f * spec.scale
+                        drawPlaceholderBox(
+                            canvas = canvas,
+                            tf = tf,
+                            bounds = RectF(cx - r, cy - r, cx + r, cy + r),
+                            label = if (!useDigitalStamp) "مهر (در پیش‌نمایش مخفی)" else "مهر (در پیش‌فاکتور خاموش)",
+                            color = Color.rgb(100, 116, 139)
                         )
                     }
                 }
@@ -110,20 +118,40 @@ object InvoiceSealRenderer {
                 InvoiceSealElementKey.SELLER_SIG_IMG -> {
                     val sigB64 = resolveSellerSigBase64(config.sellerSigSource, workspace, expertDigitalSigBase64)
                     val bounds = sigRect(cx, cy, spec)
-                    if (sigB64.isNotBlank() && (sealsAllowed || isEditorPreview)) {
-                        drawSigImage(canvas, sigB64, bounds, alpha = if (sealsAllowed) 255 else 65)
-                    } else if (isEditorPreview) {
-                        drawPlaceholderBox(canvas, tf, bounds, "امضای فروشنده", Color.rgb(15, 118, 110))
+                    if (sealsAllowed) {
+                        if (sigB64.isNotBlank()) {
+                            drawSigImage(canvas, sigB64, bounds, alpha = 255)
+                        } else if (isEditorPreview) {
+                            drawPlaceholderBox(canvas, tf, bounds, "امضای فروشنده", Color.rgb(15, 118, 110))
+                        }
+                    } else if (isEditorPreview && key == selectedKey) {
+                        drawPlaceholderBox(
+                            canvas = canvas,
+                            tf = tf,
+                            bounds = bounds,
+                            label = if (!useDigitalStamp) "امضا مخفی" else "در پیش‌فاکتور خاموش",
+                            color = Color.rgb(100, 116, 139)
+                        )
                     }
                 }
 
                 InvoiceSealElementKey.TECH_SIG_IMG -> {
                     val sigB64 = workspace.techDirectorSignatureBase64.ifBlank { expertDigitalSigBase64 }
                     val bounds = sigRect(cx, cy, spec)
-                    if (sigB64.isNotBlank() && (sealsAllowed || isEditorPreview)) {
-                        drawSigImage(canvas, sigB64, bounds, alpha = if (sealsAllowed) 255 else 65)
-                    } else if (isEditorPreview) {
-                        drawPlaceholderBox(canvas, tf, bounds, "امضای مدیر فنی / کارشناس", Color.rgb(180, 83, 9))
+                    if (sealsAllowed) {
+                        if (sigB64.isNotBlank()) {
+                            drawSigImage(canvas, sigB64, bounds, alpha = 255)
+                        } else if (isEditorPreview) {
+                            drawPlaceholderBox(canvas, tf, bounds, "امضای مدیر فنی / کارشناس", Color.rgb(180, 83, 9))
+                        }
+                    } else if (isEditorPreview && key == selectedKey) {
+                        drawPlaceholderBox(
+                            canvas = canvas,
+                            tf = tf,
+                            bounds = bounds,
+                            label = if (!useDigitalStamp) "امضای فنی مخفی" else "در پیش‌فاکتور خاموش",
+                            color = Color.rgb(100, 116, 139)
+                        )
                     }
                 }
             }

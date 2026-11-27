@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.DefaultTemplates
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
+import com.example.model.ExamQuestion
 import com.example.model.InvoiceSealElementKey
 import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.InspectionCase
@@ -14,6 +15,7 @@ import com.example.model.TrainingCourse
 import com.example.model.computeInvoiceTotals
 import com.example.model.nextCaseSequence
 import com.example.model.nextCourseSequence
+import com.example.util.ExamMessagingHelper
 import com.example.util.ShamsiCalendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -141,5 +143,32 @@ class ExampleRobolectricTest {
 
     val pfTest = TestResultItem("ضریب توان", "", ">=", "۰٫۹", "۰٫۹۴")
     assertEquals("قبول", pfTest.evaluate())
+  }
+
+  @Test
+  fun `shared exam national id normalization and invite message work cleanly`() {
+    assertEquals("0012345678", ExamMessagingHelper.normalizeNationalId(" ۰۰۱۲۳۴۵۶۷۸ "))
+    assertEquals("1234567890", ExamMessagingHelper.normalizeNationalId("123 456 7890"))
+    assertEquals("", ExamMessagingHelper.normalizeNationalId("   "))
+
+    val course = TrainingCourse(
+      courseCode = "TRN-1404-200",
+      title = "ایمنی کار در ارتفاع",
+      examDurationMinutes = 25,
+      examQuestions = listOf(
+        ExamQuestion(prompt = "سوال ۱", options = listOf("الف", "ب"), correctIndex = 0)
+      ),
+      sharedExamToken = "CRS-SHARED123456"
+    )
+    val msg = ExamMessagingHelper.buildSharedExamInviteMessage(
+      course = course,
+      examUrl = "https://oysey1004-lab.github.io/pipj/?token=CRS-SHARED123456",
+      token = "CRS-SHARED123456"
+    )
+    assertTrue(msg.contains("TRN-1404-200"))
+    assertTrue(msg.contains("ایمنی کار در ارتفاع"))
+    assertTrue(msg.contains("CRS-SHARED123456"))
+    assertTrue(msg.contains("کد ملی"))
+    assertTrue(msg.contains("https://oysey1004-lab.github.io/pipj/?token=CRS-SHARED123456"))
   }
 }

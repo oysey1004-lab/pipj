@@ -688,6 +688,7 @@ data class TrainingCourse(
     val certLayoutJson: String = "",
     val examDurationMinutes: Int = 30,
     val examQuestions: List<ExamQuestion> = emptyList(),
+    val sharedExamToken: String = "",
     val status: String = CourseStatus.PLANNED.name,
     val clientId: String = "",
     val clientName: String = "",
@@ -911,6 +912,7 @@ data class PublicExamQuestion(
 data class PublicExam(
     @DocumentId val id: String = "",
     val examToken: String = "",
+    val sessionMode: String = "INDIVIDUAL", // INDIVIDUAL | SHARED
     val workspaceId: String = "",
     val workspaceName: String = "",
     val memberUids: List<String> = emptyList(),
@@ -925,6 +927,32 @@ data class PublicExam(
     val durationMinutes: Int = 30,
     val minPassingScore: Double = 70.0,
     val questions: List<PublicExamQuestion> = emptyList(),
+    val status: String = "OPEN", // OPEN | SUBMITTED | GRADED | REVOKED
+    val submitted: Boolean = false,
+    val answers: List<Int> = emptyList(),
+    val score: Double = 0.0,
+    val correctCount: Int = 0,
+    val totalQuestions: Int = 0,
+    val gradedByUid: String = "",
+    val createdAtShamsi: String = "",
+    @ServerTimestamp val submittedAt: Timestamp? = null,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PublicExamParticipant(
+    @DocumentId val id: String = "",
+    val examToken: String = "",
+    val nationalId: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val courseId: String = "",
+    val attendeeId: String = "",
+    val attendeeName: String = "",
+    val attemptNumber: Int = 1,
     val status: String = "OPEN", // OPEN | SUBMITTED | GRADED | REVOKED
     val submitted: Boolean = false,
     val answers: List<Int> = emptyList(),

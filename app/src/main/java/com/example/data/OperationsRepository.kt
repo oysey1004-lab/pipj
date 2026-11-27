@@ -9,10 +9,12 @@ import com.example.model.NonConformity
 import com.example.model.PettyCashTx
 import com.example.model.PublicCertificate
 import com.example.model.PublicExam
+import com.example.model.PublicExamParticipant
 import com.example.model.PublicExamQuestion
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
 import com.example.model.TrainingCourse
+import com.example.util.ExamMessagingHelper
 import com.example.util.OperationType
 import com.example.util.QrHelper
 import com.example.util.handleFirestoreError
@@ -454,6 +456,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                         "certLayoutJson" to course.certLayoutJson,
                         "examDurationMinutes" to course.examDurationMinutes,
                         "examQuestions" to course.examQuestions.map { it.toMap() },
+                        "sharedExamToken" to course.sharedExamToken,
                         "status" to course.status,
                         "clientId" to course.clientId,
                         "clientName" to course.clientName,
@@ -501,6 +504,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                         "certLayoutJson" to course.certLayoutJson,
                         "examDurationMinutes" to course.examDurationMinutes,
                         "examQuestions" to course.examQuestions.map { it.toMap() },
+                        "sharedExamToken" to course.sharedExamToken,
                         "status" to course.status,
                         "clientId" to course.clientId,
                         "clientName" to course.clientName,
@@ -888,6 +892,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             db.collection("publicExams").document(token).set(
                 mapOf(
                     "examToken" to token,
+                    "sessionMode" to "INDIVIDUAL",
                     "workspaceId" to wsId,
                     "workspaceName" to workspaceName.ifBlank { "پرهام ایمن پرداز جنوب" }.take(160),
                     "memberUids" to memberUids.ifEmpty { listOf(uid) }.distinct(),
@@ -918,6 +923,345 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    data class SharedExamSyncResult(
+        val token: String,
+        val syncedCount: Int,
+        val skippedNoNidNames: List<String>
+    )
+
+    suspend fun createOrSyncSharedPublicExam(
+        wsId: String,
+        workspaceName: String,
+        memberUids: List<String>,
+        course: TrainingCourse,
+        createdAtShamsi: String,
+        forceNewToken: Boolean = false
+    ): Result<SharedExamSyncResult> {
+        val token = if (forceNewToken || course.sharedExamToken.isBlank()) {
+            "CRS-${UUID.randomUUID().toString().replace("-", "").uppercase().take(12)}"
+        } else {
+            course.sharedExamToken
+        }
+        val path = "publicExams/$token"
+        return try {
+            val uid = requireUserId()
+            require(course.examQuestions.isNotEmpty()) { "ابتدا حداقل یک سوال آزمون تعریف کنید." }
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.distinct()
+            val publicQuestions = course.examQuestions.map { q ->
+                PublicExamQuestion(
+                    id = q.id,
+                    prompt = q.prompt,
+                    options = q.options,
+                    points = q.points
+                ).toMap()
+            }
+            val parentRef = db.collection("publicExams").document(token)
+            val existingParent = if (forceNewToken) null else runCatching { parentRef.get().await() }.getOrNull()
+            if (existingParent != null && existingParent.exists()) {
+                parentRef.update(
+                    mapOf(
+                        "memberUids" to cleanMembers,
+                        "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
+                        "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
+                        "questions" to publicQuestions,
+                        "totalQuestions" to course.examQuestions.size,
+                        "status" to "OPEN",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                parentRef.set(
+                    mapOf(
+                        "examToken" to token,
+                        "sessionMode" to "SHARED",
+                        "workspaceId" to wsId,
+                        "workspaceName" to workspaceName.ifBlank { "پرهام ایمن پرداز جنوب" }.take(160),
+                        "memberUids" to cleanMembers,
+                        "createdByUid" to uid,
+                        "courseId" to course.id,
+                        "courseCode" to course.courseCode.ifBlank { "CRS" }.take(60),
+                        "courseTitle" to course.title.ifBlank { "دوره آموزشی" }.take(200),
+                        "attendeeId" to "SHARED",
+                        "attendeeName" to "همه فراگیران دوره",
+                        "attendeeNationalId" to "",
+                        "attemptNumber" to 1,
+                        "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
+                        "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
+                        "questions" to publicQuestions,
+                        "status" to "OPEN",
+                        "submitted" to false,
+                        "answers" to emptyList<Int>(),
+                        "score" to 0.0,
+                        "correctCount" to 0,
+                        "totalQuestions" to course.examQuestions.size,
+                        "createdAtShamsi" to createdAtShamsi.take(40),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+
+            // Sync registered attendees to /publicExams/{token}/participants/{normalizedNationalId}
+            val existingParticipantsSnap = runCatching {
+                parentRef.collection("participants")
+                    .whereArrayContains("memberUids", uid)
+                    .get()
+                    .await()
+            }.getOrNull()
+            val existingByNid = existingParticipantsSnap?.documents?.associateBy { it.id }.orEmpty()
+
+            var syncedCount = 0
+            val skippedNoNid = mutableListOf<String>()
+            for (att in course.attendees) {
+                val normNid = ExamMessagingHelper.normalizeNationalId(att.nationalId)
+                if (normNid.isBlank()) {
+                    skippedNoNid.add(att.name.ifBlank { "فراگیر" })
+                    continue
+                }
+                val partRef = parentRef.collection("participants").document(normNid)
+                val safeName = att.name.ifBlank { "فراگیر" }.take(200)
+                val safeAttId = att.attendeeId.ifBlank { "att_$normNid" }.take(128)
+                val existingDoc = existingByNid[normNid]
+
+                if (existingDoc != null && existingDoc.exists() && existingDoc.getString("attendeeId") == safeAttId) {
+                    val prevName = existingDoc.getString("attendeeName").orEmpty()
+                    val prevMembers = (existingDoc.get("memberUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+                    if (prevName != safeName || prevMembers.toSet() != cleanMembers.toSet()) {
+                        partRef.update(
+                            mapOf(
+                                "attendeeName" to safeName,
+                                "memberUids" to cleanMembers,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                    }
+                } else {
+                    if (existingDoc != null && existingDoc.exists()) {
+                        partRef.delete().await()
+                    }
+                    val initialAttempt = ((att.examAttempts.maxOfOrNull { it.attemptNumber } ?: 0) + 1).coerceIn(1, 100)
+                    partRef.set(
+                        mapOf(
+                            "examToken" to token,
+                            "nationalId" to normNid,
+                            "workspaceId" to wsId,
+                            "memberUids" to cleanMembers,
+                            "createdByUid" to uid,
+                            "courseId" to course.id,
+                            "attendeeId" to safeAttId,
+                            "attendeeName" to safeName,
+                            "attemptNumber" to initialAttempt,
+                            "status" to "OPEN",
+                            "submitted" to false,
+                            "answers" to emptyList<Int>(),
+                            "score" to 0.0,
+                            "correctCount" to 0,
+                            "totalQuestions" to course.examQuestions.size.coerceIn(0, 200),
+                            "createdAtShamsi" to createdAtShamsi.take(40),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
+                syncedCount++
+            }
+
+            Result.success(SharedExamSyncResult(token, syncedCount, skippedNoNid))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateSharedPublicExamConfig(
+        examToken: String,
+        course: TrainingCourse
+    ): Result<Unit> {
+        if (examToken.isBlank() || course.examQuestions.isEmpty()) return Result.success(Unit)
+        val path = "publicExams/$examToken"
+        return try {
+            requireUserId()
+            val publicQuestions = course.examQuestions.map { q ->
+                PublicExamQuestion(
+                    id = q.id,
+                    prompt = q.prompt,
+                    options = q.options,
+                    points = q.points
+                ).toMap()
+            }
+            db.collection("publicExams").document(examToken).update(
+                mapOf(
+                    "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
+                    "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
+                    "questions" to publicQuestions,
+                    "totalQuestions" to course.examQuestions.size.coerceIn(0, 200),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun resetParticipantForRetake(
+        wsId: String,
+        memberUids: List<String>,
+        examToken: String,
+        courseId: String,
+        attendee: CourseAttendee,
+        nextAttemptNumber: Int,
+        totalQuestions: Int,
+        createdAtShamsi: String
+    ): Result<String> {
+        val normNid = ExamMessagingHelper.normalizeNationalId(attendee.nationalId)
+        if (normNid.isBlank()) {
+            return Result.failure(IllegalArgumentException("کد ملی معتبر برای فراگیر ثبت نشده است."))
+        }
+        val path = "publicExams/$examToken/participants/$normNid"
+        return try {
+            val uid = requireUserId()
+            val cleanMembers = memberUids.ifEmpty { listOf(uid) }.distinct()
+            val safeName = attendee.name.ifBlank { "فراگیر" }.take(200)
+            val safeAttId = attendee.attendeeId.ifBlank { "att_$normNid" }.take(128)
+            val attempt = nextAttemptNumber.coerceIn(1, 100)
+            val partRef = db.collection("publicExams").document(examToken)
+                .collection("participants").document(normNid)
+            val existing = runCatching { partRef.get().await() }.getOrNull()
+            if (existing != null && existing.exists() && existing.getString("attendeeId") == safeAttId) {
+                partRef.update(
+                    mapOf(
+                        "attendeeName" to safeName,
+                        "attemptNumber" to attempt,
+                        "status" to "OPEN",
+                        "submitted" to false,
+                        "answers" to emptyList<Int>(),
+                        "score" to 0.0,
+                        "correctCount" to 0,
+                        "totalQuestions" to totalQuestions.coerceIn(0, 200),
+                        "gradedByUid" to "",
+                        "submittedAt" to null,
+                        "memberUids" to cleanMembers,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                if (existing != null && existing.exists()) {
+                    partRef.delete().await()
+                }
+                partRef.set(
+                    mapOf(
+                        "examToken" to examToken,
+                        "nationalId" to normNid,
+                        "workspaceId" to wsId,
+                        "memberUids" to cleanMembers,
+                        "createdByUid" to uid,
+                        "courseId" to courseId,
+                        "attendeeId" to safeAttId,
+                        "attendeeName" to safeName,
+                        "attemptNumber" to attempt,
+                        "status" to "OPEN",
+                        "submitted" to false,
+                        "answers" to emptyList<Int>(),
+                        "score" to 0.0,
+                        "correctCount" to 0,
+                        "totalQuestions" to totalQuestions.coerceIn(0, 200),
+                        "createdAtShamsi" to createdAtShamsi.take(40),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
+            Result.success(normNid)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markSharedParticipantGraded(
+        examToken: String,
+        nationalId: String,
+        score: Double,
+        correctCount: Int,
+        totalQuestions: Int
+    ): Result<Unit> {
+        val normNid = ExamMessagingHelper.normalizeNationalId(nationalId)
+        if (examToken.isBlank() || normNid.isBlank()) return Result.success(Unit)
+        val path = "publicExams/$examToken/participants/$normNid"
+        return try {
+            val uid = requireUserId()
+            db.collection("publicExams").document(examToken)
+                .collection("participants").document(normNid)
+                .update(
+                    mapOf(
+                        "status" to "GRADED",
+                        "score" to score.coerceIn(0.0, 100.0),
+                        "correctCount" to correctCount.coerceIn(0, 200),
+                        "totalQuestions" to totalQuestions.coerceIn(0, 200),
+                        "gradedByUid" to uid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    fun observeSharedExamParticipants(examToken: String, uid: String): Flow<List<PublicExamParticipant>> = flow {
+        val path = "publicExams/$examToken/participants"
+        emitAll(
+            db.collection("publicExams").document(examToken)
+                .collection("participants")
+                .whereArrayContains("memberUids", uid)
+                .snapshots()
+                .map { snap ->
+                    snap.toObjects(PublicExamParticipant::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                .catch { error ->
+                    val fsErr = generateSequence<Throwable>(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun fetchSharedExamParticipantsFromServer(examToken: String): Result<List<PublicExamParticipant>> {
+        if (examToken.isBlank()) return Result.success(emptyList())
+        val path = "publicExams/$examToken/participants"
+        return try {
+            val uid = requireUserId()
+            val snap = db.collection("publicExams").document(examToken)
+                .collection("participants")
+                .whereArrayContains("memberUids", uid)
+                .get(Source.SERVER)
+                .await()
+            val list = snap.toObjects(PublicExamParticipant::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.LIST, path)
             Result.failure(e)
         }
     }

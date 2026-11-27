@@ -32,6 +32,7 @@ import com.example.model.PettyCashTx
 import com.example.model.PettyCashType
 import com.example.model.PublicCertificate
 import com.example.model.PublicExam
+import com.example.model.PublicExamParticipant
 import com.example.model.PurchaseInvoice
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
@@ -42,11 +43,13 @@ import com.example.model.UserRole
 import com.example.model.Workspace
 import com.example.model.nextCaseSequence
 import com.example.model.safeEnumOf
+import com.example.util.ExamMessagingHelper
 import com.example.util.QrHelper
 import com.example.util.ShamsiCalendar
 import com.example.util.toPersianFirestoreMessage
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -54,6 +57,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -134,6 +139,32 @@ class MainAppViewModel(
     val publicExamsState: StateFlow<UiState<List<PublicExam>>> =
         opsRepo.observeWorkspacePublicExams(wsId, currentUserId).asSafeState("publicExams")
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val sharedExamParticipantsState: StateFlow<Map<String, List<PublicExamParticipant>>> =
+        coursesState
+            .map { st ->
+                (st as? UiState.Success)?.data
+                    ?.mapNotNull { it.sharedExamToken.takeIf { tok -> tok.isNotBlank() } }
+                    ?.distinct()
+                    ?.sorted()
+                    .orEmpty()
+            }
+            .distinctUntilChanged()
+            .flatMapLatest { tokens ->
+                if (tokens.isEmpty()) {
+                    flowOf(emptyMap())
+                } else {
+                    combine(
+                        tokens.map { tok ->
+                            opsRepo.observeSharedExamParticipants(tok, currentUserId)
+                                .catch { emit(emptyList()) }
+                                .map { tok to it }
+                        }
+                    ) { pairs -> pairs.toMap() }
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+
     val ncState: StateFlow<UiState<List<NonConformity>>> =
         opsRepo.observeNonConformities(wsId, currentUserId).asSafeState("nonConformities")
 
@@ -153,6 +184,17 @@ class MainAppViewModel(
                 }.collect { (pendingExams, courses) ->
                     if (pendingExams.isNotEmpty() && courses.isNotEmpty()) {
                         gradeSubmittedExamsInternal(pendingExams, courses, showToast = true)
+                    }
+                }
+            }
+            viewModelScope.launch {
+                combine(sharedExamParticipantsState, coursesState) { partMap, crsState ->
+                    val allSubmitted = partMap.values.flatten().filter { it.submitted && it.status == "SUBMITTED" }
+                    val courses = (crsState as? UiState.Success)?.data ?: emptyList()
+                    allSubmitted to courses
+                }.collect { (pendingParticipants, courses) ->
+                    if (pendingParticipants.isNotEmpty() && courses.isNotEmpty()) {
+                        gradeSubmittedParticipantsInternal(pendingParticipants, courses, showToast = true)
                     }
                 }
             }
@@ -865,6 +907,16 @@ class MainAppViewModel(
                 mapOf("attendees" to finalList.map { it.toMap() })
             )
             res.onSuccess {
+                if (liveCourse.sharedExamToken.isNotBlank() && liveCourse.examQuestions.isNotEmpty()) {
+                    opsRepo.createOrSyncSharedPublicExam(
+                        wsId = wsId,
+                        workspaceName = workspace.name,
+                        memberUids = workspace.memberUids,
+                        course = liveCourse.copy(attendees = finalList),
+                        createdAtShamsi = effectiveDateShamsi(),
+                        forceNewToken = false
+                    )
+                }
                 val att = issuedAttendee
                 if (att != null) {
                     opsRepo.publishPublicCertificate(
@@ -1208,6 +1260,105 @@ class MainAppViewModel(
         return totalGraded
     }
 
+    private suspend fun gradeSubmittedParticipantsInternal(
+        submittedParticipants: List<PublicExamParticipant>,
+        coursesList: List<TrainingCourse>,
+        showToast: Boolean
+    ): Int {
+        if (!isFinanceUser && userRole != UserRole.INSTRUCTOR) return 0
+        val toProcess = submittedParticipants.filter { p ->
+            val lockKey = "${p.examToken}::${p.nationalId}::${p.attemptNumber}"
+            p.examToken.isNotBlank() &&
+                p.nationalId.isNotBlank() &&
+                lockKey !in gradingTokensInFlight &&
+                coursesList.any { it.id == p.courseId }
+        }
+        if (toProcess.isEmpty()) return 0
+
+        val processingKeys = toProcess.map { "${it.examToken}::${it.nationalId}::${it.attemptNumber}" }.toSet()
+        gradingTokensInFlight.addAll(processingKeys)
+        var totalGraded = 0
+        var lastGradedSummary = ""
+        try {
+            val today = effectiveDateShamsi()
+            for ((courseId, partsForCourse) in toProcess.groupBy { it.courseId }) {
+                val course = coursesState.value.items().firstOrNull { it.id == courseId }
+                    ?: coursesList.firstOrNull { it.id == courseId }
+                    ?: continue
+                val updatedAttendees = course.attendees.toMutableList()
+                val gradedBatch = mutableListOf<Triple<PublicExamParticipant, Double, Int>>()
+
+                for (p in partsForCourse) {
+                    val (score, correctCount, totalQ) = course.computeNormalizedScore(p.answers)
+                    val attIdx = updatedAttendees.indexOfFirst { att ->
+                        att.attendeeId == p.attendeeId ||
+                            ExamMessagingHelper.normalizeNationalId(att.nationalId) == p.nationalId
+                    }
+                    if (attIdx >= 0) {
+                        val att = updatedAttendees[attIdx]
+                        val attemptTok = "${p.examToken}#${p.attemptNumber}"
+                        val gradedAttempt = ExamAttempt(
+                            token = attemptTok,
+                            attemptNumber = p.attemptNumber,
+                            status = "GRADED",
+                            answers = p.answers,
+                            score = score,
+                            correctCount = correctCount,
+                            totalQuestions = totalQ,
+                            createdAtShamsi = p.createdAtShamsi.ifBlank { today },
+                            submittedAtShamsi = today
+                        )
+                        val mergedAttempts = if (att.examAttempts.any { it.token == attemptTok || it.attemptNumber == p.attemptNumber }) {
+                            att.examAttempts.map {
+                                if (it.token == attemptTok || it.attemptNumber == p.attemptNumber) gradedAttempt else it
+                            }
+                        } else {
+                            att.examAttempts + gradedAttempt
+                        }
+                        updatedAttendees[attIdx] = att.copy(
+                            theoryScore = score,
+                            examScoreEditedManually = false,
+                            activeExamToken = p.examToken,
+                            examAttempts = mergedAttempts
+                        )
+                    }
+                    gradedBatch += Triple(p, score, correctCount)
+                }
+
+                val updateRes = opsRepo.updateCourseFields(
+                    wsId,
+                    course.id,
+                    mapOf("attendees" to updatedAttendees.map { it.toMap() })
+                )
+                if (updateRes.isSuccess) {
+                    for ((p, score, correctCount) in gradedBatch) {
+                        opsRepo.markSharedParticipantGraded(
+                            examToken = p.examToken,
+                            nationalId = p.nationalId,
+                            score = score,
+                            correctCount = correctCount,
+                            totalQuestions = course.examQuestions.size
+                        )
+                        totalGraded++
+                        lastGradedSummary = ShamsiCalendar.toPersianDigits(
+                            "آزمون ${p.attendeeName} دریافت و نمره نظری (${score.toInt()} از ۱۰۰) ثبت شد."
+                        )
+                    }
+                }
+            }
+            if (showToast && totalGraded > 0) {
+                _toastMessage.value = if (totalGraded == 1) {
+                    lastGradedSummary
+                } else {
+                    ShamsiCalendar.toPersianDigits("$totalGraded برگه آزمون آنلاین دریافت و تصحیح شد.")
+                }
+            }
+        } finally {
+            gradingTokensInFlight.removeAll(processingKeys)
+        }
+        return totalGraded
+    }
+
     fun saveCourseExamConfig(
         course: TrainingCourse,
         durationMinutes: Int,
@@ -1238,9 +1389,73 @@ class MainAppViewModel(
                 )
             )
             res.onSuccess {
+                if (course.sharedExamToken.isNotBlank() && cleanQuestions.isNotEmpty()) {
+                    opsRepo.updateSharedPublicExamConfig(
+                        examToken = course.sharedExamToken,
+                        course = course.copy(
+                            examDurationMinutes = cleanDuration,
+                            examQuestions = cleanQuestions
+                        )
+                    )
+                }
                 _toastMessage.value = ShamsiCalendar.toPersianDigits(
                     "آزمون آنلاین دوره با ${cleanQuestions.size} سوال و مدت $cleanDuration دقیقه ذخیره شد."
                 )
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun issueSharedCourseExamLink(
+        course: TrainingCourse,
+        forceRegenerate: Boolean = false,
+        onTokenReady: (String) -> Unit = {}
+    ) {
+        if (!isFinanceUser && userRole != UserRole.INSTRUCTOR) {
+            _toastMessage.value = "ساخت لینک آزمون فقط برای مدیر، حسابدار یا مدرس مجاز است."
+            return
+        }
+        val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
+        if (liveCourse.examQuestions.isEmpty()) {
+            _toastMessage.value = "ابتدا در تب «سوالات»، حداقل یک سوال آزمون تعریف و ذخیره کنید."
+            return
+        }
+        viewModelScope.launch {
+            val today = effectiveDateShamsi()
+            if (forceRegenerate && liveCourse.sharedExamToken.isNotBlank()) {
+                opsRepo.revokePublicExam(liveCourse.sharedExamToken)
+            }
+            val res = opsRepo.createOrSyncSharedPublicExam(
+                wsId = wsId,
+                workspaceName = workspace.name,
+                memberUids = workspace.memberUids,
+                course = liveCourse,
+                createdAtShamsi = today,
+                forceNewToken = forceRegenerate
+            )
+            res.onSuccess { syncRes ->
+                if (syncRes.token != liveCourse.sharedExamToken) {
+                    val upd = opsRepo.updateCourseFields(
+                        wsId,
+                        liveCourse.id,
+                        mapOf("sharedExamToken" to syncRes.token)
+                    )
+                    upd.onFailure {
+                        _toastMessage.value = it.toPersianFirestoreMessage()
+                        return@onSuccess
+                    }
+                }
+                onTokenReady(syncRes.token)
+                _toastMessage.value = when {
+                    syncRes.syncedCount == 0 ->
+                        "لینک کلی ساخته شد، اما هیچ فراگیری کد ملی معتبر ندارد. برای ورود با کد ملی، کد ملی فراگیران را ثبت و همگام‌سازی کنید."
+                    syncRes.skippedNoNidNames.isNotEmpty() -> ShamsiCalendar.toPersianDigits(
+                        "لینک کلی دوره برای ${syncRes.syncedCount} فراگیر فعال شد (${syncRes.skippedNoNidNames.size} نفر بدون کد ملی هنوز مجاز به ورود نیستند)."
+                    )
+                    else -> ShamsiCalendar.toPersianDigits(
+                        "لینک کلی آزمون دوره آماده و کد ملی تمام ${syncRes.syncedCount} فراگیر فعال شد."
+                    )
+                }
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
@@ -1255,16 +1470,75 @@ class MainAppViewModel(
             _toastMessage.value = "ساخت لینک آزمون فقط برای مدیر، حسابدار یا مدرس مجاز است."
             return
         }
-        if (course.examQuestions.isEmpty()) {
+        val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
+        if (liveCourse.examQuestions.isEmpty()) {
             _toastMessage.value = "ابتدا در بخش طراحی سوالات، حداقل یک سوال آزمون تعریف و ذخیره کنید."
             return
         }
         viewModelScope.launch {
             val today = effectiveDateShamsi()
-            val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
             val liveAttendee = liveCourse.attendees.firstOrNull { it.attendeeId == attendee.attendeeId } ?: attendee
 
-            // Revoke any previous OPEN exam tokens for this attendee (individual retake isolation)
+            // Shared course link mode: reset attendee's National ID participant doc for retake on same link
+            if (liveCourse.sharedExamToken.isNotBlank()) {
+                val normNid = ExamMessagingHelper.normalizeNationalId(liveAttendee.nationalId)
+                if (normNid.isBlank()) {
+                    _toastMessage.value = "ابتدا کد ملی ${liveAttendee.name} را روی کارت او ثبت کنید تا آزمون مجدد روی لینک کلی برای او باز شود."
+                    return@launch
+                }
+                val currentServerParticipant = sharedExamParticipantsState.value[liveCourse.sharedExamToken]
+                    ?.firstOrNull { it.nationalId == normNid || it.attendeeId == liveAttendee.attendeeId }
+                val nextAttempt = maxOf(
+                    liveAttendee.examAttempts.maxOfOrNull { it.attemptNumber } ?: 0,
+                    currentServerParticipant?.attemptNumber ?: 0
+                ) + 1
+
+                val resetRes = opsRepo.resetParticipantForRetake(
+                    wsId = wsId,
+                    memberUids = workspace.memberUids,
+                    examToken = liveCourse.sharedExamToken,
+                    courseId = liveCourse.id,
+                    attendee = liveAttendee,
+                    nextAttemptNumber = nextAttempt,
+                    totalQuestions = liveCourse.examQuestions.size,
+                    createdAtShamsi = today
+                )
+                resetRes.onSuccess {
+                    val attemptTok = "${liveCourse.sharedExamToken}#$nextAttempt"
+                    val markedAttempts = liveAttendee.examAttempts.map {
+                        if (it.status == "OPEN") it.copy(status = "REVOKED") else it
+                    } + ExamAttempt(
+                        token = attemptTok,
+                        attemptNumber = nextAttempt,
+                        status = "OPEN",
+                        createdAtShamsi = today
+                    )
+                    val updatedList = liveCourse.attendees.map {
+                        if (it.attendeeId == liveAttendee.attendeeId) {
+                            it.copy(
+                                activeExamToken = liveCourse.sharedExamToken,
+                                examAttempts = markedAttempts
+                            )
+                        } else it
+                    }
+                    val updRes = opsRepo.updateCourseFields(
+                        wsId,
+                        liveCourse.id,
+                        mapOf("attendees" to updatedList.map { it.toMap() })
+                    )
+                    updRes.onSuccess {
+                        onTokenCreated(liveCourse.sharedExamToken)
+                        _toastMessage.value = ShamsiCalendar.toPersianDigits(
+                            "آزمون مجدد نوبت $nextAttempt برای ${liveAttendee.name} روی لینک کلی دوره فعال شد."
+                        )
+                    }
+                    updRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+                }
+                resetRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+                return@launch
+            }
+
+            // Legacy individual link fallback (when no shared link exists yet)
             val openTokens = (
                 liveAttendee.examAttempts.filter { it.status == "OPEN" }.map { it.token } +
                     publicExamsState.value.items()
@@ -1318,86 +1592,77 @@ class MainAppViewModel(
     }
 
     fun issueBulkExamLinks(course: TrainingCourse) {
-        if (!isFinanceUser && userRole != UserRole.INSTRUCTOR) {
-            _toastMessage.value = "ساخت لینک آزمون فقط برای مدیر، حسابدار یا مدرس مجاز است."
-            return
-        }
-        if (course.examQuestions.isEmpty()) {
-            _toastMessage.value = "ابتدا سوالات آزمون را تعریف و ذخیره کنید."
-            return
-        }
-        viewModelScope.launch {
-            val today = effectiveDateShamsi()
-            val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
-            val updatedList = liveCourse.attendees.toMutableList()
-            var createdCount = 0
-
-            for (i in updatedList.indices) {
-                val att = updatedList[i]
-                val hasActiveOrDone = att.examAttempts.any {
-                    it.status == "OPEN" || it.status == "SUBMITTED" || it.status == "GRADED"
-                }
-                if (hasActiveOrDone) continue
-
-                val nextAttempt = (att.examAttempts.maxOfOrNull { it.attemptNumber } ?: 0) + 1
-                val res = opsRepo.createPublicExamLink(
-                    wsId = wsId,
-                    workspaceName = workspace.name,
-                    memberUids = workspace.memberUids,
-                    course = liveCourse,
-                    attendee = att,
-                    attemptNumber = nextAttempt,
-                    createdAtShamsi = today
-                )
-                val token = res.getOrNull() ?: continue
-                updatedList[i] = att.copy(
-                    activeExamToken = token,
-                    examAttempts = att.examAttempts + ExamAttempt(
-                        token = token,
-                        attemptNumber = nextAttempt,
-                        status = "OPEN",
-                        createdAtShamsi = today
-                    )
-                )
-                createdCount++
-            }
-
-            if (createdCount == 0) {
-                _toastMessage.value = "همه فراگیران دارای لینک فعال یا سابقه آزمون هستند؛ برای برگزاری مجدد، از دکمه «برگزاری مجدد» روی کارت فراگیر استفاده کنید."
-                return@launch
-            }
-            val updRes = opsRepo.updateCourseFields(
-                wsId,
-                liveCourse.id,
-                mapOf("attendees" to updatedList.map { it.toMap() })
-            )
-            updRes.onSuccess {
-                _toastMessage.value = ShamsiCalendar.toPersianDigits(
-                    "لینک اختصاصی آزمون برای $createdCount فراگیر صادر شد."
-                )
-            }
-            updRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
-        }
+        issueSharedCourseExamLink(course, forceRegenerate = false)
     }
 
     fun syncCourseExamSubmissions(course: TrainingCourse) {
         viewModelScope.launch {
-            val fetchRes = opsRepo.fetchPublicExamsForCourseFromServer(wsId, course.id)
-            fetchRes.onSuccess { serverExams ->
+            val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
+            val liveCourses = coursesState.value.items().ifEmpty { listOf(liveCourse) }
+            var totalGraded = 0
+            var anyError: Throwable? = null
+
+            val fetchInd = opsRepo.fetchPublicExamsForCourseFromServer(wsId, liveCourse.id)
+            fetchInd.onSuccess { serverExams ->
                 val pending = serverExams.filter { it.submitted && it.status != "GRADED" }
-                if (pending.isEmpty()) {
-                    _toastMessage.value = "همه نتایج آزمون آنلاین این دوره با سرور همگام است."
-                } else {
-                    val liveCourses = coursesState.value.items().ifEmpty { listOf(course) }
-                    val gradedCount = gradeSubmittedExamsInternal(pending, liveCourses, showToast = false)
-                    _toastMessage.value = if (gradedCount > 0) {
-                        ShamsiCalendar.toPersianDigits("$gradedCount برگه آزمون آنلاین جدید دریافت و نمره ثبت شد.")
-                    } else {
-                        "همگام‌سازی نتایج با سرور انجام شد."
-                    }
+                if (pending.isNotEmpty()) {
+                    totalGraded += gradeSubmittedExamsInternal(pending, liveCourses, showToast = false)
                 }
             }
-            fetchRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            fetchInd.onFailure { anyError = it }
+
+            if (liveCourse.sharedExamToken.isNotBlank()) {
+                val fetchShared = opsRepo.fetchSharedExamParticipantsFromServer(liveCourse.sharedExamToken)
+                fetchShared.onSuccess { participants ->
+                    val pendingShared = participants.filter { it.submitted && it.status != "GRADED" }
+                    if (pendingShared.isNotEmpty()) {
+                        totalGraded += gradeSubmittedParticipantsInternal(pendingShared, liveCourses, showToast = false)
+                    }
+                }
+                fetchShared.onFailure { anyError = anyError ?: it }
+            }
+
+            if (totalGraded > 0) {
+                _toastMessage.value = ShamsiCalendar.toPersianDigits("$totalGraded برگه آزمون آنلاین جدید دریافت و نمره ثبت شد.")
+            } else if (anyError != null) {
+                _toastMessage.value = anyError!!.toPersianFirestoreMessage()
+            } else {
+                _toastMessage.value = "همه نتایج آزمون آنلاین این دوره با سرور همگام است."
+            }
+        }
+    }
+
+    fun updateAttendeeNationalId(
+        course: TrainingCourse,
+        attendeeId: String,
+        newNationalId: String
+    ) {
+        viewModelScope.launch {
+            val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
+            val target = liveCourse.attendees.firstOrNull { it.attendeeId == attendeeId } ?: return@launch
+            val cleanNid = ExamMessagingHelper.normalizeNationalId(newNationalId)
+            val updatedList = liveCourse.attendees.map { att ->
+                if (att.attendeeId == attendeeId) att.copy(nationalId = cleanNid) else att
+            }
+            val res = opsRepo.updateCourseFields(
+                wsId,
+                liveCourse.id,
+                mapOf("attendees" to updatedList.map { it.toMap() })
+            )
+            res.onSuccess {
+                if (liveCourse.sharedExamToken.isNotBlank() && liveCourse.examQuestions.isNotEmpty() && cleanNid.isNotBlank()) {
+                    opsRepo.createOrSyncSharedPublicExam(
+                        wsId = wsId,
+                        workspaceName = workspace.name,
+                        memberUids = workspace.memberUids,
+                        course = liveCourse.copy(attendees = updatedList),
+                        createdAtShamsi = effectiveDateShamsi(),
+                        forceNewToken = false
+                    )
+                }
+                _toastMessage.value = "کد ملی ${target.name} ذخیره شد."
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
 
@@ -1409,7 +1674,7 @@ class MainAppViewModel(
         viewModelScope.launch {
             val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
             val target = liveCourse.attendees.firstOrNull { it.attendeeId == attendeeId } ?: return@launch
-            val cleanPhone = com.example.util.ExamMessagingHelper.normalizePhone(newPhone)
+            val cleanPhone = ExamMessagingHelper.normalizePhone(newPhone)
             val updatedList = liveCourse.attendees.map { att ->
                 if (att.attendeeId == attendeeId) att.copy(phone = cleanPhone) else att
             }

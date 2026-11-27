@@ -276,6 +276,7 @@
         "certLayoutJson": { "type": "string" },
         "examDurationMinutes": { "type": "integer" },
         "examQuestions": { "type": "array" },
+        "sharedExamToken": { "type": "string" },
         "status": { "type": "string", "enum": ["PLANNED", "ONGOING", "COMPLETED"] },
         "clientId": { "type": "string" },
         "clientName": { "type": "string" },
@@ -472,6 +473,7 @@
       "type": "object",
       "properties": {
         "examToken": { "type": "string" },
+        "sessionMode": { "type": "string", "enum": ["INDIVIDUAL", "SHARED"] },
         "workspaceId": { "type": "string" },
         "workspaceName": { "type": "string" },
         "memberUids": { "type": "array" },
@@ -499,6 +501,34 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["examToken", "workspaceId", "workspaceName", "memberUids", "createdByUid", "courseId", "courseCode", "courseTitle", "attendeeId", "attendeeName", "attemptNumber", "durationMinutes", "minPassingScore", "questions", "status", "submitted", "answers", "score", "correctCount", "totalQuestions", "createdAt", "updatedAt"]
+    },
+    "PublicExamParticipant": {
+      "title": "PublicExamParticipant",
+      "description": "National-ID-keyed participant attempt and submission under a shared course public exam link",
+      "type": "object",
+      "properties": {
+        "examToken": { "type": "string" },
+        "nationalId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "courseId": { "type": "string" },
+        "attendeeId": { "type": "string" },
+        "attendeeName": { "type": "string" },
+        "attemptNumber": { "type": "integer" },
+        "status": { "type": "string", "enum": ["OPEN", "SUBMITTED", "GRADED", "REVOKED"] },
+        "submitted": { "type": "boolean" },
+        "answers": { "type": "array" },
+        "score": { "type": "number" },
+        "correctCount": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "gradedByUid": { "type": "string" },
+        "createdAtShamsi": { "type": "string" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["examToken", "nationalId", "workspaceId", "memberUids", "createdByUid", "courseId", "attendeeId", "attendeeName", "attemptNumber", "status", "submitted", "answers", "score", "correctCount", "totalQuestions", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -520,7 +550,11 @@
     },
     "/publicExams/{examToken}": {
       "schema": { "$ref": "#/entities/PublicExam" },
-      "description": "Per-attendee web exam sessions keyed by unguessable exam token"
+      "description": "Course-wide shared or per-attendee web exam sessions keyed by unguessable exam token"
+    },
+    "/publicExams/{examToken}/participants/{nationalId}": {
+      "schema": { "$ref": "#/entities/PublicExamParticipant" },
+      "description": "Per-attendee submission state under a shared course exam keyed by normalized National ID"
     },
     "/workspaces/{workspaceId}": {
       "schema": { "$ref": "#/entities/Workspace" },

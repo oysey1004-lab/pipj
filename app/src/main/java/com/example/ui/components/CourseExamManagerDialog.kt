@@ -29,11 +29,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.OpenInBrowser
@@ -73,6 +75,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +85,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -113,6 +117,10 @@ fun CourseExamManagerDialog(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val canManageExam = viewModel.isFinanceUser || viewModel.userRole == UserRole.INSTRUCTOR
+    val sharedParticipantsMap by viewModel.sharedExamParticipantsState.collectAsStateWithLifecycle()
+    val sharedParticipants = remember(sharedParticipantsMap, course.sharedExamToken) {
+        sharedParticipantsMap[course.sharedExamToken].orEmpty()
+    }
 
     var selectedTab by remember { mutableIntStateOf(if (course.examQuestions.isEmpty()) 0 else 1) }
 
@@ -127,8 +135,10 @@ fun CourseExamManagerDialog(
     var showQuestionDialog by remember { mutableStateOf(false) }
 
     var retakeTarget by remember { mutableStateOf<CourseAttendee?>(null) }
+    var showRegenerateSharedConfirm by remember { mutableStateOf(false) }
     var scoreEditTarget by remember { mutableStateOf<CourseAttendee?>(null) }
     var phoneEditTarget by remember { mutableStateOf<CourseAttendee?>(null) }
+    var nidEditTarget by remember { mutableStateOf<CourseAttendee?>(null) }
     var shareTarget by remember { mutableStateOf<Pair<CourseAttendee, String>?>(null) }
     var showBatchDispatch by remember { mutableStateOf(false) }
     var qrPreviewData by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -154,9 +164,21 @@ fun CourseExamManagerDialog(
         publicExams.filter { it.courseId == course.id }
     }
 
+    val sharedToken = course.sharedExamToken.trim()
+    val sharedExamUrl = remember(workspace.examPortalBaseUrl, sharedToken) {
+        if (sharedToken.isBlank()) "" else workspace.buildExamUrl(sharedToken)
+    }
+    val sharedInviteMsg = remember(course, sharedExamUrl, sharedToken) {
+        if (sharedToken.isBlank()) "" else ExamMessagingHelper.buildSharedExamInviteMessage(course, sharedExamUrl, sharedToken)
+    }
+
     fun buildInviteMessage(attendee: CourseAttendee, token: String): String {
         val url = workspace.buildExamUrl(token)
-        return ExamMessagingHelper.buildExamInviteMessage(course, attendee, url, token)
+        return if (token == sharedToken && sharedToken.isNotBlank()) {
+            ExamMessagingHelper.buildSharedExamInviteMessage(course, url, token)
+        } else {
+            ExamMessagingHelper.buildExamInviteMessage(course, attendee, url, token)
+        }
     }
 
     Dialog(
@@ -424,6 +446,11 @@ fun CourseExamManagerDialog(
                     }
 
                     1 -> {
+                        val validNidCount = course.attendees.count {
+                            ExamMessagingHelper.normalizeNationalId(it.nationalId).isNotBlank()
+                        }
+                        val missingNidCount = (course.attendees.size - validNidCount).coerceAtLeast(0)
+
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
@@ -435,15 +462,17 @@ fun CourseExamManagerDialog(
                                         modifier = Modifier.padding(14.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(Icons.Default.Group, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                "لینک کلی آزمون دوره (ورود فراگیران با کد ملی)",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                         Text(
-                                            "مدیریت لینک ورود و نتایج آزمون فراگیران",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            ShamsiCalendar.toPersianDigits(
-                                                "هر فراگیر یک لینک یکتای اختصاصی دریافت می‌کند. با پایان آزمون در مرورگر، برگه پاسخنامه خودکار به برنامه برمی‌گردد و نمره نظری ثبت می‌شود."
-                                            ),
+                                            "یک لینک واحد برای تمام فراگیران این دوره ساخته می‌شود تا آن را یکجا در گروه کلاس یا پیامک بفرستید. هر فراگیر با وارد کردن «کد ملی» خود وارد آزمون شده، نامش شناسایی و نمره‌اش خودکار ثبت می‌شود.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -461,47 +490,201 @@ fun CourseExamManagerDialog(
                                                 )
                                             }
                                         }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            OutlinedButton(
-                                                onClick = { viewModel.syncCourseExamSubmissions(course) },
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .testTag("sync_course_exams_button")
+                                        if (course.attendees.isNotEmpty() && missingNidCount > 0) {
+                                            Surface(
+                                                color = AmberSecondary.copy(alpha = 0.14f),
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("دریافت نتایج")
+                                                Text(
+                                                    ShamsiCalendar.toPersianDigits(
+                                                        "$missingNidCount نفر از ${course.attendees.size} فراگیر هنوز کد ملی ندارند. برای ورود با کد ملی، روی ردیف «کد ملی» در کارت هر فراگیر بزنید."
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = AmberSecondary,
+                                                    modifier = Modifier.padding(10.dp)
+                                                )
                                             }
-                                            if (canManageExam) {
-                                                Button(
-                                                    onClick = { viewModel.issueBulkExamLinks(course) },
-                                                    enabled = course.attendees.isNotEmpty() && course.examQuestions.isNotEmpty(),
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .testTag("issue_bulk_exam_links_button")
+                                        }
+
+                                        if (sharedToken.isNotBlank()) {
+                                            Surface(
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                                shape = RoundedCornerShape(10.dp),
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.padding(10.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                                 ) {
-                                                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text("لینک برای همه")
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            "کد لینک کلی: $sharedToken",
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                        Text(
+                                                            ShamsiCalendar.toPersianDigits("${sharedParticipants.size} نفر مجاز"),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = PassEmerald,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = sharedExamUrl,
+                                                        style = MaterialTheme.typography.bodySmall.copy(textDirection = TextDirection.Ltr),
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
                                                 }
                                             }
-                                        }
-                                        val hasAnyIssuedLink = course.attendees.any {
-                                            it.activeExamToken.isNotBlank() || !it.latestAttempt()?.token.isNullOrBlank()
-                                        }
-                                        if (hasAnyIssuedLink) {
-                                            OutlinedButton(
-                                                onClick = { showBatchDispatch = true },
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("open_batch_exam_dispatch_button")
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
-                                                Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(6.dp))
-                                                Text("ارسال گروهی پیامک / واتساپ / شبکه‌های اجتماعی")
+                                                Button(
+                                                    onClick = {
+                                                        ExamMessagingHelper.shareToSocialApps(
+                                                            context = context,
+                                                            attendeeName = "فراگیران دوره",
+                                                            courseTitle = course.title,
+                                                            message = sharedInviteMsg
+                                                        )
+                                                    },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("share_shared_exam_link_button")
+                                                ) {
+                                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(17.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("ارسال یکجا به گروه / شبکه‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        clipboard.setText(AnnotatedString(sharedInviteMsg))
+                                                        Toast.makeText(context, "دعوت‌نامه و لینک کلی کپی شد", Toast.LENGTH_SHORT).show()
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                    modifier = Modifier.testTag("copy_shared_exam_link_button")
+                                                ) {
+                                                    Icon(Icons.Default.ContentCopy, contentDescription = "کپی متن و لینک کلی", modifier = Modifier.size(18.dp))
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        qrPreviewData = sharedExamUrl to "لینک کلی دوره ${course.title} (ورود با کد ملی) — کد: $sharedToken"
+                                                    },
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                                    modifier = Modifier.testTag("qr_shared_exam_link_button")
+                                                ) {
+                                                    Icon(Icons.Default.QrCode2, contentDescription = "QR لینک کلی", modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = { viewModel.syncCourseExamSubmissions(course) },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("sync_course_exams_button")
+                                                ) {
+                                                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("دریافت نتایج")
+                                                }
+                                                if (canManageExam) {
+                                                    OutlinedButton(
+                                                        onClick = { viewModel.issueSharedCourseExamLink(course, forceRegenerate = false) },
+                                                        enabled = course.attendees.isNotEmpty() && course.examQuestions.isNotEmpty(),
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .testTag("issue_bulk_exam_links_button")
+                                                    ) {
+                                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("همگام‌سازی لیست")
+                                                    }
+                                                }
+                                            }
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                if (course.attendees.isNotEmpty()) {
+                                                    OutlinedButton(
+                                                        onClick = { showBatchDispatch = true },
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .testTag("open_batch_exam_dispatch_button")
+                                                    ) {
+                                                        Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("ارسال پیامک به شماره‌ها", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                }
+                                                if (canManageExam) {
+                                                    TextButton(
+                                                        onClick = { showRegenerateSharedConfirm = true },
+                                                        enabled = course.examQuestions.isNotEmpty()
+                                                    ) {
+                                                        Text("لینک کلی جدید", color = MaterialTheme.colorScheme.secondary)
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                OutlinedButton(
+                                                    onClick = { viewModel.syncCourseExamSubmissions(course) },
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("sync_course_exams_button")
+                                                ) {
+                                                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("دریافت نتایج")
+                                                }
+                                                if (canManageExam) {
+                                                    Button(
+                                                        onClick = { viewModel.issueSharedCourseExamLink(course) },
+                                                        enabled = course.attendees.isNotEmpty() && course.examQuestions.isNotEmpty(),
+                                                        modifier = Modifier
+                                                            .weight(1.4f)
+                                                            .testTag("issue_bulk_exam_links_button")
+                                                    ) {
+                                                        Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("ساخت لینک کلی دوره")
+                                                    }
+                                                }
+                                            }
+                                            val hasAnyIssuedLink = course.attendees.any {
+                                                it.activeExamToken.isNotBlank() || !it.latestAttempt()?.token.isNullOrBlank()
+                                            }
+                                            if (hasAnyIssuedLink) {
+                                                OutlinedButton(
+                                                    onClick = { showBatchDispatch = true },
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .testTag("open_batch_exam_dispatch_button")
+                                                ) {
+                                                    Icon(Icons.Default.Sms, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("ارسال پیامک / شبکه‌ها (لینک‌های قبلی)")
+                                                }
                                             }
                                         }
                                     }
@@ -513,21 +696,35 @@ fun CourseExamManagerDialog(
                                     EmptyStateCard(
                                         icon = Icons.Default.Link,
                                         title = "فراگیری در این دوره ثبت نشده است",
-                                        subtitle = "ابتدا فراگیران را در صفحه جزئیات دوره اضافه کنید تا بتوانید برای هر نفر لینک آزمون آنلاین بسازید."
+                                        subtitle = "ابتدا فراگیران را در صفحه جزئیات دوره اضافه کنید تا بتوانید لینک کلی آزمون بسازید."
                                     )
                                 }
                             } else {
                                 items(course.attendees, key = { it.attendeeId }) { att ->
+                                    val normNid = remember(att.nationalId) {
+                                        ExamMessagingHelper.normalizeNationalId(att.nationalId)
+                                    }
+                                    val liveSharedParticipant = remember(sharedParticipants, normNid, att.attendeeId) {
+                                        sharedParticipants.firstOrNull {
+                                            (normNid.isNotBlank() && it.nationalId == normNid) || it.attendeeId == att.attendeeId
+                                        }
+                                    }
                                     val liveServerExam = remember(courseExams, att.attendeeId, att.activeExamToken) {
                                         courseExams
                                             .filter { it.attendeeId == att.attendeeId }
                                             .maxByOrNull { it.attemptNumber }
                                     }
                                     val latestAttempt = att.latestAttempt()
-                                    val effectiveToken = att.activeExamToken
-                                        .ifBlank { liveServerExam?.examToken.orEmpty() }
-                                        .ifBlank { latestAttempt?.token.orEmpty() }
+                                    val effectiveToken = when {
+                                        sharedToken.isNotBlank() && normNid.isNotBlank() -> sharedToken
+                                        else -> att.activeExamToken
+                                            .ifBlank { liveServerExam?.examToken.orEmpty() }
+                                            .ifBlank { latestAttempt?.token.orEmpty() }
+                                    }
                                     val effectiveStatus = when {
+                                        liveSharedParticipant != null &&
+                                            (latestAttempt == null || liveSharedParticipant.attemptNumber >= latestAttempt.attemptNumber) ->
+                                            liveSharedParticipant.status
                                         liveServerExam != null &&
                                             (latestAttempt == null || liveServerExam.attemptNumber >= latestAttempt.attemptNumber) ->
                                             liveServerExam.status
@@ -535,19 +732,35 @@ fun CourseExamManagerDialog(
                                         else -> "NONE"
                                     }
                                     val attemptNum = maxOf(
+                                        liveSharedParticipant?.attemptNumber ?: 0,
                                         liveServerExam?.attemptNumber ?: 0,
                                         latestAttempt?.attemptNumber ?: 0
-                                    )
+                                    ).coerceAtLeast(if (liveSharedParticipant != null) 1 else 0)
 
-                                    val (statusLabel, statusColor) = when (effectiveStatus) {
-                                        "OPEN" -> ShamsiCalendar.toPersianDigits("لینک فعال (نوبت $attemptNum) — منتظر آزمون") to AmberSecondary
-                                        "SUBMITTED" -> ShamsiCalendar.toPersianDigits("ارسال شده (نوبت $attemptNum) — در حال تصحیح...") to AmberSecondary
-                                        "GRADED" -> {
-                                            val corr = latestAttempt?.correctCount ?: liveServerExam?.correctCount ?: 0
-                                            val tot = latestAttempt?.totalQuestions ?: liveServerExam?.totalQuestions ?: course.examQuestions.size
+                                    val (statusLabel, statusColor) = when {
+                                        sharedToken.isNotBlank() && normNid.isBlank() ->
+                                            "نیاز به ثبت کد ملی" to FailCrimson
+                                        sharedToken.isNotBlank() && liveSharedParticipant == null && effectiveStatus == "NONE" ->
+                                            "در انتظار همگام‌سازی لینک کلی" to AmberSecondary
+                                        effectiveStatus == "OPEN" -> ShamsiCalendar.toPersianDigits(
+                                            if (sharedToken.isNotBlank()) "آماده ورود با کد ملی (نوبت $attemptNum)"
+                                            else "لینک فعال (نوبت $attemptNum) — منتظر آزمون"
+                                        ) to AmberSecondary
+                                        effectiveStatus == "SUBMITTED" ->
+                                            ShamsiCalendar.toPersianDigits("ارسال شده (نوبت $attemptNum) — در حال تصحیح...") to AmberSecondary
+                                        effectiveStatus == "GRADED" -> {
+                                            val corr = liveSharedParticipant?.correctCount
+                                                ?: latestAttempt?.correctCount
+                                                ?: liveServerExam?.correctCount
+                                                ?: 0
+                                            val tot = liveSharedParticipant?.totalQuestions
+                                                ?: latestAttempt?.totalQuestions
+                                                ?: liveServerExam?.totalQuestions
+                                                ?: course.examQuestions.size
                                             ShamsiCalendar.toPersianDigits("آزمون تکمیل‌شده (نوبت $attemptNum): $corr از $tot صحیح") to PassEmerald
                                         }
-                                        "REVOKED" -> ShamsiCalendar.toPersianDigits("لینک نوبت $attemptNum لغو شده") to FailCrimson
+                                        effectiveStatus == "REVOKED" ->
+                                            ShamsiCalendar.toPersianDigits("نوبت $attemptNum لغو شده") to FailCrimson
                                         else -> "هنوز لینک آزمون صادر نشده" to MaterialTheme.colorScheme.onSurfaceVariant
                                     }
 
@@ -559,21 +772,44 @@ fun CourseExamManagerDialog(
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
+                                                verticalAlignment = Alignment.Top
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
                                                     Text(att.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                                     Text(
-                                                        ShamsiCalendar.toPersianDigits("کد ملی: ${att.nationalId.ifBlank { "-" }} • ${att.clientName.ifBlank { "آزاد" }}"),
-                                                        style = MaterialTheme.typography.bodySmall,
+                                                        att.clientName.ifBlank { "متقاضی آزاد" },
+                                                        style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                                     )
                                                     Row(
                                                         verticalAlignment = Alignment.CenterVertically,
                                                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                                                         modifier = Modifier
+                                                            .clickable(enabled = canManageExam) { nidEditTarget = att }
+                                                            .padding(vertical = 3.dp)
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.Badge,
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp),
+                                                            tint = if (normNid.isNotBlank()) MaterialTheme.colorScheme.primary else FailCrimson
+                                                        )
+                                                        Text(
+                                                            text = if (normNid.isNotBlank()) {
+                                                                ShamsiCalendar.toPersianDigits("کد ملی: ${att.nationalId}")
+                                                            } else {
+                                                                "کد ملی ثبت نشده (برای افزودن لمس کنید)"
+                                                            },
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = if (normNid.isNotBlank()) MaterialTheme.colorScheme.primary else FailCrimson
+                                                        )
+                                                    }
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                        modifier = Modifier
                                                             .clickable(enabled = canManageExam) { phoneEditTarget = att }
-                                                            .padding(vertical = 4.dp)
+                                                            .padding(vertical = 2.dp)
                                                     ) {
                                                         Icon(
                                                             Icons.Default.Phone,
@@ -656,25 +892,73 @@ fun CourseExamManagerDialog(
                                                     modifier = Modifier.fillMaxWidth(),
                                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                 ) {
-                                                    val isFirstIssue = att.examAttempts.isEmpty() && liveServerExam == null
-                                                    Button(
-                                                        onClick = {
-                                                            if (isFirstIssue) {
-                                                                viewModel.issueAttendeeExamLink(course, att)
-                                                            } else {
-                                                                retakeTarget = att
+                                                    if (sharedToken.isNotBlank()) {
+                                                        when {
+                                                            normNid.isBlank() -> {
+                                                                Button(
+                                                                    onClick = { nidEditTarget = att },
+                                                                    modifier = Modifier.weight(1f)
+                                                                ) {
+                                                                    Icon(Icons.Default.Badge, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                                    Spacer(Modifier.width(4.dp))
+                                                                    Text("ثبت کد ملی برای ورود")
+                                                                }
                                                             }
-                                                        },
-                                                        enabled = course.examQuestions.isNotEmpty(),
-                                                        modifier = Modifier.weight(1f)
-                                                    ) {
-                                                        Icon(
-                                                            if (isFirstIssue) Icons.Default.Link else Icons.Default.Refresh,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                        Spacer(Modifier.width(4.dp))
-                                                        Text(if (isFirstIssue) "ساخت لینک آزمون" else "برگزاری مجدد (مجزا)")
+                                                            liveSharedParticipant == null && effectiveStatus == "NONE" -> {
+                                                                Button(
+                                                                    onClick = { viewModel.issueSharedCourseExamLink(course) },
+                                                                    enabled = course.examQuestions.isNotEmpty(),
+                                                                    modifier = Modifier.weight(1f)
+                                                                ) {
+                                                                    Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                                    Spacer(Modifier.width(4.dp))
+                                                                    Text("فعال‌سازی روی لینک کلی")
+                                                                }
+                                                            }
+                                                            effectiveStatus in setOf("SUBMITTED", "GRADED", "REVOKED") -> {
+                                                                Button(
+                                                                    onClick = { retakeTarget = att },
+                                                                    enabled = course.examQuestions.isNotEmpty(),
+                                                                    modifier = Modifier.weight(1f)
+                                                                ) {
+                                                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                                    Spacer(Modifier.width(4.dp))
+                                                                    Text("برگزاری مجدد (مجزا)")
+                                                                }
+                                                            }
+                                                            else -> {
+                                                                OutlinedButton(
+                                                                    onClick = { retakeTarget = att },
+                                                                    enabled = course.examQuestions.isNotEmpty(),
+                                                                    modifier = Modifier.weight(1f)
+                                                                ) {
+                                                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                                    Spacer(Modifier.width(4.dp))
+                                                                    Text("بازنشانی نوبت جدید")
+                                                                }
+                                                            }
+                                                        }
+                                                    } else {
+                                                        val isFirstIssue = att.examAttempts.isEmpty() && liveServerExam == null
+                                                        Button(
+                                                            onClick = {
+                                                                if (isFirstIssue) {
+                                                                    viewModel.issueAttendeeExamLink(course, att)
+                                                                } else {
+                                                                    retakeTarget = att
+                                                                }
+                                                            },
+                                                            enabled = course.examQuestions.isNotEmpty(),
+                                                            modifier = Modifier.weight(1f)
+                                                        ) {
+                                                            Icon(
+                                                                if (isFirstIssue) Icons.Default.Link else Icons.Default.Refresh,
+                                                                contentDescription = null,
+                                                                modifier = Modifier.size(16.dp)
+                                                            )
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text(if (isFirstIssue) "ساخت لینک اختصاصی" else "برگزاری مجدد (مجزا)")
+                                                        }
                                                     }
                                                     OutlinedButton(
                                                         onClick = { scoreEditTarget = att }
@@ -762,7 +1046,7 @@ fun CourseExamManagerDialog(
                                         Text("نشانی پورتال اینترنتی آزمون", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     }
                                     Text(
-                                        "فراگیران بدون نیاز به نصب اپلیکیشن یا ورود به حساب گوگل، از طریق مرورگر گوشی یا رایانه وارد این صفحه شده، در زمان مقرر به سوالات پاسخ می‌دهند و دکمه «اتمام و ثبت نهایی» را می‌زنند. پاسخ صحیح سوالات در اپلیکیشن محرمانه می‌ماند و نمره خودکار محاسبه و ثبت می‌شود.",
+                                        "فراگیران بدون نیاز به نصب اپلیکیشن یا ورود به حساب گوگل، از طریق مرورگر گوشی یا رایانه وارد این صفحه شده، با وارد کردن کد ملی خود در زمان مقرر به سوالات پاسخ می‌دهند و دکمه «اتمام و ثبت نهایی» را می‌زنند.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -775,7 +1059,7 @@ fun CourseExamManagerDialog(
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                     Text(
-                                        "نمونه لینک ارسالی به فراگیر:\n${portalUrlInput.trimEnd('/')}/?token=EXM-EXAMPLE123",
+                                        "نمونه لینک کلی دوره:\n${portalUrlInput.trimEnd('/')}/?token=CRS-EXAMPLE123",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -900,7 +1184,11 @@ fun CourseExamManagerDialog(
             text = {
                 Text(
                     ShamsiCalendar.toPersianDigits(
-                        "لینک قبلی این فراگیر غیرفعال شده و یک لینک اختصاصی نوبت جدید فقط برای «${target.name}» ساخته می‌شود (سایر فراگیران تغییری نمی‌کنند). پس از اتمام آزمون مجدد، نمره نظری جدید جایگزین نمره قبلی می‌شود."
+                        if (sharedToken.isNotBlank()) {
+                            "وضعیت آزمون «${target.name}» روی لینک کلی دوره به نوبت جدید بازنشانی می‌شود تا بتواند با همان کد ملی مجدداً آزمون بدهد (سایر فراگیران تغییری نمی‌کنند). پس از ثبت نهایی، نمره جدید جایگزین نمره قبلی می‌شود."
+                        } else {
+                            "لینک قبلی این فراگیر غیرفعال شده و یک لینک اختصاصی نوبت جدید فقط برای «${target.name}» ساخته می‌شود (سایر فراگیران تغییری نمی‌کنند). پس از اتمام آزمون مجدد، نمره نظری جدید جایگزین نمره قبلی می‌شود."
+                        }
                     ),
                     modifier = Modifier.verticalScroll(rememberScrollState())
                 )
@@ -911,10 +1199,34 @@ fun CourseExamManagerDialog(
                         retakeTarget = null
                         viewModel.issueAttendeeExamLink(course, target)
                     }
-                ) { Text("ساخت لینک نوبت جدید") }
+                ) { Text(if (sharedToken.isNotBlank()) "فعال‌سازی نوبت مجدد" else "ساخت لینک نوبت جدید") }
             },
             dismissButton = {
                 OutlinedButton(onClick = { retakeTarget = null }) { Text("انصراف") }
+            }
+        )
+    }
+
+    if (showRegenerateSharedConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRegenerateSharedConfirm = false },
+            title = { Text("ساخت لینک کلی جدید برای دوره", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "لینک کلی قبلی این دوره ($sharedToken) غیرفعال شده و یک لینک جدید با ورود کد ملی برای همه فراگیران ساخته می‌شود.",
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showRegenerateSharedConfirm = false
+                        viewModel.issueSharedCourseExamLink(course, forceRegenerate = true)
+                    }
+                ) { Text("ساخت لینک جدید") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showRegenerateSharedConfirm = false }) { Text("انصراف") }
             }
         )
     }
@@ -1005,6 +1317,46 @@ fun CourseExamManagerDialog(
         )
     }
 
+    nidEditTarget?.let { target ->
+        var nidInput by remember(target.attendeeId) { mutableStateOf(target.nationalId) }
+        AlertDialog(
+            onDismissRequest = { nidEditTarget = null },
+            title = { Text("کد ملی — ${target.name}", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "فراگیر هنگام باز کردن لینک کلی دوره، با وارد کردن همین کد ملی وارد آزمون می‌شود.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = nidInput,
+                        onValueChange = { nidInput = it },
+                        label = { Text("کد ملی فراگیر") },
+                        placeholder = { Text("0012345678") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateAttendeeNationalId(course, target.attendeeId, nidInput)
+                        nidEditTarget = null
+                    }
+                ) { Text("ذخیره کد ملی") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { nidEditTarget = null }) { Text("انصراف") }
+            }
+        )
+    }
+
     shareTarget?.let { (targetAtt, targetToken) ->
         val liveAtt = course.attendees.firstOrNull { it.attendeeId == targetAtt.attendeeId } ?: targetAtt
         val examUrl = workspace.buildExamUrl(targetToken)
@@ -1013,6 +1365,7 @@ fun CourseExamManagerDialog(
             course = course,
             examUrl = examUrl,
             token = targetToken,
+            isSharedLink = (targetToken == sharedToken && sharedToken.isNotBlank()),
             canEditPhone = canManageExam,
             onSavePhone = { newPhone ->
                 viewModel.updateAttendeePhone(course, liveAtt.attendeeId, newPhone)
@@ -1046,6 +1399,7 @@ private fun SendExamInviteDialog(
     course: TrainingCourse,
     examUrl: String,
     token: String,
+    isSharedLink: Boolean,
     canEditPhone: Boolean,
     onSavePhone: (String) -> Unit,
     onDismiss: () -> Unit
@@ -1054,7 +1408,11 @@ private fun SendExamInviteDialog(
     val clipboard = LocalClipboardManager.current
     var phoneInput by remember(attendee.attendeeId, attendee.phone) { mutableStateOf(attendee.phone) }
     val cleanPhone = ExamMessagingHelper.normalizePhone(phoneInput)
-    val inviteMsg = ExamMessagingHelper.buildExamInviteMessage(course, attendee, examUrl, token)
+    val inviteMsg = if (isSharedLink) {
+        ExamMessagingHelper.buildSharedExamInviteMessage(course, examUrl, token)
+    } else {
+        ExamMessagingHelper.buildExamInviteMessage(course, attendee, examUrl, token)
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1168,23 +1526,34 @@ private fun BatchExamDispatchDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val sentIds = remember { mutableStateListOf<String>() }
+    val sharedToken = course.sharedExamToken.trim()
 
-    val dispatchItems = remember(course.attendees, publicExams) {
+    val dispatchItems = remember(course.attendees, publicExams, sharedToken) {
         course.attendees.mapNotNull { att ->
-            val liveServerExam = publicExams
-                .filter { it.attendeeId == att.attendeeId }
-                .maxByOrNull { it.attemptNumber }
-            val token = att.activeExamToken
-                .ifBlank { liveServerExam?.examToken.orEmpty() }
-                .ifBlank { att.latestAttempt()?.token.orEmpty() }
-            if (token.isBlank()) null else att to token
+            if (sharedToken.isNotBlank()) {
+                att to sharedToken
+            } else {
+                val liveServerExam = publicExams
+                    .filter { it.attendeeId == att.attendeeId }
+                    .maxByOrNull { it.attemptNumber }
+                val token = att.activeExamToken
+                    .ifBlank { liveServerExam?.examToken.orEmpty() }
+                    .ifBlank { att.latestAttempt()?.token.orEmpty() }
+                if (token.isBlank()) null else att to token
+            }
         }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("ارسال گروهی لینک آزمون", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                if (sharedToken.isNotBlank()) "ارسال لینک کلی آزمون دوره" else "ارسال گروهی لینک آزمون",
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -1192,17 +1561,61 @@ private fun BatchExamDispatchDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    ShamsiCalendar.toPersianDigits(
-                        "چون لینک هر فراگیر اختصاصی و یکتاست، با لمس دکمه هر نفر، پیام اختصاصی همان فراگیر در پیامک یا شبکه اجتماعی آماده ارسال می‌شود (${sentIds.size} از ${dispatchItems.size} ارسال شده)."
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                if (sharedToken.isNotBlank()) {
+                    val sharedUrl = workspace.buildExamUrl(sharedToken)
+                    val sharedMsg = ExamMessagingHelper.buildSharedExamInviteMessage(course, sharedUrl, sharedToken)
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("ارسال یکجا برای کل کلاس (لینک واحد)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        ExamMessagingHelper.shareToSocialApps(context, "همه فراگیران", course.title, sharedMsg)
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("ارسال به گروه")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        clipboard.setText(AnnotatedString(sharedMsg))
+                                        Toast.makeText(context, "متن و لینک کلی کپی شد", Toast.LENGTH_SHORT).show()
+                                    }
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "کپی", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                } else {
+                    Text(
+                        ShamsiCalendar.toPersianDigits(
+                            "چون لینک هر فراگیر اختصاصی و یکتاست، با لمس دکمه هر نفر، پیام اختصاصی همان فراگیر در پیامک یا شبکه اجتماعی آماده ارسال می‌شود (${sentIds.size} از ${dispatchItems.size} ارسال شده)."
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
 
                 dispatchItems.forEach { (att, token) ->
                     val examUrl = workspace.buildExamUrl(token)
-                    val inviteMsg = ExamMessagingHelper.buildExamInviteMessage(course, att, examUrl, token)
+                    val inviteMsg = if (sharedToken.isNotBlank() && token == sharedToken) {
+                        ExamMessagingHelper.buildSharedExamInviteMessage(course, examUrl, token)
+                    } else {
+                        ExamMessagingHelper.buildExamInviteMessage(course, att, examUrl, token)
+                    }
                     val isSent = att.attendeeId in sentIds
 
                     Card(shape = MaterialTheme.shapes.small) {

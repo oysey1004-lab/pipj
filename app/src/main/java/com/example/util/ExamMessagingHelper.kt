@@ -68,6 +68,14 @@ object ExamMessagingHelper {
         }
     }
 
+    fun normalizeNationalId(raw: String): String {
+        val latin = ShamsiCalendar.toLatinDigits(raw).trim()
+        if (latin.isBlank()) return ""
+        return latin
+            .filter { it in '0'..'9' || it in 'a'..'z' || it in 'A'..'Z' || it == '_' || it == '-' }
+            .take(40)
+    }
+
     fun buildExamInviteMessage(
         course: TrainingCourse,
         attendee: CourseAttendee,
@@ -84,6 +92,22 @@ object ExamMessagingHelper {
         appendLine("جهت ورود به صفحه آزمون روی لینک زیر بزنید:")
         appendLine(examUrl)
         append("کد اختصاصی ورود: $token")
+    }
+
+    fun buildSharedExamInviteMessage(
+        course: TrainingCourse,
+        examUrl: String,
+        token: String
+    ): String = buildString {
+        appendLine("دعوت‌نامه آزمون آنلاین دوره: ${course.title} (کد ${course.courseCode})")
+        appendLine(
+            ShamsiCalendar.toPersianDigits(
+                "مدت آزمون: ${course.examDurationMinutes} دقیقه (${course.examQuestions.size} سوال)"
+            )
+        )
+        appendLine("فراگیران گرامی، جهت شرکت در آزمون روی لینک زیر بزنید و با وارد کردن «کد ملی» خود وارد شوید:")
+        appendLine(examUrl)
+        append("کد آزمون دوره: $token")
     }
 
     fun copyToClipboard(context: Context, label: String, text: String) {
