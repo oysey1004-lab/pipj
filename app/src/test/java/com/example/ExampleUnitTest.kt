@@ -222,4 +222,29 @@ class ExampleUnitTest {
     assertEquals("TRN-INV-TRN-1404-302-3", multiCourse.nextPartyInvoiceNo())
     assertTrue(multiCourse.hasAnyFinalizedOrPaidInvoice())
   }
+
+  @Test
+  fun `inspection report filter skips unmeasured tests and NA checklist entries`() {
+    val tests = listOf(
+      TestResultItem(label = "مقاومت عایق", unit = "MΩ", operator = ">=", limit = "100", measured = "250"),
+      TestResultItem(label = "تست بدون مقدار", unit = "V", operator = "<=", limit = "50", measured = "   "),
+      TestResultItem(label = "کنترل کیفی ثبت‌شده", operator = "manual", limit = "سالم", manualResult = "قبول"),
+      TestResultItem(label = "کنترل کیفی خالی", operator = "manual", limit = "سالم", manualResult = "")
+    )
+    val printableTests = com.example.model.InspectionReportFilter.printableTests(tests)
+    assertEquals(2, printableTests.size)
+    assertEquals("مقاومت عایق", printableTests[0].label)
+    assertEquals("کنترل کیفی ثبت‌شده", printableTests[1].label)
+
+    val answers = linkedMapOf(
+      "C-01" to "منطبق",
+      "C-02" to "عدم شمول",
+      "C-03" to "نامنطبق",
+      "C-04" to "عدم\u200cشمول",
+      "C-05" to "   ",
+      "C-06" to "N/A"
+    )
+    val printableChecks = com.example.model.InspectionReportFilter.printableChecklistEntries(answers)
+    assertEquals(listOf("C-01", "C-03"), printableChecks.map { it.key })
+  }
 }

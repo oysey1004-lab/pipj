@@ -887,7 +887,8 @@ object PdfGenerator {
             )
         }
 
-        if (caseItem.testResults.isNotEmpty()) {
+        val printableTests = com.example.model.InspectionReportFilter.printableTests(caseItem.testResults)
+        if (printableTests.isNotEmpty()) {
             w.drawSectionHeading("جدول نتایج اندازه‌گیری و آزمون‌های فنی")
             w.drawRtlTable(
                 headers = listOf(
@@ -897,7 +898,7 @@ object PdfGenerator {
                     TableCell("حد مجاز استاندارد", 1.3f, center = true),
                     TableCell("وضعیت", 0.9f, center = true)
                 ),
-                rows = caseItem.testResults.mapIndexed { idx, tr ->
+                rows = printableTests.mapIndexed { idx, tr ->
                     val ev = tr.evaluate()
                     val statusColor = when (ev) {
                         "قبول" -> Color.rgb(4, 120, 87)
@@ -930,10 +931,11 @@ object PdfGenerator {
             )
         }
 
-        if (caseItem.checklistAnswers.isNotEmpty()) {
+        val printableChecklist = com.example.model.InspectionReportFilter.printableChecklistEntries(caseItem.checklistAnswers)
+        if (printableChecklist.isNotEmpty()) {
             w.drawSectionHeading("جدول چک‌لیست انطباق ایمنی")
             val itemLookup = service?.sections.orEmpty().flatMap { it.items }.associateBy { it.code }
-            val orderedRows = caseItem.checklistAnswers.entries.map { (code, ans) ->
+            val orderedRows = printableChecklist.map { (code, ans) ->
                 val def = itemLookup[code]
                 val note = caseItem.checklistNotes[code].orEmpty()
                 val textDesc = buildString {
@@ -1018,12 +1020,16 @@ object PdfGenerator {
             w.canvas.drawBitmap(qrBmp, null, Rect((MARGIN + 8).toInt(), (boxY + 6).toInt(), (MARGIN + 80).toInt(), (boxY + 78).toInt()), null)
             w.drawStaticLtrOrCenter("استعلام اصالت QR", w.mutedPaint, 84f, MARGIN + 2f, boxY + 80f, center = true)
         }
+        val stampBox = RectF(PAGE_W - MARGIN - 88f, boxY, PAGE_W - MARGIN, boxY + 96f)
+        w.canvas.drawRoundRect(stampBox, 6f, 6f, w.lightBgPaint)
+        w.canvas.drawRoundRect(stampBox, 6f, 6f, w.borderPaint)
+        w.drawStaticRtl("مهر شرکت", w.mutedPaint, stampBox.width() - 12f, stampBox.left + 6f, stampBox.top + 5f)
         drawCompanyStamp(
             canvas = w.canvas,
             tf = tf,
-            cx = PAGE_W - MARGIN - 46f,
-            cy = boxY + 48f,
-            radius = 38f,
+            cx = stampBox.centerX(),
+            cy = boxY + 56f,
+            radius = 32f,
             companyName = workspace.name,
             licenseNo = workspace.lic,
             stampColor = primaryCol,

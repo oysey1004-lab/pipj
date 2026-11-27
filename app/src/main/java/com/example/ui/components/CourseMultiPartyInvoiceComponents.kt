@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -499,6 +501,51 @@ fun CourseFeeSplitDialog(
                         IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "بستن") }
                     }
                 )
+            },
+            bottomBar = {
+                val editableValid = rows.filter { !it.isLockedFinalized && ShamsiCalendar.parseAmount(it.amountText) > 0.0 }
+                Surface(
+                    tonalElevation = 4.dp,
+                    shadowElevation = 8.dp
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .imePadding()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Button(
+                            enabled = editableValid.isNotEmpty(),
+                            onClick = {
+                                val allocs = editableValid.map { r ->
+                                    CourseFeeSplitAllocation(
+                                        partyType = r.partyType,
+                                        clientId = r.clientId,
+                                        attendeeId = r.attendeeId,
+                                        partyName = r.partyName,
+                                        nationalId = r.nationalId,
+                                        phone = r.phone,
+                                        attendeeCount = r.attendeeCount,
+                                        amount = ShamsiCalendar.parseAmount(r.amountText),
+                                        vatApplicable = r.vatApplicable
+                                    )
+                                }
+                                onApplySplit(allocs, linePrefix, pfUntil, dueDate, terms, note)
+                            },
+                            modifier = Modifier
+                                .widthIn(max = 600.dp)
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("apply_course_fee_split_button")
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null)
+                            Spacer(Modifier.width(6.dp))
+                            Text(ShamsiCalendar.toPersianDigits("ثبت و صدور ${editableValid.size} پیش‌فاکتور جداگانه"))
+                        }
+                    }
+                }
             }
         ) { padding ->
             Column(
@@ -506,9 +553,8 @@ fun CourseFeeSplitDialog(
                     .fillMaxSize()
                     .padding(padding)
                     .consumeWindowInsets(padding)
-                    .imePadding()
                     .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Card(shape = MaterialTheme.shapes.medium) {
@@ -845,35 +891,6 @@ fun CourseFeeSplitDialog(
                     label = { Text("توضیحات فاکتور (اختیاری)") },
                     modifier = Modifier.fillMaxWidth()
                 )
-
-                val editableValid = rows.filter { !it.isLockedFinalized && ShamsiCalendar.parseAmount(it.amountText) > 0.0 }
-                Button(
-                    enabled = editableValid.isNotEmpty(),
-                    onClick = {
-                        val allocs = editableValid.map { r ->
-                            CourseFeeSplitAllocation(
-                                partyType = r.partyType,
-                                clientId = r.clientId,
-                                attendeeId = r.attendeeId,
-                                partyName = r.partyName,
-                                nationalId = r.nationalId,
-                                phone = r.phone,
-                                attendeeCount = r.attendeeCount,
-                                amount = ShamsiCalendar.parseAmount(r.amountText),
-                                vatApplicable = r.vatApplicable
-                            )
-                        }
-                        onApplySplit(allocs, linePrefix, pfUntil, dueDate, terms, note)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("apply_course_fee_split_button")
-                ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text(ShamsiCalendar.toPersianDigits("ثبت و صدور ${editableValid.size} پیش‌فاکتور جداگانه"))
-                }
             }
         }
     }

@@ -290,15 +290,10 @@ object CertificateRenderer {
             drawTextInBox(bodyText, bodyPaint, -240f, -34f, 480f, Layout.Alignment.ALIGN_CENTER)
         }
 
-        // 6. DETAILS_BAR (6-column table)
+        // 6. DETAILS_BAR (6-column weighted table with dynamic height to prevent overflow)
         drawScaledElement(CertElementKey.DETAILS_BAR) { _ ->
             val totalW = 498f
-            val left = -totalW / 2f
             val right = totalW / 2f
-            val top = -30f
-            val headH = 26f
-            val valH = 30f
-            val colW = totalW / 6f
 
             val headFill = Paint().apply {
                 color = if (isBlackGold) Color.rgb(22, 22, 24) else primaryInk
@@ -312,32 +307,72 @@ object CertificateRenderer {
             }
             val headTxtPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isBlackGold) Color.rgb(245, 222, 152) else Color.WHITE
-                textSize = 9.2f
+                textSize = 9.0f
                 typeface = Typeface.create(tf, Typeface.BOLD)
             }
             val valTxtPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = darkInk
-                textSize = 9.8f
+                textSize = 9.2f
                 typeface = Typeface.create(tf, Typeface.BOLD)
             }
             val cols = listOf(
-                "کد دوره" to course.courseCode,
-                "ساعت آموزش" to "${ShamsiCalendar.formatPlainNumber(course.durationHours)} ساعت",
-                "آزمون نظری" to "${ShamsiCalendar.formatPlainNumber(attendee.theoryScore)}/۱۰۰",
-                "ارزیابی عملی" to "${ShamsiCalendar.formatPlainNumber(attendee.practicalScore)}/۱۰۰",
-                "میانگین کل" to "${ShamsiCalendar.formatPlainNumber(attendee.totalScore())}/۱۰۰",
-                "صدور / انقضاء" to "$issueDate تا $expiryDate"
+                Triple("کد دوره", course.courseCode, 0.96f),
+                Triple("ساعت آموزش", "${ShamsiCalendar.formatPlainNumber(course.durationHours)} ساعت", 0.86f),
+                Triple("آزمون نظری", "${ShamsiCalendar.formatPlainNumber(attendee.theoryScore)}/۱۰۰", 0.82f),
+                Triple("ارزیابی عملی", "${ShamsiCalendar.formatPlainNumber(attendee.practicalScore)}/۱۰۰", 0.84f),
+                Triple("میانگین کل", "${ShamsiCalendar.formatPlainNumber(attendee.totalScore())}/۱۰۰", 0.82f),
+                Triple("صدور / انقضاء", "$issueDate\nتا $expiryDate", 1.70f)
             )
-            cols.forEachIndexed { idx, (label, value) ->
-                val xR = right - idx * colW
-                val xL = xR - colW
+            val totalWeight = cols.sumOf { it.third.toDouble() }.toFloat().coerceAtLeast(1f)
+
+            data class MeasuredCol(
+                val width: Float,
+                val headLayout: StaticLayout,
+                val valLayout: StaticLayout
+            )
+
+            val measured = cols.map { (label, value, weight) ->
+                val colW = totalW * (weight / totalWeight)
+                val innerW = (colW - 6f).toInt().coerceAtLeast(20)
+                val cleanLabel = ShamsiCalendar.toPersianDigits(label)
+                val cleanVal = ShamsiCalendar.toPersianDigits(value)
+                val hLayout = StaticLayout.Builder.obtain(cleanLabel, 0, cleanLabel.length, headTxtPaint, innerW)
+                    .setTextDirection(TextDirectionHeuristics.RTL)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setLineSpacing(1f, 1.08f)
+                    .build()
+                val vLayout = StaticLayout.Builder.obtain(cleanVal, 0, cleanVal.length, valTxtPaint, innerW)
+                    .setTextDirection(TextDirectionHeuristics.RTL)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .setLineSpacing(1f, 1.08f)
+                    .build()
+                MeasuredCol(colW, hLayout, vLayout)
+            }
+
+            val headH = maxOf(24f, (measured.maxOfOrNull { it.headLayout.height } ?: 14).toFloat() + 8f)
+            val valH = maxOf(34f, (measured.maxOfOrNull { it.valLayout.height } ?: 16).toFloat() + 10f)
+            val top = -(headH + valH) / 2f
+
+            var xR = right
+            measured.forEach { mCol ->
+                val xL = xR - mCol.width
                 canvas.drawRect(xL, top, xR, top + headH, headFill)
                 canvas.drawRect(xL, top, xR, top + headH, cellBorder)
-                drawTextInBox(label, headTxtPaint, xL + 3f, top + 6f, colW - 6f, Layout.Alignment.ALIGN_CENTER)
+                canvas.save()
+                canvas.clipRect(xL + 1f, top + 1f, xR - 1f, top + headH - 1f)
+                canvas.translate(xL + 3f, top + (headH - mCol.headLayout.height) / 2f)
+                mCol.headLayout.draw(canvas)
+                canvas.restore()
 
                 canvas.drawRect(xL, top + headH, xR, top + headH + valH, cellWhite)
                 canvas.drawRect(xL, top + headH, xR, top + headH + valH, cellBorder)
-                drawTextInBox(value, valTxtPaint, xL + 3f, top + headH + 8f, colW - 6f, Layout.Alignment.ALIGN_CENTER)
+                canvas.save()
+                canvas.clipRect(xL + 1f, top + headH + 1f, xR - 1f, top + headH + valH - 1f)
+                canvas.translate(xL + 3f, top + headH + (valH - mCol.valLayout.height) / 2f)
+                mCol.valLayout.draw(canvas)
+                canvas.restore()
+
+                xR = xL
             }
         }
 

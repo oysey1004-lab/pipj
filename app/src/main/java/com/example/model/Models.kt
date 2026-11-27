@@ -173,6 +173,14 @@ data class TestResultItem(
         return if (ok) "قبول" else "مردود"
     }
 
+    fun hasEnteredValue(): Boolean {
+        return if (operator.equals("manual", ignoreCase = true)) {
+            manualResult.trim().isNotBlank()
+        } else {
+            measured.trim().isNotBlank()
+        }
+    }
+
     fun toMap(): Map<String, Any> = mapOf(
         "label" to label,
         "unit" to unit,
@@ -182,6 +190,27 @@ data class TestResultItem(
         "manualResult" to manualResult,
         "equipTypeFilter" to equipTypeFilter
     )
+}
+
+object InspectionReportFilter {
+    fun printableTests(tests: List<TestResultItem>): List<TestResultItem> =
+        tests.filter { it.hasEnteredValue() }
+
+    fun isPrintableChecklistAnswer(answer: String): Boolean {
+        val normalized = answer.trim()
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .replace("\u200c", " ")
+            .replace(Regex("\\s+"), " ")
+        if (normalized.isBlank()) return false
+        if (normalized == "عدم شمول" || normalized.equals("N/A", ignoreCase = true) || normalized.equals("NA", ignoreCase = true)) {
+            return false
+        }
+        return true
+    }
+
+    fun printableChecklistEntries(answers: Map<String, String>): List<Map.Entry<String, String>> =
+        answers.entries.filter { isPrintableChecklistAnswer(it.value) }
 }
 
 @Keep

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Undo
@@ -178,6 +180,13 @@ fun CaseDetailSheet(
     var fieldExpenseStr by remember(caseItem.id) { mutableStateOf(if (caseItem.fieldExpenseAmount > 0) caseItem.fieldExpenseAmount.toLong().toString() else "0") }
     var inspectorSig by remember(caseItem.id) { mutableStateOf(caseItem.inspectorSignature) }
     var clientSig by remember(caseItem.id) { mutableStateOf(caseItem.clientSignature) }
+    var validUntilShamsi by remember(caseItem.id, caseItem.validUntilShamsi) {
+        mutableStateOf(
+            caseItem.validUntilShamsi.ifBlank {
+                ShamsiCalendar.addMonthsShamsi(viewModel.effectiveDateShamsi(), 12)
+            }
+        )
+    }
 
     val scope = rememberCoroutineScope()
     var showPaymentDialog by remember { mutableStateOf(false) }
@@ -386,9 +395,29 @@ fun CaseDetailSheet(
                                         }
                                     }
                                     Text(
-                                        "کارشناس مسئول: ${caseItem.expertName.ifBlank { "تعیین‌نشده" }}  |  تاریخ بازدید: ${ShamsiCalendar.toPersianDigits(caseItem.visitDateShamsi.ifBlank { "-" })}",
+                                        "کارشناس مسئول: ${caseItem.expertName.ifBlank { "تعیین‌نشده" }}  |  تاریخ بازدید: ${ShamsiCalendar.toPersianDigits(caseItem.visitDateShamsi.ifBlank { "-" })}  |  انقضاء: ${ShamsiCalendar.toPersianDigits(caseItem.validUntilShamsi.ifBlank { "-" })}",
                                         style = MaterialTheme.typography.bodyMedium
                                     )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        ShamsiDateField(
+                                            value = validUntilShamsi,
+                                            label = "تاریخ انقضای گواهینامه (شمسی)",
+                                            onDateSelected = { validUntilShamsi = it },
+                                            modifier = Modifier.weight(1f).testTag("overview_case_valid_until_input")
+                                        )
+                                        OutlinedButton(
+                                            onClick = { viewModel.updateCaseValidUntil(caseItem, validUntilShamsi) },
+                                            modifier = Modifier.heightIn(min = 48.dp).testTag("save_case_valid_until_button")
+                                        ) {
+                                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("ذخیره انقضاء")
+                                        }
+                                    }
                                     if (caseItem.stage >= 4) {
                                         OutlinedButton(
                                             onClick = { viewModel.renewInspectionCase(caseItem) },
@@ -1121,6 +1150,13 @@ fun CaseDetailSheet(
                                         }
                                     }
 
+                                    ShamsiDateField(
+                                        value = validUntilShamsi,
+                                        label = "تاریخ انقضای گواهینامه (شمسی)",
+                                        onDateSelected = { validUntilShamsi = it },
+                                        modifier = Modifier.fillMaxWidth().testTag("case_valid_until_input")
+                                    )
+
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1143,7 +1179,8 @@ fun CaseDetailSheet(
                                                     fieldExpense = ShamsiCalendar.parseAmount(fieldExpenseStr),
                                                     inspectorSig = inspectorSig,
                                                     clientSig = clientSig,
-                                                    issueCertificate = false
+                                                    issueCertificate = false,
+                                                    validUntilShamsi = validUntilShamsi
                                                 )
                                             },
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
@@ -1166,7 +1203,8 @@ fun CaseDetailSheet(
                                                     fieldExpense = ShamsiCalendar.parseAmount(fieldExpenseStr),
                                                     inspectorSig = inspectorSig,
                                                     clientSig = clientSig,
-                                                    issueCertificate = true
+                                                    issueCertificate = true,
+                                                    validUntilShamsi = validUntilShamsi
                                                 )
                                             },
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("issue_certificate_button")

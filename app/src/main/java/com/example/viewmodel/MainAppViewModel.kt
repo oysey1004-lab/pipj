@@ -633,7 +633,8 @@ class MainAppViewModel(
         fieldExpense: Double,
         inspectorSig: String,
         clientSig: String,
-        issueCertificate: Boolean
+        issueCertificate: Boolean,
+        validUntilShamsi: String = caseItem.validUntilShamsi
     ) {
         viewModelScope.launch {
             val hasTestFail = testResults.any { it.evaluate() == "مردود" }
@@ -641,14 +642,14 @@ class MainAppViewModel(
             val resultStr = if (hasTestFail || hasCheckFail) "عدم انطباق / نیازمند اصلاح" else "تأیید و منطبق با استاندارد"
             val today = effectiveDateShamsi()
             var trackingCode = caseItem.trackingCode
-            var validUntil = caseItem.validUntilShamsi
+            var validUntil = validUntilShamsi.trim().ifBlank { caseItem.validUntilShamsi }
             var issuedDate = caseItem.issuedDateShamsi
             var targetStage = maxOf(caseItem.stage, 3)
 
             if (issueCertificate) {
                 targetStage = 4
-                issuedDate = today
-                if (validUntil.isBlank()) validUntil = ShamsiCalendar.addMonthsShamsi(today, 12)
+                issuedDate = caseItem.issuedDateShamsi.ifBlank { today }
+                if (validUntil.isBlank()) validUntil = ShamsiCalendar.addMonthsShamsi(issuedDate, 12)
                 if (trackingCode.isBlank()) {
                     trackingCode = workspaceRepo.allocateNextCertNumber(workspace).getOrNull()
                         ?: "${workspace.certPrefix}-${caseItem.caseNo}"
@@ -767,7 +768,7 @@ class MainAppViewModel(
                 }
 
                 // Publish to public certificate registry for online verification
-                if (issueCertificate && trackingCode.isNotBlank()) {
+                if ((issueCertificate || targetStage >= 4) && trackingCode.isNotBlank()) {
                     opsRepo.publishPublicCertificate(
                         PublicCertificate(
                             certCode = trackingCode,
@@ -787,6 +788,40 @@ class MainAppViewModel(
                 }
 
                 _toastMessage.value = if (issueCertificate) "گزارش نهایی و مدرک ($trackingCode) صادر و در استعلام آنلاین ثبت شد." else "داده‌های میدانی ذخیره شد."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun updateCaseValidUntil(caseItem: InspectionCase, newValidUntilShamsi: String) {
+        val cleanValidUntil = newValidUntilShamsi.trim()
+        if (cleanValidUntil.isBlank()) {
+            _toastMessage.value = "تاریخ انقضای گواهینامه را انتخاب کنید."
+            return
+        }
+        viewModelScope.launch {
+            val res = opsRepo.updateCaseFields(wsId, caseItem.id, mapOf("validUntilShamsi" to cleanValidUntil))
+            if (res.isSuccess) {
+                if (caseItem.stage >= 4 && caseItem.trackingCode.isNotBlank()) {
+                    opsRepo.publishPublicCertificate(
+                        PublicCertificate(
+                            certCode = caseItem.trackingCode,
+                            certType = "INSPECTION",
+                            workspaceId = wsId,
+                            workspaceName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+                            holderName = caseItem.clientName,
+                            clientName = caseItem.clientName,
+                            title = caseItem.serviceName,
+                            issuedDateShamsi = caseItem.issuedDateShamsi.ifBlank { caseItem.dateShamsi },
+                            validUntilShamsi = cleanValidUntil,
+                            scoreOrResult = caseItem.overallResult.ifBlank { "تأیید و منطبق با استاندارد" },
+                            durationOrRef = "پرونده ${caseItem.caseNo}",
+                            revoked = false
+                        )
+                    )
+                }
+                _toastMessage.value = "تاریخ انقضای گواهینامه به‌روزرسانی شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
             }
