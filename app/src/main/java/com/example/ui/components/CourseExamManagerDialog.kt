@@ -1255,7 +1255,13 @@ fun CourseExamManagerDialog(
                     if (viewModel.isFinanceUser) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = feePaid, onCheckedChange = { feePaid = it })
-                            Text("شهریه تسویه شده است")
+                            Text(
+                                if (target.isFreelance()) {
+                                    "شهریه فراگیر آزاد تسویه شده است"
+                                } else {
+                                    "تأیید تسویه از طریق فاکتور شرکت (${target.clientName})"
+                                }
+                            )
                         }
                     }
                 }

@@ -395,6 +395,9 @@ private fun CourseDetailDialog(
     BackHandler(onBack = onDismiss)
     val context = LocalContext.current
     var showAddAttendee by remember { mutableStateOf(false) }
+    var showCompanyExcelDialog by remember { mutableStateOf(false) }
+    var excelTargetClient by remember(clients) { mutableStateOf(clients.firstOrNull()) }
+    var excelCustomCompany by remember { mutableStateOf("") }
     var showAddExpense by remember { mutableStateOf(false) }
     var editAttendee by remember { mutableStateOf<CourseAttendee?>(null) }
     var deleteAttendeeTarget by remember { mutableStateOf<CourseAttendee?>(null) }
@@ -404,6 +407,7 @@ private fun CourseDetailDialog(
     var showFeeSplitDialog by remember { mutableStateOf(false) }
     var showPartyInvoiceEditor by remember { mutableStateOf(false) }
     var editingPartyInvoice by remember { mutableStateOf<CoursePartyInvoice?>(null) }
+    var preselectedInvoiceAttendee by remember { mutableStateOf<CourseAttendee?>(null) }
     var showInvoiceLayoutEditor by remember { mutableStateOf(false) }
     var paymentTargetInvoice by remember { mutableStateOf<CoursePartyInvoice?>(null) }
     var voidPaymentTarget by remember { mutableStateOf<Pair<CoursePartyInvoice, Int>?>(null) }
@@ -426,18 +430,17 @@ private fun CourseDetailDialog(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val imported = ExcelHelper.importAttendeesFromUri(context, uri, 5_000_000.0)
-            if (imported.isNotEmpty()) {
-                viewModel.updateCourseAttendeesAndIssueCert(course, course.attendees + imported)
-                val withMobile = imported.count { it.phone.isNotBlank() }
-                Toast.makeText(
-                    context,
-                    ShamsiCalendar.toPersianDigits("${imported.size} فراگیر وارد شد ($withMobile نفر دارای شماره موبایل)."),
-                    Toast.LENGTH_LONG
-                ).show()
-            } else {
-                Toast.makeText(context, "ردیف معتبری در فایل اکسل یا CSV یافت نشد.", Toast.LENGTH_SHORT).show()
-            }
+            val imported = ExcelHelper.importAttendeesFromUri(
+                context = context,
+                uri = uri,
+                defaultTuition = 0.0,
+                targetClient = excelTargetClient,
+                customCompanyName = excelCustomCompany,
+                clients = clients
+            )
+            val companyLabel = excelTargetClient?.name?.ifBlank { excelCustomCompany.trim() }
+                ?: excelCustomCompany.trim()
+            viewModel.importCompanyAttendeesFromExcel(course, imported, companyLabel)
         }
     }
 
@@ -480,10 +483,23 @@ private fun CourseDetailDialog(
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (viewModel.isFinanceUser) {
                                 Text("گزارش مالی و سودآوری دوره", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("جمع شهریه فراگیران: ${ShamsiCalendar.formatRial(course.totalTuition())} (وصول‌شده فراگیران: ${ShamsiCalendar.formatRial(course.collectedTuition())})")
+                                val freeTotal = course.freelanceTotalTuition()
+                                if (freeTotal > 0.0 || course.allInvoices().isEmpty()) {
+                                    Text(
+                                        "جمع شهریه فراگیران آزاد: ${ShamsiCalendar.formatRial(freeTotal)} (وصول‌شده: ${ShamsiCalendar.formatRial(course.freelanceCollectedTuition())})"
+                                    )
+                                }
                                 val finalizedNet = course.allInvoices().filter { it.invoiceStage >= 1 }.sumOf { it.netAmount }
+                                val draftNet = course.allInvoices().filter { it.invoiceStage == 0 }.sumOf { it.netAmount }
                                 if (finalizedNet > 0.0 || course.totalInvoicesPaid() > 0.0) {
                                     Text("خالص فاکتورهای رسمی دوره: ${ShamsiCalendar.formatRial(finalizedNet)} (وصول‌شده فاکتورها: ${ShamsiCalendar.formatRial(course.totalInvoicesPaid())})")
+                                }
+                                if (draftNet > 0.0) {
+                                    Text(
+                                        "مبلغ پیش‌فاکتورهای ثبت‌شده: ${ShamsiCalendar.formatRial(draftNet)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                                 Text("حق‌التدریس + هزینه‌های برگزاری: ${ShamsiCalendar.formatRial(course.totalExpenses())}")
                                 Text(
@@ -534,37 +550,27 @@ private fun CourseDetailDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Button(onClick = { showAddAttendee = true }, modifier = Modifier.weight(1f).widthIn(min = 135.dp)) {
+                                Button(
+                                    onClick = { showAddAttendee = true },
+                                    modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("add_single_attendee_button")
+                                ) {
                                     Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("افزودن فراگیر")
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        importLauncher.launch(
-                                            arrayOf(
-                                                "text/csv",
-                                                "text/comma-separated-values",
-                                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                                            )
-                                        )
+                                        if (excelTargetClient == null && clients.isNotEmpty()) {
+                                            excelTargetClient = clients.firstOrNull()
+                                        }
+                                        showCompanyExcelDialog = true
                                     },
-                                    modifier = Modifier.weight(1f).widthIn(min = 135.dp)
+                                    modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("open_company_excel_import_button")
                                 ) {
                                     Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("ورود از Excel/CSV")
+                                    Text("اکسل نفرات شرکت")
                                 }
-                            }
-                            OutlinedButton(
-                                onClick = { ExcelHelper.exportAttendeeSampleXlsx(context, course.title) },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("download_sample_excel_button")
-                            ) {
-                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("دانلود فایل نمونه اکسل بارگذاری نفرات (XLSX)")
                             }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -659,10 +665,12 @@ private fun CourseDetailDialog(
                             onOpenFeeSplit = { showFeeSplitDialog = true },
                             onAddInvoice = {
                                 editingPartyInvoice = null
+                                preselectedInvoiceAttendee = null
                                 showPartyInvoiceEditor = true
                             },
                             onEditInvoice = { inv ->
                                 editingPartyInvoice = inv
+                                preselectedInvoiceAttendee = null
                                 showPartyInvoiceEditor = true
                             },
                             onConfirmInvoice = { inv ->
@@ -746,10 +754,12 @@ private fun CourseDetailDialog(
                 items(course.attendees, key = { it.attendeeId }) { att ->
                     val abs = att.absenceCount(course.totalSessions)
                     val score = att.totalScore()
+                    val isSettled = course.isAttendeeSettled(att)
+                    val isCompanyAtt = att.isCompanySponsored()
                     val lockedReason = when {
                         abs > course.maxAbsences -> "غیبت بیش از حد مجاز ($abs)"
                         score < course.minPassingScore -> "نمره کل (${score.toInt()}) زیر حد نصاب"
-                        course.requirePaymentForCert && !att.feePaid -> "شهریه تسویه نشده"
+                        course.requirePaymentForCert && !isSettled -> if (isCompanyAtt) "فاکتور شرکت تسویه نشده" else "شهریه تسویه نشده"
                         else -> null
                     }
                     Card(shape = MaterialTheme.shapes.small) {
@@ -761,17 +771,23 @@ private fun CourseDetailDialog(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(att.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    val typeSubtitle = if (isCompanyAtt) {
+                                        "کد ملی: ${att.nationalId.ifBlank { "-" }} • شرکت: ${att.clientName}"
+                                    } else {
+                                        "کد ملی: ${att.nationalId.ifBlank { "-" }} • فراگیر آزاد"
+                                    }
                                     Text(
                                         ShamsiCalendar.toPersianDigits(
-                                            "کد ملی: ${att.nationalId.ifBlank { "-" }} • شرکت: ${att.clientName.ifBlank { "آزاد" }}" +
-                                                if (att.phone.isNotBlank()) " • موبایل: ${att.phone}" else ""
+                                            typeSubtitle + if (att.phone.isNotBlank()) " • موبایل: ${att.phone}" else ""
                                         ),
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedButton(onClick = { editAttendee = att }) { Text("نمره / مالی") }
+                                    OutlinedButton(onClick = { editAttendee = att }) {
+                                        Text(if (isCompanyAtt) "نمره / ویرایش" else "نمره / شهریه")
+                                    }
                                     if (viewModel.isFinanceUser) {
                                         IconButton(onClick = { deleteAttendeeTarget = att }) {
                                             Icon(Icons.Default.Delete, contentDescription = "حذف فراگیر", tint = FailCrimson)
@@ -804,10 +820,74 @@ private fun CourseDetailDialog(
 
                             Text(
                                 ShamsiCalendar.toPersianDigits(
-                                    "نظری: ${att.theoryScore.toInt()} | عملی: ${att.practicalScore.toInt()} | میانگین: ${score.toInt()} | شهریه: ${ShamsiCalendar.formatRial(att.tuitionFee)} (${if (att.feePaid) "تسویه ✓" else "بدهکار"})"
+                                    buildString {
+                                        append("نظری: ${att.theoryScore.toInt()} | عملی: ${att.practicalScore.toInt()} | میانگین: ${score.toInt()}")
+                                        if (!isCompanyAtt) {
+                                            append(" | شهریه آزاد: ${ShamsiCalendar.formatRial(att.tuitionFee)} (${if (isSettled) "تسویه ✓" else "بدهکار"})")
+                                        }
+                                    }
                                 ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
+
+                            if (isCompanyAtt) {
+                                Text(
+                                    text = if (isSettled) {
+                                        "تسویه شهریه از طریق فاکتور شرکت (${att.clientName}) ✓"
+                                    } else {
+                                        "وضعیت مالی: منتظر تسویه فاکتور شرکت (${att.clientName})"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (isSettled) PassEmerald else AmberSecondary,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            } else if (viewModel.isFinanceUser) {
+                                val existingAttInv = course.allInvoices().firstOrNull {
+                                    it.partyType == "ATTENDEE" && it.matchesAttendee(att)
+                                }
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (existingAttInv == null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                editingPartyInvoice = null
+                                                preselectedInvoiceAttendee = att
+                                                showPartyInvoiceEditor = true
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("صدور فاکتور فراگیر آزاد")
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (existingAttInv.invoiceStage == 0) {
+                                                    editingPartyInvoice = existingAttInv
+                                                    preselectedInvoiceAttendee = null
+                                                    showPartyInvoiceEditor = true
+                                                } else {
+                                                    paymentTargetInvoice = existingAttInv
+                                                }
+                                            },
+                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                        ) {
+                                            Icon(Icons.Default.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                when {
+                                                    existingAttInv.isSettled() -> "فاکتور ${existingAttInv.invoiceNo} (تسویه ✓)"
+                                                    existingAttInv.invoiceStage >= 1 -> "فاکتور ${existingAttInv.invoiceNo} (دریافت وجه)"
+                                                    else -> "پیش‌فاکتور ${existingAttInv.invoiceNo}"
+                                                }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
 
                             val latestOnlineExam = publicExams
                                 .filter { it.courseId == course.id && it.attendeeId == att.attendeeId }
@@ -869,78 +949,249 @@ private fun CourseDetailDialog(
         }
     }
 
+    if (showCompanyExcelDialog) {
+        var expExcelClient by remember { mutableStateOf(false) }
+        val resolvedExcelCompany = excelTargetClient?.name?.ifBlank { excelCustomCompany.trim() }
+            ?: excelCustomCompany.trim()
+        AlertDialog(
+            onDismissRequest = { showCompanyExcelDialog = false },
+            title = { Text("بارگذاری اکسل فراگیران هر شرکت", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "ابتدا شرکت (کارفرما) را انتخاب کنید و فایل اکسل یا CSV نفرات آن شرکت را آپلود نمایید. نفرات شرکتی نیازی به ثبت شهریه فردی ندارند و با فاکتور شرکت تسویه می‌شوند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (clients.isNotEmpty()) {
+                        ExposedDropdownMenuBox(expanded = expExcelClient, onExpandedChange = { expExcelClient = it }) {
+                            OutlinedTextField(
+                                value = excelTargetClient?.name ?: "وارد کردن نام شرکت دلخواه",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("انتخاب شرکت / کارفرما") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expExcelClient) },
+                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            )
+                            ExposedDropdownMenu(expanded = expExcelClient, onDismissRequest = { expExcelClient = false }) {
+                                clients.forEach { cl ->
+                                    DropdownMenuItem(
+                                        text = { Text(cl.name) },
+                                        onClick = {
+                                            excelTargetClient = cl
+                                            excelCustomCompany = ""
+                                            expExcelClient = false
+                                        }
+                                    )
+                                }
+                                DropdownMenuItem(
+                                    text = { Text("نام شرکت دلخواه (ثبت‌نشده در فهرست)") },
+                                    onClick = {
+                                        excelTargetClient = null
+                                        expExcelClient = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    if (excelTargetClient == null) {
+                        OutlinedTextField(
+                            value = excelCustomCompany,
+                            onValueChange = { excelCustomCompany = it },
+                            label = { Text("نام شرکت / کارفرما") },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    OutlinedButton(
+                        enabled = resolvedExcelCompany.isNotBlank(),
+                        onClick = {
+                            ExcelHelper.exportAttendeeSampleXlsx(
+                                context = context,
+                                courseTitle = course.title,
+                                targetCompanyName = resolvedExcelCompany
+                            )
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("download_sample_excel_button")
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (resolvedExcelCompany.isNotBlank()) {
+                                "دانلود نمونه اکسل «$resolvedExcelCompany» (XLSX)"
+                            } else {
+                                "دانلود فایل نمونه اکسل (XLSX)"
+                            }
+                        )
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Text(
+                            "نکته: برای ثبت فراگیر آزاد نیازی به فایل اکسل نیست؛ نفرات آزاد را مستقیماً از دکمه «افزودن فراگیر» همراه با مبلغ شهریه ثبت کنید.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = resolvedExcelCompany.isNotBlank(),
+                    onClick = {
+                        showCompanyExcelDialog = false
+                        importLauncher.launch(
+                            arrayOf(
+                                "text/csv",
+                                "text/comma-separated-values",
+                                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                            )
+                        )
+                    }
+                ) {
+                    Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("انتخاب فایل اکسل")
+                }
+            },
+            dismissButton = { OutlinedButton(onClick = { showCompanyExcelDialog = false }) { Text("بستن") } }
+        )
+    }
+
     if (showAddAttendee) {
         var name by remember { mutableStateOf("") }
         var nid by remember { mutableStateOf("") }
         var phone by remember { mutableStateOf("") }
+        var isFreelanceMode by remember(clients) { mutableStateOf(clients.isEmpty()) }
         var selectedAttClient by remember(clients) { mutableStateOf(clients.firstOrNull()) }
-        var comp by remember(clients) { mutableStateOf(clients.firstOrNull()?.name.orEmpty()) }
+        var comp by remember { mutableStateOf("") }
         var expAttClient by remember { mutableStateOf(false) }
         var feeStr by remember { mutableStateOf("5000000") }
+        var openInvoiceAfterAdd by remember { mutableStateOf(false) }
+        val resolvedCompanyName = if (isFreelanceMode) "" else (selectedAttClient?.name ?: comp.trim())
+        val canSubmitAdd = name.isNotBlank() && (isFreelanceMode || resolvedCompanyName.isNotBlank())
+
         AlertDialog(
             onDismissRequest = { showAddAttendee = false },
-            title = { Text("افزودن فراگیر") },
+            title = { Text("افزودن فراگیر", fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Text("نوع فراگیر:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = !isFreelanceMode,
+                            onClick = {
+                                isFreelanceMode = false
+                                if (selectedAttClient == null && clients.isNotEmpty()) {
+                                    selectedAttClient = clients.firstOrNull()
+                                }
+                            },
+                            label = { Text("معرفی‌شده از شرکت") }
+                        )
+                        FilterChip(
+                            selected = isFreelanceMode,
+                            onClick = { isFreelanceMode = true },
+                            label = { Text("فراگیر آزاد") }
+                        )
+                    }
+
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام و نام خانوادگی") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = nid, onValueChange = { nid = it }, label = { Text("کد ملی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("شماره موبایل (جهت پیامک/شبکه‌ها)") }, placeholder = { Text("09123456789") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-                    if (clients.isNotEmpty()) {
-                        ExposedDropdownMenuBox(expanded = expAttClient, onExpandedChange = { expAttClient = it }) {
-                            OutlinedTextField(
-                                value = selectedAttClient?.name ?: "فراگیر آزاد / نام دلخواه شرکت",
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("انتخاب کارفرما / شرکت") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expAttClient) },
-                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                            )
-                            ExposedDropdownMenu(expanded = expAttClient, onDismissRequest = { expAttClient = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("فراگیر آزاد / نام دلخواه شرکت") },
-                                    onClick = {
-                                        selectedAttClient = null
-                                        comp = ""
-                                        expAttClient = false
-                                    }
+
+                    if (!isFreelanceMode) {
+                        if (clients.isNotEmpty()) {
+                            ExposedDropdownMenuBox(expanded = expAttClient, onExpandedChange = { expAttClient = it }) {
+                                OutlinedTextField(
+                                    value = selectedAttClient?.name ?: "نام دلخواه شرکت",
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("انتخاب کارفرما / شرکت") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expAttClient) },
+                                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
                                 )
-                                clients.forEach { cl ->
+                                ExposedDropdownMenu(expanded = expAttClient, onDismissRequest = { expAttClient = false }) {
+                                    clients.forEach { cl ->
+                                        DropdownMenuItem(
+                                            text = { Text(cl.name) },
+                                            onClick = {
+                                                selectedAttClient = cl
+                                                comp = ""
+                                                expAttClient = false
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
-                                        text = { Text(cl.name) },
+                                        text = { Text("سایر / نام دلخواه شرکت") },
                                         onClick = {
-                                            selectedAttClient = cl
-                                            comp = cl.name
+                                            selectedAttClient = null
                                             expAttClient = false
                                         }
                                     )
                                 }
                             }
                         }
+                        if (selectedAttClient == null) {
+                            OutlinedTextField(value = comp, onValueChange = { comp = it }, label = { Text("نام شرکت / کارفرما") }, modifier = Modifier.fillMaxWidth())
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            shape = MaterialTheme.shapes.small
+                        ) {
+                            Text(
+                                "شهریه نفرات شرکتی از طریق فاکتور شرکت محاسبه و تسویه می‌شود و نیازی به درج شهریه فردی نیست.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = feeStr,
+                            onValueChange = { feeStr = it },
+                            label = { Text("شهریه فراگیر آزاد (ریال)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (viewModel.isFinanceUser) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = openInvoiceAfterAdd, onCheckedChange = { openInvoiceAfterAdd = it })
+                                Text("بلافاصله پیش‌فاکتور این فراگیر باز شود", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                     }
-                    if (selectedAttClient == null) {
-                        OutlinedTextField(value = comp, onValueChange = { comp = it }, label = { Text("شرکت / کارفرما (اختیاری)") }, modifier = Modifier.fillMaxWidth())
-                    }
-                    OutlinedTextField(value = feeStr, onValueChange = { feeStr = it }, label = { Text("شهریه (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = name.isNotBlank(),
+                    enabled = canSubmitAdd,
                     onClick = {
                         val att = CourseAttendee(
                             attendeeId = UUID.randomUUID().toString().take(8),
                             name = name.trim(),
                             nationalId = ExamMessagingHelper.normalizeNationalId(nid),
                             phone = ExamMessagingHelper.normalizePhone(phone),
-                            clientId = selectedAttClient?.id.orEmpty(),
-                            clientName = selectedAttClient?.name ?: comp.trim(),
-                            tuitionFee = ShamsiCalendar.parseAmount(feeStr)
+                            clientId = if (isFreelanceMode) "" else selectedAttClient?.id.orEmpty(),
+                            clientName = if (isFreelanceMode) "" else resolvedCompanyName,
+                            tuitionFee = if (isFreelanceMode) ShamsiCalendar.parseAmount(feeStr) else 0.0
                         )
                         viewModel.updateCourseAttendeesAndIssueCert(course, course.attendees + att)
                         showAddAttendee = false
+                        if (isFreelanceMode && openInvoiceAfterAdd && viewModel.isFinanceUser) {
+                            editingPartyInvoice = null
+                            preselectedInvoiceAttendee = att
+                            showPartyInvoiceEditor = true
+                        }
                     }
                 ) { Text("ثبت") }
             },
@@ -952,6 +1203,7 @@ private fun CourseDetailDialog(
         var nameStr by remember(target.attendeeId) { mutableStateOf(target.name) }
         var nidStr by remember(target.attendeeId) { mutableStateOf(target.nationalId) }
         var phoneStr by remember(target.attendeeId) { mutableStateOf(target.phone) }
+        var isEditFreelance by remember(target.attendeeId) { mutableStateOf(target.isFreelance()) }
         var selectedEditClient by remember(target.attendeeId, clients) {
             mutableStateOf(
                 clients.firstOrNull {
@@ -962,10 +1214,16 @@ private fun CourseDetailDialog(
         }
         var compStr by remember(target.attendeeId) { mutableStateOf(target.clientName) }
         var expEditClient by remember { mutableStateOf(false) }
-        var feeStr by remember(target.attendeeId) { mutableStateOf(target.tuitionFee.toLong().coerceAtLeast(0L).toString()) }
+        var feeStr by remember(target.attendeeId) {
+            mutableStateOf(
+                target.tuitionFee.toLong().takeIf { it > 0L }?.toString() ?: "5000000"
+            )
+        }
         var theoryStr by remember(target.attendeeId) { mutableStateOf(target.theoryScore.toInt().toString()) }
         var practicalStr by remember(target.attendeeId) { mutableStateOf(target.practicalScore.toInt().toString()) }
-        var feePaid by remember(target.attendeeId) { mutableStateOf(target.feePaid) }
+        var feePaid by remember(target.attendeeId) { mutableStateOf(course.isAttendeeSettled(target)) }
+        val resolvedEditComp = if (isEditFreelance) "" else (selectedEditClient?.name ?: compStr.trim())
+
         AlertDialog(
             onDismissRequest = { editAttendee = null },
             title = { Text("مشخصات، نمرات و مالی — ${target.name}") },
@@ -974,70 +1232,116 @@ private fun CourseDetailDialog(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        FilterChip(
+                            selected = !isEditFreelance,
+                            onClick = {
+                                isEditFreelance = false
+                                if (selectedEditClient == null && compStr.isBlank() && clients.isNotEmpty()) {
+                                    selectedEditClient = clients.firstOrNull()
+                                }
+                            },
+                            label = { Text("معرفی‌شده از شرکت") }
+                        )
+                        FilterChip(
+                            selected = isEditFreelance,
+                            onClick = { isEditFreelance = true },
+                            label = { Text("فراگیر آزاد") }
+                        )
+                    }
                     OutlinedTextField(value = nameStr, onValueChange = { nameStr = it }, label = { Text("نام و نام خانوادگی") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = nidStr, onValueChange = { nidStr = it }, label = { Text("کد ملی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = phoneStr, onValueChange = { phoneStr = it }, label = { Text("شماره موبایل فراگیر") }, placeholder = { Text("09123456789") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), modifier = Modifier.fillMaxWidth())
-                    if (clients.isNotEmpty()) {
-                        ExposedDropdownMenuBox(expanded = expEditClient, onExpandedChange = { expEditClient = it }) {
-                            OutlinedTextField(
-                                value = selectedEditClient?.name ?: "فراگیر آزاد / نام دلخواه شرکت",
-                                onValueChange = {},
-                                readOnly = true,
-                                label = { Text("کارفرما / شرکت") },
-                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expEditClient) },
-                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                            )
-                            ExposedDropdownMenu(expanded = expEditClient, onDismissRequest = { expEditClient = false }) {
-                                DropdownMenuItem(
-                                    text = { Text("فراگیر آزاد / نام دلخواه شرکت") },
-                                    onClick = {
-                                        selectedEditClient = null
-                                        compStr = ""
-                                        expEditClient = false
-                                    }
+                    if (!isEditFreelance) {
+                        if (clients.isNotEmpty()) {
+                            ExposedDropdownMenuBox(expanded = expEditClient, onExpandedChange = { expEditClient = it }) {
+                                OutlinedTextField(
+                                    value = selectedEditClient?.name ?: "نام دلخواه شرکت",
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("کارفرما / شرکت") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expEditClient) },
+                                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
                                 )
-                                clients.forEach { cl ->
+                                ExposedDropdownMenu(expanded = expEditClient, onDismissRequest = { expEditClient = false }) {
+                                    clients.forEach { cl ->
+                                        DropdownMenuItem(
+                                            text = { Text(cl.name) },
+                                            onClick = {
+                                                selectedEditClient = cl
+                                                compStr = cl.name
+                                                expEditClient = false
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
-                                        text = { Text(cl.name) },
+                                        text = { Text("سایر / نام دلخواه شرکت") },
                                         onClick = {
-                                            selectedEditClient = cl
-                                            compStr = cl.name
+                                            selectedEditClient = null
+                                            compStr = ""
                                             expEditClient = false
                                         }
                                     )
                                 }
                             }
                         }
-                    }
-                    if (selectedEditClient == null) {
-                        OutlinedTextField(value = compStr, onValueChange = { compStr = it }, label = { Text("شرکت / کارفرما (اختیاری)") }, modifier = Modifier.fillMaxWidth())
+                        if (selectedEditClient == null) {
+                            OutlinedTextField(value = compStr, onValueChange = { compStr = it }, label = { Text("نام شرکت / کارفرما") }, modifier = Modifier.fillMaxWidth())
+                        }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = theoryStr, onValueChange = { theoryStr = it }, label = { Text("نمره نظری (۰-۱۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                         OutlinedTextField(value = practicalStr, onValueChange = { practicalStr = it }, label = { Text("نمره عملی (۰-۱۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                     }
                     if (viewModel.isFinanceUser) {
-                        OutlinedTextField(value = feeStr, onValueChange = { feeStr = it }, label = { Text("شهریه فردی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked = feePaid, onCheckedChange = { feePaid = it })
-                            Text("شهریه تسویه شده است")
+                        if (isEditFreelance) {
+                            OutlinedTextField(
+                                value = feeStr,
+                                onValueChange = { feeStr = it },
+                                label = { Text("شهریه فردی فراگیر آزاد (ریال)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = feePaid, onCheckedChange = { feePaid = it })
+                                Text("شهریه فراگیر آزاد تسویه شده است")
+                            }
+                        } else {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                shape = MaterialTheme.shapes.small
+                            ) {
+                                Text(
+                                    "شهریه نفرات شرکتی در فاکتور شرکت منظور می‌شود. پس از دریافت مبلغ فاکتور شرکت، وضعیت نفرات به‌طور خودکار تسویه می‌گردد.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = feePaid, onCheckedChange = { feePaid = it })
+                                Text("تأیید تسویه از طریق فاکتور شرکت", style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                     }
                 }
             },
             confirmButton = {
                 Button(
-                    enabled = nameStr.isNotBlank(),
+                    enabled = nameStr.isNotBlank() && (isEditFreelance || resolvedEditComp.isNotBlank()),
                     onClick = {
                         viewModel.updateAttendeeFullDetails(
                             course = course,
                             attendeeId = target.attendeeId,
                             name = nameStr,
                             nationalId = nidStr,
-                            client = selectedEditClient,
-                            customClientName = compStr,
+                            client = if (isEditFreelance) null else selectedEditClient,
+                            customClientName = if (isEditFreelance) "" else resolvedEditComp,
                             phone = phoneStr,
-                            tuitionFee = if (viewModel.isFinanceUser) ShamsiCalendar.parseAmount(feeStr) else target.tuitionFee,
+                            tuitionFee = if (isEditFreelance && viewModel.isFinanceUser) ShamsiCalendar.parseAmount(feeStr) else 0.0,
                             theoryScore = ShamsiCalendar.parseDoubleOrNull(theoryStr) ?: target.theoryScore,
                             practicalScore = ShamsiCalendar.parseDoubleOrNull(practicalStr) ?: target.practicalScore,
                             feePaid = feePaid
@@ -1194,9 +1498,11 @@ private fun CourseDetailDialog(
             clients = clients,
             existingInvoice = editingPartyInvoice,
             defaultDate = viewModel.effectiveDateShamsi(),
+            preselectedAttendee = preselectedInvoiceAttendee,
             onDismiss = {
                 showPartyInvoiceEditor = false
                 editingPartyInvoice = null
+                preselectedInvoiceAttendee = null
             },
             onSave = { pType, selectedClient, attendeeId, partyName, nid, phone, items, discount, po, terms, pfUntil, invDue, note ->
                 viewModel.saveCoursePartyInvoice(
@@ -1218,6 +1524,7 @@ private fun CourseDetailDialog(
                 )
                 showPartyInvoiceEditor = false
                 editingPartyInvoice = null
+                preselectedInvoiceAttendee = null
             }
         )
     }

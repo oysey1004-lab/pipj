@@ -131,12 +131,19 @@ object PdfGenerator {
         var page: PdfDocument.Page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
         var canvas: Canvas = page.canvas
         var y = MARGIN
+        var protectedQrRect: RectF? = null
 
         val primaryFill = Paint().apply { color = primaryColor; style = Paint.Style.FILL }
         val darkSlateFill = Paint().apply { color = Color.rgb(15, 23, 42); style = Paint.Style.FILL }
         val goldFill = Paint().apply { color = accentGold; style = Paint.Style.FILL }
-        val lightBgPaint = Paint().apply { color = Color.rgb(248, 250, 252); style = Paint.Style.FILL }
-        val zebraPaint = Paint().apply { color = Color.rgb(241, 245, 249); style = Paint.Style.FILL }
+        val lightBgPaint = Paint().apply {
+            color = if (dottedBackground) Color.argb(135, 248, 250, 252) else Color.rgb(248, 250, 252)
+            style = Paint.Style.FILL
+        }
+        val zebraPaint = Paint().apply {
+            color = if (dottedBackground) Color.argb(165, 241, 245, 249) else Color.rgb(241, 245, 249)
+            style = Paint.Style.FILL
+        }
         val borderPaint = Paint().apply {
             color = Color.rgb(203, 213, 225)
             style = Paint.Style.STROKE
@@ -192,19 +199,19 @@ object PdfGenerator {
         private fun drawDottedPatternBackground() {
             val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(
-                    44,
+                    38,
                     Color.red(primaryColor),
                     Color.green(primaryColor),
                     Color.blue(primaryColor)
                 )
                 style = Paint.Style.FILL
             }
-            val step = 11f
-            val dotRadius = 1.05f
-            val startX = 16f
-            val endX = PAGE_W - 16f
-            val startY = 16f
-            val endY = PAGE_H - 16f
+            val step = 10f
+            val dotRadius = 0.95f
+            val startX = 8f
+            val endX = PAGE_W - 8f
+            val startY = 8f
+            val endY = PAGE_H - 8f
             var rowIdx = 0
             var py = startY
             while (py <= endY) {
@@ -212,6 +219,34 @@ object PdfGenerator {
                 var px = startX + xOffset
                 while (px <= endX) {
                     canvas.drawCircle(px, py, dotRadius, dotPaint)
+                    px += step
+                }
+                py += step
+                rowIdx++
+            }
+        }
+
+        private fun drawDottedSecurityOverlay() {
+            val overlayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(38, 15, 23, 42)
+                style = Paint.Style.FILL
+            }
+            val step = 10f
+            val dotRadius = 0.85f
+            val startX = 13f
+            val endX = PAGE_W - 8f
+            val startY = 13f
+            val endY = PAGE_H - 8f
+            val qrSafe = protectedQrRect
+            var rowIdx = 0
+            var py = startY
+            while (py <= endY) {
+                val xOffset = if (rowIdx % 2 == 1) step / 2f else 0f
+                var px = startX + xOffset
+                while (px <= endX) {
+                    if (qrSafe == null || !qrSafe.contains(px, py)) {
+                        canvas.drawCircle(px, py, dotRadius, overlayPaint)
+                    }
                     px += step
                 }
                 py += step
@@ -247,6 +282,7 @@ object PdfGenerator {
                 MARGIN,
                 fy + 4f
             )
+            if (dottedBackground) drawDottedSecurityOverlay()
         }
 
         fun ensureSpace(needed: Float) {
@@ -257,6 +293,7 @@ object PdfGenerator {
                 page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
                 canvas = page.canvas
                 y = MARGIN
+                protectedQrRect = null
                 if (dottedBackground) drawDottedPatternBackground()
                 drawContinuationHeader()
             }
@@ -1051,7 +1088,14 @@ object PdfGenerator {
             val qrRect = RectF(MARGIN, boxY, MARGIN + 88f, boxY + 96f)
             w.canvas.drawRoundRect(qrRect, 6f, 6f, w.lightBgPaint)
             w.canvas.drawRoundRect(qrRect, 6f, 6f, w.borderPaint)
-            w.canvas.drawBitmap(qrBmp, null, Rect((MARGIN + 8).toInt(), (boxY + 6).toInt(), (MARGIN + 80).toInt(), (boxY + 78).toInt()), null)
+            val qrBitmapRect = Rect((MARGIN + 8).toInt(), (boxY + 6).toInt(), (MARGIN + 80).toInt(), (boxY + 78).toInt())
+            w.canvas.drawBitmap(qrBmp, null, qrBitmapRect, null)
+            w.protectedQrRect = RectF(
+                qrBitmapRect.left - 2f,
+                qrBitmapRect.top - 2f,
+                qrBitmapRect.right + 2f,
+                qrBitmapRect.bottom + 2f
+            )
             w.drawStaticLtrOrCenter("استعلام اصالت QR", w.mutedPaint, 84f, MARGIN + 2f, boxY + 80f, center = true)
         }
         val stampBox = RectF(PAGE_W - MARGIN - 88f, boxY, PAGE_W - MARGIN, boxY + 96f)
@@ -1228,7 +1272,7 @@ object PdfGenerator {
             }
             val avg = att.totalScore()
             val absCount = att.absenceCount(course.totalSessions)
-            val eligible = avg >= course.minPassingScore && absCount <= course.maxAbsences && (!course.requirePaymentForCert || att.feePaid)
+            val eligible = avg >= course.minPassingScore && absCount <= course.maxAbsences && (!course.requirePaymentForCert || course.isAttendeeSettled(att))
             val statusTxt = when {
                 att.certNo.isNotBlank() -> att.certNo
                 eligible -> "واجد شرایط صدور"

@@ -11,6 +11,7 @@ import android.util.Xml
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.data.DefaultTemplates
+import com.example.model.Client
 import com.example.model.CourseAttendee
 import com.example.model.InspectionCase
 import com.example.model.JournalEntry
@@ -34,37 +35,68 @@ data class SheetData(
 
 object ExcelHelper {
 
-    fun exportAttendeeSampleXlsx(context: Context, courseTitle: String = "") {
-        val sampleSheet = SheetData(
-            name = "نمونه_فراگیران",
-            headers = listOf(
-                "نام و نام خانوادگی",
-                "کد ملی",
-                "شرکت / کارفرما",
-                "شماره موبایل",
-                "شهریه (ریال)"
-            ),
-            rows = listOf(
-                listOf("علی رضایی", "1810023456", "پتروشیمی بندر امام", "09161234567", "15000000"),
-                listOf("مریم محمدی", "1810098765", "پالایشگاه آبادان", "09169876543", "15000000"),
-                listOf("حسین کریمی", "1820045678", "شرکت نفت و گاز جنوب", "09123456789", "18000000")
+    fun exportAttendeeSampleXlsx(
+        context: Context,
+        courseTitle: String = "",
+        targetCompanyName: String = ""
+    ) {
+        val cleanCompany = targetCompanyName.trim()
+        val sampleSheet = if (cleanCompany.isNotBlank()) {
+            SheetData(
+                name = "نمونه_فراگیران_شرکت",
+                headers = listOf(
+                    "نام و نام خانوادگی",
+                    "کد ملی",
+                    "شماره موبایل"
+                ),
+                rows = listOf(
+                    listOf("علی رضایی", "1810023456", "09161234567"),
+                    listOf("مریم محمدی", "1810098765", "09169876543"),
+                    listOf("حسین کریمی", "1820045678", "09123456789")
+                )
             )
-        )
+        } else {
+            SheetData(
+                name = "نمونه_فراگیران",
+                headers = listOf(
+                    "نام و نام خانوادگی",
+                    "کد ملی",
+                    "شرکت / کارفرما",
+                    "شماره موبایل"
+                ),
+                rows = listOf(
+                    listOf("علی رضایی", "1810023456", "پتروشیمی بندر امام", "09161234567"),
+                    listOf("مریم محمدی", "1810098765", "پالایشگاه آبادان", "09169876543"),
+                    listOf("حسین کریمی", "1820045678", "شرکت نفت و گاز جنوب", "09123456789")
+                )
+            )
+        }
+        val guideRows = if (cleanCompany.isNotBlank()) {
+            listOf(
+                listOf("A", "نام و نام خانوادگی", "الزامی", "نام کامل فراگیر معرفی‌شده از «$cleanCompany» (ردیف اول سرستون است)"),
+                listOf("B", "کد ملی", "توصیه‌شده", "۱۰ رقم بدون خط تیره (جهت صدور گواهینامه و ورود به آزمون)"),
+                listOf("C", "شماره موبایل", "توصیه‌شده", "شماره موبایل با 09 جهت ارسال لینک آزمون و پیامک"),
+                listOf("-", "شهریه فردی", "نیاز ندارد", "نفرات شرکت «$cleanCompany» به‌طور خودکار با فاکتور این شرکت تسویه می‌شوند.")
+            )
+        } else {
+            listOf(
+                listOf("A", "نام و نام خانوادگی", "الزامی", "نام کامل فراگیر (ردیف اول به‌عنوان سرستون خودکار رد می‌شود)"),
+                listOf("B", "کد ملی", "توصیه‌شده", "۱۰ رقم بدون خط تیره (روی گواهینامه و ورود آزمون استفاده می‌شود)"),
+                listOf("C", "شرکت / کارفرما", "توصیه‌شده", "نام شرکت معرفی‌کننده؛ تسویه این نفرات از طریق فاکتور شرکت انجام می‌شود"),
+                listOf("D", "شماره موبایل", "توصیه‌شده", "شماره موبایل با 09 (مثلاً 09123456789)"),
+                listOf("-", "فراگیر آزاد", "ثبت تکی", "نفرات آزاد نیازی به فایل اکسل ندارند و با دکمه «افزودن فراگیر» همراه با شهریه ثبت می‌شوند.")
+            )
+        }
         val guideSheet = SheetData(
             name = "راهنمای_تکمیل",
             headers = listOf("ستون", "عنوان فارسی", "الزام", "توضیحات تکمیل"),
-            rows = listOf(
-                listOf("A", "نام و نام خانوادگی", "الزامی", "نام کامل فراگیر (ردیف اول به‌عنوان سرستون خودکار رد می‌شود)"),
-                listOf("B", "کد ملی", "توصیه‌شده", "۱۰ رقم بدون خط تیره (روی گواهینامه چاپ می‌شود)"),
-                listOf("C", "شرکت / کارفرما", "اختیاری", "نام سازمان یا شرکت معرفی‌کننده"),
-                listOf("D", "شماره موبایل", "توصیه‌شده", "شماره موبایل با 09 (مثلاً 09123456789) جهت ارسال پیامک و شبکه‌های اجتماعی لینک آزمون"),
-                listOf("E", "شهریه (ریال)", "اختیاری", "در صورت خالی بودن، شهریه پیش‌فرض دوره اعمال می‌شود")
-            )
+            rows = guideRows
         )
         val dir = File(context.filesDir, "exports").apply { mkdirs() }
-        val safeCourse = courseTitle.replace(Regex("[^\\w\\u0600-\\u06FF]+"), "_").trim('_').take(24)
-        val suffix = if (safeCourse.isNotBlank()) "_$safeCourse" else ""
-        val fileName = "nemoneh_faragiran$suffix.xlsx"
+        val safeComp = cleanCompany.replace(Regex("[^\\w\\u0600-\\u06FF]+"), "_").trim('_').take(18)
+        val safeCourse = courseTitle.replace(Regex("[^\\w\\u0600-\\u06FF]+"), "_").trim('_').take(20)
+        val suffix = listOf(safeComp, safeCourse).filter { it.isNotBlank() }.joinToString("_")
+        val fileName = if (suffix.isNotBlank()) "nemoneh_$suffix.xlsx" else "nemoneh_faragiran.xlsx"
         val file = File(dir, fileName)
         writeXlsxFile(file, listOf(sampleSheet, guideSheet))
         saveXlsxToDownloadsAndShare(
@@ -146,16 +178,24 @@ object ExcelHelper {
         val courseRows = mutableListOf<List<String>>()
         for (crs in courses) {
             for (att in crs.attendees) {
+                val settled = crs.isAttendeeSettled(att)
+                val tuitionLabel = if (att.isCompanySponsored()) "با فاکتور شرکت" else att.tuitionFee.toLong().toString()
+                val statusLabel = when {
+                    att.isCompanySponsored() && settled -> "تسویه (شرکت)"
+                    att.isCompanySponsored() -> "منتظر فاکتور شرکت"
+                    settled -> "تسویه"
+                    else -> "بدهکار"
+                }
                 courseRows += listOf(
-                    crs.courseCode, crs.title, att.name, att.nationalId, att.clientName, att.phone,
-                    att.tuitionFee.toLong().toString(), if (att.feePaid) "تسویه" else "بدهکار",
+                    crs.courseCode, crs.title, att.name, att.nationalId, att.clientName.ifBlank { "آزاد" }, att.phone,
+                    tuitionLabel, statusLabel,
                     att.theoryScore.toString(), att.practicalScore.toString(), att.certNo
                 )
             }
         }
         val courseSheet = SheetData(
             name = "فراگیران_آموزش",
-            headers = listOf("کد دوره", "عنوان دوره", "نام فراگیر", "کد ملی", "شرکت", "شماره موبایل", "شهریه", "وضعیت مالی", "نظری", "عملی", "شماره گواهینامه"),
+            headers = listOf("کد دوره", "عنوان دوره", "نام فراگیر", "کد ملی", "شرکت / نوع", "شماره موبایل", "شهریه", "وضعیت مالی", "نظری", "عملی", "شماره گواهینامه"),
             rows = courseRows
         )
 
@@ -234,29 +274,61 @@ object ExcelHelper {
         }
     }
 
-    fun importAttendeesFromUri(context: Context, uri: Uri, defaultTuition: Double): List<CourseAttendee> {
+    fun importAttendeesFromUri(
+        context: Context,
+        uri: Uri,
+        defaultTuition: Double = 0.0,
+        targetClient: Client? = null,
+        customCompanyName: String = "",
+        clients: List<Client> = emptyList()
+    ): List<CourseAttendee> {
         val rawRows: List<List<String>> = if (isZipXlsxUri(context, uri)) {
             readXlsxFirstSheet(context, uri)
         } else {
             readCsvRows(context, uri)
         }
+        return parseAttendeeRows(
+            rawRows = rawRows,
+            defaultTuition = defaultTuition,
+            targetClient = targetClient,
+            customCompanyName = customCompanyName,
+            clients = clients
+        )
+    }
+
+    fun parseAttendeeRows(
+        rawRows: List<List<String>>,
+        defaultTuition: Double = 0.0,
+        targetClient: Client? = null,
+        customCompanyName: String = "",
+        clients: List<Client> = emptyList()
+    ): List<CourseAttendee> {
         if (rawRows.isEmpty()) return emptyList()
+
+        val forcedCompanyName = targetClient?.name?.trim()?.ifBlank { customCompanyName.trim() }
+            ?: customCompanyName.trim()
+        val hasTargetCompany = forcedCompanyName.isNotBlank() || targetClient != null
 
         val firstRow = rawRows.first()
         val hasHeader = firstRow.any { cell ->
             val h = cell.trim().lowercase()
-            h.contains("نام") || h.contains("موبایل") || h.contains("همراه") || h.contains("تلفن") || h == "name"
+            h.contains("نام") || h.contains("موبایل") || h.contains("همراه") || h.contains("تلفن") ||
+                h.contains("ملی") || h.contains("شرکت") || h.contains("کارفرما") || h.contains("شهریه") ||
+                h == "name" || h.contains("national") || h.contains("mobile") || h.contains("phone") || h.contains("company")
         }
 
-        // Dynamic column mapping if headers exist, preserving A..E defaults
+        // Dynamic column mapping if headers exist
         var nameCol = 0
         var nidCol = 1
         var compCol = 2
         var mobileCol = -1
-        var phoneCol = 3
+        var phoneCol = if (hasTargetCompany && !hasHeader && firstRow.size <= 3) 2 else 3
         var tuitionCol = 4
 
         if (hasHeader) {
+            compCol = -1
+            phoneCol = -1
+            tuitionCol = -1
             firstRow.forEachIndexed { idx, rawHeader ->
                 val h = rawHeader.trim().lowercase()
                 when {
@@ -275,22 +347,53 @@ object ExcelHelper {
         return rawRows.drop(startIndex).mapNotNull { cols ->
             val name = cols.getOrNull(nameCol)?.trim().orEmpty()
             if (name.isBlank()) return@mapNotNull null
-            val nid = ShamsiCalendar.toLatinDigits(cols.getOrNull(nidCol)?.trim().orEmpty())
-            val company = cols.getOrNull(compCol)?.trim().orEmpty()
-            val primaryMobile = ExamMessagingHelper.normalizePhone(cols.getOrNull(effectiveMobileCol).orEmpty())
-            val fallbackPhone = if (mobileCol >= 0 && phoneCol != mobileCol) {
+            val nid = ExamMessagingHelper.normalizeNationalId(cols.getOrNull(nidCol)?.trim().orEmpty())
+
+            val rawCompany = if (compCol >= 0) cols.getOrNull(compCol)?.trim().orEmpty() else ""
+            val primaryMobile = if (effectiveMobileCol >= 0) {
+                ExamMessagingHelper.normalizePhone(cols.getOrNull(effectiveMobileCol).orEmpty())
+            } else ""
+            val fallbackPhone = if (mobileCol >= 0 && phoneCol >= 0 && phoneCol != mobileCol) {
                 ExamMessagingHelper.normalizePhone(cols.getOrNull(phoneCol).orEmpty())
+            } else if (!hasHeader && hasTargetCompany && primaryMobile.isBlank()) {
+                val c2 = ExamMessagingHelper.normalizePhone(cols.getOrNull(2).orEmpty())
+                if (c2.startsWith("09") && c2.length >= 10) c2 else ""
             } else ""
             val phone = primaryMobile.ifBlank { fallbackPhone }
-            val rawTuition = ShamsiCalendar.toLatinDigits(cols.getOrNull(tuitionCol).orEmpty())
-            val tuition = ShamsiCalendar.parseAmount(rawTuition).takeIf { it > 0 } ?: defaultTuition
+
+            val resolvedClient: Client?
+            val resolvedCompanyName: String
+            if (hasTargetCompany) {
+                resolvedClient = targetClient ?: clients.firstOrNull {
+                    it.name.trim().equals(forcedCompanyName, ignoreCase = true)
+                }
+                resolvedCompanyName = resolvedClient?.name?.ifBlank { forcedCompanyName } ?: forcedCompanyName
+            } else {
+                resolvedClient = if (rawCompany.isNotBlank()) {
+                    clients.firstOrNull { it.name.trim().equals(rawCompany, ignoreCase = true) }
+                } else null
+                resolvedCompanyName = resolvedClient?.name?.ifBlank { rawCompany } ?: rawCompany
+            }
+
+            // Company attendees do NOT carry individual tuition; they settle with the company's invoice.
+            val isCompanyRow = hasTargetCompany || resolvedClient != null || resolvedCompanyName.isNotBlank()
+            val resolvedTuition = if (isCompanyRow) {
+                0.0
+            } else {
+                val rawTuition = if (tuitionCol >= 0) {
+                    ShamsiCalendar.toLatinDigits(cols.getOrNull(tuitionCol).orEmpty())
+                } else ""
+                ShamsiCalendar.parseAmount(rawTuition).takeIf { it > 0.0 } ?: defaultTuition
+            }
+
             CourseAttendee(
                 attendeeId = UUID.randomUUID().toString().take(8),
                 name = name,
                 nationalId = nid,
-                clientName = company,
+                clientId = resolvedClient?.id.orEmpty(),
+                clientName = resolvedCompanyName,
                 phone = phone,
-                tuitionFee = tuition
+                tuitionFee = resolvedTuition
             )
         }
     }

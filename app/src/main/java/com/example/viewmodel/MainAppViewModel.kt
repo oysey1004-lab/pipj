@@ -911,7 +911,7 @@ class MainAppViewModel(
     ) {
         viewModelScope.launch {
             val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
-            val finalList = updatedAttendees.toMutableList()
+            val finalList = liveCourse.syncAttendeesWithInvoices(sourceAttendees = updatedAttendees).toMutableList()
             var issuedAttendee: CourseAttendee? = null
             if (issueForAttendeeId != null) {
                 val idx = finalList.indexOfFirst { it.attendeeId == issueForAttendeeId }
@@ -926,8 +926,12 @@ class MainAppViewModel(
                         _toastMessage.value = "صدور گواهینامه مجاز نیست: نمره کل (${att.totalScore()}) کمتر از حد نصاب (${liveCourse.minPassingScore}) است."
                         return@launch
                     }
-                    if (liveCourse.requirePaymentForCert && !att.feePaid) {
-                        _toastMessage.value = "صدور گواهینامه قفل است: شهریه این فراگیر هنوز تسویه نشده است."
+                    if (liveCourse.requirePaymentForCert && !liveCourse.isAttendeeSettled(att)) {
+                        _toastMessage.value = if (att.isCompanySponsored()) {
+                            "صدور گواهینامه قفل است: فاکتور شرکت «${att.clientName}» هنوز تسویه نشده است."
+                        } else {
+                            "صدور گواهینامه قفل است: شهریه این فراگیر آزاد هنوز تسویه نشده است."
+                        }
                         return@launch
                     }
                     val certNo = att.certNo.ifBlank {
@@ -936,7 +940,8 @@ class MainAppViewModel(
                     }
                     val updatedAtt = att.copy(
                         certNo = certNo,
-                        issuedDateShamsi = effectiveDateShamsi()
+                        issuedDateShamsi = effectiveDateShamsi(),
+                        feePaid = if (liveCourse.isAttendeeSettled(att)) true else att.feePaid
                     )
                     finalList[idx] = updatedAtt
                     issuedAttendee = updatedAtt
@@ -983,6 +988,65 @@ class MainAppViewModel(
         }
     }
 
+    fun importCompanyAttendeesFromExcel(
+        course: TrainingCourse,
+        importedAttendees: List<CourseAttendee>,
+        companyLabel: String
+    ) {
+        if (importedAttendees.isEmpty()) {
+            _toastMessage.value = "ردیف معتبری در فایل اکسل یا CSV یافت نشد."
+            return
+        }
+        viewModelScope.launch {
+            val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
+            val existingNids = liveCourse.attendees
+                .map { ExamMessagingHelper.normalizeNationalId(it.nationalId) }
+                .filter { it.isNotBlank() }
+                .toMutableSet()
+            val newOnes = mutableListOf<CourseAttendee>()
+            var duplicateSkipped = 0
+            for (att in importedAttendees) {
+                val nid = ExamMessagingHelper.normalizeNationalId(att.nationalId)
+                if (nid.isNotBlank() && !existingNids.add(nid)) {
+                    duplicateSkipped++
+                    continue
+                }
+                newOnes += if (att.isCompanySponsored()) att.copy(tuitionFee = 0.0) else att
+            }
+            if (newOnes.isEmpty()) {
+                _toastMessage.value = "تمام نفرات این فایل قبلاً در دوره ثبت شده‌اند."
+                return@launch
+            }
+            val merged = liveCourse.syncAttendeesWithInvoices(
+                sourceAttendees = liveCourse.attendees + newOnes
+            )
+            val res = opsRepo.updateCourseFields(
+                wsId,
+                liveCourse.id,
+                mapOf("attendees" to merged.map { it.toMap() })
+            )
+            res.onSuccess {
+                if (liveCourse.sharedExamToken.isNotBlank() && liveCourse.examQuestions.isNotEmpty()) {
+                    opsRepo.createOrSyncSharedPublicExam(
+                        wsId = wsId,
+                        workspaceName = workspace.name,
+                        memberUids = workspace.memberUids,
+                        course = liveCourse.copy(attendees = merged),
+                        createdAtShamsi = effectiveDateShamsi(),
+                        forceNewToken = false
+                    )
+                }
+                val withMobile = newOnes.count { it.phone.isNotBlank() }
+                val dupPart = if (duplicateSkipped > 0) " ($duplicateSkipped تکراری رد شد)" else ""
+                val labelPart = if (companyLabel.isNotBlank()) "برای «$companyLabel» " else ""
+                _toastMessage.value = ShamsiCalendar.toPersianDigits(
+                    "${newOnes.size} فراگیر ${labelPart}وارد شد ($withMobile نفر دارای موبایل)$dupPart."
+                )
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
     fun issueAllEligibleCertificates(course: TrainingCourse) {
         viewModelScope.launch {
             val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
@@ -993,7 +1057,7 @@ class MainAppViewModel(
                 if (att.certNo.isBlank()) {
                     val absOk = att.absenceCount(liveCourse.totalSessions) <= liveCourse.maxAbsences
                     val scoreOk = att.totalScore() >= liveCourse.minPassingScore
-                    val payOk = !liveCourse.requirePaymentForCert || att.feePaid
+                    val payOk = !liveCourse.requirePaymentForCert || liveCourse.isAttendeeSettled(att)
                     if (absOk && scoreOk && payOk) {
                         eligibleIndices.add(idx)
                     } else {
@@ -1019,9 +1083,11 @@ class MainAppViewModel(
             val toPublish = mutableListOf<PublicCertificate>()
             eligibleIndices.forEachIndexed { pos, attIdx ->
                 val serial = serials[pos]
-                val updated = updatedList[attIdx].copy(
+                val prev = updatedList[attIdx]
+                val updated = prev.copy(
                     certNo = serial,
-                    issuedDateShamsi = today
+                    issuedDateShamsi = today,
+                    feePaid = if (liveCourse.isAttendeeSettled(prev)) true else prev.feePaid
                 )
                 updatedList[attIdx] = updated
                 toPublish += PublicCertificate(
@@ -1793,7 +1859,9 @@ class MainAppViewModel(
             val cleanTheory = theoryScore.coerceIn(0.0, 100.0)
             val cleanPractical = practicalScore.coerceIn(0.0, 100.0)
             val theoryChanged = kotlin.math.abs(cleanTheory - target.theoryScore) > 0.001
-            val updatedList = liveCourse.attendees.map { att ->
+            val isCompanySponsored = resolvedClientId.isNotBlank() || resolvedClientName.isNotBlank()
+            val cleanTuition = if (isCompanySponsored) 0.0 else tuitionFee.coerceAtLeast(0.0)
+            val updatedRaw = liveCourse.attendees.map { att ->
                 if (att.attendeeId == attendeeId) {
                     att.copy(
                         name = cleanName,
@@ -1801,7 +1869,7 @@ class MainAppViewModel(
                         clientId = resolvedClientId,
                         clientName = resolvedClientName,
                         phone = cleanPhone,
-                        tuitionFee = tuitionFee.coerceAtLeast(0.0),
+                        tuitionFee = cleanTuition,
                         theoryScore = cleanTheory,
                         practicalScore = cleanPractical,
                         feePaid = if (isFinanceUser) feePaid else att.feePaid,
@@ -1809,6 +1877,7 @@ class MainAppViewModel(
                     )
                 } else att
             }
+            val updatedList = liveCourse.syncAttendeesWithInvoices(sourceAttendees = updatedRaw)
             val res = opsRepo.updateCourseFields(
                 wsId,
                 liveCourse.id,
@@ -2338,24 +2407,18 @@ class MainAppViewModel(
             val newPaid = inv.paidAmount + amount
             val invNo = inv.invoiceNo.ifBlank { liveCourse.courseCode }
             val party = inv.partyName.ifBlank { liveCourse.title }
-            list[idx] = inv.copy(paidAmount = newPaid, payments = newPayments)
+            val updatedInv = inv.copy(paidAmount = newPaid, payments = newPayments)
+            list[idx] = updatedInv
 
             val updatePayload = buildCourseInvoicesSummaryUpdate(list, liveCourse).toMutableMap()
             val isFullySettled = newPaid >= inv.totalAmount() - 0.5 && inv.totalAmount() > 0.0
             if (autoMarkLinkedAttendeesPaid && isFullySettled) {
-                val updatedAttendees = when (inv.partyType) {
-                    "ATTENDEE" -> liveCourse.attendees.map { att ->
-                        if (att.attendeeId == inv.attendeeId ||
-                            (inv.nationalId.isNotBlank() && ExamMessagingHelper.normalizeNationalId(att.nationalId) == ExamMessagingHelper.normalizeNationalId(inv.nationalId))
-                        ) att.copy(feePaid = true) else att
-                    }
-                    "CLIENT" -> liveCourse.attendees.map { att ->
-                        val sameClientId = inv.clientId.isNotBlank() && att.clientId == inv.clientId
-                        val sameClientName = att.clientName.trim().equals(inv.partyName.trim(), ignoreCase = true)
-                        if (sameClientId || sameClientName) att.copy(feePaid = true) else att
-                    }
-                    else -> liveCourse.attendees
-                }
+                val updatedAttendees = liveCourse.syncAttendeesWithInvoices(
+                    sourceAttendees = liveCourse.attendees,
+                    invoices = list,
+                    touchedInvoice = updatedInv,
+                    allowMarkPaid = true
+                )
                 if (updatedAttendees != liveCourse.attendees) {
                     updatePayload["attendees"] = updatedAttendees.map { it.toMap() }
                 }
@@ -2402,12 +2465,24 @@ class MainAppViewModel(
             val updatedPaid = (inv.paidAmount - target.amount).coerceAtLeast(0.0)
             val invNo = inv.invoiceNo.ifBlank { liveCourse.courseCode }
             val party = inv.partyName.ifBlank { liveCourse.title }
-            list[idx] = inv.copy(paidAmount = updatedPaid, payments = updatedPayments)
+            val updatedInv = inv.copy(paidAmount = updatedPaid, payments = updatedPayments)
+            list[idx] = updatedInv
+
+            val updatePayload = buildCourseInvoicesSummaryUpdate(list, liveCourse).toMutableMap()
+            val updatedAttendees = liveCourse.syncAttendeesWithInvoices(
+                sourceAttendees = liveCourse.attendees,
+                invoices = list,
+                touchedInvoice = updatedInv,
+                allowMarkPaid = false
+            )
+            if (updatedAttendees != liveCourse.attendees) {
+                updatePayload["attendees"] = updatedAttendees.map { it.toMap() }
+            }
 
             val res = opsRepo.updateCourseFields(
                 wsId,
                 liveCourse.id,
-                buildCourseInvoicesSummaryUpdate(list, liveCourse)
+                updatePayload
             )
             if (res.isSuccess) {
                 acctRepo.postJournalEntry(

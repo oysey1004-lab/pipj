@@ -223,7 +223,10 @@ fun CourseMultiPartyInvoicesCard(
             invoices.forEachIndexed { invIndex, inv ->
                 val partyTypeLabel = when (inv.partyType) {
                     "CLIENT" -> "شرکت / کارفرما"
-                    "ATTENDEE" -> "فراگیر"
+                    "ATTENDEE" -> {
+                        val linked = course.attendees.firstOrNull { it.attendeeId == inv.attendeeId }
+                        if (linked != null && linked.isCompanySponsored()) "فراگیر (${linked.clientName})" else "فراگیر آزاد"
+                    }
                     else -> "طرف حساب"
                 }
                 OutlinedCard(
@@ -433,6 +436,7 @@ fun CourseFeeSplitDialog(
     val existingInvoices = remember(course) { course.allInvoices() }
     val initialTotal = remember(course) {
         course.totalInvoicesNet().takeIf { it > 0.0 }
+            ?: course.freelanceTotalTuition().takeIf { it > 0.0 }
             ?: course.totalTuition().takeIf { it > 0.0 }
             ?: 10_000_000.0
     }
@@ -594,17 +598,17 @@ fun CourseFeeSplitDialog(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            if (course.totalTuition() > 0.0) {
+                            val freelanceSum = course.freelanceTotalTuition()
+                            if (freelanceSum > 0.0) {
                                 FilterChip(
                                     selected = false,
                                     onClick = {
-                                        val amt = course.totalTuition()
-                                        totalTargetText = amt.toLong().toString()
+                                        totalTargetText = freelanceSum.toLong().toString()
                                         if (splitMode != CourseFeeSplitMode.CUSTOM) {
-                                            rows = recalculateRows(splitMode, amt, rows)
+                                            rows = recalculateRows(splitMode, freelanceSum, rows)
                                         }
                                     },
-                                    label = { Text("جمع شهریه (${ShamsiCalendar.formatRial(course.totalTuition())})") }
+                                    label = { Text("جمع شهریه آزاد (${ShamsiCalendar.formatRial(freelanceSum)})") }
                                 )
                             }
                             listOf(10_000_000L to "۱۰ میلیون", 50_000_000L to "۵۰ میلیون", 100_000_000L to "۱۰۰ میلیون").forEach { (presetAmt, lbl) ->
@@ -696,22 +700,26 @@ fun CourseFeeSplitDialog(
                             }
                         }
                         if (course.attendees.isNotEmpty()) {
+                            val sortedSplitAttendees = remember(course.attendees) {
+                                course.attendees.sortedByDescending { it.isFreelance() }
+                            }
                             ExposedDropdownMenuBox(expanded = expAddAttendee, onExpandedChange = { expAddAttendee = it }) {
                                 OutlinedTextField(
-                                    value = "افزودن فراگیر مشخص از همین دوره...",
+                                    value = "افزودن فراگیر آزاد / مشخص از همین دوره...",
                                     onValueChange = {},
                                     readOnly = true,
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expAddAttendee) },
                                     modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
                                 )
                                 ExposedDropdownMenu(expanded = expAddAttendee, onDismissRequest = { expAddAttendee = false }) {
-                                    course.attendees.forEach { att ->
+                                    sortedSplitAttendees.forEach { att ->
                                         val already = rows.any { it.partyType == "ATTENDEE" && it.attendeeId == att.attendeeId }
+                                        val roleTag = if (att.isFreelance()) "فراگیر آزاد" else "شرکت: ${att.clientName}"
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
                                                     ShamsiCalendar.toPersianDigits(
-                                                        "${att.name} (${att.clientName.ifBlank { "آزاد" }})${if (already) " ✓" else ""}"
+                                                        "${att.name} ($roleTag)${if (already) " ✓" else ""}"
                                                     )
                                                 )
                                             },
@@ -1021,6 +1029,7 @@ fun CoursePartyInvoiceEditorDialog(
     clients: List<Client>,
     existingInvoice: CoursePartyInvoice?,
     defaultDate: String,
+    preselectedAttendee: CourseAttendee? = null,
     onDismiss: () -> Unit,
     onSave: (
         partyType: String,
@@ -1038,15 +1047,18 @@ fun CoursePartyInvoiceEditorDialog(
         financialNote: String
     ) -> Unit
 ) {
-    var partyType by remember(existingInvoice?.id) {
+    var partyType by remember(existingInvoice?.id, preselectedAttendee?.attendeeId) {
         mutableStateOf(
-            existingInvoice?.partyType
-                ?: if (clients.isNotEmpty()) "CLIENT"
-                else if (course.attendees.isNotEmpty()) "ATTENDEE"
-                else "CUSTOM"
+            when {
+                preselectedAttendee != null -> "ATTENDEE"
+                existingInvoice != null -> existingInvoice.partyType
+                clients.isNotEmpty() -> "CLIENT"
+                course.attendees.isNotEmpty() -> "ATTENDEE"
+                else -> "CUSTOM"
+            }
         )
     }
-    var selectedClient by remember(existingInvoice?.id, clients) {
+    var selectedClient by remember(existingInvoice?.id, preselectedAttendee?.attendeeId, clients) {
         mutableStateOf(
             if (existingInvoice != null) {
                 clients.firstOrNull {
@@ -1056,15 +1068,21 @@ fun CoursePartyInvoiceEditorDialog(
             } else clients.firstOrNull()
         )
     }
-    var selectedAttendee by remember(existingInvoice?.id, course.attendees) {
+    val sortedAttendees = remember(course.attendees) {
+        course.attendees.sortedByDescending { it.isFreelance() }
+    }
+    var selectedAttendee by remember(existingInvoice?.id, preselectedAttendee?.attendeeId, course.attendees) {
         mutableStateOf(
-            if (existingInvoice?.attendeeId?.isNotBlank() == true) {
-                course.attendees.firstOrNull { it.attendeeId == existingInvoice.attendeeId }
-            } else course.attendees.firstOrNull()
+            when {
+                preselectedAttendee != null -> preselectedAttendee
+                existingInvoice?.attendeeId?.isNotBlank() == true ->
+                    course.attendees.firstOrNull { it.attendeeId == existingInvoice.attendeeId }
+                else -> sortedAttendees.firstOrNull()
+            }
         )
     }
 
-    var buyerName by remember(existingInvoice?.id) {
+    var buyerName by remember(existingInvoice?.id, preselectedAttendee?.attendeeId) {
         mutableStateOf(
             existingInvoice?.partyName
                 ?: when (partyType) {
@@ -1074,7 +1092,7 @@ fun CoursePartyInvoiceEditorDialog(
                 }
         )
     }
-    var buyerNationalId by remember(existingInvoice?.id) {
+    var buyerNationalId by remember(existingInvoice?.id, preselectedAttendee?.attendeeId) {
         mutableStateOf(
             existingInvoice?.nationalId
                 ?: when (partyType) {
@@ -1084,7 +1102,7 @@ fun CoursePartyInvoiceEditorDialog(
                 }
         )
     }
-    var buyerPhone by remember(existingInvoice?.id) {
+    var buyerPhone by remember(existingInvoice?.id, preselectedAttendee?.attendeeId) {
         mutableStateOf(
             existingInvoice?.phone
                 ?: when (partyType) {
@@ -1097,33 +1115,44 @@ fun CoursePartyInvoiceEditorDialog(
 
     var expClient by remember { mutableStateOf(false) }
     var expAttendee by remember { mutableStateOf(false) }
+    var hasEditedItems by remember(existingInvoice?.id, preselectedAttendee?.attendeeId) {
+        mutableStateOf(existingInvoice != null)
+    }
 
-    var draftItems by remember(existingInvoice?.id) {
+    fun defaultItemFor(nextType: String, cl: Client?, att: CourseAttendee?): DraftLineItem {
+        val qtyDefault = when (nextType) {
+            "ATTENDEE" -> 1
+            "CLIENT" -> course.attendees.count {
+                cl != null && (it.clientId == cl.id || it.clientName.trim().equals(cl.name.trim(), true))
+            }.coerceAtLeast(1)
+            else -> 1
+        }
+        val unitPriceDefault = when (nextType) {
+            "ATTENDEE" -> att?.tuitionFee?.takeIf { it > 0.0 } ?: 5_000_000.0
+            else -> 5_000_000.0
+        }
+        val descDefault = when (nextType) {
+            "ATTENDEE" -> "شهریه دوره آموزشی ${course.title}" + (att?.name?.takeIf { it.isNotBlank() }?.let { " — $it" } ?: "")
+            "CLIENT" -> "برگزاری دوره آموزشی ${course.title} (${course.durationHours.toInt()} ساعت)" +
+                (cl?.name?.takeIf { it.isNotBlank() }?.let { " — $it" } ?: "")
+            else -> "برگزاری دوره آموزشی ${course.title} (${course.durationHours.toInt()} ساعت)"
+        }
+        return DraftLineItem(
+            key = DraftLineItem.nextKey(),
+            description = descDefault,
+            qtyText = qtyDefault.toString(),
+            unit = if (nextType == "CUSTOM") "سهم" else "نفر",
+            unitPriceText = unitPriceDefault.toLong().toString(),
+            vatApplicable = true
+        )
+    }
+
+    var draftItems by remember(existingInvoice?.id, preselectedAttendee?.attendeeId) {
         mutableStateOf(
             if (existingInvoice != null && existingInvoice.lineItems.isNotEmpty()) {
                 existingInvoice.lineItems.map { DraftLineItem.fromLineItem(it) }
             } else {
-                val qtyDefault = when (partyType) {
-                    "ATTENDEE" -> 1
-                    "CLIENT" -> course.attendees.count {
-                        selectedClient != null && (it.clientId == selectedClient!!.id || it.clientName.trim().equals(selectedClient!!.name.trim(), true))
-                    }.coerceAtLeast(1)
-                    else -> course.attendees.size.coerceAtLeast(1)
-                }
-                val unitPriceDefault = when (partyType) {
-                    "ATTENDEE" -> selectedAttendee?.tuitionFee?.takeIf { it > 0.0 } ?: 5_000_000.0
-                    else -> 5_000_000.0
-                }
-                listOf(
-                    DraftLineItem(
-                        key = DraftLineItem.nextKey(),
-                        description = "برگزاری دوره آموزشی ${course.title} (${course.durationHours.toInt()} ساعت)",
-                        qtyText = qtyDefault.toString(),
-                        unit = "نفر",
-                        unitPriceText = unitPriceDefault.toLong().toString(),
-                        vatApplicable = true
-                    )
-                )
+                listOf(defaultItemFor(partyType, selectedClient, selectedAttendee))
             }
         )
     }
@@ -1169,14 +1198,14 @@ fun CoursePartyInvoiceEditorDialog(
                 )
             )
         }
-        if (course.attendees.isNotEmpty()) {
-            val totalAtt = course.attendees.size
-            val avgFee = (course.totalTuition() / totalAtt).coerceAtLeast(0.0)
+        if (course.freelanceTotalTuition() > 0.0) {
+            val freeList = course.attendees.filter { it.isFreelance() }
+            val avgFee = (course.freelanceTotalTuition() / freeList.size.coerceAtLeast(1)).coerceAtLeast(0.0)
             list += QuickLinePreset(
-                label = "کل فراگیران ($totalAtt نفر)",
+                label = "کل فراگیران آزاد (${freeList.size} نفر)",
                 lineItem = LineItem(
-                    description = "شهریه دوره آموزشی ${course.title}",
-                    qty = totalAtt.toDouble(),
+                    description = "شهریه فراگیران آزاد دوره ${course.title}",
+                    qty = freeList.size.toDouble(),
                     unit = "نفر",
                     unitPrice = avgFee,
                     vatApplicable = true
@@ -1224,6 +1253,9 @@ fun CoursePartyInvoiceEditorDialog(
                                 buyerNationalId = cl.nid
                                 buyerPhone = cl.phone
                             }
+                            if (!hasEditedItems) {
+                                draftItems = listOf(defaultItemFor("CLIENT", selectedClient, selectedAttendee))
+                            }
                         },
                         label = { Text("شرکت / کارفرما") }
                     )
@@ -1236,42 +1268,61 @@ fun CoursePartyInvoiceEditorDialog(
                                 buyerNationalId = att.nationalId
                                 buyerPhone = att.phone
                             }
+                            if (!hasEditedItems) {
+                                draftItems = listOf(defaultItemFor("ATTENDEE", selectedClient, selectedAttendee))
+                            }
                         },
-                        label = { Text("فراگیر مشخص") }
+                        label = { Text("فراگیر آزاد") }
                     )
                     FilterChip(
                         selected = partyType == "CUSTOM",
-                        onClick = { partyType = "CUSTOM" },
+                        onClick = {
+                            partyType = "CUSTOM"
+                            if (!hasEditedItems) {
+                                draftItems = listOf(defaultItemFor("CUSTOM", selectedClient, selectedAttendee))
+                            }
+                        },
                         label = { Text("طرف حساب دلخواه") }
                     )
                 }
 
                 if (partyType == "CLIENT") {
-                    ExposedDropdownMenuBox(expanded = expClient, onExpandedChange = { expClient = it }) {
-                        OutlinedTextField(
-                            value = selectedClient?.name ?: "انتخاب کارفرما / شرکت",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("انتخاب شرکت") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expClient) },
-                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        )
-                        ExposedDropdownMenu(expanded = expClient, onDismissRequest = { expClient = false }) {
-                            clients.forEach { cl ->
-                                DropdownMenuItem(
-                                    text = { Text(cl.name) },
-                                    onClick = {
-                                        selectedClient = cl
-                                        buyerName = cl.name
-                                        buyerNationalId = cl.nid
-                                        buyerPhone = cl.phone
-                                        expClient = false
-                                    }
-                                )
+                    if (clients.isNotEmpty()) {
+                        ExposedDropdownMenuBox(expanded = expClient, onExpandedChange = { expClient = it }) {
+                            OutlinedTextField(
+                                value = selectedClient?.name ?: "انتخاب کارفرما / شرکت",
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("انتخاب شرکت") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expClient) },
+                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            )
+                            ExposedDropdownMenu(expanded = expClient, onDismissRequest = { expClient = false }) {
+                                clients.forEach { cl ->
+                                    DropdownMenuItem(
+                                        text = { Text(cl.name) },
+                                        onClick = {
+                                            selectedClient = cl
+                                            buyerName = cl.name
+                                            buyerNationalId = cl.nid
+                                            buyerPhone = cl.phone
+                                            if (!hasEditedItems) {
+                                                draftItems = listOf(defaultItemFor("CLIENT", cl, selectedAttendee))
+                                            }
+                                            expClient = false
+                                        }
+                                    )
+                                }
                             }
                         }
+                    } else {
+                        Text(
+                            "هنوز شرکتی ثبت نشده است؛ می‌توانید نام شرکت را پایین‌تر به‌صورت دستی وارد کنید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                } else if (partyType == "ATTENDEE" && course.attendees.isNotEmpty()) {
+                } else if (partyType == "ATTENDEE" && sortedAttendees.isNotEmpty()) {
                     ExposedDropdownMenuBox(expanded = expAttendee, onExpandedChange = { expAttendee = it }) {
                         OutlinedTextField(
                             value = selectedAttendee?.name ?: "انتخاب فراگیر",
@@ -1282,14 +1333,18 @@ fun CoursePartyInvoiceEditorDialog(
                             modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
                         )
                         ExposedDropdownMenu(expanded = expAttendee, onDismissRequest = { expAttendee = false }) {
-                            course.attendees.forEach { att ->
+                            sortedAttendees.forEach { att ->
+                                val tag = if (att.isFreelance()) "فراگیر آزاد" else "شرکت: ${att.clientName}"
                                 DropdownMenuItem(
-                                    text = { Text("${att.name} (${att.clientName.ifBlank { "آزاد" }})") },
+                                    text = { Text("${att.name} ($tag)") },
                                     onClick = {
                                         selectedAttendee = att
                                         buyerName = att.name
                                         buyerNationalId = att.nationalId
                                         buyerPhone = att.phone
+                                        if (!hasEditedItems) {
+                                            draftItems = listOf(defaultItemFor("ATTENDEE", selectedClient, att))
+                                        }
                                         expAttendee = false
                                     }
                                 )
@@ -1323,7 +1378,10 @@ fun CoursePartyInvoiceEditorDialog(
 
                 InvoiceLineItemsEditor(
                     draftItems = draftItems,
-                    onItemsChange = { draftItems = it },
+                    onItemsChange = {
+                        hasEditedItems = true
+                        draftItems = it
+                    },
                     discountText = discountStr,
                     onDiscountChange = { discountStr = it },
                     vatPercent = workspace.vatPercent,

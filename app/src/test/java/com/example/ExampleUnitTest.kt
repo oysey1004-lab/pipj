@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.DefaultTemplates
+import com.example.model.Client
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
 import com.example.model.CoursePartyInvoice
@@ -13,9 +14,11 @@ import com.example.model.computeInvoiceTotals
 import com.example.model.distributeAmountExact
 import com.example.model.nextCaseSequence
 import com.example.model.nextCourseSequence
+import com.example.util.ExcelHelper
 import com.example.util.ExamMessagingHelper
 import com.example.util.ShamsiCalendar
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -246,5 +249,150 @@ class ExampleUnitTest {
     )
     val printableChecks = com.example.model.InspectionReportFilter.printableChecklistEntries(answers)
     assertEquals(listOf("C-01", "C-03"), printableChecks.map { it.key })
+  }
+
+  @Test
+  fun `company vs freelance attendee settlement and invoice sync work cleanly`() {
+    val companyAtt = CourseAttendee(
+      attendeeId = "a_comp",
+      name = "رضا حسینی",
+      clientId = "c1",
+      clientName = "پتروشیمی الف",
+      tuitionFee = 2_000_000.0, // legacy stale value should be cleaned up on sync
+      feePaid = false
+    )
+    val freelanceInvoiced = CourseAttendee(
+      attendeeId = "a_free_inv",
+      name = "مهدی کریمی",
+      tuitionFee = 3_000_000.0,
+      feePaid = false
+    )
+    val freelanceDirect = CourseAttendee(
+      attendeeId = "a_free_dir",
+      name = "نگار احمدی",
+      tuitionFee = 2_500_000.0,
+      feePaid = false
+    )
+
+    assertFalse(companyAtt.isFreelance())
+    assertTrue(companyAtt.isCompanySponsored())
+    assertTrue(freelanceInvoiced.isFreelance())
+    assertFalse(freelanceInvoiced.isCompanySponsored())
+
+    val settledCompanyInvoice = CoursePartyInvoice(
+      id = "inv_c1",
+      partyType = "CLIENT",
+      clientId = "c1",
+      partyName = "پتروشیمی الف",
+      invoiceStage = 1,
+      netAmount = 10_000_000.0,
+      vatAmount = 1_000_000.0,
+      paidAmount = 11_000_000.0
+    )
+    val unpaidCompanyInvoice = settledCompanyInvoice.copy(paidAmount = 5_000_000.0)
+    val settledFreelanceInvoice = CoursePartyInvoice(
+      id = "inv_a1",
+      partyType = "ATTENDEE",
+      attendeeId = "a_free_inv",
+      partyName = "مهدی کریمی",
+      invoiceStage = 1,
+      netAmount = 3_000_000.0,
+      vatAmount = 0.0,
+      paidAmount = 3_000_000.0
+    )
+
+    val courseUnpaid = TrainingCourse(
+      courseCode = "TRN-1404-401",
+      attendees = listOf(companyAtt, freelanceInvoiced, freelanceDirect),
+      courseInvoices = listOf(unpaidCompanyInvoice, settledFreelanceInvoice)
+    )
+    assertFalse(courseUnpaid.isAttendeeSettled(companyAtt))
+    assertTrue(courseUnpaid.isAttendeeSettled(freelanceInvoiced))
+    assertFalse(courseUnpaid.isAttendeeSettled(freelanceDirect))
+
+    val coursePaid = courseUnpaid.copy(
+      courseInvoices = listOf(settledCompanyInvoice, settledFreelanceInvoice)
+    )
+    assertTrue(coursePaid.isAttendeeSettled(companyAtt))
+
+    // syncAttendeesWithInvoices zeroes company tuitionFee and marks settled attendees feePaid = true
+    val synced = coursePaid.syncAttendeesWithInvoices()
+    assertEquals(0.0, synced[0].tuitionFee, 0.01)
+    assertTrue(synced[0].feePaid)
+    assertEquals(3_000_000.0, synced[1].tuitionFee, 0.01)
+    assertTrue(synced[1].feePaid)
+    assertFalse(synced[2].feePaid)
+
+    // Reverts feePaid when touched invoice becomes unsettled (e.g., voiding a payment)
+    val reverted = courseUnpaid.syncAttendeesWithInvoices(
+      sourceAttendees = synced,
+      invoices = courseUnpaid.courseInvoices,
+      touchedInvoice = unpaidCompanyInvoice,
+      allowMarkPaid = false
+    )
+    assertFalse(reverted[0].feePaid)
+    assertTrue(reverted[1].feePaid)
+
+    // effectiveRevenue = finalized invoices net (10M + 3M) + uninvoiced freelance tuition (2.5M), no double-counting of freelanceInvoiced!
+    val cleanedCourse = coursePaid.copy(attendees = synced)
+    assertEquals(5_500_000.0, cleanedCourse.freelanceTotalTuition(), 0.01)
+    assertEquals(3_000_000.0, cleanedCourse.freelanceCollectedTuition(), 0.01)
+    assertEquals(15_500_000.0, cleanedCourse.effectiveRevenue(), 0.01)
+  }
+
+  @Test
+  fun `parseAttendeeRows handles per-company headerless and headed sheets without assigning tuition to company attendees`() {
+    val companyClient = Client(id = "c_oil", name = "پالایشگاه جنوب")
+
+    // 1) Headerless 3-column sheet imported directly for a specific company
+    val headerlessCompanyRows = listOf(
+      listOf("علی رضایی", "۰۰۱۲۳۴۵۶۷۸", "۰۹۱۲۳۴۵۶۷۸۹"),
+      listOf("زهرا مرادی", "۱۲۳۴۵۶۷۸۹۰", "09171234567")
+    )
+    val parsedHeaderless = ExcelHelper.parseAttendeeRows(
+      rawRows = headerlessCompanyRows,
+      defaultTuition = 5_000_000.0,
+      targetClient = companyClient
+    )
+    assertEquals(2, parsedHeaderless.size)
+    assertEquals("c_oil", parsedHeaderless[0].clientId)
+    assertEquals("پالایشگاه جنوب", parsedHeaderless[0].clientName)
+    assertEquals("0012345678", parsedHeaderless[0].nationalId)
+    assertEquals("09123456789", parsedHeaderless[0].phone)
+    assertEquals(0.0, parsedHeaderless[0].tuitionFee, 0.01)
+    assertEquals(0.0, parsedHeaderless[1].tuitionFee, 0.01)
+
+    // 2) Headed sheet containing a tuition column still forces tuitionFee = 0.0 for targeted company import
+    val headedWithTuition = listOf(
+      listOf("نام و نام خانوادگی", "کد ملی", "شماره موبایل", "شهریه"),
+      listOf("حسن قاسمی", "2233445566", "09120001122", "4500000")
+    )
+    val parsedCustomCompany = ExcelHelper.parseAttendeeRows(
+      rawRows = headedWithTuition,
+      defaultTuition = 5_000_000.0,
+      customCompanyName = "پالایشگاه جنوب",
+      clients = listOf(companyClient)
+    )
+    assertEquals(1, parsedCustomCompany.size)
+    assertEquals("c_oil", parsedCustomCompany[0].clientId)
+    assertEquals(0.0, parsedCustomCompany[0].tuitionFee, 0.01)
+
+    // 3) Mixed general sheet: blank company gets tuition, named company gets 0.0 tuition
+    val mixedRows = listOf(
+      listOf("نام و نام خانوادگی", "کد ملی", "نام شرکت / کارفرما", "موبایل", "شهریه"),
+      listOf("فراگیر آزاد", "1111111111", "", "09121111111", "۳٬۲۰۰٬۰۰۰"),
+      listOf("فراگیر سازمانی", "2222222222", "پالایشگاه جنوب", "09122222222", "۳٬۲۰۰٬۰۰۰")
+    )
+    val parsedMixed = ExcelHelper.parseAttendeeRows(
+      rawRows = mixedRows,
+      defaultTuition = 2_000_000.0,
+      clients = listOf(companyClient)
+    )
+    assertEquals(2, parsedMixed.size)
+    assertTrue(parsedMixed[0].isFreelance())
+    assertEquals(3_200_000.0, parsedMixed[0].tuitionFee, 0.01)
+    assertTrue(parsedMixed[1].isCompanySponsored())
+    assertEquals("c_oil", parsedMixed[1].clientId)
+    assertEquals(0.0, parsedMixed[1].tuitionFee, 0.01)
   }
 }

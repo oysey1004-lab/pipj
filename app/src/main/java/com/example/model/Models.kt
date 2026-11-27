@@ -328,6 +328,18 @@ data class ExamAttempt(
     )
 }
 
+internal fun normalizeDigitsForMatch(raw: String): String {
+    val sb = StringBuilder(raw.length)
+    for (ch in raw) {
+        when (ch) {
+            in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+            in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+            in '0'..'9' -> sb.append(ch)
+        }
+    }
+    return sb.toString()
+}
+
 @Keep
 @IgnoreExtraProperties
 data class CourseAttendee(
@@ -348,6 +360,8 @@ data class CourseAttendee(
     val examAttempts: List<ExamAttempt> = emptyList(),
     val examScoreEditedManually: Boolean = false
 ) {
+    fun isFreelance(): Boolean = clientId.isBlank() && clientName.isBlank()
+    fun isCompanySponsored(): Boolean = !isFreelance()
     fun totalScore(): Double = (theoryScore + practicalScore) / 2.0
     fun absenceCount(totalSessions: Int): Int {
         if (totalSessions <= 0) return 0
@@ -716,6 +730,15 @@ data class CoursePartyInvoice(
 ) {
     fun totalAmount(): Double = netAmount + vatAmount
     fun balanceDue(): Double = (totalAmount() - paidAmount).coerceAtLeast(0.0)
+    fun isSettled(): Boolean = invoiceStage >= 1 && totalAmount() > 0.0 && paidAmount >= totalAmount() - 0.5
+    fun matchesAttendee(att: CourseAttendee): Boolean = when (partyType) {
+        "ATTENDEE" -> (attendeeId.isNotBlank() && att.attendeeId == attendeeId) ||
+            (normalizeDigitsForMatch(nationalId).isNotEmpty() &&
+                normalizeDigitsForMatch(att.nationalId) == normalizeDigitsForMatch(nationalId))
+        "CLIENT" -> (clientId.isNotBlank() && att.clientId == clientId) ||
+            (partyName.isNotBlank() && att.clientName.trim().equals(partyName.trim(), ignoreCase = true))
+        else -> false
+    }
     fun partyKey(): String = when (partyType) {
         "CLIENT" -> if (clientId.isNotBlank()) "CLIENT:$clientId" else "CLIENT_NAME:${partyName.trim()}"
         "ATTENDEE" -> if (attendeeId.isNotBlank()) "ATTENDEE:$attendeeId" else "ATTENDEE_NAME:${partyName.trim()}"
@@ -850,8 +873,57 @@ data class TrainingCourse(
 ) {
     fun statusEnum(): CourseStatus = safeEnumOf(status, CourseStatus.PLANNED)
     fun totalTuition(): Double = attendees.sumOf { it.tuitionFee }
-    fun collectedTuition(): Double = attendees.filter { it.feePaid }.sumOf { it.tuitionFee }
+    fun collectedTuition(): Double = attendees.filter { isAttendeeSettled(it) }.sumOf { it.tuitionFee }
+    fun freelanceTotalTuition(): Double = attendees.filter { it.isFreelance() }.sumOf { it.tuitionFee }
+    fun freelanceCollectedTuition(): Double = attendees.filter { it.isFreelance() && isAttendeeSettled(it) }.sumOf { it.tuitionFee }
     fun totalExpenses(): Double = courseExpenses.sumOf { it.amount } + instructorFee
+
+    fun isAttendeeSettled(att: CourseAttendee): Boolean {
+        if (att.feePaid) return true
+        val finalized = allInvoices().filter { it.invoiceStage >= 1 && it.totalAmount() > 0.0 }
+        return when {
+            att.isCompanySponsored() -> finalized.any { it.partyType == "CLIENT" && it.matchesAttendee(att) && it.isSettled() }
+            else -> finalized.any { it.partyType == "ATTENDEE" && it.matchesAttendee(att) && it.isSettled() }
+        }
+    }
+
+    fun syncAttendeesWithInvoices(
+        sourceAttendees: List<CourseAttendee> = attendees,
+        invoices: List<CoursePartyInvoice> = allInvoices(),
+        touchedInvoice: CoursePartyInvoice? = null,
+        allowMarkPaid: Boolean = true
+    ): List<CourseAttendee> {
+        val finalizedInvoices = invoices.filter { it.invoiceStage >= 1 && it.totalAmount() > 0.0 }
+        return sourceAttendees.map { att ->
+            val cleanAtt = if (att.isCompanySponsored() && att.tuitionFee != 0.0) {
+                att.copy(tuitionFee = 0.0)
+            } else att
+
+            if (touchedInvoice != null) {
+                if (!touchedInvoice.matchesAttendee(cleanAtt)) {
+                    cleanAtt
+                } else {
+                    val partyFinalized = finalizedInvoices.filter { it.partyKey() == touchedInvoice.partyKey() }
+                    val allSettled = partyFinalized.isNotEmpty() && partyFinalized.all { it.isSettled() }
+                    if (allSettled) {
+                        if (allowMarkPaid) cleanAtt.copy(feePaid = true) else cleanAtt
+                    } else {
+                        cleanAtt.copy(feePaid = false)
+                    }
+                }
+            } else {
+                val matching = finalizedInvoices.filter { inv ->
+                    (cleanAtt.isCompanySponsored() && inv.partyType == "CLIENT" && inv.matchesAttendee(cleanAtt)) ||
+                        (cleanAtt.isFreelance() && inv.partyType == "ATTENDEE" && inv.matchesAttendee(cleanAtt))
+                }
+                if (matching.isNotEmpty() && matching.all { it.isSettled() } && allowMarkPaid) {
+                    cleanAtt.copy(feePaid = true)
+                } else {
+                    cleanAtt
+                }
+            }
+        }
+    }
 
     fun allInvoices(): List<CoursePartyInvoice> {
         if (courseInvoices.isNotEmpty()) return courseInvoices
@@ -901,8 +973,17 @@ data class TrainingCourse(
     fun invoiceTotalAmount(): Double = if (courseInvoices.isNotEmpty()) totalInvoicesGross() else netAmount + vatAmount
     fun invoiceBalanceDue(): Double = if (courseInvoices.isNotEmpty()) totalInvoicesBalanceDue() else (invoiceTotalAmount() - paidAmount).coerceAtLeast(0.0)
     fun effectiveRevenue(): Double {
-        val finalizedNet = allInvoices().filter { it.invoiceStage >= 1 }.sumOf { it.netAmount }
-        return if (finalizedNet > 0.0) finalizedNet else totalTuition()
+        val finalizedInvoices = allInvoices().filter { it.invoiceStage >= 1 }
+        val finalizedNet = finalizedInvoices.sumOf { it.netAmount }
+        if (courseInvoices.isEmpty()) {
+            return if (finalizedNet > 0.0) finalizedNet else totalTuition()
+        }
+        val uninvoicedFreelance = attendees
+            .filter { att ->
+                att.isFreelance() && finalizedInvoices.none { inv -> inv.matchesAttendee(att) }
+            }
+            .sumOf { it.tuitionFee }
+        return if (finalizedNet > 0.0) finalizedNet + uninvoicedFreelance else totalTuition()
     }
     fun netProfit(): Double = effectiveRevenue() - totalExpenses()
 
