@@ -2609,10 +2609,11 @@ class MainAppViewModel(
         viewModelScope.launch {
             val c1 = opsRepo.clearSubcollection(wsId, "cases")
             val c2 = opsRepo.clearSubcollection(wsId, "nonConformities")
-            if (c1.isSuccess && c2.isSuccess) {
-                _toastMessage.value = "پرونده‌ها، تصاویر میدانی و موارد عدم انطباق پاکسازی شدند."
+            val err = c1.exceptionOrNull() ?: c2.exceptionOrNull()
+            _toastMessage.value = if (err == null) {
+                "پرونده‌ها، تصاویر میدانی و موارد عدم انطباق پاکسازی شدند."
             } else {
-                _toastMessage.value = c1.exceptionOrNull()?.toPersianFirestoreMessage() ?: "خطا در پاکسازی"
+                err.toPersianFirestoreMessage()
             }
         }
     }
@@ -2629,43 +2630,61 @@ class MainAppViewModel(
     fun resetClientsAndEquipmentSection() {
         if (!isAdmin) return
         viewModelScope.launch {
-            opsRepo.clearSubcollection(wsId, "clients")
-            val res = opsRepo.clearSubcollection(wsId, "equipment")
-            res.onSuccess { _toastMessage.value = "کارفرمایان و تجهیزات پاکسازی شدند." }
-            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            val c1 = opsRepo.clearSubcollection(wsId, "clients")
+            val c2 = opsRepo.clearSubcollection(wsId, "equipment")
+            val err = c1.exceptionOrNull() ?: c2.exceptionOrNull()
+            _toastMessage.value = if (err == null) {
+                "کارفرمایان و تجهیزات پاکسازی شدند."
+            } else {
+                err.toPersianFirestoreMessage()
+            }
         }
     }
 
     fun resetFinanceSection() {
         if (!isAdmin) return
         viewModelScope.launch {
-            acctRepo.voidAllActiveJournals(wsId)
-            acctRepo.clearFinanceCollection(wsId, "cheques")
-            acctRepo.clearFinanceCollection(wsId, "purchases")
-            acctRepo.clearFinanceCollection(wsId, "suppliers")
-            opsRepo.clearSubcollection(wsId, "pettyCash")
-            workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to ""))
-            _toastMessage.value = "کلیه اسناد دفتر روزنامه ابطال و چک‌ها، خریدها و تنخواه پاکسازی شدند."
+            val results = listOf(
+                acctRepo.voidAllActiveJournals(wsId),
+                acctRepo.clearFinanceCollection(wsId, "cheques"),
+                acctRepo.clearFinanceCollection(wsId, "purchases"),
+                acctRepo.clearFinanceCollection(wsId, "suppliers"),
+                opsRepo.clearSubcollection(wsId, "pettyCash"),
+                workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to ""))
+            )
+            val err = results.firstNotNullOfOrNull { it.exceptionOrNull() }
+            _toastMessage.value = if (err == null) {
+                "کلیه اسناد دفتر روزنامه ابطال و چک‌ها، خریدها و تنخواه پاکسازی شدند."
+            } else {
+                err.toPersianFirestoreMessage()
+            }
         }
     }
 
     fun resetEntireWorkspaceToFactory() {
         if (!isAdmin) return
         viewModelScope.launch {
-            opsRepo.clearSubcollection(wsId, "cases")
-            opsRepo.clearSubcollection(wsId, "nonConformities")
-            opsRepo.clearSubcollection(wsId, "courses")
-            opsRepo.clearSubcollection(wsId, "equipment")
-            opsRepo.clearSubcollection(wsId, "clients")
-            opsRepo.clearSubcollection(wsId, "pettyCash")
-            acctRepo.voidAllActiveJournals(wsId)
-            acctRepo.clearFinanceCollection(wsId, "cheques")
-            acctRepo.clearFinanceCollection(wsId, "purchases")
-            acctRepo.clearFinanceCollection(wsId, "suppliers")
-            workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to "", "certNextSeq" to 1001))
-            workspaceRepo.restoreDefaultSettings(wsId)
-            workspaceRepo.restoreDefaultServices(workspace)
-            _toastMessage.value = "بازنشانی کامل به تنظیمات کارخانه با موفقیت انجام شد."
+            val results = listOf(
+                opsRepo.clearSubcollection(wsId, "cases"),
+                opsRepo.clearSubcollection(wsId, "nonConformities"),
+                opsRepo.clearSubcollection(wsId, "courses"),
+                opsRepo.clearSubcollection(wsId, "equipment"),
+                opsRepo.clearSubcollection(wsId, "clients"),
+                opsRepo.clearSubcollection(wsId, "pettyCash"),
+                acctRepo.voidAllActiveJournals(wsId),
+                acctRepo.clearFinanceCollection(wsId, "cheques"),
+                acctRepo.clearFinanceCollection(wsId, "purchases"),
+                acctRepo.clearFinanceCollection(wsId, "suppliers"),
+                workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to "", "certNextSeq" to 1001)),
+                workspaceRepo.restoreDefaultSettings(wsId),
+                workspaceRepo.restoreDefaultServices(workspace)
+            )
+            val err = results.firstNotNullOfOrNull { it.exceptionOrNull() }
+            _toastMessage.value = if (err == null) {
+                "بازنشانی کامل به تنظیمات کارخانه با موفقیت انجام شد."
+            } else {
+                err.toPersianFirestoreMessage()
+            }
         }
     }
 

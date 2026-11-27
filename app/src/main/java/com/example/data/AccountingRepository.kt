@@ -355,8 +355,11 @@ class AccountingRepository(private val db: FirebaseFirestore) {
     suspend fun voidAllActiveJournals(wsId: String): Result<Int> {
         val path = "workspaces/$wsId/journalEntries"
         return try {
-            requireUserId()
-            val snap = wsRef(wsId).collection("journalEntries").get().await()
+            val uid = requireUserId()
+            val snap = wsRef(wsId).collection("journalEntries")
+                .whereArrayContains("financeUids", uid)
+                .get()
+                .await()
             val active = snap.documents.filter { it.getBoolean("voided") != true }
             var count = 0
             for (chunk in active.chunked(400)) {
@@ -410,8 +413,11 @@ class AccountingRepository(private val db: FirebaseFirestore) {
     suspend fun clearFinanceCollection(wsId: String, subCollection: String): Result<Int> {
         val path = "workspaces/$wsId/$subCollection"
         return try {
-            requireUserId()
-            val snap = wsRef(wsId).collection(subCollection).get().await()
+            val uid = requireUserId()
+            val snap = wsRef(wsId).collection(subCollection)
+                .whereArrayContains("financeUids", uid)
+                .get()
+                .await()
             var count = 0
             for (chunk in snap.documents.chunked(400)) {
                 val batch = db.batch()

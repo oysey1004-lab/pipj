@@ -653,9 +653,12 @@ class OperationsRepository(private val db: FirebaseFirestore) {
     suspend fun deleteCaseWithPhotos(wsId: String, caseId: String): Result<Unit> {
         val path = "workspaces/$wsId/cases/$caseId"
         return try {
-            requireUserId()
+            val uid = requireUserId()
             val caseRef = wsRef(wsId).collection("cases").document(caseId)
-            val photosSnap = caseRef.collection("photos").get().await()
+            val photosSnap = caseRef.collection("photos")
+                .whereArrayContains("memberUids", uid)
+                .get()
+                .await()
             for (chunk in photosSnap.documents.chunked(400)) {
                 val batch = db.batch()
                 chunk.forEach { batch.delete(it.reference) }
@@ -703,11 +706,17 @@ class OperationsRepository(private val db: FirebaseFirestore) {
     suspend fun clearSubcollection(wsId: String, subCollection: String): Result<Int> {
         val path = "workspaces/$wsId/$subCollection"
         return try {
-            requireUserId()
-            val snap = wsRef(wsId).collection(subCollection).get().await()
+            val uid = requireUserId()
+            val snap = wsRef(wsId).collection(subCollection)
+                .whereArrayContains("memberUids", uid)
+                .get()
+                .await()
             if (subCollection == "cases") {
                 for (caseDoc in snap.documents) {
-                    val photosSnap = caseDoc.reference.collection("photos").get().await()
+                    val photosSnap = caseDoc.reference.collection("photos")
+                        .whereArrayContains("memberUids", uid)
+                        .get()
+                        .await()
                     for (pChunk in photosSnap.documents.chunked(400)) {
                         val b = db.batch()
                         pChunk.forEach { b.delete(it.reference) }
