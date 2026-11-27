@@ -175,30 +175,40 @@ object ExcelHelper {
             rows = jrRows
         )
 
-        val courseInvoiceRows = courses
-            .filter { it.invoiceTotalAmount() > 0.0 || it.lineItems.isNotEmpty() }
-            .map { crs ->
-                listOf(
-                    crs.invoiceNo.ifBlank { "TRN-${crs.courseCode}" },
-                    crs.courseCode,
-                    crs.title,
-                    crs.clientName.ifBlank { "فراگیران دوره" },
-                    if (crs.invoiceStage >= 1) "فاکتور رسمی" else "پیش‌فاکتور",
-                    crs.poNumber,
-                    crs.subTotal.toLong().toString(),
-                    crs.discount.toLong().toString(),
-                    crs.netAmount.toLong().toString(),
-                    crs.vatAmount.toLong().toString(),
-                    crs.invoiceTotalAmount().toLong().toString(),
-                    crs.paidAmount.toLong().toString(),
-                    crs.invoiceBalanceDue().toLong().toString()
-                )
-            }
+        val courseInvoiceRows = courses.flatMap { crs ->
+            crs.allInvoices()
+                .filter { it.totalAmount() > 0.0 || it.lineItems.isNotEmpty() }
+                .map { inv ->
+                    val kindLabel = when {
+                        inv.invoiceStage >= 1 -> "فاکتور رسمی"
+                        else -> "پیش‌فاکتور"
+                    }
+                    val partyLabel = when (inv.partyType) {
+                        "ATTENDEE" -> "${inv.partyName} (فراگیر)"
+                        else -> inv.partyName.ifBlank { "فراگیران دوره" }
+                    }
+                    listOf(
+                        inv.invoiceNo.ifBlank { "TRN-${crs.courseCode}" },
+                        crs.courseCode,
+                        crs.title,
+                        partyLabel,
+                        kindLabel,
+                        inv.poNumber,
+                        inv.subTotal.toLong().toString(),
+                        inv.discount.toLong().toString(),
+                        inv.netAmount.toLong().toString(),
+                        inv.vatAmount.toLong().toString(),
+                        inv.totalAmount().toLong().toString(),
+                        inv.paidAmount.toLong().toString(),
+                        inv.balanceDue().toLong().toString()
+                    )
+                }
+        }
         val sheets = mutableListOf(caseSheet, courseSheet, journalSheet)
         if (courseInvoiceRows.isNotEmpty()) {
             sheets += SheetData(
                 name = "فاکتورهای_دوره",
-                headers = listOf("شماره فاکتور", "کد دوره", "عنوان دوره", "کارفرما", "وضعیت", "شماره قرارداد", "جمع کل", "تخفیف", "خالص", "مالیات", "نهایی", "دریافتی", "مانده"),
+                headers = listOf("شماره فاکتور", "کد دوره", "عنوان دوره", "کارفرما / فراگیر", "وضعیت", "شماره قرارداد", "جمع کل", "تخفیف", "خالص", "مالیات", "نهایی", "دریافتی", "مانده"),
                 rows = courseInvoiceRows
             )
         }

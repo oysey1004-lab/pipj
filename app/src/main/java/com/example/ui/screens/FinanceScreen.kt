@@ -649,10 +649,14 @@ private fun SubLedgersTab(
                     entriesByClient.getOrPut(key) { mutableListOf() }
                         .add(ClientBillEntry(c.totalAmount(), c.paidAmount))
                 }
-                courses.filter { it.invoiceStage >= 1 && it.invoiceTotalAmount() > 0.0 }.forEach { crs ->
-                    val key = crs.clientName.ifBlank { "دوره ${crs.title}" }
-                    entriesByClient.getOrPut(key) { mutableListOf() }
-                        .add(ClientBillEntry(crs.invoiceTotalAmount(), crs.paidAmount))
+                courses.forEach { crs ->
+                    crs.allInvoices()
+                        .filter { it.invoiceStage >= 1 && it.totalAmount() > 0.0 }
+                        .forEach { inv ->
+                            val key = inv.partyName.ifBlank { "دوره ${crs.title}" }
+                            entriesByClient.getOrPut(key) { mutableListOf() }
+                                .add(ClientBillEntry(inv.totalAmount(), inv.paidAmount))
+                        }
                 }
                 if (entriesByClient.isEmpty()) {
                     item { EmptyStateCard(Icons.Default.People, "صورت‌حساب کارفرمایی وجود ندارد", "پس از تایید فاکتور پرونده‌ها یا دوره‌های آموزشی، مانده حساب هر کارفرما اینجا نمایش داده می‌شود.") }

@@ -860,3 +860,83 @@ test("9. Shared course exam with National ID participants enforces single-doc lo
       .where("memberUids", "array-contains", INSTRUCTOR_UID).get()
   );
 });
+
+test("10. Multi-client/attendee courseInvoices allow finance updates and block instructors/outsiders", async () => {
+  await seedWorkspaceWithTeam();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
+  const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const ts = pastTs(10000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_multi").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ACCOUNTANT_UID,
+      courseCode: "TRN-1405-101",
+      title: "ایمنی کار در ارتفاع پیشرفته",
+      status: "ONGOING",
+      courseInvoices: [
+        {
+          id: "inv_1",
+          partyType: "CLIENT",
+          clientId: "cli_1",
+          partyName: "پتروشیمی مارون",
+          invoiceNo: "TRN-INV-1405-101-1",
+          invoiceStage: 0,
+          netAmount: 6000000,
+          vatAmount: 600000,
+          paidAmount: 0
+        },
+        {
+          id: "inv_2",
+          partyType: "ATTENDEE",
+          attendeeId: "att_5",
+          partyName: "رضا کریمی",
+          nationalId: "0012345678",
+          invoiceNo: "TRN-INV-1405-101-2",
+          invoiceStage: 1,
+          netAmount: 4000000,
+          vatAmount: 400000,
+          paidAmount: 4400000
+        }
+      ],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Accountant can update split courseInvoices
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_multi").update({
+      courseInvoices: [
+        {
+          id: "inv_1",
+          partyType: "CLIENT",
+          clientId: "cli_1",
+          partyName: "پتروشیمی مارون",
+          invoiceNo: "TRN-INV-1405-101-1",
+          invoiceStage: 1,
+          netAmount: 6000000,
+          vatAmount: 600000,
+          paidAmount: 0
+        }
+      ],
+      updatedAt: pastTs(500),
+    })
+  );
+
+  // Instructor CANNOT tamper with courseInvoices
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_multi").update({
+      courseInvoices: [],
+      updatedAt: pastTs(400),
+    })
+  );
+
+  // Outsider CANNOT read or write multi-client course
+  await assertFails(
+    outsiderDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_multi").get()
+  );
+});

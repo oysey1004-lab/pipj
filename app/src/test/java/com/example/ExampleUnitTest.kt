@@ -1,16 +1,225 @@
 package com.example
 
-import org.junit.Assert.*
+import com.example.data.DefaultTemplates
+import com.example.model.CourseAttendee
+import com.example.model.CourseExpense
+import com.example.model.CoursePartyInvoice
+import com.example.model.ExamQuestion
+import com.example.model.InspectionCase
+import com.example.model.LineItem
+import com.example.model.TestResultItem
+import com.example.model.TrainingCourse
+import com.example.model.computeInvoiceTotals
+import com.example.model.distributeAmountExact
+import com.example.model.nextCaseSequence
+import com.example.model.nextCourseSequence
+import com.example.util.ExamMessagingHelper
+import com.example.util.ShamsiCalendar
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Example local unit test, which will execute on the development machine (host).
- *
- * See [testing documentation](http://d.android.com/tools/testing).
+ * Pure JVM local unit tests verifying domain math, invoicing, templates, and shared exam helpers.
  */
 class ExampleUnitTest {
+
   @Test
   fun addition_isCorrect() {
     assertEquals(4, 2 + 2)
+  }
+
+  @Test
+  fun `computeInvoiceTotals respects per-row vat toggle and unit qty`() {
+    val items = listOf(
+      LineItem(description = "بازرسی جرثقیل", qty = 2.0, unit = "دستگاه", unitPrice = 10_000_000.0, vatApplicable = true),
+      LineItem(description = "ایاب و ذهاب معاف", qty = 1.0, unit = "مورد", unitPrice = 5_000_000.0, vatApplicable = false)
+    )
+    val totals = computeInvoiceTotals(items, discount = 0.0, vatPercent = 10.0)
+    assertEquals(25_000_000.0, totals.subTotal, 0.01)
+    assertEquals(25_000_000.0, totals.netAmount, 0.01)
+    assertEquals(20_000_000.0, totals.taxableNet, 0.01)
+    assertEquals(5_000_000.0, totals.exemptNet, 0.01)
+    assertEquals(2_000_000.0, totals.vatAmount, 0.01)
+    assertEquals(27_000_000.0, totals.grandTotal, 0.01)
+  }
+
+  @Test
+  fun `computeInvoiceTotals clamps excessive discount and handles zero subtotal safely`() {
+    val items = listOf(LineItem(description = "آموزش", qty = 0.0, unit = "نفر", unitPrice = 5_000_000.0, vatApplicable = true))
+    val zeroTotals = computeInvoiceTotals(items, discount = 1_000_000.0, vatPercent = 10.0)
+    assertEquals(0.0, zeroTotals.subTotal, 0.01)
+    assertEquals(0.0, zeroTotals.netAmount, 0.01)
+    assertEquals(0.0, zeroTotals.vatAmount, 0.01)
+    assertEquals(0.0, zeroTotals.grandTotal, 0.01)
+
+    val single = listOf(LineItem(description = "بازرسی", qty = 1.0, unit = "دستگاه", unitPrice = 10_000_000.0, vatApplicable = true))
+    val overDiscount = computeInvoiceTotals(single, discount = 25_000_000.0, vatPercent = 10.0)
+    assertEquals(10_000_000.0, overDiscount.discount, 0.01)
+    assertEquals(0.0, overDiscount.netAmount, 0.01)
+    assertEquals(0.0, overDiscount.grandTotal, 0.01)
+  }
+
+  @Test
+  fun `persian decimal quantity and training course effective revenue compute cleanly`() {
+    assertEquals(1.5, ShamsiCalendar.parseAmount("۱٫۵"), 0.001)
+    assertEquals(85, ShamsiCalendar.parseIntOrNull("۸۵"))
+    assertNull(ShamsiCalendar.parseDoubleOrNull("NaN"))
+    assertNull(ShamsiCalendar.parseDoubleOrNull("   "))
+    val course = TrainingCourse(
+      courseCode = "TRN-1",
+      title = "کار در ارتفاع",
+      instructorFee = 3_000_000.0,
+      attendees = listOf(CourseAttendee(name = "علی", tuitionFee = 4_000_000.0)),
+      courseExpenses = listOf(CourseExpense(title = "پذیرایی", amount = 500_000.0)),
+      invoiceStage = 1,
+      netAmount = 10_000_000.0,
+      vatAmount = 1_000_000.0
+    )
+    assertEquals(10_000_000.0, course.effectiveRevenue(), 0.01)
+    assertEquals(6_500_000.0, course.netProfit(), 0.01)
+  }
+
+  @Test
+  fun `nextCaseSequence and nextCourseSequence do not collide after deletions`() {
+    val cases = listOf(
+      InspectionCase(caseNo = "P-1404-101"),
+      InspectionCase(caseNo = "P-1404-103")
+    )
+    assertEquals(104, nextCaseSequence(cases, 1404))
+    assertEquals(101, nextCaseSequence(emptyList(), 1405))
+
+    val courses = listOf(
+      TrainingCourse(courseCode = "TRN-1404-102"),
+      TrainingCourse(courseCode = "TRN-1404-105")
+    )
+    assertEquals(106, nextCourseSequence(courses, 1404))
+  }
+
+  @Test
+  fun `safety inspection templates expanded while training template stays untouched`() {
+    val services = DefaultTemplates.defaultServices("ws_test", "uid_test")
+    val inspCodes = DefaultTemplates.inspectionServiceCodes()
+    assertEquals(8, inspCodes.size)
+
+    services.filter { it.code in inspCodes }.forEach { svc ->
+      assertTrue("${svc.code} tests should be expanded (>=10)", svc.tests.size >= 10)
+      val checklistCount = svc.sections.sumOf { it.items.size }
+      assertTrue("${svc.code} checklist should be expanded (>=15)", checklistCount >= 15)
+    }
+
+    val training = services.first { it.code == "training" }
+    assertEquals(2, training.tests.size)
+    assertEquals(3, training.sections.sumOf { it.items.size })
+
+    val pfTest = TestResultItem("ضریب توان", "", ">=", "۰٫۹", "۰٫۹۴")
+    assertEquals("قبول", pfTest.evaluate())
+  }
+
+  @Test
+  fun `shared exam national id normalization and invite message work cleanly`() {
+    assertEquals("0012345678", ExamMessagingHelper.normalizeNationalId(" ۰۰۱۲۳۴۵۶۷۸ "))
+    assertEquals("1234567890", ExamMessagingHelper.normalizeNationalId("123 456 7890"))
+    assertEquals("", ExamMessagingHelper.normalizeNationalId("   "))
+
+    val course = TrainingCourse(
+      courseCode = "TRN-1404-200",
+      title = "ایمنی کار در ارتفاع",
+      examDurationMinutes = 25,
+      examQuestions = listOf(
+        ExamQuestion(prompt = "سوال ۱", options = listOf("الف", "ب"), correctIndex = 0)
+      ),
+      sharedExamToken = "CRS-SHARED123456"
+    )
+    val msg = ExamMessagingHelper.buildSharedExamInviteMessage(
+      course = course,
+      examUrl = "https://oysey1004-lab.github.io/pipj/?token=CRS-SHARED123456",
+      token = "CRS-SHARED123456"
+    )
+    assertTrue(msg.contains("TRN-1404-200"))
+    assertTrue(msg.contains("ایمنی کار در ارتفاع"))
+    assertTrue(msg.contains("CRS-SHARED123456"))
+    assertTrue(msg.contains("کد ملی"))
+    assertTrue(msg.contains("https://oysey1004-lab.github.io/pipj/?token=CRS-SHARED123456"))
+  }
+
+  @Test
+  fun `distributeAmountExact splits equal and proportional shares without rounding drift`() {
+    val equalThree = distributeAmountExact(10_000_000.0, listOf(1.0, 1.0, 1.0))
+    assertEquals(3, equalThree.size)
+    assertEquals(10_000_000.0, equalThree.sum(), 0.01)
+    assertEquals(3_333_333.0, equalThree[0], 0.01)
+    assertEquals(3_333_333.0, equalThree[1], 0.01)
+    assertEquals(3_333_334.0, equalThree[2], 0.01)
+
+    val prop = distributeAmountExact(10_000_000.0, listOf(2.0, 1.0, 1.0))
+    assertEquals(5_000_000.0, prop[0], 0.01)
+    assertEquals(2_500_000.0, prop[1], 0.01)
+    assertEquals(2_500_000.0, prop[2], 0.01)
+
+    val zeroWeights = distributeAmountExact(100.0, listOf(0.0, 0.0, 0.0))
+    assertEquals(100.0, zeroWeights.sum(), 0.01)
+  }
+
+  @Test
+  fun `multi-party course invoices aggregate totals and preserve legacy fallback`() {
+    val legacyCourse = TrainingCourse(
+      courseCode = "TRN-1404-301",
+      title = "کمک‌های اولیه",
+      clientId = "c1",
+      clientName = "پتروشیمی الف",
+      invoiceNo = "TRN-INV-1404-301",
+      invoiceStage = 1,
+      netAmount = 10_000_000.0,
+      vatAmount = 1_000_000.0,
+      paidAmount = 4_000_000.0
+    )
+    val legacyList = legacyCourse.allInvoices()
+    assertEquals(1, legacyList.size)
+    assertEquals("legacy_main", legacyList.first().id)
+    assertEquals(11_000_000.0, legacyCourse.invoiceTotalAmount(), 0.01)
+    assertEquals(7_000_000.0, legacyCourse.invoiceBalanceDue(), 0.01)
+    assertTrue(legacyCourse.hasAnyFinalizedOrPaidInvoice())
+
+    val multiCourse = TrainingCourse(
+      courseCode = "TRN-1404-302",
+      title = "اطفاء حریق پیشرفته",
+      instructorFee = 2_000_000.0,
+      courseInvoices = listOf(
+        CoursePartyInvoice(
+          id = "inv1",
+          partyType = "CLIENT",
+          clientId = "c1",
+          partyName = "شرکت اول",
+          invoiceNo = "TRN-INV-TRN-1404-302-1",
+          invoiceStage = 1,
+          netAmount = 6_000_000.0,
+          vatAmount = 600_000.0,
+          paidAmount = 6_600_000.0
+        ),
+        CoursePartyInvoice(
+          id = "inv2",
+          partyType = "ATTENDEE",
+          attendeeId = "a2",
+          partyName = "سارا محمدی",
+          invoiceNo = "TRN-INV-TRN-1404-302-2",
+          invoiceStage = 0,
+          netAmount = 4_000_000.0,
+          vatAmount = 0.0,
+          paidAmount = 0.0
+        )
+      )
+    )
+    assertEquals(2, multiCourse.allInvoices().size)
+    assertEquals(10_000_000.0, multiCourse.totalInvoicesNet(), 0.01)
+    assertEquals(600_000.0, multiCourse.totalInvoicesVat(), 0.01)
+    assertEquals(10_600_000.0, multiCourse.totalInvoicesGross(), 0.01)
+    assertEquals(6_600_000.0, multiCourse.totalInvoicesPaid(), 0.01)
+    assertEquals(4_000_000.0, multiCourse.totalInvoicesBalanceDue(), 0.01)
+    assertEquals(6_000_000.0, multiCourse.effectiveRevenue(), 0.01)
+    assertEquals(4_000_000.0, multiCourse.netProfit(), 0.01)
+    assertEquals("TRN-INV-TRN-1404-302-3", multiCourse.nextPartyInvoiceNo())
+    assertTrue(multiCourse.hasAnyFinalizedOrPaidInvoice())
   }
 }

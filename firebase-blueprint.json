@@ -295,6 +295,7 @@
         "vatAmount": { "type": "number" },
         "paidAmount": { "type": "number" },
         "payments": { "type": "array" },
+        "courseInvoices": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

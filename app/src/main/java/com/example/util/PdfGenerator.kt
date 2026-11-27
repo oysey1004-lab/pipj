@@ -26,6 +26,7 @@ import com.example.R
 import com.example.model.CasePhoto
 import com.example.model.Client
 import com.example.model.CourseAttendee
+import com.example.model.CoursePartyInvoice
 import com.example.model.EquipmentItem
 import com.example.model.InspectionCase
 import com.example.model.InvoiceSealLayoutConfig
@@ -545,7 +546,9 @@ object PdfGenerator {
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
         inspectorSigBase64: String = "",
         docTitleOverride: String? = null,
-        fileNamePrefix: String = "invoice"
+        fileNamePrefix: String = "invoice",
+        buyerNidOverride: String = "",
+        buyerPhoneOverride: String = ""
     ) {
         val tf = loadTypeface(context)
         val docType = docTitleOverride ?: if (isProforma) "پیش‌فاکتور خدمات ایمنی و بازرسی" else "صورتحساب رسمی فروش خدمات"
@@ -564,6 +567,8 @@ object PdfGenerator {
             footerRef = "${workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" }} • صورتحساب ${caseItem.caseNo}"
         )
 
+        val resolvedBuyerNid = client?.nid?.ifBlank { buyerNidOverride } ?: buyerNidOverride
+        val resolvedBuyerPhone = client?.phone?.ifBlank { buyerPhoneOverride } ?: buyerPhoneOverride
         w.drawSectionHeading("مشخصات فروشنده و خریدار")
         w.drawTwoColumnInfoGrid(
             listOf(
@@ -572,9 +577,9 @@ object PdfGenerator {
                 "تلفن و مجوز فروشنده" to "${workspace.phone.ifBlank { "-" }} | ${workspace.lic.ifBlank { "-" }}",
                 "نشانی فروشنده" to workspace.addr.ifBlank { "-" },
                 "خریدار / کارفرما" to caseItem.clientName,
-                "شناسه ملی / ثبت خریدار" to "${client?.nid.orEmpty().ifBlank { "-" }} / ${client?.reg.orEmpty().ifBlank { "-" }}",
-                "تلفن و رابط کارفرما" to "${client?.phone.orEmpty().ifBlank { "-" }} (${client?.contact.orEmpty().ifBlank { "-" }})",
-                "نشانی کارفرما" to client?.addr.orEmpty().ifBlank { "-" }
+                "کد / شناسه ملی و شماره ثبت" to "${resolvedBuyerNid.ifBlank { "-" }} / ${client?.reg.orEmpty().ifBlank { "-" }}",
+                "تلفن و رابط خریدار" to "${resolvedBuyerPhone.ifBlank { "-" }} (${client?.contact.orEmpty().ifBlank { "-" }})",
+                "نشانی خریدار" to client?.addr.orEmpty().ifBlank { "-" }
             )
         )
 
@@ -684,30 +689,42 @@ object PdfGenerator {
         course: TrainingCourse,
         client: Client?,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
-        instructorSigBase64: String = ""
+        instructorSigBase64: String = "",
+        partyInvoice: CoursePartyInvoice? = null,
+        attendee: CourseAttendee? = null
     ) {
-        val isProforma = course.invoiceStage == 0
+        val inv = partyInvoice ?: course.allInvoices().firstOrNull()
+        val isProforma = (inv?.invoiceStage ?: course.invoiceStage) == 0
+        val invNo = inv?.invoiceNo?.ifBlank { "TRN-${course.courseCode}" }
+            ?: course.invoiceNo.ifBlank { "TRN-${course.courseCode}" }
+        val buyerName = inv?.partyName?.ifBlank { client?.name ?: attendee?.name ?: "متقاضیان دوره ${course.title}" }
+            ?: course.clientName.ifBlank { client?.name ?: "متقاضیان دوره ${course.title}" }
+        val buyerNid = inv?.nationalId?.ifBlank { attendee?.nationalId ?: client?.nid.orEmpty() }
+            ?: attendee?.nationalId.orEmpty()
+        val buyerPhone = inv?.phone?.ifBlank { attendee?.phone ?: client?.phone.orEmpty() }
+            ?: attendee?.phone.orEmpty()
+
         val projected = InspectionCase(
-            caseNo = course.invoiceNo.ifBlank { "TRN-${course.courseCode}" },
-            clientId = course.clientId,
-            clientName = course.clientName.ifBlank { client?.name ?: "متقاضیان دوره ${course.title}" },
+            caseNo = invNo,
+            clientId = inv?.clientId ?: course.clientId,
+            clientName = buyerName,
             serviceCode = course.courseCode,
             serviceName = course.title,
-            stage = course.invoiceStage,
+            stage = inv?.invoiceStage ?: course.invoiceStage,
             dateShamsi = course.periodShamsi.ifBlank { ShamsiCalendar.todayShamsi() },
-            pfUntilShamsi = course.pfUntilShamsi,
-            invoiceDateShamsi = course.invoiceDateShamsi,
-            invoiceDueShamsi = course.invoiceDueShamsi,
-            poNumber = course.poNumber,
-            paymentTerms = course.paymentTerms,
-            financialNote = course.financialNote,
-            lineItems = course.lineItems,
-            discount = course.discount,
-            subTotal = course.subTotal,
-            netAmount = course.netAmount,
-            vatAmount = course.vatAmount,
-            paidAmount = course.paidAmount,
-            payments = course.payments
+            pfUntilShamsi = inv?.pfUntilShamsi ?: course.pfUntilShamsi,
+            invoiceDateShamsi = inv?.invoiceDateShamsi ?: course.invoiceDateShamsi,
+            invoiceDueShamsi = inv?.invoiceDueShamsi ?: course.invoiceDueShamsi,
+            poNumber = inv?.poNumber ?: course.poNumber,
+            paymentTerms = inv?.paymentTerms ?: course.paymentTerms,
+            financialNote = inv?.financialNote ?: course.financialNote,
+            lineItems = inv?.lineItems ?: course.lineItems,
+            discount = inv?.discount ?: course.discount,
+            subTotal = inv?.subTotal ?: course.subTotal,
+            netAmount = inv?.netAmount ?: course.netAmount,
+            vatAmount = inv?.vatAmount ?: course.vatAmount,
+            paidAmount = inv?.paidAmount ?: course.paidAmount,
+            payments = inv?.payments ?: course.payments
         )
         exportInvoicePdf(
             context = context,
@@ -718,7 +735,9 @@ object PdfGenerator {
             useDigitalStamp = useDigitalStamp,
             inspectorSigBase64 = instructorSigBase64,
             docTitleOverride = if (isProforma) "پیش‌فاکتور خدمات آموزشی ایمنی" else "صورتحساب رسمی دوره آموزشی",
-            fileNamePrefix = "course_invoice"
+            fileNamePrefix = "course_invoice",
+            buyerNidOverride = buyerNid,
+            buyerPhoneOverride = buyerPhone
         )
     }
 

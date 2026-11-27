@@ -661,6 +661,114 @@ data class CasePhoto(
 
 @Keep
 @IgnoreExtraProperties
+data class CoursePartyInvoice(
+    val id: String = "",
+    val partyType: String = "CLIENT", // CLIENT | ATTENDEE | CUSTOM
+    val clientId: String = "",
+    val attendeeId: String = "",
+    val partyName: String = "",
+    val nationalId: String = "",
+    val phone: String = "",
+    val invoiceNo: String = "",
+    val invoiceStage: Int = 0, // 0: پیش‌فاکتور، 1: فاکتور رسمی
+    val pfUntilShamsi: String = "",
+    val invoiceDateShamsi: String = "",
+    val invoiceDueShamsi: String = "",
+    val poNumber: String = "",
+    val paymentTerms: String = "",
+    val financialNote: String = "",
+    val lineItems: List<LineItem> = emptyList(),
+    val discount: Double = 0.0,
+    val subTotal: Double = 0.0,
+    val netAmount: Double = 0.0,
+    val vatAmount: Double = 0.0,
+    val paidAmount: Double = 0.0,
+    val payments: List<PaymentRecord> = emptyList()
+) {
+    fun totalAmount(): Double = netAmount + vatAmount
+    fun balanceDue(): Double = (totalAmount() - paidAmount).coerceAtLeast(0.0)
+    fun partyKey(): String = when (partyType) {
+        "CLIENT" -> if (clientId.isNotBlank()) "CLIENT:$clientId" else "CLIENT_NAME:${partyName.trim()}"
+        "ATTENDEE" -> if (attendeeId.isNotBlank()) "ATTENDEE:$attendeeId" else "ATTENDEE_NAME:${partyName.trim()}"
+        else -> "CUSTOM:${id.ifBlank { partyName.trim() }}"
+    }
+
+    fun toMap(): Map<String, Any> = mapOf(
+        "id" to id,
+        "partyType" to partyType,
+        "clientId" to clientId,
+        "attendeeId" to attendeeId,
+        "partyName" to partyName,
+        "nationalId" to nationalId,
+        "phone" to phone,
+        "invoiceNo" to invoiceNo,
+        "invoiceStage" to invoiceStage,
+        "pfUntilShamsi" to pfUntilShamsi,
+        "invoiceDateShamsi" to invoiceDateShamsi,
+        "invoiceDueShamsi" to invoiceDueShamsi,
+        "poNumber" to poNumber,
+        "paymentTerms" to paymentTerms,
+        "financialNote" to financialNote,
+        "lineItems" to lineItems.map { it.toMap() },
+        "discount" to discount,
+        "subTotal" to subTotal,
+        "netAmount" to netAmount,
+        "vatAmount" to vatAmount,
+        "paidAmount" to paidAmount,
+        "payments" to payments.map { it.toMap() }
+    )
+}
+
+enum class CourseFeeSplitMode(val labelFa: String) {
+    CUSTOM("مبلغ دلخواه برای هر طرف"),
+    EQUAL("تقسیم مساوی"),
+    PROPORTIONAL("به نسبت تعداد فراگیر")
+}
+
+data class CourseFeeSplitAllocation(
+    val partyType: String = "CLIENT", // CLIENT | ATTENDEE | CUSTOM
+    val clientId: String = "",
+    val attendeeId: String = "",
+    val partyName: String = "",
+    val nationalId: String = "",
+    val phone: String = "",
+    val attendeeCount: Int = 1,
+    val amount: Double = 0.0,
+    val vatApplicable: Boolean = true
+) {
+    fun partyKey(): String = when (partyType) {
+        "CLIENT" -> if (clientId.isNotBlank()) "CLIENT:$clientId" else "CLIENT_NAME:${partyName.trim()}"
+        "ATTENDEE" -> if (attendeeId.isNotBlank()) "ATTENDEE:$attendeeId" else "ATTENDEE_NAME:${partyName.trim()}"
+        else -> "CUSTOM:${partyName.trim()}"
+    }
+}
+
+fun distributeAmountExact(totalAmount: Double, weights: List<Double>): List<Double> {
+    if (weights.isEmpty()) return emptyList()
+    val safeTotal = kotlin.math.round(totalAmount.coerceAtLeast(0.0)).toLong()
+    if (safeTotal <= 0L) return List(weights.size) { 0.0 }
+    val cleanWeights = weights.map { it.coerceAtLeast(0.0) }
+    val weightSum = cleanWeights.sum()
+    if (weightSum <= 0.0) {
+        val n = weights.size
+        val base = safeTotal / n
+        val rem = safeTotal - base * n
+        return List(n) { idx -> (if (idx == n - 1) base + rem else base).toDouble() }
+    }
+    var allocated = 0L
+    return cleanWeights.mapIndexed { idx, w ->
+        if (idx == cleanWeights.lastIndex) {
+            (safeTotal - allocated).coerceAtLeast(0L).toDouble()
+        } else {
+            val part = kotlin.math.floor(safeTotal * (w / weightSum)).toLong()
+            allocated += part
+            part.toDouble()
+        }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
 data class TrainingCourse(
     @DocumentId val id: String = "",
     val workspaceId: String = "",
@@ -707,6 +815,7 @@ data class TrainingCourse(
     val vatAmount: Double = 0.0,
     val paidAmount: Double = 0.0,
     val payments: List<PaymentRecord> = emptyList(),
+    val courseInvoices: List<CoursePartyInvoice> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -714,9 +823,58 @@ data class TrainingCourse(
     fun totalTuition(): Double = attendees.sumOf { it.tuitionFee }
     fun collectedTuition(): Double = attendees.filter { it.feePaid }.sumOf { it.tuitionFee }
     fun totalExpenses(): Double = courseExpenses.sumOf { it.amount } + instructorFee
-    fun invoiceTotalAmount(): Double = netAmount + vatAmount
-    fun invoiceBalanceDue(): Double = (invoiceTotalAmount() - paidAmount).coerceAtLeast(0.0)
-    fun effectiveRevenue(): Double = if (invoiceStage >= 1 && netAmount > 0.0) netAmount else totalTuition()
+
+    fun allInvoices(): List<CoursePartyInvoice> {
+        if (courseInvoices.isNotEmpty()) return courseInvoices
+        val hasLegacy = lineItems.isNotEmpty() || netAmount > 0.0 || vatAmount > 0.0 || paidAmount > 0.0 || invoiceStage >= 1
+        if (!hasLegacy) return emptyList()
+        return listOf(
+            CoursePartyInvoice(
+                id = "legacy_main",
+                partyType = if (clientId.isNotBlank()) "CLIENT" else "CUSTOM",
+                clientId = clientId,
+                attendeeId = "",
+                partyName = clientName.ifBlank { "متقاضیان دوره $title" },
+                invoiceNo = invoiceNo.ifBlank { "TRN-INV-$courseCode" },
+                invoiceStage = invoiceStage,
+                pfUntilShamsi = pfUntilShamsi,
+                invoiceDateShamsi = invoiceDateShamsi,
+                invoiceDueShamsi = invoiceDueShamsi,
+                poNumber = poNumber,
+                paymentTerms = paymentTerms,
+                financialNote = financialNote,
+                lineItems = lineItems,
+                discount = discount,
+                subTotal = subTotal,
+                netAmount = netAmount,
+                vatAmount = vatAmount,
+                paidAmount = paidAmount,
+                payments = payments
+            )
+        )
+    }
+
+    fun nextPartyInvoiceNo(): String {
+        val base = "TRN-INV-${courseCode.ifBlank { "CRS" }}"
+        val existing = allInvoices().map { it.invoiceNo }.toSet()
+        var idx = allInvoices().size + 1
+        while ("$base-$idx" in existing) idx++
+        return "$base-$idx"
+    }
+
+    fun totalInvoicesNet(): Double = allInvoices().sumOf { it.netAmount }
+    fun totalInvoicesVat(): Double = allInvoices().sumOf { it.vatAmount }
+    fun totalInvoicesGross(): Double = allInvoices().sumOf { it.totalAmount() }
+    fun totalInvoicesPaid(): Double = allInvoices().sumOf { it.paidAmount }
+    fun totalInvoicesBalanceDue(): Double = allInvoices().sumOf { it.balanceDue() }
+    fun hasAnyFinalizedOrPaidInvoice(): Boolean = allInvoices().any { it.invoiceStage >= 1 || it.paidAmount > 0.0 }
+
+    fun invoiceTotalAmount(): Double = if (courseInvoices.isNotEmpty()) totalInvoicesGross() else netAmount + vatAmount
+    fun invoiceBalanceDue(): Double = if (courseInvoices.isNotEmpty()) totalInvoicesBalanceDue() else (invoiceTotalAmount() - paidAmount).coerceAtLeast(0.0)
+    fun effectiveRevenue(): Double {
+        val finalizedNet = allInvoices().filter { it.invoiceStage >= 1 }.sumOf { it.netAmount }
+        return if (finalizedNet > 0.0) finalizedNet else totalTuition()
+    }
     fun netProfit(): Double = effectiveRevenue() - totalExpenses()
 
     fun computeNormalizedScore(answers: List<Int>): Triple<Double, Int, Int> {

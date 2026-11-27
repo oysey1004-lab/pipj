@@ -475,6 +475,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                         "vatAmount" to course.vatAmount,
                         "paidAmount" to course.paidAmount,
                         "payments" to course.payments.map { it.toMap() },
+                        "courseInvoices" to course.courseInvoices.map { it.toMap() },
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -523,6 +524,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                         "vatAmount" to course.vatAmount,
                         "paidAmount" to course.paidAmount,
                         "payments" to course.payments.map { it.toMap() },
+                        "courseInvoices" to course.courseInvoices.map { it.toMap() },
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()

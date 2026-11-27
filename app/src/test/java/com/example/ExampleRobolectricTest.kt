@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.data.DefaultTemplates
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
+import com.example.model.CoursePartyInvoice
 import com.example.model.ExamQuestion
 import com.example.model.InvoiceSealElementKey
 import com.example.model.InvoiceSealLayoutConfig
@@ -13,6 +14,7 @@ import com.example.model.LineItem
 import com.example.model.TestResultItem
 import com.example.model.TrainingCourse
 import com.example.model.computeInvoiceTotals
+import com.example.model.distributeAmountExact
 import com.example.model.nextCaseSequence
 import com.example.model.nextCourseSequence
 import com.example.util.ExamMessagingHelper
@@ -170,5 +172,85 @@ class ExampleRobolectricTest {
     assertTrue(msg.contains("CRS-SHARED123456"))
     assertTrue(msg.contains("کد ملی"))
     assertTrue(msg.contains("https://oysey1004-lab.github.io/pipj/?token=CRS-SHARED123456"))
+  }
+
+  @Test
+  fun `distributeAmountExact splits equal and proportional shares without rounding drift`() {
+    val equalThree = distributeAmountExact(10_000_000.0, listOf(1.0, 1.0, 1.0))
+    assertEquals(3, equalThree.size)
+    assertEquals(10_000_000.0, equalThree.sum(), 0.01)
+    assertEquals(3_333_333.0, equalThree[0], 0.01)
+    assertEquals(3_333_333.0, equalThree[1], 0.01)
+    assertEquals(3_333_334.0, equalThree[2], 0.01)
+
+    val prop = distributeAmountExact(10_000_000.0, listOf(2.0, 1.0, 1.0))
+    assertEquals(5_000_000.0, prop[0], 0.01)
+    assertEquals(2_500_000.0, prop[1], 0.01)
+    assertEquals(2_500_000.0, prop[2], 0.01)
+
+    val zeroWeights = distributeAmountExact(100.0, listOf(0.0, 0.0, 0.0))
+    assertEquals(100.0, zeroWeights.sum(), 0.01)
+  }
+
+  @Test
+  fun `multi-party course invoices aggregate totals and preserve legacy fallback`() {
+    val legacyCourse = TrainingCourse(
+      courseCode = "TRN-1404-301",
+      title = "کمک‌های اولیه",
+      clientId = "c1",
+      clientName = "پتروشیمی الف",
+      invoiceNo = "TRN-INV-1404-301",
+      invoiceStage = 1,
+      netAmount = 10_000_000.0,
+      vatAmount = 1_000_000.0,
+      paidAmount = 4_000_000.0
+    )
+    val legacyList = legacyCourse.allInvoices()
+    assertEquals(1, legacyList.size)
+    assertEquals("legacy_main", legacyList.first().id)
+    assertEquals(11_000_000.0, legacyCourse.invoiceTotalAmount(), 0.01)
+    assertEquals(7_000_000.0, legacyCourse.invoiceBalanceDue(), 0.01)
+    assertTrue(legacyCourse.hasAnyFinalizedOrPaidInvoice())
+
+    val multiCourse = TrainingCourse(
+      courseCode = "TRN-1404-302",
+      title = "اطفاء حریق پیشرفته",
+      instructorFee = 2_000_000.0,
+      courseInvoices = listOf(
+        CoursePartyInvoice(
+          id = "inv1",
+          partyType = "CLIENT",
+          clientId = "c1",
+          partyName = "شرکت اول",
+          invoiceNo = "TRN-INV-TRN-1404-302-1",
+          invoiceStage = 1,
+          netAmount = 6_000_000.0,
+          vatAmount = 600_000.0,
+          paidAmount = 6_600_000.0
+        ),
+        CoursePartyInvoice(
+          id = "inv2",
+          partyType = "ATTENDEE",
+          attendeeId = "a2",
+          partyName = "سارا محمدی",
+          invoiceNo = "TRN-INV-TRN-1404-302-2",
+          invoiceStage = 0,
+          netAmount = 4_000_000.0,
+          vatAmount = 0.0,
+          paidAmount = 0.0
+        )
+      )
+    )
+    assertEquals(2, multiCourse.allInvoices().size)
+    assertEquals(10_000_000.0, multiCourse.totalInvoicesNet(), 0.01)
+    assertEquals(600_000.0, multiCourse.totalInvoicesVat(), 0.01)
+    assertEquals(10_600_000.0, multiCourse.totalInvoicesGross(), 0.01)
+    assertEquals(6_600_000.0, multiCourse.totalInvoicesPaid(), 0.01)
+    assertEquals(4_000_000.0, multiCourse.totalInvoicesBalanceDue(), 0.01)
+    // Only finalized invoices count toward effectiveRevenue
+    assertEquals(6_000_000.0, multiCourse.effectiveRevenue(), 0.01)
+    assertEquals(4_000_000.0, multiCourse.netProfit(), 0.01)
+    assertEquals("TRN-INV-TRN-1404-302-3", multiCourse.nextPartyInvoiceNo())
+    assertTrue(multiCourse.hasAnyFinalizedOrPaidInvoice())
   }
 }

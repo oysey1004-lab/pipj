@@ -312,6 +312,7 @@ service cloud.firestore {
         (!('netAmount' in d) || (d.netAmount is number && d.netAmount >= 0)) &&
         (!('vatAmount' in d) || (d.vatAmount is number && d.vatAmount >= 0)) &&
         (!('paidAmount' in d) || (d.paidAmount is number && d.paidAmount >= 0)) &&
+        (!('courseInvoices' in d) || (d.courseInvoices is list && d.courseInvoices.size() <= 100 && (d.courseInvoices.size() == 0 || d.courseInvoices[0] is map))) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -969,7 +970,7 @@ service cloud.firestore {
             'templateStyle', 'certLayoutJson', 'examDurationMinutes', 'examQuestions', 'sharedExamToken', 'status',
             'clientId', 'clientName', 'invoiceNo', 'invoiceStage', 'pfUntilShamsi',
             'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote',
-            'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments',
+            'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'courseInvoices',
             'createdAt', 'updatedAt'
           ]) &&
           isValidTrainingCourse(incoming()) &&
@@ -988,7 +989,7 @@ service cloud.firestore {
                 'attendees', 'courseExpenses', 'instructorFee', 'templateStyle', 'certLayoutJson', 'examDurationMinutes', 'examQuestions', 'sharedExamToken', 'status',
                 'clientId', 'clientName', 'invoiceNo', 'invoiceStage', 'pfUntilShamsi',
                 'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote',
-                'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments',
+                'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'courseInvoices',
                 'updatedAt'
               ])) ||
             ((isWorkspaceInstructor(workspaceId) || existing().instructorUid == request.auth.uid) &&

@@ -443,13 +443,21 @@ fun CaseDetailSheet(
                                         if (caseItem.commissionAmount > 0) {
                                             Text("کارمزد کارشناس محاسبه‌شده: ${ShamsiCalendar.formatRial(caseItem.commissionAmount)}", color = AmberSecondary)
                                         }
-                                        Button(
-                                            onClick = { showPaymentDialog = true },
-                                            modifier = Modifier.fillMaxWidth().testTag("record_payment_button")
-                                        ) {
-                                            Icon(Icons.Default.Payment, contentDescription = null)
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("ثبت دریافت وجه از کارفرما")
+                                        if (caseItem.stage >= 1) {
+                                            Button(
+                                                onClick = { showPaymentDialog = true },
+                                                modifier = Modifier.fillMaxWidth().testTag("record_payment_button")
+                                            ) {
+                                                Icon(Icons.Default.Payment, contentDescription = null)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text("ثبت دریافت وجه از کارفرما")
+                                            }
+                                        } else {
+                                            Text(
+                                                "برای ثبت دریافت وجه و صدور سند، ابتدا «تأیید و صدور فاکتور» را بزنید.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                         }
 
                                     if (caseItem.payments.isNotEmpty()) {
@@ -490,7 +498,7 @@ fun CaseDetailSheet(
                                             Text("برگشت فاکتور به پیش‌فاکتور (با سند معکوس)", color = AmberSecondary)
                                         }
                                     }
-                                    if (viewModel.isAdmin && caseItem.stage == 0) {
+                                    if (viewModel.isAdmin && caseItem.stage == 0 && caseItem.paidAmount <= 0.0) {
                                         OutlinedButton(
                                             onClick = { showDeleteCaseConfirm = true },
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = FailCrimson),
