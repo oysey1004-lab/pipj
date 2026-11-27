@@ -1,9 +1,15 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.drawable.ColorDrawable
 import android.util.Size
+import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -23,13 +29,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +62,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -71,6 +82,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -78,7 +91,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
@@ -562,6 +580,85 @@ fun QrScannerDialog(
                     ) { Text("جستجو و بررسی") }
                 }
             }
+        }
+    }
+}
+
+private data class InsetsPx(
+    val left: Int = 0,
+    val top: Int = 0,
+    val right: Int = 0,
+    val bottom: Int = 0
+)
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+fun rememberSafeScreenInsets(): WindowInsets {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val composeSafe = WindowInsets.safeDrawing
+    val ime = WindowInsets.ime
+    val activityRoot = remember(context) { context.findActivity()?.window?.decorView }
+    var fallbackPx by remember(activityRoot) { mutableStateOf(InsetsPx()) }
+
+    SideEffect {
+        val root = activityRoot ?: return@SideEffect
+        val rootInsets = ViewCompat.getRootWindowInsets(root) ?: return@SideEffect
+        val bars = rootInsets.getInsetsIgnoringVisibility(
+            WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+        )
+        val next = InsetsPx(bars.left, bars.top, bars.right, bars.bottom)
+        if (next != fallbackPx) {
+            fallbackPx = next
+        }
+    }
+
+    val fallbackInsets = with(density) {
+        WindowInsets(
+            left = fallbackPx.left.toDp(),
+            top = fallbackPx.top.toDp(),
+            right = fallbackPx.right.toDp(),
+            bottom = fallbackPx.bottom.toDp()
+        )
+    }
+    return composeSafe.union(ime).union(fallbackInsets)
+}
+
+@Composable
+fun FullScreenModalDialog(
+    onDismissRequest: () -> Unit,
+    content: @Composable (safeInsets: WindowInsets) -> Unit
+) {
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        val view = LocalView.current
+        SideEffect {
+            val dw = (view.parent as? DialogWindowProvider)?.window
+            if (dw != null) {
+                WindowCompat.setDecorFitsSystemWindows(dw, false)
+                dw.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                dw.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+                dw.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                @Suppress("DEPRECATION")
+                dw.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            }
+        }
+        val safeInsets = rememberSafeScreenInsets()
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background
+        ) {
+            content(safeInsets)
         }
     }
 }

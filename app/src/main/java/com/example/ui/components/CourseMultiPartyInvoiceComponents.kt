@@ -8,17 +8,17 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -71,9 +71,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.model.Client
 import com.example.model.CourseAttendee
 import com.example.model.CourseFeeSplitAllocation
@@ -483,18 +482,27 @@ fun CourseFeeSplitDialog(
     val allocatedTotal = rows.sumOf { ShamsiCalendar.parseAmount(it.amountText) }
     val remaining = targetTotal - allocatedTotal
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
-    ) {
+    FullScreenModalDialog(onDismissRequest = onDismiss) { safeInsets ->
         Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = safeInsets,
             topBar = {
                 TopAppBar(
+                    windowInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     title = {
                         Column {
-                            Text("تقسیم مبلغ دوره بین کارفرمایان و فراگیران", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            Text("${course.courseCode} • ${course.title}", style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                "تقسیم مبلغ دوره بین کارفرمایان و فراگیران",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${course.courseCode} • ${course.title}",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     },
                     navigationIcon = {
@@ -508,55 +516,66 @@ fun CourseFeeSplitDialog(
                     tonalElevation = 4.dp,
                     shadowElevation = 8.dp
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding()
-                            .imePadding()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
+                            .windowInsetsPadding(safeInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
                     ) {
-                        Button(
-                            enabled = editableValid.isNotEmpty(),
-                            onClick = {
-                                val allocs = editableValid.map { r ->
-                                    CourseFeeSplitAllocation(
-                                        partyType = r.partyType,
-                                        clientId = r.clientId,
-                                        attendeeId = r.attendeeId,
-                                        partyName = r.partyName,
-                                        nationalId = r.nationalId,
-                                        phone = r.phone,
-                                        attendeeCount = r.attendeeCount,
-                                        amount = ShamsiCalendar.parseAmount(r.amountText),
-                                        vatApplicable = r.vatApplicable
-                                    )
-                                }
-                                onApplySplit(allocs, linePrefix, pfUntil, dueDate, terms, note)
-                            },
+                        HorizontalDivider()
+                        Box(
                             modifier = Modifier
-                                .widthIn(max = 600.dp)
                                 .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("apply_course_fee_split_button")
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(ShamsiCalendar.toPersianDigits("ثبت و صدور ${editableValid.size} پیش‌فاکتور جداگانه"))
+                            Button(
+                                enabled = editableValid.isNotEmpty(),
+                                onClick = {
+                                    val allocs = editableValid.map { r ->
+                                        CourseFeeSplitAllocation(
+                                            partyType = r.partyType,
+                                            clientId = r.clientId,
+                                            attendeeId = r.attendeeId,
+                                            partyName = r.partyName,
+                                            nationalId = r.nationalId,
+                                            phone = r.phone,
+                                            attendeeCount = r.attendeeCount,
+                                            amount = ShamsiCalendar.parseAmount(r.amountText),
+                                            vatApplicable = r.vatApplicable
+                                        )
+                                    }
+                                    onApplySplit(allocs, linePrefix, pfUntil, dueDate, terms, note)
+                                },
+                                modifier = Modifier
+                                    .widthIn(max = 620.dp)
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("apply_course_fee_split_button")
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(ShamsiCalendar.toPersianDigits("ثبت و صدور ${editableValid.size} پیش‌فاکتور جداگانه"))
+                            }
                         }
                     }
                 }
             }
         ) { padding ->
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .consumeWindowInsets(padding)
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .consumeWindowInsets(padding),
+                contentAlignment = Alignment.TopCenter
             ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 620.dp)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 Card(shape = MaterialTheme.shapes.medium) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
@@ -891,6 +910,7 @@ fun CourseFeeSplitDialog(
                     label = { Text("توضیحات فاکتور (اختیاری)") },
                     modifier = Modifier.fillMaxWidth()
                 )
+                }
             }
         }
     }

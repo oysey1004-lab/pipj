@@ -124,7 +124,8 @@ object PdfGenerator {
         val headerMeta: String,
         val footerRef: String,
         val primaryColor: Int = Color.rgb(15, 118, 110),
-        val accentGold: Int = Color.rgb(180, 83, 9)
+        val accentGold: Int = Color.rgb(180, 83, 9),
+        val dottedBackground: Boolean = false
     ) {
         var pageNum = 1
         var page: PdfDocument.Page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
@@ -184,7 +185,38 @@ object PdfGenerator {
         }
 
         init {
+            if (dottedBackground) drawDottedPatternBackground()
             drawFullPageHeader()
+        }
+
+        private fun drawDottedPatternBackground() {
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(
+                    44,
+                    Color.red(primaryColor),
+                    Color.green(primaryColor),
+                    Color.blue(primaryColor)
+                )
+                style = Paint.Style.FILL
+            }
+            val step = 11f
+            val dotRadius = 1.05f
+            val startX = 16f
+            val endX = PAGE_W - 16f
+            val startY = 16f
+            val endY = PAGE_H - 16f
+            var rowIdx = 0
+            var py = startY
+            while (py <= endY) {
+                val xOffset = if (rowIdx % 2 == 1) step / 2f else 0f
+                var px = startX + xOffset
+                while (px <= endX) {
+                    canvas.drawCircle(px, py, dotRadius, dotPaint)
+                    px += step
+                }
+                py += step
+                rowIdx++
+            }
         }
 
         private fun drawFullPageHeader() {
@@ -225,6 +257,7 @@ object PdfGenerator {
                 page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
                 canvas = page.canvas
                 y = MARGIN
+                if (dottedBackground) drawDottedPatternBackground()
                 drawContinuationHeader()
             }
         }
@@ -839,7 +872,8 @@ object PdfGenerator {
             headerSub = service?.reportTitle?.ifBlank { "گزارش بازرسی فنی و گواهی ایمنی" } ?: "گزارش بازرسی فنی و گواهی ایمنی",
             headerMeta = "کد رهگیری: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}   |   صدور: ${caseItem.issuedDateShamsi.ifBlank { caseItem.dateShamsi }}   |   اعتبار تا: ${caseItem.validUntilShamsi.ifBlank { "-" }}",
             footerRef = "${workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" }} • کد رهگیری اصالت: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}",
-            primaryColor = primaryCol
+            primaryColor = primaryCol,
+            dottedBackground = true
         )
 
         val linkedAsset = equipment.firstOrNull { it.id == caseItem.equipmentId }

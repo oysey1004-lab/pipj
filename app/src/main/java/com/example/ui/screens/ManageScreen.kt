@@ -17,13 +17,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -107,8 +107,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.model.ChecklistItemDef
 import com.example.model.ChecklistSectionDef
 import com.example.model.ChequeItem
@@ -133,6 +131,7 @@ import com.example.model.UserRole
 import com.example.model.Workspace
 import com.example.model.WorkspaceInvite
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.FullScreenModalDialog
 import com.example.ui.components.QrDisplayDialog
 import com.example.ui.components.QrScannerDialog
 import com.example.ui.components.ShamsiDateField
@@ -1550,14 +1549,12 @@ private fun ServiceBuilderDialog(
     var newCheckText by remember { mutableStateOf("") }
     var newCheckStd by remember { mutableStateOf("") }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
-    ) {
+    FullScreenModalDialog(onDismissRequest = onDismiss) { safeInsets ->
         Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = safeInsets,
             topBar = {
                 TopAppBar(
+                    windowInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     title = {
                         Text(
                             "فرم‌ساز خدمت، آزمون و چک‌لیست",
@@ -1600,7 +1597,6 @@ private fun ServiceBuilderDialog(
                     .fillMaxSize()
                     .padding(padding)
                     .consumeWindowInsets(padding)
-                    .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)

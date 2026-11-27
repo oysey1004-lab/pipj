@@ -12,13 +12,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -83,8 +84,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.example.model.Client
 import com.example.model.CourseAttendee
 import com.example.model.CoursePartyInvoice
@@ -101,6 +100,7 @@ import com.example.ui.components.CourseMultiPartyInvoicesCard
 import com.example.ui.components.CoursePartyInvoiceEditorDialog
 import com.example.ui.components.CoursePartyPaymentDialog
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.FullScreenModalDialog
 import com.example.ui.components.InvoiceLayoutEditorDialog
 import com.example.ui.components.ShamsiDateField
 import com.example.ui.theme.AmberSecondary
@@ -441,14 +441,12 @@ private fun CourseDetailDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = true)
-    ) {
+    FullScreenModalDialog(onDismissRequest = onDismiss) { safeInsets ->
         Scaffold(
-            contentWindowInsets = WindowInsets.safeDrawing,
+            contentWindowInsets = safeInsets,
             topBar = {
                 TopAppBar(
+                    windowInsets = safeInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                     title = {
                         Column {
                             Text(course.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -472,8 +470,7 @@ private fun CourseDetailDialog(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .consumeWindowInsets(padding)
-                    .imePadding(),
+                    .consumeWindowInsets(padding),
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
