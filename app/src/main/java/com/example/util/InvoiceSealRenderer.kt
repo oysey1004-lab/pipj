@@ -25,6 +25,59 @@ object InvoiceSealRenderer {
     const val FOOTER_W = 535f
     const val FOOTER_H = 165f
 
+    /**
+     * Returns (minTop, maxBottom) inside [0f .. FOOTER_H] actually occupied by visible elements
+     * in exported PDF mode, preventing false page breaks caused by empty top/bottom margin padding.
+     */
+    fun measureVisibleVerticalBounds(
+        config: InvoiceSealLayoutConfig,
+        workspace: Workspace,
+        isProforma: Boolean,
+        useDigitalStamp: Boolean,
+        expertDigitalSigBase64: String = ""
+    ): Pair<Float, Float> {
+        val sealsAllowed = useDigitalStamp && (!isProforma || config.showSealsOnProforma)
+        val tops = mutableListOf<Float>()
+        val bottoms = mutableListOf<Float>()
+
+        InvoiceSealElementKey.entries.forEach { key ->
+            val spec = config.spec(key)
+            if (!spec.visible) return@forEach
+            val cy = spec.y * FOOTER_H
+            when (key) {
+                InvoiceSealElementKey.SELLER_BOX,
+                InvoiceSealElementKey.CLIENT_BOX -> {
+                    val hh = FOOTER_H * 0.27f * spec.scale
+                    tops += cy - hh
+                    bottoms += cy + hh
+                }
+                InvoiceSealElementKey.COMPANY_STAMP -> if (sealsAllowed) {
+                    val r = 38f * spec.scale
+                    tops += cy - r
+                    bottoms += cy + r
+                }
+                InvoiceSealElementKey.SELLER_SIG_IMG -> if (sealsAllowed) {
+                    val sig = resolveSellerSigBase64(config.sellerSigSource, workspace, expertDigitalSigBase64)
+                    if (sig.isNotBlank()) {
+                        val hh = FOOTER_H * 0.18f * spec.scale
+                        tops += cy - hh
+                        bottoms += cy + hh
+                    }
+                }
+                InvoiceSealElementKey.TECH_SIG_IMG -> if (sealsAllowed) {
+                    val sig = workspace.techDirectorSignatureBase64.ifBlank { expertDigitalSigBase64 }
+                    if (sig.isNotBlank()) {
+                        val hh = FOOTER_H * 0.18f * spec.scale
+                        tops += cy - hh
+                        bottoms += cy + hh
+                    }
+                }
+            }
+        }
+        if (tops.isEmpty() || bottoms.isEmpty()) return 0f to 0f
+        return tops.min() to bottoms.max()
+    }
+
     fun drawFooter(
         canvas: Canvas,
         tf: Typeface,

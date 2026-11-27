@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.graphics.Typeface
+import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.consumeWindowInsets
@@ -42,6 +42,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BookmarkAdded
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Draw
@@ -51,9 +52,11 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -78,6 +81,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,6 +99,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -106,10 +111,13 @@ import com.example.model.CourseAttendee
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.theme.FailCrimson
+import com.example.util.CertificateFontManager
 import com.example.util.CertificateRenderer
 import com.example.util.DigitalSealHelper
 import com.example.util.ShamsiCalendar
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private val editorTemplateOptions = listOf(
@@ -190,9 +198,25 @@ fun CertificateLayoutEditorDialog(
         mutableStateOf(course.instructorSignatureBase64.ifBlank { instructorSigBase64 })
     }
     var showSealsPanel by remember { mutableStateOf(false) }
+    var showFontsPanel by remember { mutableStateOf(false) }
     var autoRemoveWhiteBg by remember { mutableStateOf(true) }
     var isProcessingImage by remember { mutableStateOf(false) }
     var previewDigitalStamp by remember(useDigitalStamp) { mutableStateOf(true) }
+
+    var fontRevision by remember { mutableIntStateOf(0) }
+    val availableFonts = remember(context, fontRevision) {
+        CertificateFontManager.listAllFonts(context)
+    }
+    var pendingFontUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingFontName by remember { mutableStateOf("") }
+    var applyImportedFontToWholeCert by remember { mutableStateOf(true) }
+
+    val ttfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            pendingFontName = CertificateFontManager.extractDisplayName(context, uri)
+            pendingFontUri = uri
+        }
+    }
 
     val stampPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -422,6 +446,8 @@ fun CertificateLayoutEditorDialog(
                                     }
                             ) {
                                 drawIntoCanvas { canvas ->
+                                    // Read fontRevision so canvas invalidates when custom TTF fonts change
+                                    val rev = fontRevision
                                     CertificateRenderer.drawCertificate(
                                         canvas = canvas.nativeCanvas,
                                         targetW = size.width,
@@ -434,7 +460,10 @@ fun CertificateLayoutEditorDialog(
                                         instructorSigBase64 = courseInstructorSigB64,
                                         layoutOverride = config,
                                         selectedKey = selectedKey,
-                                        isEditorPreview = true
+                                        isEditorPreview = true,
+                                        fontResolver = { fontKey ->
+                                            rev.let { CertificateFontManager.resolveTypeface(context, fontKey, tf) }
+                                        }
                                     )
                                 }
                             }
@@ -592,6 +621,74 @@ fun CertificateLayoutEditorDialog(
                                 )
                             }
 
+                            if (selectedKey == CertElementKey.NAME_DIVIDER_LINE) {
+                                Text(
+                                    "سبک و شکل خط زیر نام (خط تیره):",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                val curLineStyle = activeSpec.customText.uppercase().ifBlank { "GOLD" }
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(
+                                        "GOLD" to "طلایی متالیک",
+                                        "SOLID_DARK" to "تیره پیوسته",
+                                        "DASHED" to "خط‌چین"
+                                    ).forEach { (styleId, label) ->
+                                        FilterChip(
+                                            selected = curLineStyle == styleId,
+                                            onClick = {
+                                                config = config.withUpdated(CertElementKey.NAME_DIVIDER_LINE) {
+                                                    it.copy(customText = styleId)
+                                                }
+                                            },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                }
+                                Text(
+                                    "می‌توانید این خط را مستقلاً با لمس یا دکمه‌های جهت جابجا کنید، طول آن را با مقیاس تغییر دهید یا با کلید نمایش پنهان کنید.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (selectedKey.supportsFont) {
+                                Text(
+                                    "فونت این بخش:",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = activeSpec.fontKey.isBlank(),
+                                        onClick = {
+                                            config = config.withUpdated(selectedKey) { it.copy(fontKey = "") }
+                                        },
+                                        label = { Text("پیروی از فونت کل") }
+                                    )
+                                    availableFonts.forEach { fontOpt ->
+                                        val chipFamily = remember(fontOpt.id, fontRevision) {
+                                            FontFamily(CertificateFontManager.resolveTypeface(context, fontOpt.id, tf))
+                                        }
+                                        FilterChip(
+                                            selected = activeSpec.fontKey == fontOpt.id,
+                                            onClick = {
+                                                config = config.withUpdated(selectedKey) { it.copy(fontKey = fontOpt.id) }
+                                            },
+                                            label = {
+                                                Text(fontOpt.displayName, fontFamily = chipFamily, maxLines = 1)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
                             if (selectedKey.supportsCustomText) {
                                 val maxChars = if (selectedKey == CertElementKey.BODY_TEXT) 650 else 160
                                 OutlinedTextField(
@@ -601,10 +698,10 @@ fun CertificateLayoutEditorDialog(
                                     },
                                     label = {
                                         Text(
-                                            if (selectedKey == CertElementKey.BODY_TEXT) {
-                                                "متن اصلی گواهینامه (خالی = متن خودکار پیش‌فرض)"
-                                            } else {
-                                                "متن دلخواه (خالی = متن خودکار پیش‌فرض)"
+                                            when (selectedKey) {
+                                                CertElementKey.BODY_TEXT -> "متن اصلی گواهینامه (خالی = متن خودکار پیش‌فرض)"
+                                                CertElementKey.ATTENDEE_NAME -> "متن یا قالب نام فراگیر (خالی = نام خودکار فراگیر)"
+                                                else -> "متن دلخواه (خالی = متن خودکار پیش‌فرض)"
                                             }
                                         )
                                     },
@@ -615,6 +712,43 @@ fun CertificateLayoutEditorDialog(
                                         .fillMaxWidth()
                                         .testTag("cert_custom_text_input")
                                 )
+
+                                if (selectedKey == CertElementKey.ATTENDEE_NAME) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        AssistChip(
+                                            onClick = {
+                                                config = config.withUpdated(CertElementKey.ATTENDEE_NAME) { cur ->
+                                                    val base = cur.customText.trim()
+                                                    val updated = when {
+                                                        base.isBlank() -> "جناب آقای / سرکار خانم {نام}"
+                                                        base.contains("{نام}") -> base
+                                                        else -> "$base {نام}"
+                                                    }
+                                                    cur.copy(customText = updated.take(160))
+                                                }
+                                            },
+                                            label = { Text("درج نام خودکار {نام}") }
+                                        )
+                                        if (activeSpec.customText.isNotBlank()) {
+                                            TextButton(
+                                                onClick = {
+                                                    config = config.withUpdated(CertElementKey.ATTENDEE_NAME) { it.copy(customText = "") }
+                                                }
+                                            ) {
+                                                Text("بازگشت به نام خودکار", color = FailCrimson)
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        "می‌توانید پیشوند دلخواه (مثل «مهندس {نام}») بنویسید یا یک متن اختصاصی جایگزین نام کنید.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
 
                                 if (selectedKey == CertElementKey.BODY_TEXT) {
                                     Row(
@@ -661,6 +795,183 @@ fun CertificateLayoutEditorDialog(
                                                 },
                                                 label = { Text("$desc $token") }
                                             )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Custom TTF/OTF Font Manager & Global Certificate Typography Card
+                    Card(
+                        shape = MaterialTheme.shapes.medium,
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(Icons.Default.TextFields, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        "فونت‌های متن گواهینامه (افزودن فایل .ttf)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showFontsPanel = !showFontsPanel },
+                                    modifier = Modifier.testTag("toggle_cert_fonts_panel")
+                                ) {
+                                    Icon(
+                                        if (showFontsPanel) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = "باز و بسته کردن بخش فونت‌ها"
+                                    )
+                                }
+                            }
+
+                            Text(
+                                "فونت پیش‌فرض کل متن گواهینامه:",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                AssistChip(
+                                    onClick = {
+                                        ttfPicker.launch(
+                                            arrayOf(
+                                                "font/ttf",
+                                                "font/otf",
+                                                "application/x-font-ttf",
+                                                "application/font-sfnt",
+                                                "application/octet-stream",
+                                                "*/*"
+                                            )
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    },
+                                    label = { Text("افزودن .ttf") }
+                                )
+                                availableFonts.forEach { fontOpt ->
+                                    val selected = config.defaultFontKey == fontOpt.id ||
+                                        (config.defaultFontKey.isBlank() && fontOpt.id == CertificateFontManager.FONT_VAZIRMATN)
+                                    val chipFamily = remember(fontOpt.id, fontRevision) {
+                                        FontFamily(CertificateFontManager.resolveTypeface(context, fontOpt.id, tf))
+                                    }
+                                    FilterChip(
+                                        selected = selected,
+                                        onClick = {
+                                            val targetId = if (fontOpt.id == CertificateFontManager.FONT_VAZIRMATN) "" else fontOpt.id
+                                            config = config.applyFontToAllTextElements(targetId)
+                                        },
+                                        label = { Text(fontOpt.displayName, fontFamily = chipFamily, maxLines = 1) }
+                                    )
+                                }
+                            }
+
+                            if (showFontsPanel) {
+                                HorizontalDivider()
+                                OutlinedButton(
+                                    onClick = {
+                                        ttfPicker.launch(
+                                            arrayOf(
+                                                "font/ttf",
+                                                "font/otf",
+                                                "application/x-font-ttf",
+                                                "application/font-sfnt",
+                                                "application/octet-stream",
+                                                "*/*"
+                                            )
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("add_ttf_font_button")
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("افزودن فایل فونت TTF / OTF از حافظه")
+                                }
+
+                                val customFonts = availableFonts.filter { it.isCustom }
+                                if (customFonts.isEmpty()) {
+                                    Text(
+                                        "هنوز فونت TTF اختصاصی به برنامه اضافه نشده است. می‌توانید فونت‌هایی مثل نستعلیق، بی‌نازنین، یکان یا شبنم (.ttf) را اضافه کنید.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    customFonts.forEach { fontOpt ->
+                                        val previewFamily = remember(fontOpt.id, fontRevision) {
+                                            FontFamily(CertificateFontManager.resolveTypeface(context, fontOpt.id, tf))
+                                        }
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        fontOpt.displayName,
+                                                        fontFamily = previewFamily,
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        "نمونه متن گواهینامه با این فونت",
+                                                        fontFamily = previewFamily,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                TextButton(
+                                                    onClick = { config = config.applyFontToAllTextElements(fontOpt.id) }
+                                                ) {
+                                                    Text("اعمال روی کل گواهینامه")
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        if (CertificateFontManager.deleteCustomFont(context, fontOpt.id)) {
+                                                            config = config.copy(
+                                                                defaultFontKey = if (config.defaultFontKey == fontOpt.id) "" else config.defaultFontKey,
+                                                                elements = config.elements.mapValues { (_, sp) ->
+                                                                    if (sp.fontKey == fontOpt.id) sp.copy(fontKey = "") else sp
+                                                                }
+                                                            )
+                                                            fontRevision++
+                                                            Toast.makeText(context, "فونت حذف شد.", Toast.LENGTH_SHORT).show()
+                                                        }
+                                                    },
+                                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                                ) {
+                                                    Icon(Icons.Default.Delete, contentDescription = "حذف فونت", tint = FailCrimson)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -839,6 +1150,72 @@ fun CertificateLayoutEditorDialog(
                 }
             }
         }
+    }
+
+    if (pendingFontUri != null) {
+        val uriToImport = pendingFontUri!!
+        AlertDialog(
+            onDismissRequest = { pendingFontUri = null },
+            title = { Text("ثبت فونت جدید (.ttf)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = pendingFontName,
+                        onValueChange = { pendingFontName = it.take(60) },
+                        label = { Text("نام نمایشی فونت در برنامه") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "بلافاصله روی کل متن گواهینامه اعمال شود",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = applyImportedFontToWholeCert,
+                            onCheckedChange = { applyImportedFontToWholeCert = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val nameSnapshot = pendingFontName
+                        val applyAll = applyImportedFontToWholeCert
+                        pendingFontUri = null
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                CertificateFontManager.importFontFromUri(context, uriToImport, nameSnapshot)
+                            }
+                            result.onSuccess { opt ->
+                                fontRevision++
+                                if (applyAll) {
+                                    config = config.applyFontToAllTextElements(opt.id)
+                                } else if (selectedKey.supportsFont) {
+                                    config = config.withUpdated(selectedKey) { it.copy(fontKey = opt.id) }
+                                }
+                                Toast.makeText(context, "فونت «${opt.displayName}» اضافه شد.", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "خطا در افزودن فونت", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                ) {
+                    Text("افزودن فونت")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingFontUri = null }) {
+                    Text("انصراف")
+                }
+            }
+        )
     }
 }
 

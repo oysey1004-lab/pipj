@@ -99,7 +99,8 @@ object CertificateRenderer {
         instructorSigBase64: String,
         layoutOverride: CertificateLayoutConfig? = null,
         selectedKey: CertElementKey? = null,
-        isEditorPreview: Boolean = false
+        isEditorPreview: Boolean = false,
+        fontResolver: (String) -> Typeface = { tf }
     ) {
         if (targetW <= 0f || targetH <= 0f) return
         val templateTheme = course.templateStyle.uppercase().ifBlank { "BLACK_GOLD" }
@@ -108,6 +109,8 @@ object CertificateRenderer {
             workspaceDefaultJson = workspace.defaultCertLayoutJson,
             templateStyle = templateTheme
         )
+        fun elementTf(key: CertElementKey): Typeface =
+            fontResolver(config.effectiveFontKey(key))
 
         canvas.save()
         canvas.scale(targetW / PAGE_W, targetH / PAGE_H)
@@ -199,10 +202,12 @@ object CertificateRenderer {
         // 1. EN_TITLE ("CERTIFICATE")
         drawScaledElement(CertElementKey.EN_TITLE) { spec ->
             val enText = spec.customText.ifBlank { "CERTIFICATE" }
+            val customKey = config.effectiveFontKey(CertElementKey.EN_TITLE)
+            val enBaseTf = if (customKey.isBlank()) Typeface.SERIF else elementTf(CertElementKey.EN_TITLE)
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isBlackGold) Color.rgb(20, 20, 22) else primaryInk
                 textSize = 38f
-                typeface = Typeface.create(Typeface.SERIF, Typeface.NORMAL)
+                typeface = Typeface.create(enBaseTf, Typeface.NORMAL)
                 letterSpacing = 0.24f
                 textAlign = Paint.Align.CENTER
             }
@@ -219,7 +224,7 @@ object CertificateRenderer {
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isBlackGold) Color.rgb(122, 86, 24) else primaryInk
                 textSize = 18.5f
-                typeface = Typeface.create(tf, Typeface.BOLD)
+                typeface = Typeface.create(elementTf(CertElementKey.FA_SUBTITLE), Typeface.BOLD)
             }
             drawTextInBox(subText, paint, -200f, -15f, 400f, Layout.Alignment.ALIGN_CENTER)
         }
@@ -237,36 +242,53 @@ object CertificateRenderer {
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (onDarkBand) Color.WHITE else mutedInk
                 textSize = 10.6f
-                typeface = Typeface.create(tf, Typeface.BOLD)
+                typeface = Typeface.create(elementTf(CertElementKey.COMPANY_HEADER), Typeface.BOLD)
             }
             drawTextInBox(headerTxt, paint, -215f, -20f, 430f, Layout.Alignment.ALIGN_CENTER)
         }
 
-        // 4. ATTENDEE_NAME + Horizontal Gold Bar
-        drawScaledElement(CertElementKey.ATTENDEE_NAME) { _ ->
+        // 4. ATTENDEE_NAME (independent & editable name text)
+        drawScaledElement(CertElementKey.ATTENDEE_NAME) { spec ->
             val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = darkInk
                 textSize = 21f
-                typeface = Typeface.create(tf, Typeface.BOLD)
+                typeface = Typeface.create(elementTf(CertElementKey.ATTENDEE_NAME), Typeface.BOLD)
             }
-            val nameDisplay = attendee.name.ifBlank { "نام و نام خانوادگی فراگیر" }
-            drawTextInBox(nameDisplay, namePaint, -205f, -28f, 410f, Layout.Alignment.ALIGN_CENTER)
+            val nameDisplay = CertificateLayoutConfig.renderAttendeeName(spec.customText, attendee.name)
+            drawTextInBox(nameDisplay, namePaint, -205f, -14f, 410f, Layout.Alignment.ALIGN_CENTER)
+        }
 
+        // 4b. NAME_DIVIDER_LINE (independent movable/scalable/customizable divider bar)
+        drawScaledElement(CertElementKey.NAME_DIVIDER_LINE) { spec ->
+            val styleKey = spec.customText.uppercase()
             val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = LinearGradient(
-                    -195f, 16f, 195f, 16f,
-                    intArrayOf(
-                        Color.rgb(184, 139, 64),
-                        Color.rgb(232, 196, 108),
-                        Color.rgb(184, 139, 64)
-                    ),
-                    null,
-                    Shader.TileMode.CLAMP
-                )
-                strokeWidth = 2.6f
                 style = Paint.Style.STROKE
+                when (styleKey) {
+                    "SOLID_DARK" -> {
+                        color = Color.rgb(39, 39, 42)
+                        strokeWidth = 2.4f
+                    }
+                    "DASHED" -> {
+                        color = if (isBlackGold) Color.rgb(184, 139, 64) else primaryInk
+                        strokeWidth = 2.1f
+                        pathEffect = DashPathEffect(floatArrayOf(11f, 6f), 0f)
+                    }
+                    else -> {
+                        shader = LinearGradient(
+                            -195f, 0f, 195f, 0f,
+                            intArrayOf(
+                                Color.rgb(184, 139, 64),
+                                Color.rgb(232, 196, 108),
+                                Color.rgb(184, 139, 64)
+                            ),
+                            null,
+                            Shader.TileMode.CLAMP
+                        )
+                        strokeWidth = 2.6f
+                    }
+                }
             }
-            canvas.drawLine(-195f, 16f, 195f, 16f, barPaint)
+            canvas.drawLine(-195f, 0f, 195f, 0f, barPaint)
         }
 
         // 5. BODY_TEXT (Editable main attestation text with dynamic placeholders)
@@ -274,7 +296,7 @@ object CertificateRenderer {
             val bodyPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(39, 39, 42)
                 textSize = 11.4f
-                typeface = tf
+                typeface = elementTf(CertElementKey.BODY_TEXT)
             }
             val bodyText = CertificateLayoutConfig.renderBodyText(
                 template = spec.customText,
@@ -294,6 +316,7 @@ object CertificateRenderer {
         drawScaledElement(CertElementKey.DETAILS_BAR) { _ ->
             val totalW = 498f
             val right = totalW / 2f
+            val barTf = elementTf(CertElementKey.DETAILS_BAR)
 
             val headFill = Paint().apply {
                 color = if (isBlackGold) Color.rgb(22, 22, 24) else primaryInk
@@ -308,12 +331,12 @@ object CertificateRenderer {
             val headTxtPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = if (isBlackGold) Color.rgb(245, 222, 152) else Color.WHITE
                 textSize = 9.0f
-                typeface = Typeface.create(tf, Typeface.BOLD)
+                typeface = Typeface.create(barTf, Typeface.BOLD)
             }
             val valTxtPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = darkInk
                 textSize = 9.2f
-                typeface = Typeface.create(tf, Typeface.BOLD)
+                typeface = Typeface.create(barTf, Typeface.BOLD)
             }
             val cols = listOf(
                 Triple("کد دوره", course.courseCode, 0.96f),
@@ -387,7 +410,7 @@ object CertificateRenderer {
                 strokeWidth = 1f
             }
             val qrCaption = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = mutedInk; textSize = 8f; typeface = tf
+                color = mutedInk; textSize = 8f; typeface = elementTf(CertElementKey.QR_CODE)
             }
             canvas.drawRoundRect(box, 7f, 7f, cardPaint)
             canvas.drawRoundRect(box, 7f, 7f, border)
@@ -398,16 +421,17 @@ object CertificateRenderer {
         }
 
         // 8. Signature lines & titles (completely detached from signature images)
-        fun drawSignatureLineBlock(defaultTitle: String, personName: String, customTitle: String) {
+        fun drawSignatureLineBlock(key: CertElementKey, defaultTitle: String, personName: String, customTitle: String) {
+            val sigTf = elementTf(key)
             val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(45, 45, 50)
                 strokeWidth = 1.15f
             }
             val labelPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = darkInk; textSize = 9.0f; typeface = Typeface.create(tf, Typeface.BOLD)
+                color = darkInk; textSize = 9.0f; typeface = Typeface.create(sigTf, Typeface.BOLD)
             }
             val subPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = mutedInk; textSize = 8.4f; typeface = tf
+                color = mutedInk; textSize = 8.4f; typeface = sigTf
             }
             canvas.drawLine(-72f, -10f, 72f, -10f, linePaint)
             drawTextInBox(customTitle.ifBlank { defaultTitle }, labelPaint, -78f, -5f, 156f, Layout.Alignment.ALIGN_CENTER)
@@ -416,6 +440,7 @@ object CertificateRenderer {
 
         drawScaledElement(CertElementKey.INSTRUCTOR_SIG) { spec ->
             drawSignatureLineBlock(
+                key = CertElementKey.INSTRUCTOR_SIG,
                 defaultTitle = "مدرس تخصصی دوره",
                 personName = course.instructorName.ifBlank { "هیأت علمی مرکز" },
                 customTitle = spec.customText
@@ -424,6 +449,7 @@ object CertificateRenderer {
 
         drawScaledElement(CertElementKey.TECH_DIRECTOR_SIG) { spec ->
             drawSignatureLineBlock(
+                key = CertElementKey.TECH_DIRECTOR_SIG,
                 defaultTitle = "مدیر فنی مرکز",
                 personName = workspace.techDirectorName.ifBlank { "مسئول فنی" },
                 customTitle = spec.customText
@@ -432,6 +458,7 @@ object CertificateRenderer {
 
         drawScaledElement(CertElementKey.DIRECTOR_SIG) { spec ->
             drawSignatureLineBlock(
+                key = CertElementKey.DIRECTOR_SIG,
                 defaultTitle = "مدیریت و رئیس مرکز",
                 personName = workspace.directorName.ifBlank { orgName },
                 customTitle = spec.customText
@@ -489,7 +516,7 @@ object CertificateRenderer {
         // Footer terms
         if (workspace.terms.isNotBlank()) {
             val footPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = mutedInk; textSize = 8.2f; typeface = tf
+                color = mutedInk; textSize = 8.2f; typeface = fontResolver(config.defaultFontKey)
             }
             val xStart = if (isBlackGold) 235f else 56f
             val wFoot = PAGE_W - xStart - 34f
@@ -879,6 +906,7 @@ object CertificateRenderer {
             CertElementKey.DIRECTOR_SIG,
             CertElementKey.TECH_DIRECTOR_SIG,
             CertElementKey.INSTRUCTOR_SIG,
+            CertElementKey.NAME_DIVIDER_LINE,
             CertElementKey.ATTENDEE_NAME,
             CertElementKey.EN_TITLE,
             CertElementKey.FA_SUBTITLE,

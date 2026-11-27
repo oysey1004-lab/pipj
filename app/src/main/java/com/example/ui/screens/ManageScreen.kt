@@ -1,11 +1,14 @@
 package com.example.ui.screens
 
 import android.graphics.BitmapFactory
+import android.graphics.Typeface
+import android.net.Uri
 import android.util.Base64
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -57,6 +60,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.RestorePage
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upgrade
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -104,9 +108,12 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.res.ResourcesCompat
+import com.example.R
 import com.example.model.ChecklistItemDef
 import com.example.model.ChecklistSectionDef
 import com.example.model.ChequeItem
@@ -139,13 +146,16 @@ import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
 import com.example.util.BackupHelper
+import com.example.util.CertificateFontManager
 import com.example.util.DigitalSealHelper
 import com.example.util.PdfGenerator
 import com.example.util.ShamsiCalendar
 import com.example.util.WatermarkedPhotoHelper
 import com.example.viewmodel.MainAppViewModel
 import com.example.viewmodel.SessionViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 @Composable
@@ -1781,6 +1791,26 @@ private fun CompanySettingsTab(
     var showInvoiceLayoutEditor by remember { mutableStateOf(false) }
     var pendingResetAction by remember { mutableStateOf<ResetActionType?>(null) }
 
+    val fallbackTf = remember(context) {
+        try {
+            ResourcesCompat.getFont(context, R.font.vazirmatn) ?: Typeface.DEFAULT
+        } catch (_: Exception) {
+            Typeface.DEFAULT
+        }
+    }
+    var fontRevision by remember { mutableIntStateOf(0) }
+    val customCertFonts = remember(context, fontRevision) {
+        CertificateFontManager.listCustomFonts(context)
+    }
+    var pendingTtfUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingTtfName by remember { mutableStateOf("") }
+    val manageTtfPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            pendingTtfName = CertificateFontManager.extractDisplayName(context, uri)
+            pendingTtfUri = uri
+        }
+    }
+
     val stampPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
             isProcessingSeal = true
@@ -2136,6 +2166,94 @@ private fun CompanySettingsTab(
             }
         }
 
+        // Custom Certificate Fonts (.ttf / .otf)
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.TextFields, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("بانک فونت‌های گواهینامه آموزشی (.ttf)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    "انواع فونت دلخواه (.ttf یا .otf مثل نستعلیق، بی‌نازنین، یکان و...) را به برنامه اضافه کنید تا در طراح و چاپ گواهینامه آموزشی قابل انتخاب باشند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = {
+                        manageTtfPicker.launch(
+                            arrayOf(
+                                "font/ttf",
+                                "font/otf",
+                                "application/x-font-ttf",
+                                "application/font-sfnt",
+                                "application/octet-stream",
+                                "*/*"
+                            )
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("manage_add_ttf_font_button")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("افزودن فایل فونت TTF / OTF")
+                }
+                if (customCertFonts.isEmpty()) {
+                    Text(
+                        "هنوز فونت اختصاصی اضافه نشده است (پیش‌فرض: وزیرمتن).",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    customCertFonts.forEach { fontOpt ->
+                        val previewFamily = remember(fontOpt.id, fontRevision) {
+                            FontFamily(CertificateFontManager.resolveTypeface(context, fontOpt.id, fallbackTf))
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        fontOpt.displayName,
+                                        fontFamily = previewFamily,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "نمونه گواهینامه پایان دوره با این فونت",
+                                        fontFamily = previewFamily,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        if (CertificateFontManager.deleteCustomFont(context, fontOpt.id)) {
+                                            fontRevision++
+                                            onShowMessage("فونت «${fontOpt.displayName}» حذف شد.")
+                                        }
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "حذف فونت", tint = FailCrimson)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // JSON Backup & Restore
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2291,6 +2409,45 @@ private fun CompanySettingsTab(
                 techDirectorName = techName
                 techDirectorSignatureBase64 = techSigB64
                 viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
+            }
+        )
+    }
+
+    if (pendingTtfUri != null) {
+        val uriToImport = pendingTtfUri!!
+        AlertDialog(
+            onDismissRequest = { pendingTtfUri = null },
+            title = { Text("افزودن فونت جدید (.ttf)") },
+            text = {
+                OutlinedTextField(
+                    value = pendingTtfName,
+                    onValueChange = { pendingTtfName = it.take(60) },
+                    label = { Text("نام نمایشی فونت") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val nameSnapshot = pendingTtfName
+                        pendingTtfUri = null
+                        scope.launch {
+                            val res = withContext(Dispatchers.IO) {
+                                CertificateFontManager.importFontFromUri(context, uriToImport, nameSnapshot)
+                            }
+                            res.onSuccess { opt ->
+                                fontRevision++
+                                onShowMessage("فونت «${opt.displayName}» به بانک فونت‌های گواهینامه اضافه شد.")
+                            }.onFailure { err ->
+                                Toast.makeText(context, err.message ?: "خطا در افزودن فونت", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }
+                ) { Text("ثبت فونت") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTtfUri = null }) { Text("انصراف") }
             }
         )
     }

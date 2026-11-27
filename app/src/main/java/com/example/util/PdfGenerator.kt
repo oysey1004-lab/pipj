@@ -729,24 +729,34 @@ object PdfGenerator {
         }
 
         val sealConfig = InvoiceSealLayoutConfig.fromJson(workspace.invoiceLayoutJson)
-        w.ensureSpace(InvoiceSealRenderer.FOOTER_H + 8f)
-        val footerTop = w.y + 4f
-        InvoiceSealRenderer.drawFooter(
-            canvas = w.canvas,
-            tf = tf,
-            originX = MARGIN,
-            originY = footerTop,
+        val (sealTop, sealBottom) = InvoiceSealRenderer.measureVisibleVerticalBounds(
             config = sealConfig,
             workspace = workspace,
             isProforma = isProforma,
             useDigitalStamp = useDigitalStamp,
-            inspectorStrokeData = caseItem.inspectorSignature,
-            clientStrokeData = caseItem.clientSignature,
-            expertDigitalSigBase64 = inspectorSigBase64,
-            selectedKey = null,
-            isEditorPreview = false
+            expertDigitalSigBase64 = inspectorSigBase64
         )
-        w.y = footerTop + InvoiceSealRenderer.FOOTER_H + 4f
+        val visibleSealH = (sealBottom - sealTop).coerceAtLeast(0f)
+        if (visibleSealH > 0f) {
+            w.ensureSpace(visibleSealH + 6f)
+            val footerTop = w.y + 4f - sealTop
+            InvoiceSealRenderer.drawFooter(
+                canvas = w.canvas,
+                tf = tf,
+                originX = MARGIN,
+                originY = footerTop,
+                config = sealConfig,
+                workspace = workspace,
+                isProforma = isProforma,
+                useDigitalStamp = useDigitalStamp,
+                inspectorStrokeData = caseItem.inspectorSignature,
+                clientStrokeData = caseItem.clientSignature,
+                expertDigitalSigBase64 = inspectorSigBase64,
+                selectedKey = null,
+                isEditorPreview = false
+            )
+            w.y = footerTop + sealBottom + 4f
+        }
 
         val fileName = "${fileNamePrefix}_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName)
@@ -1131,6 +1141,7 @@ object PdfGenerator {
     // ==================== 4. LUXURY LANDSCAPE TRAINING CERTIFICATE PDF (SINGLE & BATCH) ====================
 
     private fun drawCourseCertificatePage(
+        context: Context,
         canvas: Canvas,
         tf: Typeface,
         workspace: Workspace,
@@ -1148,7 +1159,8 @@ object PdfGenerator {
             course = course,
             attendee = attendee,
             useDigitalStamp = useDigitalStamp,
-            instructorSigBase64 = instructorSigBase64
+            instructorSigBase64 = instructorSigBase64,
+            fontResolver = { fontKey -> CertificateFontManager.resolveTypeface(context, fontKey, tf) }
         )
     }
 
@@ -1164,6 +1176,7 @@ object PdfGenerator {
         val doc = PdfDocument()
         val page = doc.startPage(PdfDocument.PageInfo.Builder(LAND_W, LAND_H, 1).create())
         drawCourseCertificatePage(
+            context = context,
             canvas = page.canvas,
             tf = tf,
             workspace = workspace,
@@ -1201,6 +1214,7 @@ object PdfGenerator {
         issuedList.forEachIndexed { idx, att ->
             val page = doc.startPage(PdfDocument.PageInfo.Builder(LAND_W, LAND_H, idx + 1).create())
             drawCourseCertificatePage(
+                context = context,
                 canvas = page.canvas,
                 tf = tf,
                 workspace = workspace,

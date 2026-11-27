@@ -1,21 +1,27 @@
 package com.example
 
 import com.example.data.DefaultTemplates
+import com.example.model.CertElementKey
+import com.example.model.CertificateLayoutConfig
 import com.example.model.Client
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
 import com.example.model.CoursePartyInvoice
 import com.example.model.ExamQuestion
 import com.example.model.InspectionCase
+import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.LineItem
 import com.example.model.TestResultItem
 import com.example.model.TrainingCourse
+import com.example.model.Workspace
 import com.example.model.computeInvoiceTotals
 import com.example.model.distributeAmountExact
 import com.example.model.nextCaseSequence
 import com.example.model.nextCourseSequence
+import com.example.util.CertificateFontManager
 import com.example.util.ExcelHelper
 import com.example.util.ExamMessagingHelper
+import com.example.util.InvoiceSealRenderer
 import com.example.util.ShamsiCalendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -394,5 +400,57 @@ class ExampleUnitTest {
     assertTrue(parsedMixed[1].isCompanySponsored())
     assertEquals("c_oil", parsedMixed[1].clientId)
     assertEquals(0.0, parsedMixed[1].tuitionFee, 0.01)
+  }
+
+  @Test
+  fun `certificate name and divider line are independent with editable name and font resolution`() {
+    val cfg = CertificateLayoutConfig.default()
+    assertTrue(CertElementKey.ATTENDEE_NAME.supportsCustomText)
+    assertTrue(CertElementKey.ATTENDEE_NAME.supportsFont)
+    assertFalse(CertElementKey.NAME_DIVIDER_LINE.supportsCustomText)
+    assertFalse(CertElementKey.NAME_DIVIDER_LINE.supportsFont)
+
+    // Independent coordinates between name and divider line
+    val movedName = cfg.withUpdated(CertElementKey.ATTENDEE_NAME) { it.copy(y = 0.30f, customText = "مهندس {نام}", fontKey = "ttf:nazanin") }
+      .withUpdated(CertElementKey.NAME_DIVIDER_LINE) { it.copy(y = 0.48f, customText = "DASHED", visible = false) }
+    assertEquals(0.30f, movedName.spec(CertElementKey.ATTENDEE_NAME).y, 0.001f)
+    assertEquals(0.48f, movedName.spec(CertElementKey.NAME_DIVIDER_LINE).y, 0.001f)
+    assertFalse(movedName.spec(CertElementKey.NAME_DIVIDER_LINE).visible)
+
+    // Editable attendee name template rendering
+    assertEquals("سارا احمدی", CertificateLayoutConfig.renderAttendeeName("", "سارا احمدی"))
+    assertEquals("مهندس سارا احمدی", CertificateLayoutConfig.renderAttendeeName("مهندس {نام}", "سارا احمدی"))
+    assertEquals("متن جایگزین", CertificateLayoutConfig.renderAttendeeName("متن جایگزین", "سارا احمدی"))
+
+    // Per-element font override & global applyFontToAllTextElements
+    assertEquals("ttf:nazanin", movedName.effectiveFontKey(CertElementKey.ATTENDEE_NAME))
+    assertEquals("", movedName.effectiveFontKey(CertElementKey.BODY_TEXT))
+    val allFontCfg = movedName.applyFontToAllTextElements("ttf:nastaliq")
+    assertEquals("ttf:nastaliq", allFontCfg.effectiveFontKey(CertElementKey.ATTENDEE_NAME))
+    assertEquals("ttf:nastaliq", allFontCfg.effectiveFontKey(CertElementKey.BODY_TEXT))
+  }
+
+  @Test
+  fun `font header validator accepts TTF OTF TTC and rejects invalid files`() {
+    assertTrue(CertificateFontManager.isValidFontHeader(byteArrayOf(0x00, 0x01, 0x00, 0x00, 0, 12, 0, 0, 0, 0, 0, 0)))
+    assertTrue(CertificateFontManager.isValidFontHeader("OTTO\u0000\u000c\u0000\u0000\u0000\u0000\u0000\u0000".toByteArray()))
+    assertTrue(CertificateFontManager.isValidFontHeader("ttcf\u0000\u0001\u0000\u0000\u0000\u0000\u0000\u0000".toByteArray()))
+    assertFalse(CertificateFontManager.isValidFontHeader("%PDF-1.7\u0000\u0000\u0000\u0000".toByteArray()))
+    assertFalse(CertificateFontManager.isValidFontHeader(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 13, 10, 26, 10, 0, 0, 0, 0)))
+    assertFalse(CertificateFontManager.isValidFontHeader(byteArrayOf(0x00, 0x01, 0x00)))
+  }
+
+  @Test
+  fun `invoice seal vertical bounds prevent premature page 2 overflow`() {
+    val sealCfg = InvoiceSealLayoutConfig.default()
+    val ws = Workspace(name = "پرهام")
+    val (top, bottom) = InvoiceSealRenderer.measureVisibleVerticalBounds(
+      config = sealCfg,
+      workspace = ws,
+      isProforma = false,
+      useDigitalStamp = true
+    )
+    val actualHeight = bottom - top
+    assertTrue("Visible height ($actualHeight) should be significantly less than FOOTER_H (165f)", actualHeight in 70f..110f)
   }
 }
