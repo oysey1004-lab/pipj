@@ -1,6 +1,5 @@
 package com.example.util
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -12,9 +11,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -34,7 +30,6 @@ import com.example.model.ServiceTemplate
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 
 object PdfGenerator {
@@ -53,37 +48,24 @@ object PdfGenerator {
 
     private fun saveToDownloadsAndShare(
         context: Context,
+        workspaceName: String,
+        relativeDirSegments: List<String>,
+        organizedFileName: String,
         file: File,
-        fileName: String,
         chooserTitle: String
     ) {
-        var savedToDownloads = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                    put(MediaStore.Downloads.MIME_TYPE, "application/pdf")
-                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/ParhamImenPardaz")
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-                val resolver = context.contentResolver
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
-                    resolver.openOutputStream(uri)?.use { out ->
-                        FileInputStream(file).use { input -> input.copyTo(out) }
-                    }
-                    values.clear()
-                    values.put(MediaStore.Downloads.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                    savedToDownloads = true
-                }
-            } catch (_: Exception) {
-            }
-        }
-        if (savedToDownloads) {
+        val savedRes = FullArchiveExporter.saveLiveDocumentFile(
+            context = context,
+            workspaceName = workspaceName,
+            relativeDirSegments = relativeDirSegments,
+            fileName = organizedFileName,
+            mimeType = "application/pdf",
+            sourceFile = file
+        )
+        savedRes.onSuccess { dest ->
             Toast.makeText(
                 context,
-                "فایل PDF در پوشه Downloads/ParhamImenPardaz ذخیره شد.",
+                "فایل PDF در پوشه $dest ذخیره شد.",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -624,7 +606,9 @@ object PdfGenerator {
         fileNamePrefix: String = "invoice",
         buyerNidOverride: String = "",
         buyerPhoneOverride: String = "",
-        silentOutputFile: File? = null
+        silentOutputFile: File? = null,
+        archiveSubDirsOverride: List<String>? = null,
+        archiveFileNameOverride: String? = null
     ): File? {
         val tf = loadTypeface(context)
         val docType = docTitleOverride ?: if (isProforma) "پیش‌فاکتور خدمات ایمنی و بازرسی" else "صورتحساب رسمی فروش خدمات"
@@ -767,7 +751,22 @@ object PdfGenerator {
         val fileName = "${fileNamePrefix}_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری $docType")
+            val subDirs = archiveSubDirsOverride ?: listOf(
+                FullArchiveExporter.DIR_INSPECTION_CASES,
+                FullArchiveExporter.caseFolderName(caseItem),
+                FullArchiveExporter.DIR_CASE_FINANCE
+            )
+            val organizedName = archiveFileNameOverride ?: FullArchiveExporter.caseFinancialFileName(
+                if (isProforma) caseItem.copy(stage = 0) else caseItem.copy(stage = maxOf(caseItem.stage, 1))
+            )
+            saveToDownloadsAndShare(
+                context = context,
+                workspaceName = workspace.name,
+                relativeDirSegments = subDirs,
+                organizedFileName = organizedName,
+                file = file,
+                chooserTitle = "مشاهده / اشتراک‌گذاری $docType"
+            )
         }
         return file
     }
@@ -816,6 +815,12 @@ object PdfGenerator {
             paidAmount = inv?.paidAmount ?: course.paidAmount,
             payments = inv?.payments ?: course.payments
         )
+        val archiveSubDirs = listOf(
+            FullArchiveExporter.DIR_TRAINING_COURSES,
+            FullArchiveExporter.courseFolderName(course),
+            FullArchiveExporter.DIR_COURSE_INVOICES
+        )
+        val archiveFileName = FullArchiveExporter.courseInvoiceFileName(invNo, buyerName, projected.stage)
         return exportInvoicePdf(
             context = context,
             workspace = workspace,
@@ -828,7 +833,9 @@ object PdfGenerator {
             fileNamePrefix = "course_invoice",
             buyerNidOverride = buyerNid,
             buyerPhoneOverride = buyerPhone,
-            silentOutputFile = silentOutputFile
+            silentOutputFile = silentOutputFile,
+            archiveSubDirsOverride = archiveSubDirs,
+            archiveFileNameOverride = archiveFileName
         )
     }
 
@@ -905,7 +912,18 @@ object PdfGenerator {
         val fileName = "contract_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری قرارداد")
+            saveToDownloadsAndShare(
+                context = context,
+                workspaceName = workspace.name,
+                relativeDirSegments = listOf(
+                    FullArchiveExporter.DIR_INSPECTION_CASES,
+                    FullArchiveExporter.caseFolderName(caseItem),
+                    FullArchiveExporter.DIR_CASE_FINANCE
+                ),
+                organizedFileName = FullArchiveExporter.caseContractFileName(caseItem),
+                file = file,
+                chooserTitle = "مشاهده / اشتراک‌گذاری قرارداد"
+            )
         }
         return file
     }
@@ -950,7 +968,7 @@ object PdfGenerator {
                 "تاریخ بازدید میدانی" to caseItem.visitDateShamsi.ifBlank { caseItem.dateShamsi },
                 "مختصات جغرافیایی (GPS)" to caseItem.gpsCoords.ifBlank { "-" },
                 "تجهیز / دارایی مرتبط" to (linkedAsset?.let { "${it.name} (QR: ${it.qrCode})" } ?: "-"),
-                "نشانی محل بازرسی" to (client?.addr.orEmpty().ifBlank { "-" })
+                "نشانی محل پروژه / بازرسی" to (caseItem.projectAddress.ifBlank { "-" })
             )
         )
 
@@ -1152,7 +1170,18 @@ object PdfGenerator {
         val fileName = "report_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری گزارش فنی")
+            saveToDownloadsAndShare(
+                context = context,
+                workspaceName = workspace.name,
+                relativeDirSegments = listOf(
+                    FullArchiveExporter.DIR_INSPECTION_CASES,
+                    FullArchiveExporter.caseFolderName(caseItem),
+                    FullArchiveExporter.DIR_CASE_CERTIFICATES
+                ),
+                organizedFileName = FullArchiveExporter.inspectionCertFileName(caseItem),
+                file = file,
+                chooserTitle = "مشاهده / اشتراک‌گذاری گزارش فنی"
+            )
         }
         return file
     }
@@ -1219,7 +1248,18 @@ object PdfGenerator {
         FileOutputStream(outFile).use { doc.writeTo(it) }
         doc.close()
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(context, outFile, fileName, "مشاهده / اشتراک‌گذاری گواهینامه")
+            saveToDownloadsAndShare(
+                context = context,
+                workspaceName = workspace.name,
+                relativeDirSegments = listOf(
+                    FullArchiveExporter.DIR_TRAINING_COURSES,
+                    FullArchiveExporter.courseFolderName(course),
+                    FullArchiveExporter.DIR_COURSE_CERTS
+                ),
+                organizedFileName = FullArchiveExporter.courseCertFileName(certNo, attendee.name),
+                file = outFile,
+                chooserTitle = "مشاهده / اشتراک‌گذاری گواهینامه"
+            )
         }
         return outFile
     }
@@ -1268,10 +1308,16 @@ object PdfGenerator {
         doc.close()
         if (silentOutputFile == null) {
             saveToDownloadsAndShare(
-                context,
-                outFile,
-                fileName,
-                "مشاهده / چاپ گروهی ${ShamsiCalendar.toPersianDigits(issuedList.size.toString())} گواهینامه"
+                context = context,
+                workspaceName = workspace.name,
+                relativeDirSegments = listOf(
+                    FullArchiveExporter.DIR_TRAINING_COURSES,
+                    FullArchiveExporter.courseFolderName(course),
+                    FullArchiveExporter.DIR_COURSE_CERTS
+                ),
+                organizedFileName = FullArchiveExporter.courseBatchCertFileName(course.courseCode, issuedList.size),
+                file = outFile,
+                chooserTitle = "مشاهده / چاپ گروهی ${ShamsiCalendar.toPersianDigits(issuedList.size.toString())} گواهینامه"
             )
         }
         return outFile
@@ -1382,7 +1428,18 @@ object PdfGenerator {
         val fileName = "roster_${course.courseCode.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری صورتجلسه دوره")
+            saveToDownloadsAndShare(
+                context = context,
+                workspaceName = workspace.name,
+                relativeDirSegments = listOf(
+                    FullArchiveExporter.DIR_TRAINING_COURSES,
+                    FullArchiveExporter.courseFolderName(course),
+                    FullArchiveExporter.DIR_COURSE_ROSTER
+                ),
+                organizedFileName = FullArchiveExporter.courseRosterFileName(course.courseCode),
+                file = file,
+                chooserTitle = "مشاهده / اشتراک‌گذاری صورتجلسه دوره"
+            )
         }
         return file
     }
@@ -1502,7 +1559,15 @@ object PdfGenerator {
         FileOutputStream(outFile).use { doc.writeTo(it) }
         doc.close()
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(context, outFile, fileName, "چاپ برچسب‌های QR تجهیزات")
+            val todaySafe = ShamsiCalendar.todayShamsi().replace("/", "-")
+            saveToDownloadsAndShare(
+                context = context,
+                workspaceName = workspace.name,
+                relativeDirSegments = listOf(FullArchiveExporter.DIR_EQUIPMENT_QR),
+                organizedFileName = "برچسب‌های_QR_تجهیزات_$todaySafe.pdf",
+                file = outFile,
+                chooserTitle = "چاپ برچسب‌های QR تجهیزات"
+            )
         }
         return outFile
     }

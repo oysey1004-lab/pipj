@@ -1,12 +1,8 @@
 package com.example.util
 
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
-import android.os.Environment
-import android.provider.MediaStore
 import android.util.Xml
 import android.widget.Toast
 import androidx.core.content.FileProvider
@@ -19,7 +15,6 @@ import com.example.model.TrainingCourse
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedReader
 import java.io.File
-import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.util.UUID
@@ -38,7 +33,8 @@ object ExcelHelper {
     fun exportAttendeeSampleXlsx(
         context: Context,
         courseTitle: String = "",
-        targetCompanyName: String = ""
+        targetCompanyName: String = "",
+        workspaceName: String = ""
     ) {
         val cleanCompany = targetCompanyName.trim()
         val sampleSheet = if (cleanCompany.isNotBlank()) {
@@ -97,49 +93,39 @@ object ExcelHelper {
         val safeCourse = courseTitle.replace(Regex("[^\\w\\u0600-\\u06FF]+"), "_").trim('_').take(20)
         val suffix = listOf(safeComp, safeCourse).filter { it.isNotBlank() }.joinToString("_")
         val fileName = if (suffix.isNotBlank()) "nemoneh_$suffix.xlsx" else "nemoneh_faragiran.xlsx"
+        val organizedName = if (suffix.isNotBlank()) "نمونه_اکسل_فراگیران_$suffix.xlsx" else "نمونه_اکسل_فراگیران.xlsx"
         val file = File(dir, fileName)
         writeXlsxFile(file, listOf(sampleSheet, guideSheet))
         saveXlsxToDownloadsAndShare(
             context = context,
+            workspaceName = workspaceName,
+            relativeDirSegments = listOf(FullArchiveExporter.DIR_REPORTS_DATA, "فایل‌های_نمونه_اکسل"),
+            organizedFileName = organizedName,
             file = file,
-            fileName = fileName,
             chooserTitle = "دریافت / اشتراک‌گذاری فایل نمونه اکسل فراگیران"
         )
     }
 
     private fun saveXlsxToDownloadsAndShare(
         context: Context,
+        workspaceName: String,
+        relativeDirSegments: List<String>,
+        organizedFileName: String,
         file: File,
-        fileName: String,
         chooserTitle: String
     ) {
-        var savedToDownloads = false
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, fileName)
-                    put(MediaStore.Downloads.MIME_TYPE, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-                    put(MediaStore.Downloads.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/ParhamImenPardaz")
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-                val resolver = context.contentResolver
-                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                if (uri != null) {
-                    resolver.openOutputStream(uri)?.use { out ->
-                        FileInputStream(file).use { input -> input.copyTo(out) }
-                    }
-                    values.clear()
-                    values.put(MediaStore.Downloads.IS_PENDING, 0)
-                    resolver.update(uri, values, null, null)
-                    savedToDownloads = true
-                }
-            } catch (_: Exception) {
-            }
-        }
-        if (savedToDownloads) {
+        val savedRes = FullArchiveExporter.saveLiveDocumentFile(
+            context = context,
+            workspaceName = workspaceName,
+            relativeDirSegments = relativeDirSegments,
+            fileName = organizedFileName,
+            mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            sourceFile = file
+        )
+        savedRes.onSuccess { dest ->
             Toast.makeText(
                 context,
-                "فایل نمونه اکسل در پوشه Downloads/ParhamImenPardaz ذخیره شد.",
+                "فایل اکسل در پوشه $dest ذخیره شد.",
                 Toast.LENGTH_LONG
             ).show()
         }
@@ -161,7 +147,8 @@ object ExcelHelper {
         cases: List<InspectionCase>,
         courses: List<TrainingCourse>,
         journals: List<JournalEntry>,
-        silentOutputFile: File? = null
+        silentOutputFile: File? = null,
+        workspaceName: String = ""
     ): File {
         val caseSheet = SheetData(
             name = "پرونده‌ها",
@@ -254,7 +241,8 @@ object ExcelHelper {
             )
         }
 
-        val fileName = "parham_report_${ShamsiCalendar.todayShamsi().replace("/", "-")}.xlsx"
+        val todaySafe = ShamsiCalendar.todayShamsi().replace("/", "-")
+        val fileName = "parham_report_$todaySafe.xlsx"
         val file = if (silentOutputFile != null) {
             silentOutputFile.parentFile?.mkdirs()
             silentOutputFile
@@ -264,7 +252,14 @@ object ExcelHelper {
         }
         writeXlsxFile(file, sheets)
         if (silentOutputFile == null) {
-            saveXlsxToDownloadsAndShare(context, file, fileName, "خروجی اکسل پرهام ایمن پرداز جنوب")
+            saveXlsxToDownloadsAndShare(
+                context = context,
+                workspaceName = workspaceName,
+                relativeDirSegments = listOf(FullArchiveExporter.DIR_REPORTS_DATA),
+                organizedFileName = "گزارش_جامع_اکسل_$todaySafe.xlsx",
+                file = file,
+                chooserTitle = "خروجی اکسل پرهام ایمن پرداز جنوب"
+            )
         }
         return file
     }

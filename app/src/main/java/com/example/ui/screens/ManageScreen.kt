@@ -1908,6 +1908,18 @@ private fun CompanySettingsTab(
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
     var archiveIncludeTimeSuffix by remember { mutableStateOf(true) }
+    var pinnedLiveLabel by remember(workspace.id) {
+        mutableStateOf(FullArchiveExporter.getPinnedLiveTreeLabel(context))
+    }
+    val liveFolderPinLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            FullArchiveExporter.setPinnedLiveTreeUri(context, treeUri)
+            pinnedLiveLabel = FullArchiveExporter.getPinnedLiveTreeLabel(context)
+            onShowMessage("پوشه ذخیره خودکار روی «${pinnedLiveLabel ?: "پوشه انتخابی"}» تنظیم شد.")
+        }
+    }
     val archiveFolderLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
@@ -2329,6 +2341,65 @@ private fun CompanySettingsTab(
                         Text("  └─ ${FullArchiveExporter.DIR_SEALS_SIGNATURES}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
+                val liveRoot = remember(workspace.name) {
+                    FullArchiveExporter.liveRootFolderName(workspace.name)
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "ذخیره خودکار و هم‌زمان هنگام صدور هر مدرک فعال است:",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = PassEmerald,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "هر فاکتور، پیش‌فاکتور، قرارداد، گواهینامه، تصویر بازرسی، عدم انطباق یا اکسل بلافاصله هنگام صدور در مسیر Downloads/$liveRoot ذخیره و به‌روزرسانی می‌شود.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (!pinnedLiveLabel.isNullOrBlank()) {
+                            Text(
+                                "پوشه اضافی انتخاب‌شده: $pinnedLiveLabel/$liveRoot",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            OutlinedButton(
+                                onClick = { liveFolderPinLauncher.launch(null) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .widthIn(min = 148.dp)
+                                    .testTag("pin_live_archive_folder_button")
+                            ) {
+                                Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (pinnedLiveLabel.isNullOrBlank()) "تعیین پوشه خودکار اضافه" else "تغییر پوشه خودکار")
+                            }
+                            if (!pinnedLiveLabel.isNullOrBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        FullArchiveExporter.setPinnedLiveTreeUri(context, null)
+                                        pinnedLiveLabel = null
+                                        onShowMessage("ذخیره خودکار در Downloads ادامه خواهد یافت.")
+                                    }
+                                ) {
+                                    Text("حذف پوشه اضافه")
+                                }
+                            }
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2367,7 +2438,7 @@ private fun CompanySettingsTab(
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("ذخیره در Downloads")
+                        Text("ذخیره یکجای کل مدارک در Downloads")
                     }
                     OutlinedButton(
                         onClick = { archiveFolderLauncher.launch(null) },
@@ -2379,7 +2450,7 @@ private fun CompanySettingsTab(
                     ) {
                         Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("انتخاب پوشه دلخواه")
+                        Text("خروجی یکجا در پوشه دلخواه")
                     }
                 }
             }

@@ -211,6 +211,17 @@ object InspectionReportFilter {
 
     fun printableChecklistEntries(answers: Map<String, String>): List<Map.Entry<String, String>> =
         answers.entries.filter { isPrintableChecklistAnswer(it.value) }
+
+    fun matchesUsageFilter(
+        itemFilter: String,
+        selectedUsageFilter: String,
+        showAll: Boolean = false
+    ): Boolean {
+        val selected = selectedUsageFilter.trim()
+        if (showAll || selected.isBlank()) return true
+        if (itemFilter.isBlank()) return false
+        return itemFilter.split(",").any { it.trim().equals(selected, ignoreCase = true) }
+    }
 }
 
 @Keep
@@ -656,6 +667,7 @@ data class InspectionCase(
     val expertUid: String = "",
     val expertName: String = "",
     val visitDateShamsi: String = "",
+    val projectAddress: String = "",
     val gpsCoords: String = "",
     val kind: String = "",
     val equipTypeFilter: String = "",

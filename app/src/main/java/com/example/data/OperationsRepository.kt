@@ -371,6 +371,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                 "expertId" to c.expertId,
                 "expertUid" to c.expertUid,
                 "expertName" to c.expertName,
+                "projectAddress" to c.projectAddress.trim().take(500),
                 "kind" to c.kind,
                 "equipTypeFilter" to c.equipTypeFilter,
                 "equipmentId" to c.equipmentId,

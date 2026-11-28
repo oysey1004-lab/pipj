@@ -222,7 +222,7 @@ fun CasesScreen(
             onQuickCreateClient = { name ->
                 viewModel.saveClient(Client(name = name))
             },
-            onCreate = { cli, svc, desc, lines, discount, expert, eqId, eqFilter, po, terms, pfUntil, invDue, finNote ->
+            onCreate = { cli, svc, desc, projAddr, lines, discount, expert, eqId, eqFilter, po, terms, pfUntil, invDue, finNote ->
                 viewModel.createNewCase(
                     client = cli,
                     service = svc,
@@ -236,7 +236,8 @@ fun CasesScreen(
                     paymentTerms = terms,
                     pfUntilShamsi = pfUntil,
                     invoiceDueShamsi = invDue,
-                    financialNote = finNote
+                    financialNote = finNote,
+                    projectAddress = projAddr
                 )
                 showCreateDialog = false
             }
@@ -270,7 +271,7 @@ private fun CreateCaseDialog(
     defaultDate: String,
     onDismiss: () -> Unit,
     onQuickCreateClient: (String) -> Unit,
-    onCreate: (Client, ServiceTemplate, String, List<LineItem>, Double, StaffMember?, String, String, String, String, String, String, String) -> Unit
+    onCreate: (Client, ServiceTemplate, String, String, List<LineItem>, Double, StaffMember?, String, String, String, String, String, String, String) -> Unit
 ) {
     var selectedClient by remember(clients) { mutableStateOf(clients.firstOrNull()) }
     var quickClientName by remember { mutableStateOf("") }
@@ -279,6 +280,7 @@ private fun CreateCaseDialog(
     var selectedEquip by remember { mutableStateOf<EquipmentItem?>(null) }
     var equipTypeFilter by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var projectAddress by remember { mutableStateOf("") }
 
     var draftItems by remember {
         mutableStateOf(
@@ -457,9 +459,23 @@ private fun CreateCaseDialog(
                 }
 
                 OutlinedTextField(
+                    value = projectAddress,
+                    onValueChange = { projectAddress = it },
+                    label = { Text("نشانی محل پروژه / بازرسی (درج در گواهینامه)") },
+                    modifier = Modifier.fillMaxWidth().testTag("create_case_project_address_input")
+                )
+                if (!selectedClient?.addr.isNullOrBlank()) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { projectAddress = selectedClient?.addr.orEmpty() }
+                    ) {
+                        Text("کپی از نشانی شرکت (${selectedClient?.name.orEmpty()})")
+                    }
+                }
+
+                OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("شرح پروژه / محل بازرسی") },
+                    label = { Text("شرح پروژه / توضیحات پرونده") },
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -495,6 +511,7 @@ private fun CreateCaseDialog(
                         cli,
                         svc,
                         description,
+                        projectAddress,
                         items,
                         disc,
                         selectedExpert,

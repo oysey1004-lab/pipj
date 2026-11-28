@@ -10,6 +10,7 @@ import com.example.model.CourseExpense
 import com.example.model.CoursePartyInvoice
 import com.example.model.ExamQuestion
 import com.example.model.InspectionCase
+import com.example.model.InspectionReportFilter
 import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.LineItem
 import com.example.model.TestResultItem
@@ -27,6 +28,7 @@ import com.example.util.InvoiceSealRenderer
 import com.example.util.ShamsiCalendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -494,5 +496,86 @@ class ExampleUnitTest {
     assertEquals("گواهینامه.pdf", FullArchiveExporter.ensureUniqueFileName(used, "گواهینامه.pdf"))
     assertEquals("گواهینامه_۲.pdf", FullArchiveExporter.ensureUniqueFileName(used, "گواهینامه.pdf"))
     assertEquals("گواهینامه_۳.pdf", FullArchiveExporter.ensureUniqueFileName(used, "گواهینامه.pdf"))
+
+    val liveRoot = FullArchiveExporter.liveRootFolderName("پرهام ایمن")
+    assertEquals("بایگانی_اسناد_پرهام_ایمن", liveRoot)
+    val relPath = FullArchiveExporter.buildOrganizedRelativePath(
+      workspaceName = "پرهام ایمن",
+      relativeDirSegments = listOf(FullArchiveExporter.DIR_INSPECTION_CASES, FullArchiveExporter.caseFolderName(inspCase), FullArchiveExporter.DIR_CASE_CERTIFICATES),
+      fileName = FullArchiveExporter.inspectionCertFileName(inspCase)
+    )
+    assertEquals(
+      "بایگانی_اسناد_پرهام_ایمن/۰۱_پرونده‌های_ارزیابی_ایمنی/P-1404-101_-_پتروشیمی_بندر_امام_-_بازرسی_جرثقیل_سقفی/۰۱_گواهینامه_و_گزارش_فنی/گواهینامه_و_گزارش_ارزیابی_P-1404-101_-_PIP-1404-8821.pdf",
+      relPath
+    )
+  }
+
+  @Test
+  fun `strict usage filter hides untagged and other sections unless showAll is checked`() {
+    assertTrue(InspectionReportFilter.matchesUsageFilter("hosp", "hosp", showAll = false))
+    assertTrue(InspectionReportFilter.matchesUsageFilter("hosp, ind, pwr", "ind", showAll = false))
+    assertFalse(InspectionReportFilter.matchesUsageFilter("", "hosp", showAll = false))
+    assertFalse(InspectionReportFilter.matchesUsageFilter("fire, sprinkler", "hosp", showAll = false))
+    // When showAll is checked or no usage filter is chosen, everything is shown
+    assertTrue(InspectionReportFilter.matchesUsageFilter("", "hosp", showAll = true))
+    assertTrue(InspectionReportFilter.matchesUsageFilter("fire", "hosp", showAll = true))
+    assertTrue(InspectionReportFilter.matchesUsageFilter("", "", showAll = false))
+    assertTrue(InspectionReportFilter.matchesUsageFilter("hosp", "", showAll = false))
+  }
+
+  @Test
+  fun `every usage type across all 8 safety inspection services has dedicated tests and checklist sections while training stays intact`() {
+    val templates = DefaultTemplates.defaultServices("ws_test", "uid_test").associateBy { it.code }
+    val inspectionCodes = listOf("earthing", "fire", "lifting", "elevator", "pressure", "boilerroom", "electrical", "workatheight")
+
+    for (code in inspectionCodes) {
+      val svc = templates[code]
+      assertNotNull("Service $code must exist", svc)
+      val opts = DefaultTemplates.filterOptionsForService(code).filter { it.first.isNotBlank() }
+      assertTrue("Service $code should have multiple expanded usage options", opts.size >= 4)
+
+      for ((usageKey, usageLabel) in opts) {
+        val matchingTests = svc!!.tests.filter {
+          InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, usageKey, showAll = false)
+        }
+        val matchingSections = svc.sections.filter {
+          InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, usageKey, showAll = false)
+        }
+        assertTrue(
+          "Service '$code' usage '$usageKey' ($usageLabel) must have at least 2 matching tests",
+          matchingTests.size >= 2
+        )
+        assertTrue(
+          "Service '$code' usage '$usageKey' ($usageLabel) must have at least 1 matching checklist section",
+          matchingSections.isNotEmpty()
+        )
+        assertTrue(
+          "Service '$code' usage '$usageKey' checklist sections must contain items",
+          matchingSections.sumOf { it.items.size } >= 3
+        )
+      }
+    }
+
+    // Verify training service template was left completely untouched
+    val training = templates["training"]
+    assertNotNull(training)
+    assertEquals(2, training!!.tests.size)
+    assertEquals(1, training.sections.size)
+    assertEquals(3, training.sections.first().items.size)
+  }
+
+  @Test
+  fun `inspection case projectAddress defaults cleanly and preserves project site address`() {
+    val blankCase = InspectionCase(caseNo = "P-1404-204")
+    assertEquals("", blankCase.projectAddress)
+
+    val original = InspectionCase(
+      caseNo = "P-1404-205",
+      clientName = "پتروشیمی کارون",
+      projectAddress = "ماهشهر، منطقه ویژه اقتصادی، سایت ۲، واحد الفین"
+    )
+    assertEquals("ماهشهر، منطقه ویژه اقتصادی، سایت ۲، واحد الفین", original.projectAddress)
+    val copied = original.copy(stage = 4)
+    assertEquals("ماهشهر، منطقه ویژه اقتصادی، سایت ۲، واحد الفین", copied.projectAddress)
   }
 }

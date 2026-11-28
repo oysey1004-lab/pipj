@@ -111,6 +111,7 @@ import com.example.model.Client
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
+import com.example.model.InspectionReportFilter
 import com.example.model.LineItem
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
@@ -166,15 +167,27 @@ fun CaseDetailSheet(
     var selectedEquipId by remember(caseItem.id) { mutableStateOf(caseItem.equipmentId) }
     val specsMap = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.specs) } }
     val selectedInstruments = remember(caseItem.id) { mutableStateMapOf<String, Boolean>().apply { caseItem.instrumentIds.forEach { put(it, true) } } }
-    val testList = remember(caseItem.id) {
+    val testList = remember(caseItem.id, service?.tests) {
+        val serviceFilterMap = service?.tests?.associate { it.label to it.equipTypeFilter }.orEmpty()
         mutableStateOf(
-            if (caseItem.testResults.isNotEmpty()) caseItem.testResults
-            else service?.tests?.map { TestResultItem(it.label, it.unit, it.operator, it.defaultLimit, equipTypeFilter = it.equipTypeFilter) }.orEmpty()
+            if (caseItem.testResults.isNotEmpty()) {
+                caseItem.testResults.map { tr ->
+                    if (tr.equipTypeFilter.isBlank()) {
+                        val synced = serviceFilterMap[tr.label].orEmpty()
+                        if (synced.isNotBlank()) tr.copy(equipTypeFilter = synced) else tr
+                    } else tr
+                }
+            } else {
+                service?.tests?.map {
+                    TestResultItem(it.label, it.unit, it.operator, it.defaultLimit, equipTypeFilter = it.equipTypeFilter)
+                }.orEmpty()
+            }
         )
     }
     val checkAnswers = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.checklistAnswers) } }
     val checkNotes = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.checklistNotes) } }
     var inspectorNote by remember(caseItem.id) { mutableStateOf(caseItem.inspectorNote) }
+    var projectAddress by remember(caseItem.id, caseItem.projectAddress) { mutableStateOf(caseItem.projectAddress) }
     var hoursWorkedStr by remember(caseItem.id) { mutableStateOf(if (caseItem.hoursWorked > 0) caseItem.hoursWorked.toString() else "4") }
     var fieldExpenseStr by remember(caseItem.id) { mutableStateOf(if (caseItem.fieldExpenseAmount > 0) caseItem.fieldExpenseAmount.toLong().toString() else "0") }
     var inspectorSig by remember(caseItem.id) { mutableStateOf(caseItem.inspectorSignature) }
@@ -394,6 +407,12 @@ fun CaseDetailSheet(
                                         "کارشناس مسئول: ${caseItem.expertName.ifBlank { "تعیین‌نشده" }}  |  تاریخ بازدید: ${ShamsiCalendar.toPersianDigits(caseItem.visitDateShamsi.ifBlank { "-" })}  |  انقضاء: ${ShamsiCalendar.toPersianDigits(caseItem.validUntilShamsi.ifBlank { "-" })}",
                                         style = MaterialTheme.typography.bodyMedium
                                     )
+                                    OutlinedTextField(
+                                        value = projectAddress,
+                                        onValueChange = { projectAddress = it },
+                                        label = { Text("نشانی محل پروژه / بازرسی (درج در گواهینامه)") },
+                                        modifier = Modifier.fillMaxWidth().testTag("overview_case_project_address_input")
+                                    )
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -406,12 +425,12 @@ fun CaseDetailSheet(
                                             modifier = Modifier.weight(1f).testTag("overview_case_valid_until_input")
                                         )
                                         OutlinedButton(
-                                            onClick = { viewModel.updateCaseValidUntil(caseItem, validUntilShamsi) },
+                                            onClick = { viewModel.updateCaseValidUntil(caseItem, validUntilShamsi, projectAddress) },
                                             modifier = Modifier.heightIn(min = 48.dp).testTag("save_case_valid_until_button")
                                         ) {
                                             Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
-                                            Text("ذخیره انقضاء")
+                                            Text("ذخیره مشخصات")
                                         }
                                     }
                                     if (caseItem.stage >= 4) {
@@ -655,12 +674,10 @@ fun CaseDetailSheet(
                         testList.value.none { it.label == st.label }
                     }
                     val visibleTests = testList.value.mapIndexed { idx, t -> idx to t }.filter { (_, t) ->
-                        showAllFiltered || equipTypeFilter.isBlank() || t.equipTypeFilter.isBlank() ||
-                            t.equipTypeFilter.split(",").any { it.trim() == equipTypeFilter }
+                        InspectionReportFilter.matchesUsageFilter(t.equipTypeFilter, equipTypeFilter, showAllFiltered)
                     }
                     val visibleSections = service?.sections.orEmpty().filter { sec ->
-                        showAllFiltered || equipTypeFilter.isBlank() || sec.equipTypeFilter.isBlank() ||
-                            sec.equipTypeFilter.split(",").any { it.trim() == equipTypeFilter }
+                        InspectionReportFilter.matchesUsageFilter(sec.equipTypeFilter, equipTypeFilter, showAllFiltered)
                     }
 
                     val totalInspectItems = visibleTests.size + visibleSections.sumOf { it.items.size }
@@ -802,10 +819,22 @@ fun CaseDetailSheet(
                                                 }
                                             }
                                         }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Switch(checked = showAllFiltered, onCheckedChange = { showAllFiltered = it })
-                                            Spacer(Modifier.width(8.dp))
-                                            Text("نمایش همه بندها و آزمون‌های سایر بخش‌ها", style = MaterialTheme.typography.bodyMedium)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("show_all_usage_sections_checkbox")
+                                        ) {
+                                            Checkbox(
+                                                checked = showAllFiltered,
+                                                onCheckedChange = { showAllFiltered = it }
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                "نمایش همه بخش‌ها (تست‌ها و چک‌لیست‌های سایر کاربری‌ها)",
+                                                style = MaterialTheme.typography.bodyMedium
+                                            )
                                         }
                                     }
 
@@ -1146,6 +1175,20 @@ fun CaseDetailSheet(
                                         }
                                     }
 
+                                    OutlinedTextField(
+                                        value = projectAddress,
+                                        onValueChange = { projectAddress = it },
+                                        label = { Text("نشانی محل پروژه / محل بازرسی (درج در گواهینامه)") },
+                                        modifier = Modifier.fillMaxWidth().testTag("case_project_address_input")
+                                    )
+                                    if (!client?.addr.isNullOrBlank()) {
+                                        TextButton(
+                                            onClick = { projectAddress = client?.addr.orEmpty() }
+                                        ) {
+                                            Text("کپی از نشانی کارفرما (${client?.name.orEmpty()})")
+                                        }
+                                    }
+
                                     ShamsiDateField(
                                         value = validUntilShamsi,
                                         label = "تاریخ انقضای گواهینامه (شمسی)",
@@ -1176,7 +1219,8 @@ fun CaseDetailSheet(
                                                     inspectorSig = inspectorSig,
                                                     clientSig = clientSig,
                                                     issueCertificate = false,
-                                                    validUntilShamsi = validUntilShamsi
+                                                    validUntilShamsi = validUntilShamsi,
+                                                    projectAddress = projectAddress
                                                 )
                                             },
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
@@ -1200,7 +1244,8 @@ fun CaseDetailSheet(
                                                     inspectorSig = inspectorSig,
                                                     clientSig = clientSig,
                                                     issueCertificate = true,
-                                                    validUntilShamsi = validUntilShamsi
+                                                    validUntilShamsi = validUntilShamsi,
+                                                    projectAddress = projectAddress
                                                 )
                                             },
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("issue_certificate_button")

@@ -68,6 +68,40 @@ private class MediaStoreDownloadsSink(
         val resolver = context.contentResolver
         val relParts = listOf(Environment.DIRECTORY_DOWNLOADS, rootFolder) + relativeDirSegments
         val relativePath = relParts.joinToString("/")
+        val selection = "${MediaStore.Downloads.DISPLAY_NAME} = ? AND (${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} = ?)"
+        val selectionArgs = arrayOf(fileName, relativePath, "$relativePath/")
+        var existingUri: Uri? = null
+        try {
+            resolver.query(
+                MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                arrayOf(MediaStore.Downloads._ID),
+                selection,
+                selectionArgs,
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idIdx = cursor.getColumnIndex(MediaStore.Downloads._ID)
+                    if (idIdx >= 0) {
+                        val id = cursor.getLong(idIdx)
+                        existingUri = Uri.withAppendedPath(MediaStore.Downloads.EXTERNAL_CONTENT_URI, id.toString())
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        if (existingUri != null) {
+            try {
+                resolver.delete(existingUri!!, null, null)
+            } catch (_: Exception) {
+                try {
+                    resolver.openOutputStream(existingUri!!, "wt")?.use { out ->
+                        out.write(bytes)
+                    }
+                    return
+                } catch (_: Exception) {
+                }
+            }
+        }
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, fileName)
             put(MediaStore.Downloads.MIME_TYPE, mimeType)
@@ -170,8 +204,50 @@ private class DocumentTreeArchiveSink(
         return currentDocId
     }
 
+    private fun findChildFileDocId(parentDocId: String, fileName: String): String? {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        try {
+            resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else ""
+                    if (mime != DocumentsContract.Document.MIME_TYPE_DIR && idIdx >= 0 && nameIdx >= 0) {
+                        val name = cursor.getString(nameIdx).orEmpty()
+                        if (name.equals(fileName, ignoreCase = true)) {
+                            return cursor.getString(idIdx)
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return null
+    }
+
     override fun writeBytes(relativeDirSegments: List<String>, fileName: String, mimeType: String, bytes: ByteArray) {
         val parentDocId = resolveDirDocId(relativeDirSegments)
+        val existingDocId = findChildFileDocId(parentDocId, fileName)
+        if (!existingDocId.isNullOrBlank()) {
+            val existingUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, existingDocId)
+            try {
+                resolver.openOutputStream(existingUri, "wt")?.use { out ->
+                    out.write(bytes)
+                } ?: throw IllegalStateException("خطا در بازنویسی فایل $fileName")
+                return
+            } catch (_: Exception) {
+                try {
+                    DocumentsContract.deleteDocument(resolver, existingUri)
+                } catch (_: Exception) {
+                }
+            }
+        }
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
         val docUri = DocumentsContract.createDocument(resolver, parentUri, mimeType, fileName)
             ?: throw IllegalStateException("خطا در ایجاد فایل $fileName")
@@ -216,6 +292,125 @@ object FullArchiveExporter {
     fun padIndex(indexOneBased: Int, width: Int = 2): String {
         val raw = indexOneBased.coerceAtLeast(0).toString().padStart(width, '0')
         return ShamsiCalendar.toPersianDigits(raw)
+    }
+
+    private const val ARCHIVE_PREFS = "parham_archive_prefs"
+    private const val KEY_LIVE_TREE_URI = "live_tree_uri"
+
+    fun liveRootFolderName(workspaceName: String): String {
+        val safeWs = sanitizeSegment(workspaceName, fallback = "پرهام_ایمن_پرداز_جنوب", maxLen = 36)
+        return "بایگانی_اسناد_$safeWs"
+    }
+
+    fun buildOrganizedRelativePath(
+        workspaceName: String,
+        relativeDirSegments: List<String>,
+        fileName: String
+    ): String {
+        val parts = listOf(liveRootFolderName(workspaceName)) +
+            relativeDirSegments.filter { it.isNotBlank() } +
+            fileName
+        return parts.joinToString("/")
+    }
+
+    fun getPinnedLiveTreeUri(context: Context): Uri? {
+        val raw = context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_LIVE_TREE_URI, null)
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
+        val hasPerm = context.contentResolver.persistedUriPermissions.any {
+            it.uri == uri && it.isWritePermission
+        }
+        return if (hasPerm) uri else null
+    }
+
+    fun setPinnedLiveTreeUri(context: Context, uri: Uri?) {
+        val prefs = context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
+        if (uri == null) {
+            prefs.edit().remove(KEY_LIVE_TREE_URI).apply()
+            return
+        }
+        runCatching {
+            val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            context.contentResolver.takePersistableUriPermission(uri, flags)
+        }
+        prefs.edit().putString(KEY_LIVE_TREE_URI, uri.toString()).apply()
+    }
+
+    fun getPinnedLiveTreeLabel(context: Context): String? {
+        val uri = getPinnedLiveTreeUri(context) ?: return null
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+        return docId?.substringAfter(':')?.ifBlank { docId } ?: uri.lastPathSegment
+    }
+
+    fun saveLiveDocumentBytes(
+        context: Context,
+        workspaceName: String,
+        relativeDirSegments: List<String>,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): Result<String> {
+        val rootName = liveRootFolderName(workspaceName)
+        val cleanDirs = relativeDirSegments.filter { it.isNotBlank() }
+        val savedLabels = mutableListOf<String>()
+        var lastError: Throwable? = null
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            try {
+                MediaStoreDownloadsSink(context, rootName).writeBytes(cleanDirs, fileName, mimeType, bytes)
+                val sub = if (cleanDirs.isEmpty()) "" else "/${cleanDirs.joinToString("/")}"
+                savedLabels += "Downloads/$rootName$sub/$fileName"
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+
+        val pinnedUri = getPinnedLiveTreeUri(context)
+        if (pinnedUri != null) {
+            try {
+                DocumentTreeArchiveSink(context, pinnedUri, rootName).writeBytes(cleanDirs, fileName, mimeType, bytes)
+                val folderLbl = getPinnedLiveTreeLabel(context) ?: "پوشه انتخابی"
+                val sub = if (cleanDirs.isEmpty()) "" else "/${cleanDirs.joinToString("/")}"
+                savedLabels += "$folderLbl/$rootName$sub/$fileName"
+            } catch (t: Throwable) {
+                lastError = t
+            }
+        }
+
+        return if (savedLabels.isNotEmpty()) {
+            Result.success(savedLabels.joinToString(" و "))
+        } else {
+            Result.failure(lastError ?: IllegalStateException("خطا در ذخیره فایل $fileName در پوشه بایگانی"))
+        }
+    }
+
+    fun saveLiveDocumentFile(
+        context: Context,
+        workspaceName: String,
+        relativeDirSegments: List<String>,
+        fileName: String,
+        mimeType: String,
+        sourceFile: File
+    ): Result<String> {
+        if (!sourceFile.exists() || sourceFile.length() <= 0L) {
+            return Result.failure(IllegalStateException("فایل مبدأ برای ذخیره موجود نیست."))
+        }
+        return runCatching { sourceFile.readBytes() }.fold(
+            onSuccess = { bytes ->
+                saveLiveDocumentBytes(
+                    context = context,
+                    workspaceName = workspaceName,
+                    relativeDirSegments = relativeDirSegments,
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    bytes = bytes
+                )
+            },
+            onFailure = { Result.failure(it) }
+        )
     }
 
     fun rootFolderName(
@@ -307,6 +502,11 @@ object FullArchiveExporter {
         val idxStr = padIndex(indexOneBased)
         val safeSrc = sanitizeSegment(source, fallback = "عدم_انطباق", maxLen = 32)
         return "رفع_عدم_انطباق_${idxStr}_$safeSrc.jpg"
+    }
+
+    fun ncListFileName(caseItem: InspectionCase): String {
+        val code = sanitizeSegment(caseItem.caseNo.replace("/", "-"), "case")
+        return "فهرست_عدم_انطباق‌های_$code.txt"
     }
 
     fun ensureUniqueFileName(usedNamesInFolder: MutableSet<String>, desiredFileName: String): String {
@@ -931,6 +1131,12 @@ object FullArchiveExporter {
             tempDir.deleteRecursively()
         }
     }
+
+    fun resolvePhotoBytesPublic(localFilePath: String, thumbnailBase64: String): ByteArray? =
+        resolvePhotoBytes(localFilePath, thumbnailBase64)
+
+    fun decodeBase64BytesPublic(base64: String?): ByteArray? =
+        decodeBase64Bytes(base64)
 
     private fun resolvePhotoBytes(localFilePath: String, thumbnailBase64: String): ByteArray? {
         if (localFilePath.isNotBlank()) {

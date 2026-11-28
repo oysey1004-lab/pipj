@@ -608,7 +608,15 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                     if (existing.customDefined) continue
                     val curCheckCount = existing.sections.sumOf { it.items.size }
                     val stdCheckCount = svc.sections.sumOf { it.items.size }
-                    if (existing.tests.size >= svc.tests.size && curCheckCount >= stdCheckCount) {
+                    val curFilters = existing.sections.map { it.equipTypeFilter.trim() }.toSet()
+                    val stdFilters = svc.sections.map { it.equipTypeFilter.trim() }.toSet()
+                    val curTestFilters = existing.tests.map { it.equipTypeFilter.trim() }.toSet()
+                    val stdTestFilters = svc.tests.map { it.equipTypeFilter.trim() }.toSet()
+                    if (existing.tests.size >= svc.tests.size &&
+                        curCheckCount >= stdCheckCount &&
+                        curFilters.containsAll(stdFilters) &&
+                        curTestFilters.containsAll(stdTestFilters)
+                    ) {
                         continue
                     }
                 }

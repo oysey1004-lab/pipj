@@ -300,6 +300,10 @@ private fun MainWorkspaceShell(
             }
         }
     )
+    LaunchedEffect(context, mainViewModel) {
+        mainViewModel.attachContext(context)
+    }
+
     SideEffect {
         mainViewModel.syncWorkspace(workspace)
     }
