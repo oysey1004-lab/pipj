@@ -1,0 +1,972 @@
+package com.example.util
+
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.util.Base64
+import androidx.annotation.RequiresApi
+import com.example.model.CasePhoto
+import com.example.model.ChequeItem
+import com.example.model.Client
+import com.example.model.EquipmentItem
+import com.example.model.EquipmentKind
+import com.example.model.InspectionCase
+import com.example.model.JournalEntry
+import com.example.model.NonConformity
+import com.example.model.PettyCashTx
+import com.example.model.PurchaseInvoice
+import com.example.model.ServiceTemplate
+import com.example.model.StaffMember
+import com.example.model.Supplier
+import com.example.model.TrainingCourse
+import com.example.model.Workspace
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.coroutines.coroutineContext
+
+data class FullArchiveProgress(
+    val current: Int = 0,
+    val total: Int = 1,
+    val currentLabel: String = ""
+)
+
+data class FullArchiveResult(
+    val rootFolderName: String,
+    val destinationLabel: String,
+    val totalFilesWritten: Int,
+    val failedFilesCount: Int,
+    val caseCount: Int,
+    val courseCount: Int,
+    val trainingCertCount: Int,
+    val invoiceDocCount: Int,
+    val photoCount: Int,
+    val sealCount: Int
+)
+
+private interface ArchiveSink {
+    fun writeBytes(relativeDirSegments: List<String>, fileName: String, mimeType: String, bytes: ByteArray)
+    fun writeFile(relativeDirSegments: List<String>, fileName: String, mimeType: String, file: File) {
+        writeBytes(relativeDirSegments, fileName, mimeType, file.readBytes())
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.Q)
+private class MediaStoreDownloadsSink(
+    private val context: Context,
+    private val rootFolder: String
+) : ArchiveSink {
+
+    override fun writeBytes(relativeDirSegments: List<String>, fileName: String, mimeType: String, bytes: ByteArray) {
+        val resolver = context.contentResolver
+        val relParts = listOf(Environment.DIRECTORY_DOWNLOADS, rootFolder) + relativeDirSegments
+        val relativePath = relParts.joinToString("/")
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.MIME_TYPE, mimeType)
+            put(MediaStore.Downloads.RELATIVE_PATH, relativePath)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("خطا در ایجاد فایل $fileName در Downloads")
+        try {
+            resolver.openOutputStream(uri)?.use { out ->
+                out.write(bytes)
+            } ?: throw IllegalStateException("خطا در نوشتن فایل $fileName")
+            values.clear()
+            values.put(MediaStore.Downloads.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        } catch (t: Throwable) {
+            try {
+                resolver.delete(uri, null, null)
+            } catch (_: Exception) {
+            }
+            throw t
+        }
+    }
+}
+
+private class DocumentTreeArchiveSink(
+    private val context: Context,
+    private val treeUri: Uri,
+    private val rootFolder: String
+) : ArchiveSink {
+
+    private val resolver = context.contentResolver
+    private val treeRootDocId: String = DocumentsContract.getTreeDocumentId(treeUri)
+    private val dirDocIdCache = HashMap<List<String>, String>()
+
+    init {
+        dirDocIdCache[emptyList()] = treeRootDocId
+    }
+
+    private fun listChildDirs(parentDocId: String): Map<String, String> {
+        val map = HashMap<String, String>()
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        try {
+            resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else ""
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR && idIdx >= 0 && nameIdx >= 0) {
+                        val docId = cursor.getString(idIdx).orEmpty()
+                        val name = cursor.getString(nameIdx).orEmpty()
+                        if (docId.isNotBlank() && name.isNotBlank()) {
+                            map[name] = docId
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        return map
+    }
+
+    private fun resolveDirDocId(segments: List<String>): String {
+        val fullSegments = listOf(rootFolder) + segments
+        dirDocIdCache[fullSegments]?.let { return it }
+
+        var currentKey = emptyList<String>()
+        var currentDocId = treeRootDocId
+        for (seg in fullSegments) {
+            val nextKey = currentKey + seg
+            val cached = dirDocIdCache[nextKey]
+            if (cached != null) {
+                currentDocId = cached
+                currentKey = nextKey
+                continue
+            }
+            val existing = listChildDirs(currentDocId)[seg]
+            val targetDocId = if (!existing.isNullOrBlank()) {
+                existing
+            } else {
+                val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, currentDocId)
+                val createdUri = DocumentsContract.createDocument(
+                    resolver,
+                    parentUri,
+                    DocumentsContract.Document.MIME_TYPE_DIR,
+                    seg
+                ) ?: throw IllegalStateException("خطا در ساخت پوشه $seg")
+                DocumentsContract.getDocumentId(createdUri)
+            }
+            dirDocIdCache[nextKey] = targetDocId
+            currentDocId = targetDocId
+            currentKey = nextKey
+        }
+        return currentDocId
+    }
+
+    override fun writeBytes(relativeDirSegments: List<String>, fileName: String, mimeType: String, bytes: ByteArray) {
+        val parentDocId = resolveDirDocId(relativeDirSegments)
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentDocId)
+        val docUri = DocumentsContract.createDocument(resolver, parentUri, mimeType, fileName)
+            ?: throw IllegalStateException("خطا در ایجاد فایل $fileName")
+        resolver.openOutputStream(docUri)?.use { out ->
+            out.write(bytes)
+        } ?: throw IllegalStateException("خطا در نوشتن فایل $fileName")
+    }
+}
+
+object FullArchiveExporter {
+
+    const val DIR_INSPECTION_CASES = "۰۱_پرونده‌های_ارزیابی_ایمنی"
+    const val DIR_CASE_CERTIFICATES = "۰۱_گواهینامه_و_گزارش_فنی"
+    const val DIR_CASE_FINANCE = "۰۲_اسناد_مالی_و_قرارداد"
+    const val DIR_CASE_PHOTOS = "۰۳_تصاویر_مستندات_بازرسی"
+    const val DIR_CASE_NCS = "۰۴_موارد_عدم_انطباق_و_اصلاح"
+
+    const val DIR_TRAINING_COURSES = "۰۲_دوره‌های_آموزشی_و_گواهینامه‌ها"
+    const val DIR_COURSE_CERTS = "۰۱_گواهینامه‌های_صادرشده"
+    const val DIR_COURSE_INVOICES = "۰۲_فاکتورها_و_پیش_فاکتورهای_دوره"
+    const val DIR_COURSE_ROSTER = "۰۳_صورتجلسه_حضور_و_نمرات"
+
+    const val DIR_EQUIPMENT_QR = "۰۳_تجهیزات_و_برچسب‌های_QR"
+    const val DIR_REPORTS_DATA = "۰۴_گزارش‌های_اکسل_و_بایگانی_داده‌ها"
+    const val DIR_SEALS_SIGNATURES = "۰۵_مهر_و_امضاهای_دیجیتال"
+
+    private val invalidFsCharsRegex = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]+")
+    private val multiSpaceOrUnderscoreRegex = Regex("[\\s_]+")
+
+    fun sanitizeSegment(raw: String, fallback: String = "بدون_عنوان", maxLen: Int = 56): String {
+        val cleaned = raw
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .replace(invalidFsCharsRegex, "_")
+            .replace(multiSpaceOrUnderscoreRegex, "_")
+            .trim('_', '.', ' ')
+            .take(maxLen)
+            .trim('_', '.', ' ')
+        return cleaned.ifBlank { fallback }
+    }
+
+    fun padIndex(indexOneBased: Int, width: Int = 2): String {
+        val raw = indexOneBased.coerceAtLeast(0).toString().padStart(width, '0')
+        return ShamsiCalendar.toPersianDigits(raw)
+    }
+
+    fun rootFolderName(
+        workspaceName: String,
+        dateShamsi: String,
+        timeStr: String = ""
+    ): String {
+        val safeWs = sanitizeSegment(workspaceName, fallback = "پرهام_ایمن_پرداز_جنوب", maxLen = 36)
+        val safeDate = sanitizeSegment(dateShamsi.replace("/", "-"), fallback = "1404", maxLen = 16)
+        val safeTime = sanitizeSegment(timeStr.replace(":", ""), fallback = "", maxLen = 8)
+        return if (safeTime.isNotBlank()) {
+            "بایگانی_جامع_${safeWs}_${safeDate}_$safeTime"
+        } else {
+            "بایگانی_جامع_${safeWs}_$safeDate"
+        }
+    }
+
+    fun caseFolderName(caseItem: InspectionCase): String {
+        val code = sanitizeSegment(caseItem.caseNo.replace("/", "-"), fallback = "پرونده", maxLen = 24)
+        val client = sanitizeSegment(caseItem.clientName, fallback = "کارفرما", maxLen = 28)
+        val service = sanitizeSegment(caseItem.serviceName, fallback = "خدمات_ایمنی", maxLen = 24)
+        return "${code}_-_${client}_-_$service"
+    }
+
+    fun courseFolderName(course: TrainingCourse): String {
+        val code = sanitizeSegment(course.courseCode.replace("/", "-"), fallback = "دوره", maxLen = 24)
+        val title = sanitizeSegment(course.title, fallback = "دوره_آموزشی", maxLen = 36)
+        return "${code}_-_$title"
+    }
+
+    fun inspectionCertFileName(caseItem: InspectionCase): String {
+        val code = sanitizeSegment(caseItem.caseNo.replace("/", "-"), fallback = "case", maxLen = 24)
+        val track = sanitizeSegment(caseItem.trackingCode.replace("/", "-"), fallback = "", maxLen = 24)
+        return if (caseItem.stage >= 4 && track.isNotBlank()) {
+            "گواهینامه_و_گزارش_ارزیابی_${code}_-_$track.pdf"
+        } else if (caseItem.stage >= 4) {
+            "گواهینامه_و_گزارش_ارزیابی_${code}.pdf"
+        } else {
+            "گزارش_فنی_ارزیابی_${code}.pdf"
+        }
+    }
+
+    fun caseFinancialFileName(caseItem: InspectionCase): String {
+        val code = sanitizeSegment(caseItem.caseNo.replace("/", "-"), fallback = "case", maxLen = 24)
+        val prefix = if (caseItem.stage >= 1) "فاکتور_رسمی" else "پیش_فاکتور"
+        return "${prefix}_$code.pdf"
+    }
+
+    fun caseContractFileName(caseItem: InspectionCase): String {
+        val code = sanitizeSegment(caseItem.caseNo.replace("/", "-"), fallback = "case", maxLen = 24)
+        return "قرارداد_$code.pdf"
+    }
+
+    fun courseCertFileName(certNo: String, attendeeName: String): String {
+        val safeCert = sanitizeSegment(certNo.replace("/", "-"), fallback = "CERT", maxLen = 24)
+        val safeName = sanitizeSegment(attendeeName, fallback = "فراگیر", maxLen = 30)
+        return "گواهینامه_${safeCert}_-_$safeName.pdf"
+    }
+
+    fun courseBatchCertFileName(courseCode: String, count: Int): String {
+        val safeCode = sanitizeSegment(courseCode.replace("/", "-"), fallback = "CRS", maxLen = 24)
+        return "مجموعه_کامل_گواهینامه‌های_${safeCode}_${ShamsiCalendar.toPersianDigits(count.toString())}_نفر.pdf"
+    }
+
+    fun courseRosterFileName(courseCode: String): String {
+        val safeCode = sanitizeSegment(courseCode.replace("/", "-"), fallback = "CRS", maxLen = 24)
+        return "صورتجلسه_حضور_و_نمرات_$safeCode.pdf"
+    }
+
+    fun courseInvoiceFileName(invoiceNo: String, partyName: String, invoiceStage: Int): String {
+        val kind = if (invoiceStage >= 1) "فاکتور_رسمی" else "پیش_فاکتور"
+        val safeNo = sanitizeSegment(invoiceNo.replace("/", "-"), fallback = "INV", maxLen = 24)
+        val safeParty = sanitizeSegment(partyName, fallback = "طرف_حساب", maxLen = 28)
+        return "${kind}_${safeNo}_-_$safeParty.pdf"
+    }
+
+    fun casePhotoFileName(indexOneBased: Int, photo: CasePhoto): String {
+        val idxStr = padIndex(indexOneBased)
+        val topic = sanitizeSegment(photo.caption.ifBlank { photo.itemKey }, fallback = "مستند", maxLen = 30)
+        val date = sanitizeSegment(photo.capturedAtShamsi.replace("/", "-").replace(":", ""), fallback = "", maxLen = 18)
+        return if (date.isNotBlank()) {
+            "تصویر_${idxStr}_${topic}_$date.jpg"
+        } else {
+            "تصویر_${idxStr}_$topic.jpg"
+        }
+    }
+
+    fun ncFixPhotoFileName(indexOneBased: Int, source: String): String {
+        val idxStr = padIndex(indexOneBased)
+        val safeSrc = sanitizeSegment(source, fallback = "عدم_انطباق", maxLen = 32)
+        return "رفع_عدم_انطباق_${idxStr}_$safeSrc.jpg"
+    }
+
+    fun ensureUniqueFileName(usedNamesInFolder: MutableSet<String>, desiredFileName: String): String {
+        val key = desiredFileName.lowercase()
+        if (usedNamesInFolder.add(key)) return desiredFileName
+        val dotIdx = desiredFileName.lastIndexOf('.')
+        val base = if (dotIdx > 0) desiredFileName.substring(0, dotIdx) else desiredFileName
+        val ext = if (dotIdx > 0) desiredFileName.substring(dotIdx) else ""
+        var counter = 2
+        while (true) {
+            val candidate = "${base}_${ShamsiCalendar.toPersianDigits(counter.toString())}$ext"
+            if (usedNamesInFolder.add(candidate.lowercase())) return candidate
+            counter++
+        }
+    }
+
+    suspend fun exportToDownloads(
+        context: Context,
+        workspace: Workspace,
+        clients: List<Client>,
+        staff: List<StaffMember>,
+        services: List<ServiceTemplate>,
+        equipment: List<EquipmentItem>,
+        cases: List<InspectionCase>,
+        courses: List<TrainingCourse>,
+        nonConformities: List<NonConformity>,
+        pettyCash: List<PettyCashTx>,
+        journals: List<JournalEntry>,
+        cheques: List<ChequeItem>,
+        suppliers: List<Supplier>,
+        purchases: List<PurchaseInvoice>,
+        casePhotosMap: Map<String, List<CasePhoto>>,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        includeTimeSuffix: Boolean = true,
+        onProgress: (FullArchiveProgress) -> Unit = {}
+    ): Result<FullArchiveResult> {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return Result.failure(
+                IllegalStateException("ذخیره مستقیم در Downloads روی اندروید ۸ و پایین‌تر پشتیبانی نمی‌شود؛ از دکمه «انتخاب پوشه دلخواه» استفاده کنید.")
+            )
+        }
+        val today = ShamsiCalendar.todayShamsi()
+        val rootName = rootFolderName(
+            workspaceName = workspace.name,
+            dateShamsi = today,
+            timeStr = if (includeTimeSuffix) ShamsiCalendar.nowTimeStr() else ""
+        )
+        return runExport(
+            context = context,
+            sink = MediaStoreDownloadsSink(context, rootName),
+            rootFolderName = rootName,
+            destinationLabel = "Downloads/$rootName",
+            workspace = workspace,
+            clients = clients,
+            staff = staff,
+            services = services,
+            equipment = equipment,
+            cases = cases,
+            courses = courses,
+            nonConformities = nonConformities,
+            pettyCash = pettyCash,
+            journals = journals,
+            cheques = cheques,
+            suppliers = suppliers,
+            purchases = purchases,
+            casePhotosMap = casePhotosMap,
+            useDigitalStamp = useDigitalStamp,
+            onProgress = onProgress
+        )
+    }
+
+    suspend fun exportToDocumentTree(
+        context: Context,
+        treeUri: Uri,
+        workspace: Workspace,
+        clients: List<Client>,
+        staff: List<StaffMember>,
+        services: List<ServiceTemplate>,
+        equipment: List<EquipmentItem>,
+        cases: List<InspectionCase>,
+        courses: List<TrainingCourse>,
+        nonConformities: List<NonConformity>,
+        pettyCash: List<PettyCashTx>,
+        journals: List<JournalEntry>,
+        cheques: List<ChequeItem>,
+        suppliers: List<Supplier>,
+        purchases: List<PurchaseInvoice>,
+        casePhotosMap: Map<String, List<CasePhoto>>,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        includeTimeSuffix: Boolean = true,
+        onProgress: (FullArchiveProgress) -> Unit = {}
+    ): Result<FullArchiveResult> {
+        val today = ShamsiCalendar.todayShamsi()
+        val rootName = rootFolderName(
+            workspaceName = workspace.name,
+            dateShamsi = today,
+            timeStr = if (includeTimeSuffix) ShamsiCalendar.nowTimeStr() else ""
+        )
+        return runExport(
+            context = context,
+            sink = DocumentTreeArchiveSink(context, treeUri, rootName),
+            rootFolderName = rootName,
+            destinationLabel = "پوشه انتخاب‌شده/$rootName",
+            workspace = workspace,
+            clients = clients,
+            staff = staff,
+            services = services,
+            equipment = equipment,
+            cases = cases,
+            courses = courses,
+            nonConformities = nonConformities,
+            pettyCash = pettyCash,
+            journals = journals,
+            cheques = cheques,
+            suppliers = suppliers,
+            purchases = purchases,
+            casePhotosMap = casePhotosMap,
+            useDigitalStamp = useDigitalStamp,
+            onProgress = onProgress
+        )
+    }
+
+    private suspend fun runExport(
+        context: Context,
+        sink: ArchiveSink,
+        rootFolderName: String,
+        destinationLabel: String,
+        workspace: Workspace,
+        clients: List<Client>,
+        staff: List<StaffMember>,
+        services: List<ServiceTemplate>,
+        equipment: List<EquipmentItem>,
+        cases: List<InspectionCase>,
+        courses: List<TrainingCourse>,
+        nonConformities: List<NonConformity>,
+        pettyCash: List<PettyCashTx>,
+        journals: List<JournalEntry>,
+        cheques: List<ChequeItem>,
+        suppliers: List<Supplier>,
+        purchases: List<PurchaseInvoice>,
+        casePhotosMap: Map<String, List<CasePhoto>>,
+        useDigitalStamp: Boolean,
+        onProgress: (FullArchiveProgress) -> Unit
+    ): Result<FullArchiveResult> = withContext(Dispatchers.IO) {
+        val tempDir = File(context.cacheDir, "archive_tmp_${System.currentTimeMillis()}").apply { mkdirs() }
+        try {
+            val clientById = clients.associateBy { it.id }
+            val clientByName = clients.associateBy { it.name.trim().lowercase() }
+            val serviceByCode = services.associateBy { it.code }
+            val staffById = staff.associateBy { it.id }
+            val usedNamesByFolder = HashMap<List<String>, MutableSet<String>>()
+
+            fun uniqueName(dir: List<String>, desired: String): String {
+                val set = usedNamesByFolder.getOrPut(dir) { HashSet() }
+                return ensureUniqueFileName(set, desired)
+            }
+
+            // Estimate total steps for smooth progress bar
+            val estCaseSteps = cases.sumOf { c ->
+                val photos = casePhotosMap[c.id].orEmpty()
+                val ncs = nonConformities.filter { it.caseId == c.id }
+                3 + photos.size + ncs.count { it.fixPhotoThumb.isNotBlank() }
+            }
+            val estCourseSteps = courses.sumOf { crs ->
+                val issued = crs.attendees.count { it.certNo.isNotBlank() }
+                val invs = crs.allInvoices().count { it.totalAmount() > 0.0 || it.lineItems.isNotEmpty() || it.invoiceStage >= 1 }
+                1 + issued + (if (issued > 0) 1 else 0) + invs
+            }
+            val totalSteps = (estCaseSteps + estCourseSteps + 6).coerceAtLeast(1)
+            var currentStep = 0
+
+            suspend fun report(label: String) {
+                coroutineContext.ensureActive()
+                currentStep = (currentStep + 1).coerceAtMost(totalSteps)
+                withContext(Dispatchers.Main) {
+                    onProgress(FullArchiveProgress(currentStep, totalSteps, label))
+                }
+            }
+
+            var totalFilesWritten = 0
+            var failedFilesCount = 0
+            var trainingCertCount = 0
+            var invoiceDocCount = 0
+            var photoCount = 0
+            var sealCount = 0
+            val indexLines = mutableListOf<String>()
+
+            indexLines += "========================================================"
+            indexLines += "فهرست جامع بایگانی مدارک و اسناد — ${workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" }}"
+            indexLines += "تاریخ تهیه بایگانی: ${ShamsiCalendar.todayShamsi()} ساعت ${ShamsiCalendar.nowTimeStr()}"
+            indexLines += "پوشه مادر: $rootFolderName"
+            indexLines += "========================================================"
+            indexLines += ""
+
+            fun safeWriteFile(dir: List<String>, desiredName: String, mime: String, file: File): Boolean {
+                return try {
+                    val fn = uniqueName(dir, desiredName)
+                    sink.writeFile(dir, fn, mime, file)
+                    totalFilesWritten++
+                    true
+                } catch (_: Exception) {
+                    failedFilesCount++
+                    false
+                } finally {
+                    try {
+                        file.delete()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+
+            fun safeWriteBytes(dir: List<String>, desiredName: String, mime: String, bytes: ByteArray): Boolean {
+                return try {
+                    val fn = uniqueName(dir, desiredName)
+                    sink.writeBytes(dir, fn, mime, bytes)
+                    totalFilesWritten++
+                    true
+                } catch (_: Exception) {
+                    failedFilesCount++
+                    false
+                }
+            }
+
+            val todaySafe = ShamsiCalendar.todayShamsi().replace("/", "-")
+
+            // ==================== ۱. پرونده‌های ارزیابی ایمنی ====================
+            indexLines += "۱. بخش پرونده‌های ارزیابی ایمنی (${cases.size} پرونده)"
+            val usedCaseFolderKeys = HashSet<String>()
+            cases.sortedWith(compareBy({ it.dateShamsi }, { it.caseNo })).forEach { c ->
+                val baseFolder = caseFolderName(c)
+                var caseFolder = baseFolder
+                var dupIdx = 2
+                while (!usedCaseFolderKeys.add(caseFolder.lowercase())) {
+                    caseFolder = "${baseFolder}_${padIndex(dupIdx)}"
+                    dupIdx++
+                }
+                val client = clientById[c.clientId] ?: clientByName[c.clientName.trim().lowercase()]
+                val service = serviceByCode[c.serviceCode]
+                val photos = casePhotosMap[c.id].orEmpty()
+                val caseNcs = nonConformities.filter { it.caseId == c.id }
+                val inspectorSig = staffById[c.expertId]?.signatureImageBase64.orEmpty()
+
+                indexLines += "  - [$caseFolder]"
+                indexLines += "    کارفرما: ${c.clientName} | خدمت: ${c.serviceName} | وضعیت مرحله: ${c.stage} | کد رهگیری: ${c.trackingCode.ifBlank { "-" }}"
+
+                // 1.1 Report / Certificate PDF
+                report("صدور گزارش/گواهینامه پرونده ${c.caseNo}...")
+                val hasTechnicalContent = c.stage >= 3 ||
+                    c.trackingCode.isNotBlank() ||
+                    c.testResults.any { it.hasEnteredValue() } ||
+                    c.checklistAnswers.isNotEmpty() ||
+                    photos.isNotEmpty()
+                if (hasTechnicalContent) {
+                    val tmpReport = File(tempDir, "rep_${c.id.ifBlank { c.caseNo }}.pdf")
+                    PdfGenerator.exportInspectionReportPdf(
+                        context = context,
+                        workspace = workspace,
+                        caseItem = c,
+                        service = service,
+                        client = client,
+                        equipment = equipment,
+                        photos = photos,
+                        useDigitalStamp = useDigitalStamp,
+                        inspectorSigBase64 = inspectorSig,
+                        silentOutputFile = tmpReport
+                    )
+                    if (tmpReport.exists()) {
+                        safeWriteFile(
+                            listOf(DIR_INSPECTION_CASES, caseFolder, DIR_CASE_CERTIFICATES),
+                            inspectionCertFileName(c),
+                            "application/pdf",
+                            tmpReport
+                        )
+                    }
+                }
+
+                // 1.2 Invoice / Proforma & Contract
+                report("صدور فاکتور و قرارداد پرونده ${c.caseNo}...")
+                val tmpFin = File(tempDir, "fin_${c.id.ifBlank { c.caseNo }}.pdf")
+                PdfGenerator.exportInvoicePdf(
+                    context = context,
+                    workspace = workspace,
+                    caseItem = c,
+                    client = client,
+                    isProforma = c.stage == 0,
+                    useDigitalStamp = useDigitalStamp,
+                    inspectorSigBase64 = inspectorSig,
+                    silentOutputFile = tmpFin
+                )
+                if (tmpFin.exists() && safeWriteFile(
+                        listOf(DIR_INSPECTION_CASES, caseFolder, DIR_CASE_FINANCE),
+                        caseFinancialFileName(c),
+                        "application/pdf",
+                        tmpFin
+                    )
+                ) {
+                    invoiceDocCount++
+                }
+
+                val tmpContract = File(tempDir, "ctr_${c.id.ifBlank { c.caseNo }}.pdf")
+                PdfGenerator.exportContractPdf(
+                    context = context,
+                    workspace = workspace,
+                    caseItem = c,
+                    client = client,
+                    useDigitalStamp = useDigitalStamp,
+                    inspectorSigBase64 = inspectorSig,
+                    silentOutputFile = tmpContract
+                )
+                if (tmpContract.exists()) {
+                    safeWriteFile(
+                        listOf(DIR_INSPECTION_CASES, caseFolder, DIR_CASE_FINANCE),
+                        caseContractFileName(c),
+                        "application/pdf",
+                        tmpContract
+                    )
+                }
+
+                // 1.3 Inspection Field Photos
+                photos.forEachIndexed { idx, ph ->
+                    report("ذخیره تصویر بازرسی ${c.caseNo} (${idx + 1}/${photos.size})...")
+                    val bytes = resolvePhotoBytes(ph.localFilePath, ph.thumbnailBase64)
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        if (safeWriteBytes(
+                                listOf(DIR_INSPECTION_CASES, caseFolder, DIR_CASE_PHOTOS),
+                                casePhotoFileName(idx + 1, ph),
+                                "image/jpeg",
+                                bytes
+                            )
+                        ) {
+                            photoCount++
+                        }
+                    }
+                }
+
+                // 1.4 Non-conformities & fix photos
+                if (caseNcs.isNotEmpty()) {
+                    val ncText = buildString {
+                        appendLine("فهرست موارد عدم انطباق پرونده ${c.caseNo} (${c.clientName})")
+                        appendLine("--------------------------------------------------")
+                        caseNcs.forEachIndexed { idx, nc ->
+                            appendLine("${idx + 1}. منشأ: ${nc.source} | وضعیت: ${nc.statusEnum().labelFa} | مهلت: ${nc.dueDateShamsi.ifBlank { "-" }}")
+                            if (nc.description.isNotBlank()) appendLine("   شرح: ${nc.description}")
+                            if (nc.fixNote.isNotBlank()) appendLine("   اقدام اصلاحی: ${nc.fixNote}")
+                            nc.logs.forEach { lg ->
+                                appendLine("   - [${lg.dateShamsi}] ${lg.author}: ${lg.note}")
+                            }
+                            appendLine()
+                        }
+                    }
+                    safeWriteBytes(
+                        listOf(DIR_INSPECTION_CASES, caseFolder, DIR_CASE_NCS),
+                        "فهرست_عدم_انطباق‌های_${sanitizeSegment(c.caseNo.replace("/", "-"), "case")}.txt",
+                        "text/plain",
+                        ("\uFEFF$ncText").toByteArray(Charsets.UTF_8)
+                    )
+
+                    caseNcs.forEachIndexed { idx, nc ->
+                        if (nc.fixPhotoThumb.isNotBlank()) {
+                            report("ذخیره تصویر رفع عدم انطباق ${c.caseNo}...")
+                            val fixBytes = decodeBase64Bytes(nc.fixPhotoThumb)
+                            if (fixBytes != null && fixBytes.isNotEmpty()) {
+                                if (safeWriteBytes(
+                                        listOf(DIR_INSPECTION_CASES, caseFolder, DIR_CASE_NCS),
+                                        ncFixPhotoFileName(idx + 1, nc.source),
+                                        "image/jpeg",
+                                        fixBytes
+                                    )
+                                ) {
+                                    photoCount++
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            indexLines += ""
+
+            // ==================== ۲. دوره‌های آموزشی و گواهینامه‌ها ====================
+            indexLines += "۲. بخش دوره‌های آموزشی و گواهینامه‌ها (${courses.size} دوره)"
+            val usedCourseFolderKeys = HashSet<String>()
+            courses.sortedWith(compareBy({ it.periodShamsi }, { it.courseCode })).forEach { crs ->
+                val baseFolder = courseFolderName(crs)
+                var courseFolder = baseFolder
+                var dupIdx = 2
+                while (!usedCourseFolderKeys.add(courseFolder.lowercase())) {
+                    courseFolder = "${baseFolder}_${padIndex(dupIdx)}"
+                    dupIdx++
+                }
+                val instSig = crs.instructorSignatureBase64.ifBlank {
+                    staffById[crs.instructorId]?.signatureImageBase64.orEmpty()
+                }
+                val issuedAttendees = crs.attendees.filter { it.certNo.isNotBlank() }
+                val invoices = crs.allInvoices().filter { it.totalAmount() > 0.0 || it.lineItems.isNotEmpty() || it.invoiceStage >= 1 }
+
+                indexLines += "  - [$courseFolder]"
+                indexLines += "    فراگیران: ${crs.attendees.size} | گواهینامه‌های صادرشده: ${issuedAttendees.size} | فاکتورها: ${invoices.size}"
+
+                // 2.1 Individual + Batch Certificates
+                issuedAttendees.forEachIndexed { idx, att ->
+                    report("صدور گواهینامه ${att.name} (${crs.courseCode})...")
+                    val tmpCert = File(tempDir, "cert_${crs.id}_${idx}.pdf")
+                    PdfGenerator.exportCourseCertificatePdf(
+                        context = context,
+                        workspace = workspace,
+                        course = crs,
+                        attendee = att,
+                        useDigitalStamp = useDigitalStamp,
+                        instructorSigBase64 = instSig,
+                        silentOutputFile = tmpCert
+                    )
+                    if (tmpCert.exists() && safeWriteFile(
+                            listOf(DIR_TRAINING_COURSES, courseFolder, DIR_COURSE_CERTS),
+                            courseCertFileName(att.certNo, att.name),
+                            "application/pdf",
+                            tmpCert
+                        )
+                    ) {
+                        trainingCertCount++
+                    }
+                }
+                if (issuedAttendees.isNotEmpty()) {
+                    report("صدور فایل یکجای گواهینامه‌های ${crs.courseCode}...")
+                    val tmpBatch = File(tempDir, "certs_batch_${crs.id}.pdf")
+                    PdfGenerator.exportBatchCertificatesPdf(
+                        context = context,
+                        workspace = workspace,
+                        course = crs,
+                        attendees = issuedAttendees,
+                        useDigitalStamp = useDigitalStamp,
+                        instructorSigBase64 = instSig,
+                        silentOutputFile = tmpBatch
+                    )
+                    if (tmpBatch.exists()) {
+                        safeWriteFile(
+                            listOf(DIR_TRAINING_COURSES, courseFolder, DIR_COURSE_CERTS),
+                            courseBatchCertFileName(crs.courseCode, issuedAttendees.size),
+                            "application/pdf",
+                            tmpBatch
+                        )
+                    }
+                }
+
+                // 2.2 Multi-party Invoices / Proformas
+                invoices.forEachIndexed { idx, inv ->
+                    report("صدور ${if (inv.invoiceStage >= 1) "فاکتور" else "پیش‌فاکتور"} ${inv.partyName} (${crs.courseCode})...")
+                    val matchedClient = if (inv.partyType == "CLIENT") {
+                        clientById[inv.clientId] ?: clientByName[inv.partyName.trim().lowercase()]
+                    } else null
+                    val matchedAtt = if (inv.partyType == "ATTENDEE") {
+                        crs.attendees.firstOrNull { inv.matchesAttendee(it) }
+                    } else null
+                    val tmpInv = File(tempDir, "crs_inv_${crs.id}_${idx}.pdf")
+                    PdfGenerator.exportCourseInvoicePdf(
+                        context = context,
+                        workspace = workspace,
+                        course = crs,
+                        client = matchedClient,
+                        useDigitalStamp = useDigitalStamp,
+                        instructorSigBase64 = instSig,
+                        partyInvoice = inv,
+                        attendee = matchedAtt,
+                        silentOutputFile = tmpInv
+                    )
+                    if (tmpInv.exists() && safeWriteFile(
+                            listOf(DIR_TRAINING_COURSES, courseFolder, DIR_COURSE_INVOICES),
+                            courseInvoiceFileName(inv.invoiceNo.ifBlank { "TRN-${crs.courseCode}" }, inv.partyName, inv.invoiceStage),
+                            "application/pdf",
+                            tmpInv
+                        )
+                    ) {
+                        invoiceDocCount++
+                    }
+                }
+
+                // 2.3 Attendance & Grades Roster
+                report("صدور صورتجلسه حضور و نمرات ${crs.courseCode}...")
+                val tmpRoster = File(tempDir, "roster_${crs.id}.pdf")
+                PdfGenerator.exportCourseRosterPdf(
+                    context = context,
+                    workspace = workspace,
+                    course = crs,
+                    useDigitalStamp = useDigitalStamp,
+                    instructorSigBase64 = instSig,
+                    silentOutputFile = tmpRoster
+                )
+                if (tmpRoster.exists()) {
+                    safeWriteFile(
+                        listOf(DIR_TRAINING_COURSES, courseFolder, DIR_COURSE_ROSTER),
+                        courseRosterFileName(crs.courseCode),
+                        "application/pdf",
+                        tmpRoster
+                    )
+                }
+            }
+            indexLines += ""
+
+            // ==================== ۳. تجهیزات و برچسب‌های QR ====================
+            if (equipment.isNotEmpty()) {
+                report("صدور برچسب‌های QR تجهیزات...")
+                val tmpQrAll = File(tempDir, "qr_all.pdf")
+                PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, equipment, silentOutputFile = tmpQrAll)
+                if (tmpQrAll.exists()) {
+                    safeWriteFile(listOf(DIR_EQUIPMENT_QR), "برچسب‌های_QR_کلیه_تجهیزات.pdf", "application/pdf", tmpQrAll)
+                }
+
+                val labEq = equipment.filter { it.kindEnum() == EquipmentKind.LAB_INSTRUMENT }
+                if (labEq.isNotEmpty()) {
+                    val tmpQrLab = File(tempDir, "qr_lab.pdf")
+                    PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, labEq, silentOutputFile = tmpQrLab)
+                    if (tmpQrLab.exists()) {
+                        safeWriteFile(listOf(DIR_EQUIPMENT_QR), "برچسب‌های_QR_تجهیزات_آزمایشگاه.pdf", "application/pdf", tmpQrLab)
+                    }
+                }
+
+                val clientEq = equipment.filter { it.kindEnum() == EquipmentKind.CLIENT_ASSET }
+                if (clientEq.isNotEmpty()) {
+                    val tmpQrCli = File(tempDir, "qr_client.pdf")
+                    PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, clientEq, silentOutputFile = tmpQrCli)
+                    if (tmpQrCli.exists()) {
+                        safeWriteFile(listOf(DIR_EQUIPMENT_QR), "برچسب‌های_QR_دارایی‌های_کارفرمایان.pdf", "application/pdf", tmpQrCli)
+                    }
+                }
+                indexLines += "۳. تجهیزات و برچسب‌های QR: ${equipment.size} تجهیز"
+                indexLines += ""
+            }
+
+            // ==================== ۴. گزارش اکسل، JSON و فهرست بایگانی ====================
+            report("تهیه فایل جامع اکسل و پشتیبان JSON...")
+            val tmpExcel = File(tempDir, "excel_report.xlsx")
+            ExcelHelper.exportFinancialAndCasesWorkbook(
+                context = context,
+                cases = cases,
+                courses = courses,
+                journals = journals,
+                silentOutputFile = tmpExcel
+            )
+            if (tmpExcel.exists()) {
+                safeWriteFile(
+                    listOf(DIR_REPORTS_DATA),
+                    "گزارش_جامع_اکسل_$todaySafe.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    tmpExcel
+                )
+            }
+
+            val backupJson = BackupHelper.buildWorkspaceBackupJson(
+                workspace = workspace,
+                clients = clients,
+                staff = staff,
+                services = services,
+                equipment = equipment,
+                cases = cases,
+                courses = courses,
+                nonConformities = nonConformities,
+                pettyCash = pettyCash,
+                journals = journals,
+                cheques = cheques,
+                suppliers = suppliers,
+                purchases = purchases
+            )
+            safeWriteBytes(
+                listOf(DIR_REPORTS_DATA),
+                "پشتیبان_کامل_داده‌ها_$todaySafe.json",
+                "application/json",
+                backupJson.toByteArray(Charsets.UTF_8)
+            )
+
+            // ==================== ۵. مهر و امضاهای دیجیتال ====================
+            report("ذخیره مهر و امضاهای دیجیتال شرکت و پرسنل...")
+            fun writeSealPng(fileName: String, base64: String) {
+                val pngBytes = decodeSealPngBytes(base64) ?: return
+                if (safeWriteBytes(listOf(DIR_SEALS_SIGNATURES), fileName, "image/png", pngBytes)) {
+                    sealCount++
+                }
+            }
+            writeSealPng("مهر_رسمی_شرکت.png", workspace.stampImageBase64)
+            writeSealPng("امضای_مدیریت.png", workspace.directorSignatureBase64)
+            writeSealPng("امضای_مدیر_فنی.png", workspace.techDirectorSignatureBase64)
+            staff.filter { it.signatureImageBase64.isNotBlank() }.forEach { st ->
+                writeSealPng("امضای_${sanitizeSegment(st.name, "پرسنل", 28)}.png", st.signatureImageBase64)
+            }
+            courses.filter { it.instructorSignatureBase64.isNotBlank() }.forEach { crs ->
+                writeSealPng(
+                    "امضای_مدرس_${sanitizeSegment(crs.instructorName, "مدرس", 22)}_${sanitizeSegment(crs.courseCode, "CRS", 16)}.png",
+                    crs.instructorSignatureBase64
+                )
+            }
+
+            // Write master index text file
+            indexLines += "خلاصه آمار بایگانی:"
+            indexLines += "• کل فایل‌های ذخیره‌شده: $totalFilesWritten (ناموفق: $failedFilesCount)"
+            indexLines += "• پرونده‌های ارزیابی ایمنی: ${cases.size}"
+            indexLines += "• دوره‌های آموزشی: ${courses.size} (گواهینامه‌های صادرشده: $trainingCertCount)"
+            indexLines += "• فاکتورها و پیش‌فاکتورها: $invoiceDocCount"
+            indexLines += "• تصاویر بازرسی و عدم انطباق: $photoCount"
+            indexLines += "• مهر و امضاهای دیجیتال: $sealCount"
+            safeWriteBytes(
+                listOf(DIR_REPORTS_DATA),
+                "فهرست_کدگذاری_و_مدارک_بایگانی.txt",
+                "text/plain",
+                ("\uFEFF" + indexLines.joinToString("\n")).toByteArray(Charsets.UTF_8)
+            )
+
+            Result.success(
+                FullArchiveResult(
+                    rootFolderName = rootFolderName,
+                    destinationLabel = destinationLabel,
+                    totalFilesWritten = totalFilesWritten,
+                    failedFilesCount = failedFilesCount,
+                    caseCount = cases.size,
+                    courseCount = courses.size,
+                    trainingCertCount = trainingCertCount,
+                    invoiceDocCount = invoiceDocCount,
+                    photoCount = photoCount,
+                    sealCount = sealCount
+                )
+            )
+        } catch (t: Throwable) {
+            Result.failure(t)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    private fun resolvePhotoBytes(localFilePath: String, thumbnailBase64: String): ByteArray? {
+        if (localFilePath.isNotBlank()) {
+            try {
+                val f = File(localFilePath)
+                if (f.exists() && f.length() > 0L) {
+                    return f.readBytes()
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return decodeBase64Bytes(thumbnailBase64)
+    }
+
+    private fun decodeBase64Bytes(base64: String?): ByteArray? {
+        if (base64.isNullOrBlank()) return null
+        return try {
+            Base64.decode(base64, Base64.DEFAULT)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun decodeSealPngBytes(base64: String?): ByteArray? {
+        if (base64.isNullOrBlank()) return null
+        val bmp = DigitalSealHelper.decodeSealBitmap(base64)
+        if (bmp != null) {
+            return try {
+                ByteArrayOutputStream().use { baos ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, baos)
+                    baos.toByteArray()
+                }
+            } finally {
+                bmp.recycle()
+            }
+        }
+        return decodeBase64Bytes(base64)
+    }
+}

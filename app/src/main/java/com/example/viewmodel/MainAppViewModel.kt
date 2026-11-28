@@ -1,5 +1,7 @@
 package com.example.viewmodel
 
+import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -46,6 +48,9 @@ import com.example.model.Workspace
 import com.example.model.nextCaseSequence
 import com.example.model.safeEnumOf
 import com.example.util.ExamMessagingHelper
+import com.example.util.FullArchiveExporter
+import com.example.util.FullArchiveProgress
+import com.example.util.FullArchiveResult
 import com.example.util.QrHelper
 import com.example.util.ShamsiCalendar
 import com.example.util.toPersianFirestoreMessage
@@ -3265,6 +3270,123 @@ class MainAppViewModel(
                 }
             }
             _toastMessage.value = if (added > 0) "$added رکورد جدید از فایل پشتیبان بازیابی شد." else "همه رکوردهای فایل پشتیبان از قبل موجود بودند."
+        }
+    }
+
+    sealed class ArchiveExportUiState {
+        data object Idle : ArchiveExportUiState()
+        data class Running(val progress: FullArchiveProgress) : ArchiveExportUiState()
+        data class Completed(val result: FullArchiveResult) : ArchiveExportUiState()
+        data class Failed(val errorMessage: String) : ArchiveExportUiState()
+    }
+
+    private val _archiveExportState = MutableStateFlow<ArchiveExportUiState>(ArchiveExportUiState.Idle)
+    val archiveExportState: StateFlow<ArchiveExportUiState> = _archiveExportState.asStateFlow()
+
+    fun dismissArchiveExportState() {
+        if (_archiveExportState.value !is ArchiveExportUiState.Running) {
+            _archiveExportState.value = ArchiveExportUiState.Idle
+        }
+    }
+
+    fun startFullArchiveExport(
+        context: Context,
+        treeUri: Uri? = null,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        includeTimeSuffix: Boolean = true
+    ) {
+        if (_archiveExportState.value is ArchiveExportUiState.Running) return
+        val appContext = context.applicationContext
+        val allCases = casesState.value.items()
+        val allCourses = coursesState.value.items()
+        val allClients = clientsState.value.items()
+        val allStaff = staffState.value.items()
+        val allServices = servicesState.value.items()
+        val allEquipment = equipmentState.value.items()
+        val allNcs = ncState.value.items()
+        val allPettyCash = pettyCashState.value.items()
+        val allJournals = journalsState.value.items()
+        val allCheques = chequesState.value.items()
+        val allSuppliers = suppliersState.value.items()
+        val allPurchases = purchasesState.value.items()
+
+        viewModelScope.launch {
+            _archiveExportState.value = ArchiveExportUiState.Running(
+                FullArchiveProgress(0, maxOf(allCases.size, 1), "در حال گردآوری تصاویر و مستندات پرونده‌ها...")
+            )
+            try {
+                val photosMap = HashMap<String, List<CasePhoto>>()
+                allCases.forEachIndexed { idx, cs ->
+                    _archiveExportState.value = ArchiveExportUiState.Running(
+                        FullArchiveProgress(
+                            idx + 1,
+                            maxOf(allCases.size, 1),
+                            "دریافت تصاویر پرونده ${cs.caseNo} (${idx + 1}/${allCases.size})..."
+                        )
+                    )
+                    val photos = opsRepo.fetchCasePhotosOnce(wsId, cs.id, currentUserId)
+                    if (photos.isNotEmpty()) photosMap[cs.id] = photos
+                }
+
+                val res = if (treeUri != null) {
+                    FullArchiveExporter.exportToDocumentTree(
+                        context = appContext,
+                        treeUri = treeUri,
+                        workspace = workspace,
+                        clients = allClients,
+                        staff = allStaff,
+                        services = allServices,
+                        equipment = allEquipment,
+                        cases = allCases,
+                        courses = allCourses,
+                        nonConformities = allNcs,
+                        pettyCash = allPettyCash,
+                        journals = allJournals,
+                        cheques = allCheques,
+                        suppliers = allSuppliers,
+                        purchases = allPurchases,
+                        casePhotosMap = photosMap,
+                        useDigitalStamp = useDigitalStamp,
+                        includeTimeSuffix = includeTimeSuffix,
+                        onProgress = { prog -> _archiveExportState.value = ArchiveExportUiState.Running(prog) }
+                    )
+                } else {
+                    FullArchiveExporter.exportToDownloads(
+                        context = appContext,
+                        workspace = workspace,
+                        clients = allClients,
+                        staff = allStaff,
+                        services = allServices,
+                        equipment = allEquipment,
+                        cases = allCases,
+                        courses = allCourses,
+                        nonConformities = allNcs,
+                        pettyCash = allPettyCash,
+                        journals = allJournals,
+                        cheques = allCheques,
+                        suppliers = allSuppliers,
+                        purchases = allPurchases,
+                        casePhotosMap = photosMap,
+                        useDigitalStamp = useDigitalStamp,
+                        includeTimeSuffix = includeTimeSuffix,
+                        onProgress = { prog -> _archiveExportState.value = ArchiveExportUiState.Running(prog) }
+                    )
+                }
+                res.onSuccess { info ->
+                    _archiveExportState.value = ArchiveExportUiState.Completed(info)
+                    _toastMessage.value = "بایگانی جامع (${info.totalFilesWritten} فایل) در ${info.destinationLabel} ذخیره شد."
+                }.onFailure { err ->
+                    val msg = err.message?.ifBlank { null } ?: "خطا در ذخیره بایگانی جامع مدارک"
+                    _archiveExportState.value = ArchiveExportUiState.Failed(msg)
+                    _toastMessage.value = msg
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val msg = t.message?.ifBlank { null } ?: "خطای غیرمنتظره در ذخیره مدارک"
+                _archiveExportState.value = ArchiveExportUiState.Failed(msg)
+                _toastMessage.value = msg
+            }
         }
     }
 }

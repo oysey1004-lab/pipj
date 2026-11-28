@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.DefaultTemplates
+import com.example.model.CasePhoto
 import com.example.model.CertElementKey
 import com.example.model.CertificateLayoutConfig
 import com.example.model.Client
@@ -21,6 +22,7 @@ import com.example.model.nextCourseSequence
 import com.example.util.CertificateFontManager
 import com.example.util.ExcelHelper
 import com.example.util.ExamMessagingHelper
+import com.example.util.FullArchiveExporter
 import com.example.util.InvoiceSealRenderer
 import com.example.util.ShamsiCalendar
 import org.junit.Assert.assertEquals
@@ -452,5 +454,45 @@ class ExampleUnitTest {
     )
     val actualHeight = bottom - top
     assertTrue("Visible height ($actualHeight) should be significantly less than FOOTER_H (165f)", actualHeight in 70f..110f)
+  }
+
+  @Test
+  fun `full archive exporter builds clean Persian folder hierarchy and avoids filename collisions`() {
+    val root = FullArchiveExporter.rootFolderName(
+      workspaceName = "پرهام ایمن / جنوب:*?",
+      dateShamsi = "1404/09/07",
+      timeStr = "14:25"
+    )
+    assertFalse(root.contains('/'))
+    assertFalse(root.contains('*'))
+    assertTrue(root.startsWith("بایگانی_جامع_پرهام_ایمن_جنوب_1404-09-07_1425"))
+
+    val inspCase = InspectionCase(
+      caseNo = "P-1404-101",
+      clientName = "پتروشیمی بندر امام",
+      serviceName = "بازرسی جرثقیل سقفی",
+      stage = 4,
+      trackingCode = "PIP-1404-8821"
+    )
+    assertEquals("P-1404-101_-_پتروشیمی_بندر_امام_-_بازرسی_جرثقیل_سقفی", FullArchiveExporter.caseFolderName(inspCase))
+    assertEquals("گواهینامه_و_گزارش_ارزیابی_P-1404-101_-_PIP-1404-8821.pdf", FullArchiveExporter.inspectionCertFileName(inspCase))
+    assertEquals("فاکتور_رسمی_P-1404-101.pdf", FullArchiveExporter.caseFinancialFileName(inspCase))
+    assertEquals("پیش_فاکتور_P-1404-101.pdf", FullArchiveExporter.caseFinancialFileName(inspCase.copy(stage = 0)))
+    assertEquals("قرارداد_P-1404-101.pdf", FullArchiveExporter.caseContractFileName(inspCase))
+
+    val crs = TrainingCourse(courseCode = "TRN-1404-205", title = "ایمنی کار در ارتفاع")
+    assertEquals("TRN-1404-205_-_ایمنی_کار_در_ارتفاع", FullArchiveExporter.courseFolderName(crs))
+    assertEquals("گواهینامه_PIP-1001_-_سارا_محمدی.pdf", FullArchiveExporter.courseCertFileName("PIP/1001", "سارا محمدی"))
+    assertEquals("پیش_فاکتور_TRN-INV-1_-_پالایشگاه.pdf", FullArchiveExporter.courseInvoiceFileName("TRN-INV-1", "پالایشگاه", 0))
+    assertEquals("فاکتور_رسمی_TRN-INV-2_-_علی_رضایی.pdf", FullArchiveExporter.courseInvoiceFileName("TRN-INV-2", "علی رضایی", 1))
+
+    val photo = CasePhoto(itemKey = "E-01", caption = "تابلو برق اصلی", capturedAtShamsi = "1404/09/07")
+    assertEquals("تصویر_۰۱_تابلو_برق_اصلی_1404-09-07.jpg", FullArchiveExporter.casePhotoFileName(1, photo))
+    assertEquals("رفع_عدم_انطباق_۰۲_سیم_ارت.jpg", FullArchiveExporter.ncFixPhotoFileName(2, "سیم ارت"))
+
+    val used = mutableSetOf<String>()
+    assertEquals("گواهینامه.pdf", FullArchiveExporter.ensureUniqueFileName(used, "گواهینامه.pdf"))
+    assertEquals("گواهینامه_۲.pdf", FullArchiveExporter.ensureUniqueFileName(used, "گواهینامه.pdf"))
+    assertEquals("گواهینامه_۳.pdf", FullArchiveExporter.ensureUniqueFileName(used, "گواهینامه.pdf"))
   }
 }

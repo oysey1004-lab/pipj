@@ -517,11 +517,16 @@ object PdfGenerator {
             }
         }
 
-        fun finishAndSave(context: Context, fileName: String): File {
+        fun finishAndSave(context: Context, fileName: String, targetFile: File? = null): File {
             drawFooter()
             doc.finishPage(page)
-            val dir = File(context.filesDir, "exports").apply { mkdirs() }
-            val outFile = File(dir, fileName)
+            val outFile = if (targetFile != null) {
+                targetFile.parentFile?.mkdirs()
+                targetFile
+            } else {
+                val dir = File(context.filesDir, "exports").apply { mkdirs() }
+                File(dir, fileName)
+            }
             FileOutputStream(outFile).use { doc.writeTo(it) }
             doc.close()
             return outFile
@@ -618,8 +623,9 @@ object PdfGenerator {
         docTitleOverride: String? = null,
         fileNamePrefix: String = "invoice",
         buyerNidOverride: String = "",
-        buyerPhoneOverride: String = ""
-    ) {
+        buyerPhoneOverride: String = "",
+        silentOutputFile: File? = null
+    ): File? {
         val tf = loadTypeface(context)
         val docType = docTitleOverride ?: if (isProforma) "پیش‌فاکتور خدمات ایمنی و بازرسی" else "صورتحساب رسمی فروش خدمات"
         val dateLabel = if (isProforma) {
@@ -759,8 +765,11 @@ object PdfGenerator {
         }
 
         val fileName = "${fileNamePrefix}_${caseItem.caseNo.replace("/", "-")}.pdf"
-        val file = w.finishAndSave(context, fileName)
-        saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری $docType")
+        val file = w.finishAndSave(context, fileName, silentOutputFile)
+        if (silentOutputFile == null) {
+            saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری $docType")
+        }
+        return file
     }
 
     fun exportCourseInvoicePdf(
@@ -771,8 +780,9 @@ object PdfGenerator {
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
         instructorSigBase64: String = "",
         partyInvoice: CoursePartyInvoice? = null,
-        attendee: CourseAttendee? = null
-    ) {
+        attendee: CourseAttendee? = null,
+        silentOutputFile: File? = null
+    ): File? {
         val inv = partyInvoice ?: course.allInvoices().firstOrNull()
         val isProforma = (inv?.invoiceStage ?: course.invoiceStage) == 0
         val invNo = inv?.invoiceNo?.ifBlank { "TRN-${course.courseCode}" }
@@ -806,7 +816,7 @@ object PdfGenerator {
             paidAmount = inv?.paidAmount ?: course.paidAmount,
             payments = inv?.payments ?: course.payments
         )
-        exportInvoicePdf(
+        return exportInvoicePdf(
             context = context,
             workspace = workspace,
             caseItem = projected,
@@ -817,7 +827,8 @@ object PdfGenerator {
             docTitleOverride = if (isProforma) "پیش‌فاکتور خدمات آموزشی ایمنی" else "صورتحساب رسمی دوره آموزشی",
             fileNamePrefix = "course_invoice",
             buyerNidOverride = buyerNid,
-            buyerPhoneOverride = buyerPhone
+            buyerPhoneOverride = buyerPhone,
+            silentOutputFile = silentOutputFile
         )
     }
 
@@ -829,8 +840,9 @@ object PdfGenerator {
         caseItem: InspectionCase,
         client: Client?,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
-        inspectorSigBase64: String = ""
-    ) {
+        inspectorSigBase64: String = "",
+        silentOutputFile: File? = null
+    ): File? {
         val tf = loadTypeface(context)
         val w = PortraitPdfWriter(
             doc = PdfDocument(),
@@ -891,8 +903,11 @@ object PdfGenerator {
             useDigitalStamp = useDigitalStamp
         )
         val fileName = "contract_${caseItem.caseNo.replace("/", "-")}.pdf"
-        val file = w.finishAndSave(context, fileName)
-        saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری قرارداد")
+        val file = w.finishAndSave(context, fileName, silentOutputFile)
+        if (silentOutputFile == null) {
+            saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری قرارداد")
+        }
+        return file
     }
 
     // ==================== 3. TECHNICAL INSPECTION REPORT & CERTIFICATE PDF ====================
@@ -906,8 +921,9 @@ object PdfGenerator {
         equipment: List<EquipmentItem> = emptyList(),
         photos: List<CasePhoto> = emptyList(),
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
-        inspectorSigBase64: String = ""
-    ) {
+        inspectorSigBase64: String = "",
+        silentOutputFile: File? = null
+    ): File? {
         val tf = loadTypeface(context)
         val isFailed = caseItem.overallResult.contains("عدم انطباق") || caseItem.overallResult.contains("مردود")
         val primaryCol = if (isFailed) Color.rgb(153, 27, 27) else Color.rgb(15, 118, 110)
@@ -1134,8 +1150,11 @@ object PdfGenerator {
         w.drawSignatureBox("تأیید نماینده کارفرما", caseItem.clientSignature, RectF(MARGIN + 283f, boxY, PAGE_W - MARGIN - 96f, boxY + 96f))
 
         val fileName = "report_${caseItem.caseNo.replace("/", "-")}.pdf"
-        val file = w.finishAndSave(context, fileName)
-        saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری گزارش فنی")
+        val file = w.finishAndSave(context, fileName, silentOutputFile)
+        if (silentOutputFile == null) {
+            saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری گزارش فنی")
+        }
+        return file
     }
 
     // ==================== 4. LUXURY LANDSCAPE TRAINING CERTIFICATE PDF (SINGLE & BATCH) ====================
@@ -1170,8 +1189,9 @@ object PdfGenerator {
         course: TrainingCourse,
         attendee: CourseAttendee,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
-        instructorSigBase64: String = ""
-    ) {
+        instructorSigBase64: String = "",
+        silentOutputFile: File? = null
+    ): File? {
         val tf = loadTypeface(context)
         val doc = PdfDocument()
         val page = doc.startPage(PdfDocument.PageInfo.Builder(LAND_W, LAND_H, 1).create())
@@ -1188,12 +1208,20 @@ object PdfGenerator {
         doc.finishPage(page)
 
         val certNo = attendee.certNo.ifBlank { "${workspace.certPrefix}-${course.courseCode}" }
-        val dir = File(context.filesDir, "exports").apply { mkdirs() }
         val fileName = "cert_${certNo.replace("/", "-").replace(" ", "_")}.pdf"
-        val outFile = File(dir, fileName)
+        val outFile = if (silentOutputFile != null) {
+            silentOutputFile.parentFile?.mkdirs()
+            silentOutputFile
+        } else {
+            val dir = File(context.filesDir, "exports").apply { mkdirs() }
+            File(dir, fileName)
+        }
         FileOutputStream(outFile).use { doc.writeTo(it) }
         doc.close()
-        saveToDownloadsAndShare(context, outFile, fileName, "مشاهده / اشتراک‌گذاری گواهینامه")
+        if (silentOutputFile == null) {
+            saveToDownloadsAndShare(context, outFile, fileName, "مشاهده / اشتراک‌گذاری گواهینامه")
+        }
+        return outFile
     }
 
     fun exportBatchCertificatesPdf(
@@ -1202,12 +1230,15 @@ object PdfGenerator {
         course: TrainingCourse,
         attendees: List<CourseAttendee>,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
-        instructorSigBase64: String = ""
-    ) {
+        instructorSigBase64: String = "",
+        silentOutputFile: File? = null
+    ): File? {
         val issuedList = attendees.filter { it.certNo.isNotBlank() }
         if (issuedList.isEmpty()) {
-            Toast.makeText(context, "ابتدا گواهینامه‌ها را برای فراگیران صادر کنید.", Toast.LENGTH_SHORT).show()
-            return
+            if (silentOutputFile == null) {
+                Toast.makeText(context, "ابتدا گواهینامه‌ها را برای فراگیران صادر کنید.", Toast.LENGTH_SHORT).show()
+            }
+            return null
         }
         val tf = loadTypeface(context)
         val doc = PdfDocument()
@@ -1225,17 +1256,25 @@ object PdfGenerator {
             )
             doc.finishPage(page)
         }
-        val dir = File(context.filesDir, "exports").apply { mkdirs() }
         val fileName = "certs_${course.courseCode.replace("/", "-")}_all_${issuedList.size}.pdf"
-        val outFile = File(dir, fileName)
+        val outFile = if (silentOutputFile != null) {
+            silentOutputFile.parentFile?.mkdirs()
+            silentOutputFile
+        } else {
+            val dir = File(context.filesDir, "exports").apply { mkdirs() }
+            File(dir, fileName)
+        }
         FileOutputStream(outFile).use { doc.writeTo(it) }
         doc.close()
-        saveToDownloadsAndShare(
-            context,
-            outFile,
-            fileName,
-            "مشاهده / چاپ گروهی ${ShamsiCalendar.toPersianDigits(issuedList.size.toString())} گواهینامه"
-        )
+        if (silentOutputFile == null) {
+            saveToDownloadsAndShare(
+                context,
+                outFile,
+                fileName,
+                "مشاهده / چاپ گروهی ${ShamsiCalendar.toPersianDigits(issuedList.size.toString())} گواهینامه"
+            )
+        }
+        return outFile
     }
 
     // ==================== 5. COURSE ATTENDANCE & GRADES ROSTER PDF ====================
@@ -1245,8 +1284,9 @@ object PdfGenerator {
         workspace: Workspace,
         course: TrainingCourse,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
-        instructorSigBase64: String = ""
-    ) {
+        instructorSigBase64: String = "",
+        silentOutputFile: File? = null
+    ): File? {
         val tf = loadTypeface(context)
         val w = PortraitPdfWriter(
             doc = PdfDocument(),
@@ -1340,8 +1380,11 @@ object PdfGenerator {
         )
 
         val fileName = "roster_${course.courseCode.replace("/", "-")}.pdf"
-        val file = w.finishAndSave(context, fileName)
-        saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری صورتجلسه دوره")
+        val file = w.finishAndSave(context, fileName, silentOutputFile)
+        if (silentOutputFile == null) {
+            saveToDownloadsAndShare(context, file, fileName, "مشاهده / اشتراک‌گذاری صورتجلسه دوره")
+        }
+        return file
     }
 
     // ==================== 6. PRINTABLE EQUIPMENT QR ASSET TAG CARDS PDF ====================
@@ -1349,11 +1392,14 @@ object PdfGenerator {
     fun exportEquipmentQrCardsPdf(
         context: Context,
         workspace: Workspace,
-        items: List<EquipmentItem>
-    ) {
+        items: List<EquipmentItem>,
+        silentOutputFile: File? = null
+    ): File? {
         if (items.isEmpty()) {
-            Toast.makeText(context, "تجهیزی برای چاپ برچسب ثبت نشده است.", Toast.LENGTH_SHORT).show()
-            return
+            if (silentOutputFile == null) {
+                Toast.makeText(context, "تجهیزی برای چاپ برچسب ثبت نشده است.", Toast.LENGTH_SHORT).show()
+            }
+            return null
         }
         val tf = loadTypeface(context)
         val doc = PdfDocument()
@@ -1445,11 +1491,19 @@ object PdfGenerator {
             doc.finishPage(page)
         }
 
-        val dir = File(context.filesDir, "exports").apply { mkdirs() }
         val fileName = "qr_tags_${ShamsiCalendar.todayShamsi().replace("/", "-")}.pdf"
-        val outFile = File(dir, fileName)
+        val outFile = if (silentOutputFile != null) {
+            silentOutputFile.parentFile?.mkdirs()
+            silentOutputFile
+        } else {
+            val dir = File(context.filesDir, "exports").apply { mkdirs() }
+            File(dir, fileName)
+        }
         FileOutputStream(outFile).use { doc.writeTo(it) }
         doc.close()
-        saveToDownloadsAndShare(context, outFile, fileName, "چاپ برچسب‌های QR تجهیزات")
+        if (silentOutputFile == null) {
+            saveToDownloadsAndShare(context, outFile, fileName, "چاپ برچسب‌های QR تجهیزات")
+        }
+        return outFile
     }
 }

@@ -160,8 +160,9 @@ object ExcelHelper {
         context: Context,
         cases: List<InspectionCase>,
         courses: List<TrainingCourse>,
-        journals: List<JournalEntry>
-    ) {
+        journals: List<JournalEntry>,
+        silentOutputFile: File? = null
+    ): File {
         val caseSheet = SheetData(
             name = "پرونده‌ها",
             headers = listOf("شماره پرونده", "کارفرما", "خدمت", "مرکز هزینه", "تاریخ", "مبلغ خالص", "مالیات", "جمع کل", "دریافتی", "مانده", "نتیجه"),
@@ -253,11 +254,19 @@ object ExcelHelper {
             )
         }
 
-        val dir = File(context.filesDir, "exports").apply { mkdirs() }
         val fileName = "parham_report_${ShamsiCalendar.todayShamsi().replace("/", "-")}.xlsx"
-        val file = File(dir, fileName)
+        val file = if (silentOutputFile != null) {
+            silentOutputFile.parentFile?.mkdirs()
+            silentOutputFile
+        } else {
+            val dir = File(context.filesDir, "exports").apply { mkdirs() }
+            File(dir, fileName)
+        }
         writeXlsxFile(file, sheets)
-        saveXlsxToDownloadsAndShare(context, file, fileName, "خروجی اکسل پرهام ایمن پرداز جنوب")
+        if (silentOutputFile == null) {
+            saveXlsxToDownloadsAndShare(context, file, fileName, "خروجی اکسل پرهام ایمن پرداز جنوب")
+        }
+        return file
     }
 
     private fun isZipXlsxUri(context: Context, uri: Uri): Boolean {

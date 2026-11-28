@@ -109,6 +109,20 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    suspend fun fetchCasePhotosOnce(wsId: String, caseId: String, uid: String): List<CasePhoto> {
+        return try {
+            val snap = wsRef(wsId).collection("cases").document(caseId).collection("photos")
+                .whereArrayContains("memberUids", uid)
+                .get()
+                .await()
+            snap.toObjects(CasePhoto::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     private fun newDocId(prefix: String): String =
         "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(12)}"
 

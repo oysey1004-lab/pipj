@@ -43,11 +43,15 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.History
@@ -79,6 +83,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
@@ -113,6 +118,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.content.res.ResourcesCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.model.ChecklistItemDef
 import com.example.model.ChecklistSectionDef
@@ -148,6 +154,7 @@ import com.example.ui.theme.PassEmerald
 import com.example.util.BackupHelper
 import com.example.util.CertificateFontManager
 import com.example.util.DigitalSealHelper
+import com.example.util.FullArchiveExporter
 import com.example.util.PdfGenerator
 import com.example.util.ShamsiCalendar
 import com.example.util.WatermarkedPhotoHelper
@@ -1896,6 +1903,24 @@ private fun CompanySettingsTab(
         }
     }
 
+    val archiveState by viewModel.archiveExportState.collectAsStateWithLifecycle()
+    var archiveUseDigitalStamp by remember(workspace.id, workspace.useDigitalStampOnPdf) {
+        mutableStateOf(workspace.useDigitalStampOnPdf)
+    }
+    var archiveIncludeTimeSuffix by remember { mutableStateOf(true) }
+    val archiveFolderLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            viewModel.startFullArchiveExport(
+                context = context,
+                treeUri = treeUri,
+                useDigitalStamp = archiveUseDigitalStamp,
+                includeTimeSuffix = archiveIncludeTimeSuffix
+            )
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -2254,6 +2279,112 @@ private fun CompanySettingsTab(
             }
         }
 
+        // Organized Full Document & Image Archive Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.42f))
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.FolderCopy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "ذخیره پوشه‌بندی‌شده کلیه مدارک و تصاویر در گوشی",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    "کلیه گواهینامه‌های دوره‌های آموزشی، گزارش‌ها و گواهینامه‌های ارزیابی ایمنی، تمام فاکتورها و پیش‌فاکتورها، قراردادها، صورتجلسات، تصاویر بازرسی و عدم انطباق‌ها، برچسب‌های QR، اکسل جامع و مهر/امضاها با کدگذاری و نام‌گذاری فارسی در یک پوشه مادر ذخیره می‌شوند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val issuedTrainingCerts = remember(courses) { courses.sumOf { crs -> crs.attendees.count { it.certNo.isNotBlank() } } }
+                val rootPreview = remember(workspace.name, archiveIncludeTimeSuffix) {
+                    FullArchiveExporter.rootFolderName(
+                        workspaceName = workspace.name,
+                        dateShamsi = ShamsiCalendar.todayShamsi(),
+                        timeStr = if (archiveIncludeTimeSuffix) "۱۱۴۵" else ""
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            ShamsiCalendar.toPersianDigits(
+                                "آمار آماده بایگانی: ${cases.size} پرونده ارزیابی • ${courses.size} دوره ($issuedTrainingCerts گواهینامه) • ${equipment.size} تجهیز QR"
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text("پوشه مادر: $rootPreview", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
+                        Text("  ├─ ${FullArchiveExporter.DIR_INSPECTION_CASES} / [کد_پرونده - کارفرما]", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("  ├─ ${FullArchiveExporter.DIR_TRAINING_COURSES} / [کد_دوره - عنوان]", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("  ├─ ${FullArchiveExporter.DIR_EQUIPMENT_QR} و ${FullArchiveExporter.DIR_REPORTS_DATA}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("  └─ ${FullArchiveExporter.DIR_SEALS_SIGNATURES}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("درج مهر و امضای دیجیتال در PDFهای بایگانی", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Switch(checked = archiveUseDigitalStamp, onCheckedChange = { archiveUseDigitalStamp = it })
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("افزودن ساعت به نام پوشه مادر (جلوگیری از تداخل)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Switch(checked = archiveIncludeTimeSuffix, onCheckedChange = { archiveIncludeTimeSuffix = it })
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = {
+                            viewModel.startFullArchiveExport(
+                                context = context,
+                                treeUri = null,
+                                useDigitalStamp = archiveUseDigitalStamp,
+                                includeTimeSuffix = archiveIncludeTimeSuffix
+                            )
+                        },
+                        enabled = archiveState !is MainAppViewModel.ArchiveExportUiState.Running,
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(min = 148.dp)
+                            .testTag("archive_save_downloads_button")
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("ذخیره در Downloads")
+                    }
+                    OutlinedButton(
+                        onClick = { archiveFolderLauncher.launch(null) },
+                        enabled = archiveState !is MainAppViewModel.ArchiveExportUiState.Running,
+                        modifier = Modifier
+                            .weight(1f)
+                            .widthIn(min = 148.dp)
+                            .testTag("archive_pick_folder_button")
+                    ) {
+                        Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("انتخاب پوشه دلخواه")
+                    }
+                }
+            }
+        }
+
         // JSON Backup & Restore
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -2450,5 +2581,116 @@ private fun CompanySettingsTab(
                 TextButton(onClick = { pendingTtfUri = null }) { Text("انصراف") }
             }
         )
+    }
+
+    when (val st = archiveState) {
+        is MainAppViewModel.ArchiveExportUiState.Running -> {
+            val total = st.progress.total.coerceAtLeast(1)
+            val fraction = (st.progress.current.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+            AlertDialog(
+                onDismissRequest = {},
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.FolderCopy, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(8.dp))
+                        Text("در حال بایگانی کلیه مدارک...", fontWeight = FontWeight.Bold)
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth())
+                        Text(
+                            ShamsiCalendar.toPersianDigits(
+                                "مرحله ${st.progress.current} از $total (${(fraction * 100).toInt()}٪)"
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(st.progress.currentLabel, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "لطفاً تا پایان ساخت فایل‌های PDF و تصاویر صبر کنید.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {}
+            )
+        }
+        is MainAppViewModel.ArchiveExportUiState.Completed -> {
+            val r = st.result
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissArchiveExportState() },
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = PassEmerald)
+                        Spacer(Modifier.width(8.dp))
+                        Text("بایگانی کامل مدارک ذخیره شد", fontWeight = FontWeight.Bold)
+                    }
+                },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("مسیر پوشه مادر:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                r.destinationLabel,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                        Text(
+                            ShamsiCalendar.toPersianDigits(
+                                "• مجموع فایل‌های ذخیره‌شده: ${r.totalFilesWritten} فایل" +
+                                    (if (r.failedFilesCount > 0) " (${r.failedFilesCount} ناموفق)" else "")
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            ShamsiCalendar.toPersianDigits("• پرونده‌های ارزیابی ایمنی: ${r.caseCount} پوشه"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            ShamsiCalendar.toPersianDigits("• دوره‌های آموزشی: ${r.courseCount} پوشه (${r.trainingCertCount} گواهینامه)"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            ShamsiCalendar.toPersianDigits("• فاکتورها و پیش‌فاکتورهای PDF: ${r.invoiceDocCount} سند"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            ShamsiCalendar.toPersianDigits("• تصاویر بازرسی و عدم انطباق: ${r.photoCount} تصویر"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            ShamsiCalendar.toPersianDigits("• مهر و امضاهای دیجیتال: ${r.sealCount} تصویر"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(onClick = { viewModel.dismissArchiveExportState() }) { Text("تأیید و بستن") }
+                }
+            )
+        }
+        is MainAppViewModel.ArchiveExportUiState.Failed -> {
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissArchiveExportState() },
+                title = { Text("خطا در بایگانی مدارک", color = FailCrimson, fontWeight = FontWeight.Bold) },
+                text = { Text(st.errorMessage, style = MaterialTheme.typography.bodySmall) },
+                confirmButton = {
+                    Button(onClick = { viewModel.dismissArchiveExportState() }) { Text("متوجه شدم") }
+                }
+            )
+        }
+        MainAppViewModel.ArchiveExportUiState.Idle -> Unit
     }
 }
