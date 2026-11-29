@@ -220,7 +220,9 @@ private class DocumentTreeArchiveSink(
     }
 
     private fun resolveDirDocId(segments: List<String>): String {
-        val fullSegments = listOf(rootFolder) + segments
+        val fullSegments = (if (rootFolder.isBlank()) segments else listOf(rootFolder) + segments)
+            .filter { it.isNotBlank() }
+        if (fullSegments.isEmpty()) return treeRootDocId
         val cacheKey = fullSegments.map(::normalizeLookup)
         dirDocIdCache[cacheKey]?.let { return it }
 
@@ -362,6 +364,8 @@ object FullArchiveExporter {
 
     private const val ARCHIVE_PREFS = "parham_archive_prefs"
     private const val KEY_LIVE_TREE_URI = "live_tree_uri"
+    private const val KEY_LIVE_ROOT_FOLDER = "live_root_folder"
+    private const val KEY_LIVE_SAF_DIRECT = "live_saf_direct"
     private val liveWriteLock = Any()
 
     private val _liveStatusFlow = MutableStateFlow(LiveArchiveStatusRecord())
@@ -370,9 +374,13 @@ object FullArchiveExporter {
     private val _pinnedTreeLabelFlow = MutableStateFlow<String?>(null)
     val pinnedTreeLabelFlow: StateFlow<String?> = _pinnedTreeLabelFlow.asStateFlow()
 
-    fun refreshPinnedLabel(context: Context): String? {
+    private val _activeMotherFolderFlow = MutableStateFlow("")
+    val activeMotherFolderFlow: StateFlow<String> = _activeMotherFolderFlow.asStateFlow()
+
+    fun refreshPinnedLabel(context: Context, workspaceName: String = ""): String? {
         val lbl = getPinnedLiveTreeLabel(context)
         _pinnedTreeLabelFlow.value = lbl
+        _activeMotherFolderFlow.value = getActiveMotherFolderName(context, workspaceName)
         return lbl
     }
 
@@ -381,12 +389,109 @@ object FullArchiveExporter {
         return "بایگانی_اسناد_$safeWs"
     }
 
+    fun resolveLiveMotherFolderName(savedRootFolder: String?, workspaceName: String): String {
+        val cleaned = savedRootFolder?.trim().orEmpty()
+        return if (cleaned.isNotBlank()) cleaned else liveRootFolderName(workspaceName)
+    }
+
+    fun resolveSafTargetConfig(
+        treeFolderName: String,
+        hasArchiveSubDirs: Boolean,
+        activeRootFolder: String
+    ): Pair<Boolean, String> {
+        val trimmedName = treeFolderName.trim()
+        val isArchiveName = trimmedName.startsWith("بایگانی_جامع_") ||
+            trimmedName.startsWith("بایگانی_اسناد_")
+        return if (hasArchiveSubDirs || isArchiveName) {
+            true to ""
+        } else {
+            false to activeRootFolder
+        }
+    }
+
+    fun getActiveMotherFolderName(context: Context, workspaceName: String): String {
+        val prefs = context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
+        val saved = prefs.getString(KEY_LIVE_ROOT_FOLDER, null)
+        return resolveLiveMotherFolderName(saved, workspaceName)
+    }
+
+    fun isPinnedTreeDirectMotherFolder(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_LIVE_SAF_DIRECT, false)
+    }
+
+    fun resetActiveMotherFolderToDefault(context: Context, workspaceName: String): String {
+        val def = liveRootFolderName(workspaceName)
+        context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LIVE_ROOT_FOLDER, def)
+            .putBoolean(KEY_LIVE_SAF_DIRECT, false)
+            .apply()
+        _activeMotherFolderFlow.value = def
+        return def
+    }
+
+    private fun updateActiveMotherFolderPrefs(
+        context: Context,
+        motherFolderName: String,
+        safDirect: Boolean? = null
+    ) {
+        val clean = motherFolderName.trim()
+        if (clean.isBlank()) return
+        val editor = context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE).edit()
+        editor.putString(KEY_LIVE_ROOT_FOLDER, clean)
+        if (safDirect != null) {
+            editor.putBoolean(KEY_LIVE_SAF_DIRECT, safDirect)
+        }
+        editor.apply()
+        _activeMotherFolderFlow.value = clean
+    }
+
+    private fun detectExistingMotherFolder(context: Context, treeUri: Uri): Pair<Boolean, String> {
+        val resolver = context.contentResolver
+        val label = formatTreeUriLabel(treeUri)
+        val folderName = label.substringAfterLast('/').substringAfterLast(':').trim()
+        val knownArchiveDirs = setOf(
+            DIR_INSPECTION_CASES,
+            DIR_TRAINING_COURSES,
+            DIR_EQUIPMENT_QR,
+            DIR_REPORTS_DATA,
+            DIR_SEALS_SIGNATURES
+        )
+        var hasArchiveSubDirs = false
+        try {
+            val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE
+            )
+            resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else ""
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
+                    if (mime == DocumentsContract.Document.MIME_TYPE_DIR && name in knownArchiveDirs) {
+                        hasArchiveSubDirs = true
+                        break
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+        }
+        val (isDirect, _) = resolveSafTargetConfig(folderName, hasArchiveSubDirs, "")
+        return isDirect to folderName
+    }
+
     fun buildOrganizedRelativePath(
         workspaceName: String,
         relativeDirSegments: List<String>,
-        fileName: String
+        fileName: String,
+        motherFolderOverride: String? = null
     ): String {
-        val parts = listOf(liveRootFolderName(workspaceName)) +
+        val root = motherFolderOverride?.takeIf { it.isNotBlank() } ?: liveRootFolderName(workspaceName)
+        val parts = listOf(root) +
             relativeDirSegments.filter { it.isNotBlank() } +
             fileName
         return parts.joinToString("/")
@@ -408,7 +513,7 @@ object FullArchiveExporter {
             it.uri == uri && it.isWritePermission
         }
         if (!hasPerm) {
-            prefs.edit().remove(KEY_LIVE_TREE_URI).apply()
+            prefs.edit().remove(KEY_LIVE_TREE_URI).remove(KEY_LIVE_SAF_DIRECT).apply()
             _pinnedTreeLabelFlow.value = null
             return null
         }
@@ -419,7 +524,7 @@ object FullArchiveExporter {
     fun setPinnedLiveTreeUri(context: Context, uri: Uri?) {
         val prefs = context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
         if (uri == null) {
-            prefs.edit().remove(KEY_LIVE_TREE_URI).apply()
+            prefs.edit().remove(KEY_LIVE_TREE_URI).remove(KEY_LIVE_SAF_DIRECT).apply()
             _pinnedTreeLabelFlow.value = null
             return
         }
@@ -432,7 +537,15 @@ object FullArchiveExporter {
             it.uri == uri && it.isWritePermission
         }
         if (hasPerm) {
-            prefs.edit().putString(KEY_LIVE_TREE_URI, uri.toString()).apply()
+            val (isDirect, folderName) = detectExistingMotherFolder(context, uri)
+            val editor = prefs.edit()
+                .putString(KEY_LIVE_TREE_URI, uri.toString())
+                .putBoolean(KEY_LIVE_SAF_DIRECT, isDirect)
+            if (isDirect && folderName.isNotBlank()) {
+                editor.putString(KEY_LIVE_ROOT_FOLDER, folderName)
+                _activeMotherFolderFlow.value = folderName
+            }
+            editor.apply()
             _pinnedTreeLabelFlow.value = formatTreeUriLabel(uri)
         }
     }
@@ -447,8 +560,16 @@ object FullArchiveExporter {
      * in ContentResolver.persistedUriPermissions, and tests creating & deleting a small probe
      * document so virtual/non-writable providers (such as Android's Downloads root) fail loudly
      * right when the user selects them.
+     *
+     * Automatically detects if [uri] is already an organized mother folder (contains archive dirs
+     * or starts with بایگانی_جامع_ / بایگانی_اسناد_) so files are stored directly inside it.
      */
-    fun verifyAndPinLiveTreeUri(context: Context, uri: Uri): Result<String> {
+    fun verifyAndPinLiveTreeUri(
+        context: Context,
+        uri: Uri,
+        motherFolderNameOverride: String? = null,
+        workspaceName: String = ""
+    ): Result<String> {
         return try {
             val resolver = context.contentResolver
             val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
@@ -473,12 +594,22 @@ object FullArchiveExporter {
             } finally {
                 runCatching { DocumentsContract.deleteDocument(resolver, createdUri) }
             }
+
+            val (isDirect, detectedName) = detectExistingMotherFolder(context, uri)
+            val resolvedMotherName = when {
+                !motherFolderNameOverride.isNullOrBlank() -> motherFolderNameOverride.trim()
+                isDirect && detectedName.isNotBlank() -> detectedName
+                else -> getActiveMotherFolderName(context, workspaceName)
+            }
+            val label = formatTreeUriLabel(uri)
             context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
                 .edit()
                 .putString(KEY_LIVE_TREE_URI, uri.toString())
+                .putBoolean(KEY_LIVE_SAF_DIRECT, isDirect)
+                .putString(KEY_LIVE_ROOT_FOLDER, resolvedMotherName)
                 .commit()
-            val label = formatTreeUriLabel(uri)
             _pinnedTreeLabelFlow.value = label
+            _activeMotherFolderFlow.value = resolvedMotherName
             Result.success(label)
         } catch (t: Throwable) {
             Log.w("FullArchiveExporter", "verifyAndPinLiveTreeUri failed for $uri", t)
@@ -502,11 +633,14 @@ object FullArchiveExporter {
         mimeType: String,
         bytes: ByteArray
     ): Result<String> = synchronized(liveWriteLock) {
-        val rootName = liveRootFolderName(workspaceName)
+        val rootName = getActiveMotherFolderName(context, workspaceName)
         val cleanDirs = relativeDirSegments.filter { it.isNotBlank() }
         val savedLabels = mutableListOf<String>()
         var downloadsError: Throwable? = null
         var safError: Throwable? = null
+
+        val pinnedUri = getPinnedLiveTreeUri(context)
+        val isDirectSaf = if (pinnedUri != null) isPinnedTreeDirectMotherFolder(context) else false
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
@@ -519,13 +653,14 @@ object FullArchiveExporter {
             }
         }
 
-        val pinnedUri = getPinnedLiveTreeUri(context)
         if (pinnedUri != null) {
+            val safRoot = if (isDirectSaf) "" else rootName
             try {
-                DocumentTreeArchiveSink(context, pinnedUri, rootName).writeBytes(cleanDirs, fileName, mimeType, bytes)
+                DocumentTreeArchiveSink(context, pinnedUri, safRoot).writeBytes(cleanDirs, fileName, mimeType, bytes)
                 val folderLbl = formatTreeUriLabel(pinnedUri)
                 val sub = if (cleanDirs.isEmpty()) "" else "/${cleanDirs.joinToString("/")}"
-                savedLabels += "$folderLbl/$rootName$sub/$fileName"
+                val rootPart = if (safRoot.isBlank()) "" else "/$safRoot"
+                savedLabels += "$folderLbl$rootPart$sub/$fileName"
             } catch (t: Throwable) {
                 Log.w("FullArchiveExporter", "SAF live write failed for $fileName", t)
                 safError = t
@@ -552,7 +687,7 @@ object FullArchiveExporter {
             Result.success(dest)
         } else {
             val fallbackMsg = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && pinnedUri == null) {
-                "در اندروید ۸ و پایین‌تر ابتدا از بخش «مدیریت»، پوشه ذخیره خودکار اضافه را انتخاب کنید."
+                "در اندروید ۸ و پایین‌تر ابتدا از بخش «مدیریت»، پوشه مادر ذخیره خودکار را انتخاب کنید."
             } else {
                 downloadsError?.message?.takeIf { it.isNotBlank() } ?: "خطا در ذخیره فایل $fileName در پوشه بایگانی"
             }
@@ -726,13 +861,8 @@ object FullArchiveExporter {
                 IllegalStateException("ذخیره مستقیم در Downloads روی اندروید ۸ و پایین‌تر پشتیبانی نمی‌شود؛ از دکمه «انتخاب پوشه دلخواه» استفاده کنید.")
             )
         }
-        val today = ShamsiCalendar.todayShamsi()
-        val rootName = rootFolderName(
-            workspaceName = workspace.name,
-            dateShamsi = today,
-            timeStr = if (includeTimeSuffix) ShamsiCalendar.nowTimeStr() else ""
-        )
-        return runExport(
+        val rootName = getSavedExportRootOrNew(context, workspace.name, includeTimeSuffix)
+        val result = runExport(
             context = context,
             sink = MediaStoreDownloadsSink(context, rootName),
             rootFolderName = rootName,
@@ -754,6 +884,24 @@ object FullArchiveExporter {
             useDigitalStamp = useDigitalStamp,
             onProgress = onProgress
         )
+        result.onSuccess {
+            updateActiveMotherFolderPrefs(context, rootName)
+        }
+        return result
+    }
+
+    private fun getSavedExportRootOrNew(context: Context, workspaceName: String, includeTimeSuffix: Boolean): String {
+        val prefs = context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
+        val existing = prefs.getString(KEY_LIVE_ROOT_FOLDER, null)?.takeIf { it.isNotBlank() }
+        if (!includeTimeSuffix && existing != null) {
+            return existing
+        }
+        val today = ShamsiCalendar.todayShamsi()
+        return rootFolderName(
+            workspaceName = workspaceName,
+            dateShamsi = today,
+            timeStr = if (includeTimeSuffix) ShamsiCalendar.nowTimeStr() else ""
+        )
     }
 
     suspend fun exportToDocumentTree(
@@ -774,20 +922,24 @@ object FullArchiveExporter {
         purchases: List<PurchaseInvoice>,
         casePhotosMap: Map<String, List<CasePhoto>>,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
-        includeTimeSuffix: Boolean = true,
+        includeTimeSuffix: Boolean = false,
         onProgress: (FullArchiveProgress) -> Unit = {}
     ): Result<FullArchiveResult> {
-        val today = ShamsiCalendar.todayShamsi()
-        val rootName = rootFolderName(
-            workspaceName = workspace.name,
-            dateShamsi = today,
-            timeStr = if (includeTimeSuffix) ShamsiCalendar.nowTimeStr() else ""
-        )
-        return runExport(
+        val (isDirectExisting, detectedName) = detectExistingMotherFolder(context, treeUri)
+        val rootName = if (isDirectExisting && detectedName.isNotBlank()) {
+            detectedName
+        } else {
+            getSavedExportRootOrNew(context, workspace.name, includeTimeSuffix)
+        }
+        val sinkRoot = if (isDirectExisting) "" else rootName
+        val folderLabel = formatTreeUriLabel(treeUri)
+        val destLabel = if (isDirectExisting) folderLabel else "$folderLabel/$rootName"
+
+        val result = runExport(
             context = context,
-            sink = DocumentTreeArchiveSink(context, treeUri, rootName),
+            sink = DocumentTreeArchiveSink(context, treeUri, sinkRoot),
             rootFolderName = rootName,
-            destinationLabel = "پوشه انتخاب‌شده/$rootName",
+            destinationLabel = destLabel,
             workspace = workspace,
             clients = clients,
             staff = staff,
@@ -805,6 +957,27 @@ object FullArchiveExporter {
             useDigitalStamp = useDigitalStamp,
             onProgress = onProgress
         )
+        result.onSuccess {
+            val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { context.contentResolver.takePersistableUriPermission(treeUri, flags) }
+            val hasPerm = context.contentResolver.persistedUriPermissions.any {
+                it.uri == treeUri && it.isWritePermission
+            }
+            if (hasPerm) {
+                context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_LIVE_TREE_URI, treeUri.toString())
+                    .putBoolean(KEY_LIVE_SAF_DIRECT, isDirectExisting)
+                    .putString(KEY_LIVE_ROOT_FOLDER, rootName)
+                    .commit()
+                _pinnedTreeLabelFlow.value = folderLabel
+                _activeMotherFolderFlow.value = rootName
+            } else {
+                updateActiveMotherFolderPrefs(context, rootName)
+            }
+        }
+        return result
     }
 
     suspend fun syncAllToLiveFolder(
@@ -826,7 +999,7 @@ object FullArchiveExporter {
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
         onProgress: (FullArchiveProgress) -> Unit = {}
     ): Result<FullArchiveResult> {
-        val rootName = liveRootFolderName(workspace.name)
+        val rootName = getActiveMotherFolderName(context, workspace.name)
         val sinks = mutableListOf<ArchiveSink>()
         val destParts = mutableListOf<String>()
         val requiredIndices = mutableSetOf<Int>()
@@ -836,14 +1009,16 @@ object FullArchiveExporter {
         }
         val pinnedUri = getPinnedLiveTreeUri(context)
         if (pinnedUri != null) {
+            val isDirectSaf = isPinnedTreeDirectMotherFolder(context)
+            val safRoot = if (isDirectSaf) "" else rootName
             requiredIndices += sinks.size
-            sinks += DocumentTreeArchiveSink(context, pinnedUri, rootName)
+            sinks += DocumentTreeArchiveSink(context, pinnedUri, safRoot)
             val lbl = formatTreeUriLabel(pinnedUri)
-            destParts += "$lbl/$rootName"
+            destParts += if (safRoot.isBlank()) lbl else "$lbl/$safRoot"
         }
         if (sinks.isEmpty()) {
             return Result.failure(
-                IllegalStateException("مسیر ذخیره خودکار در دسترس نیست؛ از «تعیین پوشه خودکار اضافه» یک پوشه انتخاب کنید.")
+                IllegalStateException("مسیر ذخیره خودکار در دسترس نیست؛ از بخش «مدیریت»، پوشه مادر را انتخاب کنید.")
             )
         }
         val composite = object : ArchiveSink {

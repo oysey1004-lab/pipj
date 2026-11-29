@@ -532,7 +532,8 @@ class ExampleUnitTest {
     for (code in inspectionCodes) {
       val svc = templates[code]
       assertNotNull("Service $code must exist", svc)
-      assertTrue("Service $code tests (${svc!!.tests.size}) must fit Firestore limit <= 200", svc.tests.size <= 200)
+      assertTrue("Service $code must define specFields", svc!!.specFields.isNotEmpty())
+      assertTrue("Service $code tests (${svc.tests.size}) must fit Firestore limit <= 200", svc.tests.size <= 200)
       assertTrue("Service $code sections (${svc.sections.size}) must fit Firestore limit <= 100", svc.sections.size <= 100)
 
       val allCodes = svc.sections.flatMap { s -> s.items.map { it.code } }
@@ -565,7 +566,13 @@ class ExampleUnitTest {
         )
       }
     }
-    assertEquals(54, totalUsageCount)
+    assertEquals(58, totalUsageCount)
+
+    // Verify earthing expanded usage options & rich spec fields match reference + enhancements
+    val earthing = templates["earthing"]!!
+    val earthingUsageKeys = DefaultTemplates.filterOptionsForService("earthing").map { it.first }.toSet()
+    assertTrue(earthingUsageKeys.containsAll(listOf("temp", "term", "res", "mine", "hosp", "proc", "pwr")))
+    assertEquals(26, earthing.specFields.size)
 
     // Verify training service template was left completely untouched
     val training = templates["training"]
@@ -609,6 +616,45 @@ class ExampleUnitTest {
           FullArchiveExporter.DIR_COURSE_INVOICES
         ),
         fileName = FullArchiveExporter.courseInvoiceFileName("INV-1", "کارفرما", 1)
+      )
+    )
+  }
+
+  @Test
+  fun `mother folder resolution reuses saved root folder and prevents duplicate nesting inside existing mother folder`() {
+    assertEquals(
+      "بایگانی_اسناد_پارس",
+      FullArchiveExporter.resolveLiveMotherFolderName(null, "پارس")
+    )
+    assertEquals(
+      "بایگانی_جامع_پارس_۱۴۰۴-۰۱-۲۰",
+      FullArchiveExporter.resolveLiveMotherFolderName("بایگانی_جامع_پارس_۱۴۰۴-۰۱-۲۰", "پارس")
+    )
+
+    // Already inside an existing archive mother folder (by name or subfolders) -> direct writes (no nested folder)
+    assertEquals(
+      true to "",
+      FullArchiveExporter.resolveSafTargetConfig(
+        treeFolderName = "بایگانی_جامع_پارس_۱۴۰۴-۰۱-۲۰",
+        hasArchiveSubDirs = false,
+        activeRootFolder = "بایگانی_اسناد_پارس"
+      )
+    )
+    assertEquals(
+      true to "",
+      FullArchiveExporter.resolveSafTargetConfig(
+        treeFolderName = "اسناد_مادر_شرکت",
+        hasArchiveSubDirs = true,
+        activeRootFolder = "بایگانی_اسناد_پارس"
+      )
+    )
+    // Inside a generic container folder (e.g., Documents/ایمنی) -> create active mother folder inside it
+    assertEquals(
+      false to "بایگانی_اسناد_پارس",
+      FullArchiveExporter.resolveSafTargetConfig(
+        treeFolderName = "ایمنی",
+        hasArchiveSubDirs = false,
+        activeRootFolder = "بایگانی_اسناد_پارس"
       )
     )
   }

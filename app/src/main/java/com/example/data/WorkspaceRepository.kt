@@ -613,6 +613,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                     val curTestFilters = existing.tests.map { it.equipTypeFilter.trim() }.toSet()
                     val stdTestFilters = svc.tests.map { it.equipTypeFilter.trim() }.toSet()
                     if (existing.tests.size >= svc.tests.size &&
+                        existing.specFields.size >= svc.specFields.size &&
                         curCheckCount >= stdCheckCount &&
                         curFilters.containsAll(stdFilters) &&
                         curTestFilters.containsAll(stdTestFilters)

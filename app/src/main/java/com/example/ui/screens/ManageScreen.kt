@@ -1908,10 +1908,11 @@ private fun CompanySettingsTab(
     var archiveUseDigitalStamp by remember(workspace.id, workspace.useDigitalStampOnPdf) {
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
-    var archiveIncludeTimeSuffix by remember { mutableStateOf(true) }
+    var archiveIncludeTimeSuffix by remember { mutableStateOf(false) }
     val pinnedLiveLabel by FullArchiveExporter.pinnedTreeLabelFlow.collectAsStateWithLifecycle()
-    androidx.compose.runtime.LaunchedEffect(workspace.id) {
-        FullArchiveExporter.refreshPinnedLabel(context)
+    val activeMotherFolder by FullArchiveExporter.activeMotherFolderFlow.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(workspace.id, workspace.name) {
+        FullArchiveExporter.refreshPinnedLabel(context, workspace.name)
     }
     var isVerifyingLiveFolder by remember { mutableStateOf(false) }
     val liveFolderPinLauncher = rememberLauncherForActivityResult(
@@ -1921,7 +1922,7 @@ private fun CompanySettingsTab(
             isVerifyingLiveFolder = true
             scope.launch {
                 val verifyRes = withContext(Dispatchers.IO) {
-                    FullArchiveExporter.verifyAndPinLiveTreeUri(context, treeUri)
+                    FullArchiveExporter.verifyAndPinLiveTreeUri(context, treeUri, workspaceName = workspace.name)
                 }
                 isVerifyingLiveFolder = false
                 verifyRes.onSuccess { label ->
@@ -2362,8 +2363,12 @@ private fun CompanySettingsTab(
                         Text("  └─ ${FullArchiveExporter.DIR_SEALS_SIGNATURES}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
-                val liveRoot = remember(workspace.name) {
+                val defaultLiveRoot = remember(workspace.name) {
                     FullArchiveExporter.liveRootFolderName(workspace.name)
+                }
+                val liveRoot = activeMotherFolder.ifBlank { defaultLiveRoot }
+                val isDirectSafMother = remember(pinnedLiveLabel, activeMotherFolder) {
+                    FullArchiveExporter.isPinnedTreeDirectMotherFolder(context)
                 }
                 Surface(
                     shape = RoundedCornerShape(10.dp),
@@ -2373,26 +2378,30 @@ private fun CompanySettingsTab(
                 ) {
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            "ذخیره خودکار و هم‌زمان هنگام صدور هر مدرک فعال است:",
+                            "ذخیره خودکار در پوشه مادر فعال است:",
                             style = MaterialTheme.typography.labelMedium,
                             color = PassEmerald,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "هر فاکتور، پیش‌فاکتور، قرارداد، گواهینامه، تصویر بازرسی، عدم انطباق یا اکسل بلافاصله هنگام صدور در مسیر Downloads/$liveRoot ذخیره و به‌روزرسانی می‌شود.",
+                            "هر گواهینامه، فاکتور، پیش‌فاکتور، قرارداد، تصویر بازرسی، عدم انطباق یا اکسل جدید بلافاصله هنگام صدور داخل پوشه مادر فعال («Downloads/$liveRoot») و پوشه منتخب زیر به‌روزرسانی و ذخیره می‌شود.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         if (!pinnedLiveLabel.isNullOrBlank()) {
                             Text(
-                                "پوشه اضافی تأییدشده: $pinnedLiveLabel/$liveRoot",
+                                if (isDirectSafMother) {
+                                    "پوشه مادر متصل (مستقیم بدون پوشه اضافه): $pinnedLiveLabel"
+                                } else {
+                                    "پوشه مادر انتخابی تأییدشده: $pinnedLiveLabel/$liveRoot"
+                                },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Medium
                             )
                         } else {
                             Text(
-                                "راهنما: در صورت انتخاب پوشه اضافه، به‌جای ریشه «Downloads» سیستم، یک پوشه داخل حافظه داخلی یا «Documents» انتخاب/ایجاد کنید.",
+                                "راهنما: می‌توانید همان پوشه مادر قبلی یا یک پوشه دلخواه داخل حافظه داخلی/Documents را انتخاب کنید تا مدارک جدید مستقیم داخل آن پوشه‌بندی شوند.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -2429,8 +2438,8 @@ private fun CompanySettingsTab(
                                 Text(
                                     when {
                                         isVerifyingLiveFolder -> "در حال بررسی دسترسی..."
-                                        pinnedLiveLabel.isNullOrBlank() -> "تعیین پوشه خودکار اضافه"
-                                        else -> "تغییر پوشه خودکار"
+                                        pinnedLiveLabel.isNullOrBlank() -> "انتخاب / اتصال پوشه مادر"
+                                        else -> "تغییر پوشه مادر متصل"
                                     }
                                 )
                             }
@@ -2438,10 +2447,20 @@ private fun CompanySettingsTab(
                                 OutlinedButton(
                                     onClick = {
                                         FullArchiveExporter.setPinnedLiveTreeUri(context, null)
-                                        onShowMessage("پوشه اضافه حذف شد؛ ذخیره خودکار در Downloads ادامه خواهد یافت.")
+                                        onShowMessage("اتصال پوشه انتخابی حذف شد؛ ذخیره خودکار در Downloads/$liveRoot ادامه خواهد یافت.")
                                     }
                                 ) {
-                                    Text("حذف پوشه اضافه")
+                                    Text("قطع اتصال پوشه")
+                                }
+                            }
+                            if (liveRoot != defaultLiveRoot) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val def = FullArchiveExporter.resetActiveMotherFolderToDefault(context, workspace.name)
+                                        onShowMessage("پوشه مادر فعال به نام پیش‌فرض «$def» بازگردانی شد.")
+                                    }
+                                ) {
+                                    Text("بازگشت به پوشه پیش‌فرض")
                                 }
                             }
                         }

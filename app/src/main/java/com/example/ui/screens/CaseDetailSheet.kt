@@ -8,8 +8,10 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,6 +49,8 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -59,6 +63,7 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -846,14 +851,45 @@ fun CaseDetailSheet(
 
                                     val labInstruments = equipment.filter { it.kindEnum() == EquipmentKind.LAB_INSTRUMENT }
                                     if (labInstruments.isNotEmpty()) {
+                                        val refDateLatin = ShamsiCalendar.toLatinDigits(
+                                            caseItem.visitDateShamsi.ifBlank { ShamsiCalendar.todayShamsi() }
+                                        ).trim()
                                         Text("تجهیزات اندازه‌گیری کالیبره‌شده استفاده‌شده:", style = MaterialTheme.typography.labelLarge)
                                         labInstruments.forEach { inst ->
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                            val expLatin = ShamsiCalendar.toLatinDigits(inst.calibrationExpiryShamsi).trim()
+                                            val isExpired = expLatin.length >= 8 && expLatin < refDateLatin
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
                                                 Checkbox(
                                                     checked = selectedInstruments[inst.id] == true,
                                                     onCheckedChange = { selectedInstruments[inst.id] = it }
                                                 )
-                                                Text("${inst.name} (اعتبار: ${ShamsiCalendar.toPersianDigits(inst.calibrationExpiryShamsi.ifBlank { "-" })})", style = MaterialTheme.typography.bodyMedium)
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        "${inst.name} (اعتبار: ${ShamsiCalendar.toPersianDigits(inst.calibrationExpiryShamsi.ifBlank { "-" })})",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = if (isExpired) FailCrimson else MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                    if (isExpired) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Icon(
+                                                                Icons.Default.Warning,
+                                                                contentDescription = "هشدار انقضای کالیبراسیون",
+                                                                tint = FailCrimson,
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text(
+                                                                "کالیبراسیون منقضی شده است",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = FailCrimson,
+                                                                fontWeight = FontWeight.Bold
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -864,17 +900,132 @@ fun CaseDetailSheet(
                         // Spec Fields
                         if (service?.specFields?.isNotEmpty() == true) {
                             item {
+                                var specsExpanded by rememberSaveable(caseItem.id, service.code) {
+                                    mutableStateOf(service.specFields.size <= 8)
+                                }
+                                val filledSpecCount = service.specFields.count { !specsMap[it.key].isNullOrBlank() }
                                 Card(shape = MaterialTheme.shapes.medium) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("مشخصات فنی تجهیز / سایت", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                        service.specFields.forEach { sf ->
-                                            OutlinedTextField(
-                                                value = specsMap[sf.key].orEmpty(),
-                                                onValueChange = { specsMap[sf.key] = it },
-                                                label = { Text(sf.label) },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth()
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .clickable { specsExpanded = !specsExpanded },
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    "مشخصات فنی تجهیز / سایت",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Text(
+                                                    ShamsiCalendar.toPersianDigits(
+                                                        "$filledSpecCount از ${service.specFields.size} مشخصه تکمیل‌شده"
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (filledSpecCount > 0) PassEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = if (specsExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                                contentDescription = if (specsExpanded) "بستن مشخصات فنی" else "باز کردن مشخصات فنی"
                                             )
+                                        }
+                                        AnimatedVisibility(visible = specsExpanded) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                service.specFields.forEach { sf ->
+                                                    val curVal = specsMap[sf.key].orEmpty()
+                                                    when {
+                                                        sf.fieldType == "sel" && sf.options.isNotEmpty() -> {
+                                                            var selExpanded by remember(sf.key) { mutableStateOf(false) }
+                                                            ExposedDropdownMenuBox(
+                                                                expanded = selExpanded,
+                                                                onExpandedChange = { selExpanded = it }
+                                                            ) {
+                                                                OutlinedTextField(
+                                                                    value = curVal,
+                                                                    onValueChange = {},
+                                                                    readOnly = true,
+                                                                    label = { Text(sf.label) },
+                                                                    placeholder = { Text("انتخاب کنید...") },
+                                                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(selExpanded) },
+                                                                    singleLine = true,
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                                                )
+                                                                ExposedDropdownMenu(
+                                                                    expanded = selExpanded,
+                                                                    onDismissRequest = { selExpanded = false }
+                                                                ) {
+                                                                    if (curVal.isNotBlank()) {
+                                                                        DropdownMenuItem(
+                                                                            text = { Text("— پاک کردن انتخاب —", color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                                                                            onClick = {
+                                                                                specsMap.remove(sf.key)
+                                                                                selExpanded = false
+                                                                            }
+                                                                        )
+                                                                    }
+                                                                    sf.options.forEach { opt ->
+                                                                        DropdownMenuItem(
+                                                                            text = { Text(opt) },
+                                                                            onClick = {
+                                                                                specsMap[sf.key] = opt
+                                                                                selExpanded = false
+                                                                            }
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        sf.fieldType == "combo" && sf.options.isNotEmpty() -> {
+                                                            var comboExpanded by remember(sf.key) { mutableStateOf(false) }
+                                                            ExposedDropdownMenuBox(
+                                                                expanded = comboExpanded,
+                                                                onExpandedChange = { comboExpanded = it }
+                                                            ) {
+                                                                OutlinedTextField(
+                                                                    value = curVal,
+                                                                    onValueChange = { specsMap[sf.key] = it },
+                                                                    readOnly = false,
+                                                                    label = { Text(sf.label) },
+                                                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(comboExpanded) },
+                                                                    singleLine = true,
+                                                                    modifier = Modifier
+                                                                        .fillMaxWidth()
+                                                                        .menuAnchor(MenuAnchorType.PrimaryEditable)
+                                                                )
+                                                                ExposedDropdownMenu(
+                                                                    expanded = comboExpanded,
+                                                                    onDismissRequest = { comboExpanded = false }
+                                                                ) {
+                                                                    sf.options.forEach { opt ->
+                                                                        DropdownMenuItem(
+                                                                            text = { Text(opt) },
+                                                                            onClick = {
+                                                                                specsMap[sf.key] = opt
+                                                                                comboExpanded = false
+                                                                            }
+                                                                        )
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                        else -> {
+                                                            OutlinedTextField(
+                                                                value = curVal,
+                                                                onValueChange = { specsMap[sf.key] = it },
+                                                                label = { Text(sf.label) },
+                                                                singleLine = true,
+                                                                modifier = Modifier.fillMaxWidth()
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1214,7 +1365,7 @@ fun CaseDetailSheet(
                                                     gpsCoords = gpsCoords,
                                                     equipTypeFilter = equipTypeFilter,
                                                     equipmentId = selectedEquipId,
-                                                    specs = specsMap.toMap(),
+                                                    specs = specsMap.filterValues { it.isNotBlank() }.toMap(),
                                                     instrumentIds = selectedInstruments.filterValues { it }.keys.toList(),
                                                     testResults = testList.value,
                                                     checklistAnswers = checkAnswers.toMap(),
@@ -1239,7 +1390,7 @@ fun CaseDetailSheet(
                                                     gpsCoords = gpsCoords,
                                                     equipTypeFilter = equipTypeFilter,
                                                     equipmentId = selectedEquipId,
-                                                    specs = specsMap.toMap(),
+                                                    specs = specsMap.filterValues { it.isNotBlank() }.toMap(),
                                                     instrumentIds = selectedInstruments.filterValues { it }.keys.toList(),
                                                     testResults = testList.value,
                                                     checklistAnswers = checkAnswers.toMap(),

@@ -1197,11 +1197,20 @@ class MainAppViewModel(
                     }
                 }
 
-                // Auto-create NonConformity items for failed tests & non-compliant checklist items
+                // Bidirectional NC sync: create new NCs, reopen previously closed NCs that fail again,
+                // and auto-close open/fixed auto-NCs once the test or checklist item passes/is corrected.
                 val existingNcs = ncState.value.items().filter { it.caseId == caseItem.id }
                 val due = ShamsiCalendar.addDaysShamsi(today, 14)
-                testResults.filter { it.evaluate() == "مردود" }.forEach { tr ->
-                    if (existingNcs.none { it.source == tr.label }) {
+                val inspectorAuthor = caseItem.expertName.ifBlank { "بازرس" }
+                val failedTests = testResults.filter { it.evaluate() == "مردود" }
+                val failedTestMap = failedTests.associateBy { it.label }
+                val testLabelSet = testResults.map { it.label }.toSet()
+                val nonCompliantMap = checklistAnswers.filterValues { it == "نامنطبق" }
+
+                failedTests.forEach { tr ->
+                    val desc = "مقدار ثبت‌شده (${tr.measured} ${tr.unit}) خارج از حد مجاز (${tr.operator} ${tr.limit}) است."
+                    val existing = existingNcs.firstOrNull { it.source == tr.label }
+                    if (existing == null) {
                         opsRepo.createNonConformity(
                             wsId,
                             workspace.memberUids,
@@ -1211,17 +1220,35 @@ class MainAppViewModel(
                                 clientName = caseItem.clientName,
                                 equipmentId = equipmentId,
                                 source = tr.label,
-                                description = "مقدار ثبت‌شده (${tr.measured} ${tr.unit}) خارج از حد مجاز (${tr.operator} ${tr.limit}) است.",
+                                description = desc,
                                 dueDateShamsi = due,
                                 status = NcStatus.OPEN.name,
-                                logs = listOf(NcLogItem(today, caseItem.expertName.ifBlank { "بازرس" }, "ثبت خودکار هنگام بازرسی میدانی"))
+                                logs = listOf(NcLogItem(today, inspectorAuthor, "ثبت خودکار هنگام بازرسی میدانی"))
+                            )
+                        )
+                    } else if (existing.statusEnum() == NcStatus.CLOSED) {
+                        val reopenedLogs = existing.logs + NcLogItem(
+                            today,
+                            inspectorAuthor,
+                            "بازگشایی خودکار پس از تکرار مغایرت در گزارش بازرسی"
+                        )
+                        opsRepo.updateNonConformity(
+                            wsId,
+                            existing.id,
+                            mapOf(
+                                "status" to NcStatus.OPEN.name,
+                                "description" to desc,
+                                "dueDateShamsi" to existing.dueDateShamsi.ifBlank { due },
+                                "logs" to reopenedLogs.map { it.toMap() }
                             )
                         )
                     }
                 }
-                checklistAnswers.filterValues { it == "نامنطبق" }.forEach { (key, _) ->
+                nonCompliantMap.forEach { (key, _) ->
                     val src = "بند چک‌لیست $key"
-                    if (existingNcs.none { it.source == src }) {
+                    val desc = checklistNotes[key]?.ifBlank { "عدم انطباق ثبت‌شده در چک‌لیست" } ?: "عدم انطباق ثبت‌شده در چک‌لیست"
+                    val existing = existingNcs.firstOrNull { it.source == src }
+                    if (existing == null) {
                         opsRepo.createNonConformity(
                             wsId,
                             workspace.memberUids,
@@ -1231,10 +1258,54 @@ class MainAppViewModel(
                                 clientName = caseItem.clientName,
                                 equipmentId = equipmentId,
                                 source = src,
-                                description = checklistNotes[key]?.ifBlank { "عدم انطباق ثبت‌شده در چک‌لیست" } ?: "عدم انطباق ثبت‌شده در چک‌لیست",
+                                description = desc,
                                 dueDateShamsi = due,
                                 status = NcStatus.OPEN.name,
-                                logs = listOf(NcLogItem(today, caseItem.expertName.ifBlank { "بازرس" }, "ثبت خودکار از چک‌لیست"))
+                                logs = listOf(NcLogItem(today, inspectorAuthor, "ثبت خودکار از چک‌لیست"))
+                            )
+                        )
+                    } else if (existing.statusEnum() == NcStatus.CLOSED) {
+                        val reopenedLogs = existing.logs + NcLogItem(
+                            today,
+                            inspectorAuthor,
+                            "بازگشایی خودکار پس از ثبت مجدد عدم انطباق در چک‌لیست"
+                        )
+                        opsRepo.updateNonConformity(
+                            wsId,
+                            existing.id,
+                            mapOf(
+                                "status" to NcStatus.OPEN.name,
+                                "description" to desc,
+                                "dueDateShamsi" to existing.dueDateShamsi.ifBlank { due },
+                                "logs" to reopenedLogs.map { it.toMap() }
+                            )
+                        )
+                    }
+                }
+                existingNcs.filter { it.statusEnum() != NcStatus.CLOSED }.forEach { nc ->
+                    val isReconciledTest = nc.source in testLabelSet && nc.source !in failedTestMap
+                    val checkCode = if (nc.source.startsWith("بند چک‌لیست ")) {
+                        nc.source.removePrefix("بند چک‌لیست ").trim()
+                    } else null
+                    val isReconciledCheck = checkCode != null &&
+                        checklistAnswers.containsKey(checkCode) &&
+                        checklistAnswers[checkCode] != "نامنطبق"
+                    if (isReconciledTest || isReconciledCheck) {
+                        val autoFixNote = nc.fixNote.ifBlank {
+                            "رفع عدم انطباق تأییدشده در گزارش بازرسی میدانی ($today)"
+                        }
+                        val closedLogs = nc.logs + NcLogItem(
+                            today,
+                            inspectorAuthor,
+                            "بسته‌شدن خودکار پس از رفع نقص در گزارش بازرسی"
+                        )
+                        opsRepo.updateNonConformity(
+                            wsId,
+                            nc.id,
+                            mapOf(
+                                "status" to NcStatus.CLOSED.name,
+                                "fixNote" to autoFixNote,
+                                "logs" to closedLogs.map { it.toMap() }
                             )
                         )
                     }
@@ -4002,7 +4073,7 @@ class MainAppViewModel(
         context: Context,
         treeUri: Uri? = null,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
-        includeTimeSuffix: Boolean = true
+        includeTimeSuffix: Boolean = false
     ) {
         if (_archiveExportState.value is ArchiveExportUiState.Running) return
         val appContext = context.applicationContext
@@ -4082,6 +4153,7 @@ class MainAppViewModel(
                     )
                 }
                 res.onSuccess { info ->
+                    FullArchiveExporter.refreshPinnedLabel(appContext, workspace.name)
                     _archiveExportState.value = ArchiveExportUiState.Completed(info)
                     _liveArchiveStatus.value = LiveArchiveStatus(
                         lastSavedDest = info.destinationLabel,
@@ -4160,6 +4232,7 @@ class MainAppViewModel(
                     onProgress = { prog -> _archiveExportState.value = ArchiveExportUiState.Running(prog) }
                 )
                 res.onSuccess { info ->
+                    FullArchiveExporter.refreshPinnedLabel(appContext, workspace.name)
                     _archiveExportState.value = ArchiveExportUiState.Completed(info)
                     _liveArchiveStatus.value = LiveArchiveStatus(
                         lastSavedDest = info.destinationLabel,

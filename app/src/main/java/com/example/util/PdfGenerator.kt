@@ -1001,9 +1001,10 @@ object PdfGenerator {
             )
         )
 
-        if (caseItem.specs.isNotEmpty()) {
+        val nonBlankSpecs = caseItem.specs.entries.filter { it.value.isNotBlank() }
+        if (nonBlankSpecs.isNotEmpty()) {
             w.drawSectionHeading("مشخصات فنی محل / تجهیز مورد بازرسی")
-            val specPairs = caseItem.specs.entries.map { (k, v) ->
+            val specPairs = nonBlankSpecs.map { (k, v) ->
                 val lbl = service?.specFields?.firstOrNull { it.key == k }?.label ?: k
                 lbl to v
             }
