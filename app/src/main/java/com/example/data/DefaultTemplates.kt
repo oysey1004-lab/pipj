@@ -94,7 +94,9 @@ object DefaultTemplates {
             "extinguisher" to "خاموش‌کننده‌های دستی و چرخ‌دار",
             "gaseous" to "اطفاء اتوماتیک گازی (FM200 / CO2 / IG)",
             "escape" to "راه‌های خروج، درب فرار و کنترل دود",
-            "warehouse" to "انبارهای صنعتی، مواد پرخطر و هود"
+            "warehouse" to "انبارهای صنعتی و مواد قابل اشتعال",
+            "foam" to "سیستم اطفاء فوم، مانیتور و تانک‌فارم",
+            "kitchen_hood" to "هود آشپزخانه صنعتی و اطفاء شیمیایی"
         )
         "lifting" -> listOf(
             "" to "همه بخش‌ها",
@@ -103,7 +105,9 @@ object DefaultTemplates {
             "mobile" to "جرثقیل موبایل و ماشینی",
             "tower" to "تاورکرین (جرثقیل برجی)",
             "forklift" to "لیفتراک، ریچتراک و استکر",
-            "hoist" to "بالابر کارگاهی، وینچ و پلتفرم بالابر"
+            "hoist" to "بالابر کارگاهی، وینچ و پلتفرم بالابر",
+            "telehandler" to "تله‌هندلر و بالابر تلسکوپی",
+            "slings" to "ادوات باربرداری، اسلینگ، شگل و اسپردر"
         )
         "elevator" -> listOf(
             "" to "همه بخش‌ها",
@@ -111,7 +115,8 @@ object DefaultTemplates {
             "mrl" to "آسانسور کششی بدون موتورخانه (MRL)",
             "hydraulic" to "آسانسور هیدرولیک",
             "cargo" to "آسانسور باربر و کارگاهی",
-            "escalator" to "پله‌برقی و پیاده‌رو متحرک"
+            "escalator" to "پله‌برقی و پیاده‌رو متحرک",
+            "dumbwaiter" to "بالابر کوچک‌بر، غذابر و هم‌سطح‌ساز"
         )
         "pressure" -> listOf(
             "" to "همه بخش‌ها",
@@ -119,14 +124,16 @@ object DefaultTemplates {
             "steam_boiler" to "دیگ بخار و ظروف تحت فشار حرارتی",
             "autoclave" to "اتوکلاو بیمارستانی، آزمایشگاهی و صنعتی",
             "lpg_cryo" to "مخازن LPG، آمونیاک و کرایوژنیک",
-            "storage_tank" to "مخازن ذخیره اتمسفریک و روزمینی"
+            "storage_tank" to "مخازن ذخیره اتمسفریک و روزمینی",
+            "heat_exchanger" to "مبدل حرارتی پوسته-لوله و ظروف فرآیندی"
         )
         "boilerroom" -> listOf(
             "" to "همه بخش‌ها",
             "steam" to "دیگ بخار و تجهیزات بخار",
             "hot_water" to "دیگ آبگرم و گرمایش مرکزی",
-            "chiller" to "چیلر جذبی، برج خنک‌کن و هواساز",
-            "gas_train" to "ایستگاه، قطار گاز و ایمنی مشعل"
+            "chiller" to "چیلر جذبی/تراکمی، برج خنک‌کن و هواساز",
+            "gas_train" to "ایستگاه، قطار گاز و ایمنی مشعل",
+            "pump_piping" to "پمپ‌خانه، کلکتور، منبع انبساط و عایق‌کاری"
         )
         "electrical" -> listOf(
             "" to "همه بخش‌ها",
@@ -134,7 +141,8 @@ object DefaultTemplates {
             "mv" to "پست، ترانسفورماتور و سلول فشار متوسط (MV)",
             "gen" to "دیزل‌ژنراتور، ATS و اتاق باتری UPS",
             "ex_elec" to "تأسیسات برقی ضدانفجار (Ex) و LOTO",
-            "solar" to "نیروگاه خورشیدی، اینورتر و DC"
+            "solar" to "نیروگاه خورشیدی، اینورتر و DC",
+            "mcc_vfd" to "تابلوهای کنترل موتور (MCC) و درایو VFD"
         )
         "workatheight" -> listOf(
             "" to "همه بخش‌ها",
@@ -142,7 +150,8 @@ object DefaultTemplates {
             "lifeline" to "لایف‌لاین افقی/عمودی و هارنس",
             "cradle" to "کلایمر و سبد نفر معلق",
             "rope" to "کار با طناب و راپل صنعتی (Rope Access)",
-            "ladder" to "نردبان، استپ‌لدر و بازشوهای ارتفاع"
+            "ladder" to "نردبان، استپ‌لدر و بازشوهای ارتفاع",
+            "mewp" to "بالابر نفربر متحرک (MEWP / آکاردئونی / بوم‌لیفت)"
         )
         else -> emptyList()
     }
@@ -153,6 +162,13 @@ object DefaultTemplates {
 
     private const val EARTH_ALL = "hosp,proc,ind,pwr,com,datacenter,fuel,pool,single"
     private const val EARTH_BUILDING = "hosp,proc,ind,pwr,com,datacenter,fuel,pool"
+    private const val FIRE_ALL = "alarm,sprinkler,extinguisher,gaseous,escape,warehouse,foam,kitchen_hood"
+    private const val LIFT_ALL = "overhead,jib,mobile,tower,forklift,hoist,telehandler,slings"
+    private const val ELEV_ALL = "traction,mrl,hydraulic,cargo,escalator,dumbwaiter"
+    private const val PRESS_ALL = "air_vessel,steam_boiler,autoclave,lpg_cryo,storage_tank,heat_exchanger"
+    private const val BOILER_ALL = "steam,hot_water,chiller,gas_train,pump_piping"
+    private const val ELEC_ALL = "lv,mv,gen,ex_elec,solar,mcc_vfd"
+    private const val WAH_ALL = "scaffold,lifeline,cradle,rope,ladder,mewp"
 
     fun defaultServices(workspaceId: String, uid: String): List<ServiceTemplate> = listOf(
         // ==================== 1. EARTHING & LIGHTNING ====================
@@ -177,30 +193,34 @@ object DefaultTemplates {
                 SpecFieldDef("testMethod", "روش اندازه‌گیری", "combo", listOf("افت پتانسیل (۳/۴ سیمه)", "کلمپ ارت", "تداوم / هم‌بندی"))
             ),
             tests = listOf(
-                TestTemplateDef("مقاومت زمین الکترود / شبکه ارت اصلی (روش افت پتانسیل)", "Ω", "<=", "5", EARTH_BUILDING),
+                TestTemplateDef("مقاومت زمین الکترود / شبکه ارت اصلی (افت پتانسیل)", "Ω", "<=", "5", EARTH_BUILDING),
                 TestTemplateDef("مقاومت ویژه خاک محل احداث ارت (روش ونر ۴ میله)", "Ω·m", "<=", "100", "proc,ind,pwr,fuel"),
-                TestTemplateDef("مقاومت زمین تجهیز (اتصال اختصاصی / چاه فرعی)", "Ω", "<=", "10", "single,ind,com"),
-                TestTemplateDef("مقاومت ارت سیستم ایمنی ویژه یا مخابراتی / اتاق سرور", "Ω", "<=", "2", "com,hosp,datacenter"),
+                TestTemplateDef("مقاومت زمین اختصاصی تجهیز / چاه فرعی", "Ω", "<=", "10", "single,ind,com"),
+                TestTemplateDef("مقاومت ارت تمیز / مخابراتی / اتاق سرور / بیمارستان", "Ω", "<=", "2", "com,hosp,datacenter"),
                 TestTemplateDef("تداوم هم‌بندی بدنه‌ها و سازه‌ها تا شین MET", "Ω", "<=", "0.1", EARTH_ALL),
-                TestTemplateDef("پیوستگی هادی حفاظتی مدارهای فرعی و پریزها (R2)", "Ω", "<=", "0.5", "hosp,com,ind,datacenter,pool"),
-                TestTemplateDef("امپدانس حلقه خطا (Zs) در مدارهای اصلی و تابلو توزیع", "Ω", "<=", "1.15", EARTH_ALL),
-                TestTemplateDef("جریان خطای احتمالی اتصال کوتاه (Ipf)", "kA", ">=", "0.5", "ind,pwr,com,datacenter,proc"),
+                TestTemplateDef("پیوستگی هادی حفاظتی مدارهای فرعی و پریزها (R2)", "Ω", "<=", "0.5", "hosp,com,ind,datacenter,pool,single"),
+                TestTemplateDef("مقاومت هم‌بندی سینی کابل‌ها، اسکلت فلزی و جرثقیل سوله", "Ω", "<=", "0.1", "ind,proc,pwr,single"),
+                TestTemplateDef("امپدانس حلقه خطا (Zs) در تابلو توزیع و دورترین مدار", "Ω", "<=", "1.15", EARTH_ALL),
+                TestTemplateDef("جریان خطای احتمالی اتصال کوتاه (Ipf)", "kA", ">=", "0.5", "ind,pwr,com,datacenter,proc,single"),
                 TestTemplateDef("مقاومت هم‌بندی اضافی اتاق عمل / ICU / بخش ویژه", "Ω", "<=", "0.2", "hosp"),
-                TestTemplateDef("جریان نشتی ترانس ایزولاسیون IT و تست آلارم IMD پزشکی", "mA", "<=", "5", "hosp"),
-                TestTemplateDef("مقاومت سطحی کف‌پوش آنتی‌استاتیک اتاق عمل / بخش ویژه", "MΩ", "<=", "100", "hosp"),
-                TestTemplateDef("مقاومت عایقی مدارهای تک‌فاز و سه‌فاز (500V DC)", "MΩ", ">=", "1", EARTH_ALL),
+                TestTemplateDef("جریان نشتی ترانس ایزولاسیون IT و آلارم IMD پزشکی", "mA", "<=", "5", "hosp"),
+                TestTemplateDef("مقاومت سطحی کف‌پوش آنتی‌استاتیک اتاق عمل", "MΩ", "<=", "100", "hosp"),
+                TestTemplateDef("مقاومت عایقی مدارهای قدرت و فرمان (500V DC)", "MΩ", ">=", "1", EARTH_ALL),
                 TestTemplateDef("زمان قطع کلید نشتی جریان RCD در 1×IΔn", "ms", "<=", "300", "hosp,com,ind,fuel,pool,single"),
                 TestTemplateDef("زمان قطع کلید نشتی جریان RCD در 5×IΔn", "ms", "<=", "40", "hosp,com,ind,fuel,pool,single"),
                 TestTemplateDef("جریان قطع واقعی RCD (تست رمپ)", "mA", "<=", "30", "hosp,com,pool,fuel,single"),
-                TestTemplateDef("اختلاف پتانسیل بین نول و ارت (N-PE) در زیر بار", "V", "<=", "2", "com,hosp,datacenter"),
+                TestTemplateDef("اختلاف پتانسیل بین نول و ارت (N-PE) زیر بار", "V", "<=", "2", "com,hosp,datacenter,ind,single"),
                 TestTemplateDef("مقاومت چاه صاعقه‌گیر (LPS) مستقل", "Ω", "<=", "10", "proc,ind,pwr,com,datacenter,fuel"),
-                TestTemplateDef("هم‌بندی تانک‌فارم، فلنج‌ها و مسیرهای ضدانفجار Ex", "Ω", "<=", "1", "proc,fuel"),
-                TestTemplateDef("تداوم ارت تانکر تخلیه سوخت، نازل و دیسپنسر جایگاه", "Ω", "<=", "10", "fuel,proc"),
-                TestTemplateDef("مقاومت شبکه هم‌پتانسیل SRG کف کاذب اتاق سرور و رک‌ها", "Ω", "<=", "0.1", "datacenter"),
-                TestTemplateDef("ولتاژ تماس مجاز و پیوستگی هم‌بندی نردبان و بدنه استخر", "Ω", "<=", "0.05", "pool"),
-                TestTemplateDef("ولتاژ تماس مجاز در حالت عادی / خطا (پست و صنعتی)", "V", "<=", "50", "pwr,ind"),
-                TestTemplateDef("پتانسیل گام و تماس در پست برق فشار قوی", "V", "<=", "50", "pwr"),
-                TestTemplateDef("مقاومت شبکه ارت کلی پست برق / نیروگاه (Grid)", "Ω", "<=", "1", "pwr"),
+                TestTemplateDef("هم‌بندی تانک‌فارم، فلنج‌ها و تجهیزات ضدانفجار Ex", "Ω", "<=", "1", "proc,fuel"),
+                TestTemplateDef("تداوم ارت تانکر تخلیه سوخت، نازل و دیسپنسر", "Ω", "<=", "10", "fuel,proc"),
+                TestTemplateDef("مقاومت شبکه هم‌پتانسیل SRG کف کاذب اتاق سرور", "Ω", "<=", "0.1", "datacenter"),
+                TestTemplateDef("پیوستگی هم‌بندی نردبان، دیواره و پمپ استخر", "Ω", "<=", "0.05", "pool"),
+                TestTemplateDef("ولتاژ تماس مجاز در زون مرطوب استخر", "V", "<=", "12", "pool"),
+                TestTemplateDef("ولتاژ گام و تماس در پست فشار قوی و سالن صنعتی", "V", "<=", "50", "pwr,ind"),
+                TestTemplateDef("مقاومت شبکه مش ارت پست فشار قوی / نیروگاه", "Ω", "<=", "1", "pwr"),
+                TestTemplateDef("مقاومت ارت ریل و شاسی مستقل تجهیز کارگاهی", "Ω", "<=", "4", "single"),
+                TestTemplateDef("جریان نشتی بدنه فلزی تجهیز در حالت کارکرد عادی", "mA", "<=", "3.5", "single,hosp"),
+                TestTemplateDef("تست استحکام و سفتی اتصالات پیچ‌ومهره‌ای ترمینال ارت تجهیز", "", "manual", "محکم و بدون خوردگی یا رنگ‌خوردگی", "single"),
                 TestTemplateDef("بررسی توالی فاز و صحت اتصال نول به شین اصلی", "", "manual", "تطابق کامل", EARTH_ALL)
             ),
             sections = listOf(
@@ -208,9 +228,10 @@ object DefaultTemplates {
                     title = "۱. مستندات فنی و شناسنامه شبکه ارت",
                     equipTypeFilter = EARTH_ALL,
                     items = listOf(
-                        ChecklistItemDef("e1", "نقشه‌های تک‌خطی، چاه ارت، مسیر مش و شناسنامه تجهیزات در دسترس است", "مبحث ۱۳ — IEC 60364-6"),
+                        ChecklistItemDef("e1", "نقشه‌های تک‌خطی، موقعیت چاه ارت، مسیر مش و شناسنامه تجهیزات در دسترس است", "مبحث ۱۳ — IEC 60364-6"),
                         ChecklistItemDef("e1b", "سوابق تست‌های دوره‌ای قبلی و گواهی کالیبراسیون دستگاه ارت‌تستر معتبر موجود است", "ISO/IEC 17020 — مبحث ۱۳"),
-                        ChecklistItemDef("e1c", "چاه‌ها و حوضچه‌های بازرسی دارای شماره‌گذاری و پلاک شناسایی خوانا هستند", "IEC 60364-5-54")
+                        ChecklistItemDef("e1c", "چاه‌ها و حوضچه‌های بازرسی دارای شماره‌گذاری و پلاک شناسایی خوانا هستند", "IEC 60364-5-54"),
+                        ChecklistItemDef("e1d", "روش هم‌بندی سیستم زمین (TN-S / TT / IT) در تابلوها و نقشه‌ها به‌صورت واحد مشخص است", "IEC 60364-1")
                     )
                 ),
                 ChecklistSectionDef(
@@ -221,7 +242,8 @@ object DefaultTemplates {
                         ChecklistItemDef("e2b", "حوضچه بازرسی عاری از نخاله، آب‌گرفتگی دائمی و مواد خورنده است", "ISIRI 5951"),
                         ChecklistItemDef("e3", "شین اصلی زمین (MET) دارای مقره عایق، برچسب شناسایی و کلید/رابط جداکننده آزمون است", "IEC 60364-5-54"),
                         ChecklistItemDef("e3b", "سطح مقطع هادی‌های حفاظتی (PE) و هم‌بندی متناسب با هادی فاز انتخاب شده است", "IEC 60364-5-54 جدول ۵۴.۲"),
-                        ChecklistItemDef("e3c", "هادی ارت در مسیر عبور از دیوار، کف یا فضای باز دارای حفاظت مکانیکی (لوله فولادی/PVC) است", "مبحث ۱۳")
+                        ChecklistItemDef("e3c", "هادی ارت در مسیر عبور از دیوار، کف یا فضای باز دارای حفاظت مکانیکی (لوله فولادی/PVC) است", "مبحث ۱۳"),
+                        ChecklistItemDef("e3d", "اتصالات پیچ و مهره‌ای روی شین‌ها دارای واشر فنری/ضدشل‌شدگی و گریس آنتی‌اکسیدان هستند", "IEEE 80")
                     )
                 ),
                 ChecklistSectionDef(
@@ -232,89 +254,132 @@ object DefaultTemplates {
                         ChecklistItemDef("e5", "تجهیزات حفاظت نشتی زمین (RCD) در مدارهای پریز، فضاهای مرطوب و محوطه نصب و تست شده‌اند", "IEC 60364-4-41"),
                         ChecklistItemDef("e6", "لوله‌های فلزی آب، گاز، آتش‌نشانی، اسکلت فلزی و سینی کابل‌ها به هم‌بندی اصلی متصل‌اند", "مبحث ۱۳ — مبحث ۱۷"),
                         ChecklistItemDef("e6b", "درب‌های لولادار و صفحات نصب داخل تابلوهای برق با سیم افشان مجزا ارت شده‌اند", "IEC 61439"),
-                        ChecklistItemDef("e6c", "اتصال ارت تجهیزات به‌صورت شاخه‌ای/موازی اجرا شده و اتصال سری بین بدنه‌ها وجود ندارد", "IEC 60364-5-54")
+                        ChecklistItemDef("e6c", "اتصال ارت تجهیزات به‌صورت شاخه‌ای/موازی اجرا شده و اتصال سری بین بدنه‌ها وجود ندارد", "IEC 60364-5-54"),
+                        ChecklistItemDef("e6d", "پریزهای ارت‌دار در تمام مدارها دارای سیم زرد-سبز متصل و قطبیت صحیح فاز/نول هستند", "مبحث ۱۳")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۴. فضاهای پزشکی گروه ۱ و ۲ (اتاق عمل / ICU / دیالیز)",
+                    title = "۴. کارخانه، سوله، ماشین‌آلات و خطوط تولید صنعتی",
+                    equipTypeFilter = "ind",
+                    items = listOf(
+                        ChecklistItemDef("ei1", "شاسی تمام ماشین‌آلات صنعتی (CNC، پرس، کمپرسور، دستگاه جوش) با کابل افشان مناسب به رینگ ارت متصل است", "IEC 60204-1"),
+                        ChecklistItemDef("ei2", "سازه فلزی سوله، ستون‌ها، شیروانی و ریل جرثقیل‌های سقفی در فواصل استاندارد هم‌بندی شده‌اند", "IEEE 80 — مبحث ۱۳"),
+                        ChecklistItemDef("ei3", "سینی‌ها و نردبان‌های کابل، کانال‌های هوا، لوله‌های بخار و هوای فشرده به هم‌بندی متصل‌اند", "IEC 60364-5-54"),
+                        ChecklistItemDef("ei4", "تابلوهای فرعی کارگاهی و پریزهای سه‌فاز صنعتی دارای کلید محافظ جان (RCD 30mA/300mA) هستند", "OSHA 1910.304"),
+                        ChecklistItemDef("ei5", "تجهیزات الکتریکی متحرک و ابزار برقی دستی دارای کابل سه/چهاررشته‌ای سالم و اتصال ارت پیوسته‌اند", "IEC 60364-4-41"),
+                        ChecklistItemDef("ei6", "حذف الکتریسیته ساکن نوار نقاله‌ها، مخازن رنگ/حلال و سیلوهای گردوغبار با ارتینگ مطمئن اجرا شده است", "NFPA 77"),
+                        ChecklistItemDef("ei7", "محوطه چاه‌های ارت صنعتی در تردد لیفتراک و ماشین‌آلات با درپوش مقاوم ترافیکی محافظت شده است", "ISIRI 5951")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۵. ساختمان اداری، تجاری، مسکونی و مجتمع‌ها",
+                    equipTypeFilter = "com",
+                    items = listOf(
+                        ChecklistItemDef("ec1b", "در تابلوی کنتور و تابلوی اصلی ساختمان سیستم TN-C-S یا TN-S بدون اشتراک نول و ارت در طبقات اجرا شده است", "مبحث ۱۳"),
+                        ChecklistItemDef("ec2b", "رایزر آب، گاز (بعد از عایق دی‌الکتریک کنتور)، لوله‌های شوفاژ و کانال کولر هم‌بند شده‌اند", "مبحث ۱۳ و ۱۷"),
+                        ChecklistItemDef("ec3b", "تمام پریزهای سرویس بهداشتی، حمام، آشپزخانه، موتورخانه و پارکینگ تحت پوشش RCD 30mA هستند", "IEC 60364-7-701"),
+                        ChecklistItemDef("ec4b", "دکل آنتن مرکزی، پنل‌های خورشیدی پشت‌بام، چیلر و آسانسور ساختمان به ارتینگ متصل‌اند", "مبحث ۱۳ و ۱۵"),
+                        ChecklistItemDef("ec5b", "در تابلوهای طبقات شین نول (آبی) و شین ارت (زرد-سبز) روی مقره‌های مجزا و لیبل‌دار نصب شده‌اند", "مبحث ۱۳"),
+                        ChecklistItemDef("ec6b", "تست تداوم ارت پریزهای واحدها و افت ولتاژ/امپدانس حلقه خطا در بالاترین طبقه تأیید شد", "IEC 60364-6")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۶. فضاهای پزشکی گروه ۱ و ۲ (اتاق عمل / ICU / دیالیز)",
                     equipTypeFilter = "hosp",
                     items = listOf(
                         ChecklistItemDef("h1", "سیستم IT پزشکی با ترانس ایزولاسیون و مانیتور عایقی (IMD) دارای آلارم نوری و صوتی فعال است", "IEC 60364-7-710"),
                         ChecklistItemDef("h2", "شین هم‌پتانسیل اضافی (EPR) به تخت، چراغ سیالیتیک، گازهای طبی و لوله‌ها هم‌بند است (≤ 0.2 Ω)", "IEC 60364-7-710"),
-                        ChecklistItemDef("h3", "پریزهای ایزوله پزشکی دارای برچسب متمایز و تغذیه مستقل با کلید مینیاتوری مشخص‌اند", "مبحث ۱۳ — HTM 06-01"),
+                        ChecklistItemDef("h3", "پریزهای ایزوله پزشکی دارای برچسب متمایز، کد رنگی و تغذیه مستقل با کلید مینیاتوری مشخص‌اند", "مبحث ۱۳ — HTM 06-01"),
                         ChecklistItemDef("h4", "کف‌پوش‌های آنتی‌استاتیک اتاق عمل و پیوستگی اتصال ارت آن‌ها مطابق استاندارد است", "IEC 60364-7-710"),
-                        ChecklistItemDef("h5", "تغییر منبع تغذیه به UPS/دیزل اتاق عمل و بخش ویژه زیر ۰.۵ ثانیه برای تجهیزات حیاتی تست شد", "IEC 60364-7-710")
+                        ChecklistItemDef("h5", "تغییر منبع تغذیه به UPS/دیزل اتاق عمل و بخش ویژه زیر ۰.۵ ثانیه برای تجهیزات حیاتی تست شد", "IEC 60364-7-710"),
+                        ChecklistItemDef("h6", "تداوم هم‌بندی سینک‌های اسکراب، پندنت‌های سقفی، لوله‌های اکسیژن/ساکشن و شاسی تخت‌ها بررسی شد", "IEC 60364-7-710")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۵. مناطق خطرناک و الکتریسیته ساکن (Ex / پتروشیمی / مخازن)",
+                    title = "۷. مناطق خطرناک و الکتریسیته ساکن (Ex / پتروشیمی / مخازن)",
                     equipTypeFilter = "proc",
                     items = listOf(
                         ChecklistItemDef("p1", "گیره‌ها، قرقره‌ها و کابل‌های هم‌بندی تانکر و بارگیری سیالات قابل اشتعال سالم و پیوسته است", "NFPA 77 — API RP 2003"),
                         ChecklistItemDef("p2", "گلندها و اتصالات ارت داخلی و خارجی تجهیزات ضدانفجار متناسب با Zone 1/2 اجرا شده است", "IEC 60079-14"),
                         ChecklistItemDef("p3", "فلنج‌ها و خطوط لوله حاوی مواد قابل اشتعال دارای جامپر هم‌بندی مطمئن و بدون رنگ‌خوردگی زیر پیچ هستند", "API RP 2003"),
                         ChecklistItemDef("p4", "مخازن ذخیره، اسکله‌ها، پمپ‌های انتقال و کف‌های ضدجرقه به شبکه ارت مستقل هم‌بندی شده‌اند", "NFPA 77"),
-                        ChecklistItemDef("p5", "سیستم ارت ریل‌های بارگیری و ایستگاه تخلیه تانکر دارای نشانگر اتصال صحیح زمین است", "IEC TS 60079-32-1")
+                        ChecklistItemDef("p5", "سیستم ارت ریل‌های بارگیری و ایستگاه تخلیه تانکر دارای نشانگر اتصال صحیح زمین است", "IEC TS 60079-32-1"),
+                        ChecklistItemDef("p6", "مقاومت ارت سیستم‌های ابزار دقیق (IS Ground) به‌صورت مجزا و ایزوله از ارت قدرت کنترل شد", "IEC 60079-14")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۶. دیتاسنتر، اتاق سرور، شبکه مخابراتی و SRG",
+                    title = "۸. دیتاسنتر، اتاق سرور، شبکه مخابراتی و SRG",
                     equipTypeFilter = "datacenter",
                     items = listOf(
                         ChecklistItemDef("dc1", "شبکه هم‌پتانسیل مرجع سیگنال (SRG) زیر کف کاذب با پایه‌های آن متصل به ارت تمیز اجرا شده است", "TIA-607 / EN 50310"),
                         ChecklistItemDef("dc2", "بدنه تمام رک‌ها، سینی‌های مش سیم‌بند، PDUها و درب‌های رک به شین TMGB/TGB هم‌بندند", "TIA-607"),
                         ChecklistItemDef("dc3", "ولتاژ نول به ارت (N-PE) کمتر از ۱ تا ۲ ولت و نویز روی شین ارت کنترل شده است", "IEEE 1100"),
-                        ChecklistItemDef("dc4", "برق‌گیرهای هماهنگ (SPD کلاس I/II/III) در ورودی تابلو UPS و لاین‌های مخابراتی نصب و سالم‌اند", "IEC 62305-4")
+                        ChecklistItemDef("dc4", "برق‌گیرهای هماهنگ (SPD کلاس I/II/III) در ورودی تابلو UPS و لاین‌های مخابراتی نصب و سالم‌اند", "IEC 62305-4"),
+                        ChecklistItemDef("dc5", "شاسی کولرهای دقیق اتاق سرور (CRAC/CRAH) و سیستم اطفای حریق به شین هم‌بندی متصل‌اند", "TIA-607"),
+                        ChecklistItemDef("dc6", "تک‌نقطه‌ای بودن اتصال ارت سیستم تمیز به MET (جلوگیری از حلقه زمین Ground Loop) رعایت شده است", "TIA-607")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۷. جایگاه سوخت، CNG و مخازن فرآورده‌های نفتی",
+                    title = "۹. جایگاه سوخت، CNG و مخازن فرآورده‌های نفتی",
                     equipTypeFilter = "fuel",
                     items = listOf(
                         ChecklistItemDef("fl1", "بدنه دیسپنسرها، نازل‌ها، شیلنگ‌های هادی و سایبان جایگاه به شبکه ارت ضدانفجار متصل‌اند", "IPS-E-EL-110 — NFPA 30A"),
                         ChecklistItemDef("fl2", "چاه ارت تخلیه تانکر (Earth Boss) با گیره برنجی و کابل انعطاف‌پذیر سالم در محل تخلیه موجود است", "API RP 2003"),
                         ChecklistItemDef("fl3", "کمپرسورخانه CNG، رگولاتور فشار و مخازن ذخیره با سیم مسی مناسب و اتصالات بدون جرقه هم‌بند شده‌اند", "NFPA 52"),
-                        ChecklistItemDef("fl4", "مقاومت ارت صاعقه‌گیر سایبان جایگاه مستقل و بدون ایجاد اختلاف پتانسیل خطرناک است", "IEC 62305")
+                        ChecklistItemDef("fl4", "مقاومت ارت صاعقه‌گیر سایبان جایگاه مستقل و بدون ایجاد اختلاف پتانسیل خطرناک است", "IEC 62305"),
+                        ChecklistItemDef("fl5", "مخازن زیرزمینی بنزین/گازوئیل، فلنج‌های منهول و پمپ‌های مستغرق به شبکه ارت متصل هستند", "NFPA 30A"),
+                        ChecklistItemDef("fl6", "کلید قطع اضطراری جایگاه و سیستم قطع برق خودکار هنگام خطای ارت کمپرسور تست شد", "NFPA 52")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۸. استخرها، فضاهای مرطوب و تأسیسات کشاورزی",
+                    title = "۱۰. استخرها، فضاهای مرطوب و تأسیسات کشاورزی",
                     equipTypeFilter = "pool",
                     items = listOf(
                         ChecklistItemDef("pl1", "در زون ۰ و ۱ استخر فقط تجهیزات SELV زیر ۱۲ ولت AC و با ترانس ایزوله خارج از زون نصب شده‌اند", "IEC 60364-7-702"),
                         ChecklistItemDef("pl2", "هم‌بندی تکمیلی (Supplementary Bonding) تمام قطعات فلزی در دسترس (نردبان، دایو، پنجره، لوله) کامل است", "مبحث ۱۳"),
                         ChecklistItemDef("pl3", "تمام مدارهای موتورخانه استخر، جکوزی و پمپ‌های تصفیه مجهز به RCD حساس ≤ 30mA هستند", "IEC 60364-7-702"),
-                        ChecklistItemDef("pl4", "چراغ‌های زیرآبی دارای بدنه سالم، گلند آب‌بند IP68 و ارت/ایزولاسیون بدون نشتی‌اند", "IEC 60364-7-702")
+                        ChecklistItemDef("pl4", "چراغ‌های زیرآبی دارای بدنه سالم، گلند آب‌بند IP68 و ارت/ایزولاسیون بدون نشتی‌اند", "IEC 60364-7-702"),
+                        ChecklistItemDef("pl5", "چاه‌عمیق، الکتروپمپ‌های کشاورزی و تابلوهای محوطه فضای باز دارای چاه ارت مستقل و حفاظت نشتی جریان هستند", "IEC 60364-7-705"),
+                        ChecklistItemDef("pl6", "نقاط اتصال هم‌بندی محیط کلر/مرطوب با پوشش عایق ضدخوردگی (موم/وارنیش) محافظت شده‌اند", "IEC 60364-7-702")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۹. نیروگاه، پست فشار قوی (HV/MV) و ایمنی شبکه مش",
+                    title = "۱۱. نیروگاه، پست فشار قوی (HV/MV) و ایمنی شبکه مش",
                     equipTypeFilter = "pwr",
                     items = listOf(
                         ChecklistItemDef("pw1", "مش ارت پست (Ground Grid) تمام اسکلت فلزی، برج‌های خروجی، سرج‌ارسترها و فنس محیطی را پوشش می‌دهد", "IEEE 80"),
                         ChecklistItemDef("pw2", "ولتاژ گام و تماس در پیرامون پست و روی سنگ‌ریزه سطحی عایق در محدوده ایمن طراحی است", "IEEE 80"),
                         ChecklistItemDef("pw3", "اتصال ارت نول ترانسفورماتورهای قدرت و ترانس ارت (Neutral Earthing Resistor) با دو مسیر مستقل است", "IEC 61936-1"),
-                        ChecklistItemDef("pw4", "فنس و درب فلزی پست به مش ارت متصل یا با فاصله ایمن ایزوله شده تا ولتاژ انتقالی ایجاد نشود", "IEEE 80")
+                        ChecklistItemDef("pw4", "فنس و درب فلزی پست به مش ارت متصل یا با فاصله ایمن ایزوله شده تا ولتاژ انتقالی ایجاد نشود", "IEEE 80"),
+                        ChecklistItemDef("pw5", "ارت شیلد کابل‌های فشار متوسط و برق‌گیرها (Arresters) با کوتاه‌ترین مسیر بدون حلقه به مش متصل است", "IEC 61936-1"),
+                        ChecklistItemDef("pw6", "نقاط ارت موقت (Grounding Balls/Points) برای عملیات تعمیرات ایمن روی باس‌بارها تعبیه شده است", "OSHA 1910.269")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۱۰. ارتینگ تک‌تجهیز (جرثقیل / ژنراتور / تابلو مستقل)",
+                    title = "۱۲. ارتینگ تک‌تجهیز (جرثقیل / ژنراتور / تابلو مستقل / ماشین‌آلات)",
                     equipTypeFilter = "single",
                     items = listOf(
                         ChecklistItemDef("sg1", "بدنه تجهیز، شاسی موتور/تابلو و نقاط فلزی غیربرق‌دار به الکترود زمین یا شین ارت مطمئن متصل است", "مبحث ۱۳"),
                         ChecklistItemDef("sg2", "کابل ارت با رنگ زرد-سبز، سرکابل پرسی و پیچ برنجی/گالوانیزه ضدزنگ متصل شده است", "IEC 60364-5-54"),
                         ChecklistItemDef("sg3", "تداوم هم‌بندی بین شاسی اصلی، درب کابینت و اجزای متحرک تجهیز با مقاومت ≤ 0.1 Ω تأیید شد", "IEC 60204-1"),
-                        ChecklistItemDef("sg4", "کلید قطع اضطراری و حفاظت نشتی جریان (RCD) سرخط تغذیه تجهیز به درستی عمل می‌کند", "مبحث ۱۳")
+                        ChecklistItemDef("sg4", "کلید قطع اضطراری و حفاظت نشتی جریان (RCD) سرخط تغذیه تجهیز به درستی عمل می‌کند", "مبحث ۱۳"),
+                        ChecklistItemDef("sg5", "نول ژنراتور/ترانس ایزوله و پلاک هشدار «اتصال زمین اجباری» روی بدنه تجهیز قابل مشاهده است", "NFPA 110 — مبحث ۱۳"),
+                        ChecklistItemDef("sg6", "در صورت سیار بودن تجهیز، سیستم اتصال ارت و کلمپ اتصال زمین پیش از راه‌اندازی سالم است", "IEC 60364-7-717"),
+                        ChecklistItemDef("sg7", "در نقطه اتصال پیچ ارت روی شاسی، رنگ و زنگ‌زدگی کاملاً زدوده شده و واشر دندانه‌دار/فنری نصب شده است", "IEC 60204-1"),
+                        ChecklistItemDef("sg8", "سیم اتصال زمین و کابل تغذیه تجهیز در برابر کشیدگی، لبه تیز و عبور چرخ لیفتراک حفاظت مکانیکی دارد", "IEC 60364-5-54"),
+                        ChecklistItemDef("sg9", "قطر/سطح مقطع هادی حفاظتی تجهیز مطابق جدول استاندارد با جریان فیوز بالادست متناسب است", "مبحث ۱۳"),
+                        ChecklistItemDef("sg10", "در تجهیزات فرکانس‌متغیر/جوشکاری/جرثقیل، مدار فیلتر EMC و ریل برق‌رسان به صورت مجزا ارت شده‌اند", "IEC 61800-5-1")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۱۱. سیستم صاعقه‌گیر (LPS) و برق‌گیر (SPD)",
+                    title = "۱۳. سیستم صاعقه‌گیر (LPS) و برق‌گیر (SPD)",
                     equipTypeFilter = "ind,pwr,com,proc,fuel,datacenter",
                     items = listOf(
                         ChecklistItemDef("l1", "هادی‌های نزولی صاعقه‌گیر بدون خم‌های حاد (<۹۰ درجه) و مجهز به کلمپ آزمون (Test Clamp) هستند", "IEC 62305-3"),
                         ChecklistItemDef("l1b", "پوشش حفاظتی میله‌ها/قفس فارادی بام (روش کره غلتان / زاویه حفاظت) کل سازه را پوشش می‌دهد", "IEC 62305-3"),
                         ChecklistItemDef("l2", "برق‌گیرها (SPD) کلاس I/II سالم، دارای نشانگر سبز و فیوز پشتیبان استاندارد هستند", "IEC 62305-4"),
-                        ChecklistItemDef("l3", "فاصله جداسازی (Separation Distance) سیستم صاعقه‌گیر از کولرها، دودکش و تجهیزات بام رعایت شده است", "IEC 62305-3")
+                        ChecklistItemDef("l3", "فاصله جداسازی (Separation Distance) سیستم صاعقه‌گیر از کولرها، دودکش و تجهیزات بام رعایت شده است", "IEC 62305-3"),
+                        ChecklistItemDef("l4", "هم‌بندی برق‌گیرهای آنتن، دکل و صاعقه‌گیر به شبکه هم‌پتانسیل پایه ساختمان انجام شده است", "IEC 62305-3")
                     )
                 )
             )
@@ -336,38 +401,67 @@ object DefaultTemplates {
             specFields = listOf(
                 SpecFieldDef("panelType", "نوع پنل اعلام حریق", "sel", listOf("متعارف (Conventional)", "آدرس‌پذیر (Addressable)")),
                 SpecFieldDef("pumpCount", "تعداد پمپ اطفاء", "text"),
-                SpecFieldDef("buildingUse", "کاربری ساختمان", "combo", listOf("اداری", "تجاری", "صنعتی", "مسکونی", "بیمارستانی", "انبار"))
+                SpecFieldDef("buildingUse", "کاربری ساختمان", "combo", listOf("اداری", "تجاری", "صنعتی", "مسکونی", "بیمارستانی", "انبار", "پالایشگاهی"))
             ),
             tests = listOf(
-                TestTemplateDef("ولتاژ باتری پشتیبان پنل در حالت قطع برق اصلی", "V", ">=", "24", "alarm,gaseous,warehouse"),
-                TestTemplateDef("زمان تعویض خودکار تغذیه پنل به باتری بک‌آپ", "s", "<=", "5", "alarm,gaseous"),
-                TestTemplateDef("ولتاژ خط زون / لوپ SLC در حالت عادی", "V", ">=", "18", "alarm"),
+                TestTemplateDef("ولتاژ باتری پشتیبان پنل در حالت قطع برق اصلی", "V", ">=", "24", "alarm,gaseous,warehouse,kitchen_hood"),
+                TestTemplateDef("زمان تعویض خودکار تغذیه پنل به باتری بک‌آپ", "s", "<=", "5", "alarm,gaseous,escape"),
+                TestTemplateDef("ولتاژ خط زون / لوپ SLC در حالت عادی", "V", ">=", "18", "alarm,gaseous"),
+                TestTemplateDef("جریان مصرفی حالت آلارم و آماده به کار پنل اعلام حریق", "mA", "<=", "500", "alarm"),
+                TestTemplateDef("مقاومت عایقی سیم‌کشی لوپ اعلام حریق نسبت به زمین", "MΩ", ">=", "2", "alarm"),
                 TestTemplateDef("زمان پاسخ دتکتور دود / حرارت / شعله با ابزار تست استاندارد", "s", "<=", "30", "alarm,gaseous,warehouse"),
-                TestTemplateDef("تراز صدای آژیر حریق در دورترین نقطه و داخل اتاق‌ها", "dB", ">=", "65", "alarm,escape,gaseous,warehouse"),
-                TestTemplateDef("تست سناریوی Cause & Effect (قطع گاز/تهویه/آسانسور با آلارم)", "", "manual", "عملکرد صحیح تمام خروجی‌ها", "alarm,escape,gaseous"),
-                TestTemplateDef("فشار استاتیک خط اصلی اطفاء (نگهداری توسط Jockey)", "bar", ">=", "6", "sprinkler,warehouse"),
-                TestTemplateDef("عملکرد روشن/خاموش اتوماتیک پمپ جوکی در فشار ست", "", "manual", "تنظیم صحیح بدون نوسان", "sprinkler"),
-                TestTemplateDef("دبی و فشار پمپ اصلی (الکتروپمپ) در تست جریان", "bar", ">=", "5.5", "sprinkler,warehouse"),
+                TestTemplateDef("تست عملکرد شستی اعلام حریق (MCP) و ارسال فوری به پنل", "s", "<=", "3", "alarm,escape,warehouse"),
+                TestTemplateDef("تراز صدای آژیر حریق در دورترین نقطه و داخل اتاق‌ها", "dB", ">=", "65", "alarm,escape,gaseous,warehouse,foam"),
+                TestTemplateDef("تست سناریوی Cause & Effect (قطع گاز/تهویه/آسانسور با آلارم)", "", "manual", "عملکرد صحیح تمام خروجی‌ها", FIRE_ALL),
+                TestTemplateDef("فشار استاتیک خط اصلی اطفاء (نگهداری توسط Jockey)", "bar", ">=", "6", "sprinkler,warehouse,foam"),
+                TestTemplateDef("عملکرد روشن/خاموش اتوماتیک پمپ جوکی در فشار ست", "", "manual", "تنظیم صحیح بدون نوسان", "sprinkler,foam"),
+                TestTemplateDef("دبی و فشار پمپ اصلی (الکتروپمپ) در تست جریان", "bar", ">=", "5.5", "sprinkler,warehouse,foam"),
                 TestTemplateDef("فشار انتهایی جعبه هیدرانت / شیر تست انتهای خط اسپرینکلر", "bar", ">=", "4.5", "sprinkler"),
-                TestTemplateDef("زمان استارت خودکار پمپ دیزل / الکتروپمپ با افت فشار", "s", "<=", "10", "sprinkler"),
-                TestTemplateDef("ولتاژ باتری استارت پمپ دیزل آتش‌نشانی", "V", ">=", "24", "sprinkler"),
-                TestTemplateDef("تست عملکرد بدون وقفه پمپ دیزل و پایداری دمای موتور", "", "manual", "کارکرد پایدار بدون نشتی و آلارم", "sprinkler"),
+                TestTemplateDef("زمان استارت خودکار پمپ دیزل / الکتروپمپ با افت فشار", "s", "<=", "10", "sprinkler,foam"),
+                TestTemplateDef("ولتاژ باتری استارت پمپ دیزل آتش‌نشانی", "V", ">=", "24", "sprinkler,foam"),
+                TestTemplateDef("تست عملکرد بدون وقفه پمپ دیزل و پایداری دمای موتور", "", "manual", "کارکرد پایدار بدون نشتی و آلارم", "sprinkler,foam"),
                 TestTemplateDef("تست عملکرد سوئیچ جریان (Flow Switch) و ارسال آلارم به پنل", "", "manual", "ارسال آلارم صحیح", "sprinkler,warehouse"),
                 TestTemplateDef("تست هیدرواستاتیک شیلنگ‌های جعبه‌های آتش‌نشانی (F-Box)", "bar", ">=", "12", "sprinkler,warehouse"),
-                TestTemplateDef("روشنایی چراغ اضطراری و تابلوهای خروج در مسیر فرار", "lux", ">=", "10", "escape,warehouse,alarm"),
-                TestTemplateDef("مدت روشنایی باتری چراغ‌های اضطراری در قطع برق", "min", ">=", "90", "escape"),
+                TestTemplateDef("روشنایی چراغ اضطراری و تابلوهای خروج در مسیر فرار", "lux", ">=", "10", FIRE_ALL),
+                TestTemplateDef("مدت روشنایی باتری چراغ‌های اضطراری در قطع برق", "min", ">=", "90", "escape,alarm,warehouse"),
                 TestTemplateDef("فشار دیفرانسیل فشار مثبت راه‌پله فرار (Staircase Pressurization)", "Pa", ">=", "25", "escape"),
+                TestTemplateDef("حداکثر فشار دیفرانسیل باز شدن درب خروج در فشار مثبت", "Pa", "<=", "50", "escape"),
                 TestTemplateDef("نیروی باز شدن درب خروج اضطراری (پنیک‌بار)", "N", "<=", "67", "escape"),
+                TestTemplateDef("زمان باز شدن قفل‌های کنترل تردد درب خروج هنگام آلارم حریق", "s", "<=", "1", "escape,alarm"),
                 TestTemplateDef("فشار گیج مانومتر کپسول‌های گاز اطفاء اتوماتیک (FM200/IG)", "%", ">=", "95", "gaseous"),
                 TestTemplateDef("تست تایمر پیش‌اخطار تخلیه گاز (Pre-discharge) و عملکرد Abort", "s", "<=", "30", "gaseous"),
                 TestTemplateDef("تست هوابندی اتاق اطفاء گازی (Room Integrity / Fan Test)", "min", ">=", "10", "gaseous"),
-                TestTemplateDef("فشار گیج خاموش‌کننده‌های پودر و گاز در ناحیه سبز", "", "manual", "در محدوده سبز", "extinguisher,warehouse"),
-                TestTemplateDef("تست وزنی کپسول CO2 (درصد کاهش وزن مجاز)", "%", "<=", "10", "extinguisher"),
-                TestTemplateDef("بررسی اعتبار تاریخ شارژ و تست هیدرواستاتیک ۵ ساله کپسول‌ها", "", "manual", "معتبر و دارای پلمب", "extinguisher,warehouse")
+                TestTemplateDef("فشار گیج خاموش‌کننده‌های پودر و گاز در ناحیه سبز", "bar", ">=", "12", "extinguisher,warehouse,kitchen_hood"),
+                TestTemplateDef("تست وزنی کپسول CO2 (درصد کاهش وزن مجاز)", "%", "<=", "10", "extinguisher,gaseous"),
+                TestTemplateDef("بررسی اعتبار تاریخ شارژ و تست هیدرواستاتیک ۵ ساله کپسول‌ها", "", "manual", "معتبر و دارای پلمب", "extinguisher,warehouse,kitchen_hood"),
+                TestTemplateDef("اندازه‌گیری فواصل دسترسی تا نزدیک‌ترین خاموش‌کننده دستی", "m", "<=", "20", "extinguisher"),
+                TestTemplateDef("تست سلامت نازل، شیلنگ، اهرم تخلیه و پودر روان خاموش‌کننده", "", "manual", "سالم و بدون کلوخه‌شدگی یا خوردگی", "extinguisher"),
+                TestTemplateDef("تطابق ظرفیت و کلاس خاموش‌کننده با ریسک حریق فضا (A/B/C/K)", "", "manual", "تطابق کامل طبق NFPA 10", "extinguisher,kitchen_hood"),
+                TestTemplateDef("تست فشار هیدرواستاتیک سیلندر خاموش‌کننده‌های تحت آزمون دوره‌ای", "bar", ">=", "25", "extinguisher"),
+                TestTemplateDef("تست سلامت ارابه‌حمل و نازل کپسول چرخ‌دار کارگاهی/محوطه", "", "manual", "تایر، شیلنگ و شیر اصلی سالم", "extinguisher,warehouse,foam"),
+                TestTemplateDef("فاصله تا نزدیک‌ترین جعبه آتش‌نشانی/خاموش‌کننده در مسیرهای کلیدی", "m", "<=", "25", FIRE_ALL),
+                TestTemplateDef("غلظت اختلاط کنسانتره فوم (Induction / Proportioning Ratio)", "%", ">=", "3", "foam"),
+                TestTemplateDef("دبی و فشار مانیتور فوم و چمبر فوم مخازن", "bar", ">=", "7", "foam"),
+                TestTemplateDef("زمان عمل قطع خودکار گاز و برق هود هنگام فعال‌سازی اطفاء", "s", "<=", "2", "kitchen_hood"),
+                TestTemplateDef("فشار سیلندر عامل شیمیایی مرطوب (Wet Chemical) هود", "", "manual", "در ناحیه مجاز سبز", "kitchen_hood"),
+                TestTemplateDef("دمای نامی ذوب لینک حرارتی (Fusible Link) بالای اجاق و داکت", "°C", "<=", "232", "kitchen_hood"),
+                TestTemplateDef("عملکرد شاسی دستی تخلیه هود و دمپر قطع هوای ورودی", "", "manual", "فعال‌سازی آنی با کشش شاسی", "kitchen_hood"),
+                TestTemplateDef("فشار و دبی فن اگزاست و تست فیوزبل‌لینک حرارتی نازل هود", "", "manual", "عملکرد کامل مکانیکی و برقی", "kitchen_hood")
             ),
             sections = listOf(
                 ChecklistSectionDef(
-                    title = "۱. پنل مرکزی، دتکتورها، شستی‌ها و سیم‌کشی اعلام حریق",
+                    title = "۱. مستندات، تاییدیه نقشه‌ها و مدیریت نگهداری حریق",
+                    equipTypeFilter = FIRE_ALL,
+                    items = listOf(
+                        ChecklistItemDef("fg1", "نقشه‌های مصوب آتش‌نشانی (As-Built)، دیاگرام زون‌ها و دستورالعمل بهره‌برداری موجود است", "مبحث ۳ — NFPA 72/25"),
+                        ChecklistItemDef("fg2", "دفترچه ثبت بازرسی هفتگی، تست‌های دوره‌ای، سرویس پیمانکار و آموزش کاربری به‌روز است", "NFPA 25"),
+                        ChecklistItemDef("fg3", "تلفن اضطراری ۱۲۵، تابلوهای منع استعمال دخانیات و مسیر دسترسی خودروی آتش‌نشانی باز است", "مبحث ۳"),
+                        ChecklistItemDef("fg4", "شماره پلاک، کد تجهیزات حریق و کالیبراسیون ابزارهای آزمون دتکتور/فشار کنترل شد", "ISO/IEC 17020"),
+                        ChecklistItemDef("fg4b", "دستورالعمل واکنش در شرایط اضطراری، چارت فرماندهی حریق و تیم واکنش سریع به روز نصب شده است", "NFPA 1600 — مبحث ۳")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۲. پنل مرکزی، دتکتورها، شستی‌ها و سیم‌کشی اعلام حریق",
                     equipTypeFilter = "alarm",
                     items = listOf(
                         ChecklistItemDef("f1", "پنل مرکزی فاقد خطای Fault/Disable بوده و نقشه زون‌بندی خوانا در کنار پنل نصب است", "NFPA 72 — مبحث ۳"),
@@ -375,11 +469,15 @@ object DefaultTemplates {
                         ChecklistItemDef("f2", "شستی‌های اعلام حریق در مسیرهای خروج در ارتفاع ۱.۴ متری بدون مانع و دارای شیشه سالم‌اند", "NFPA 72"),
                         ChecklistItemDef("f2b", "کابل‌کشی اعلام حریق از نوع مقاوم در برابر حریق (Fire Resistant) با بست‌های فلزی و عاری از چسب برق است", "BS 5839-1"),
                         ChecklistItemDef("f2c", "دتکتورها فاقد پوشش رنگ/پلاستیک بوده و فاصله ۵۰cm از دیوار و دریچه تهویه رعایت شده است", "NFPA 72"),
-                        ChecklistItemDef("f2d", "در سقف‌های کاذب بالای ۸۰ سانتی‌متر و داکت‌ها دتکتور و نشانگر ریموت (Remote LED) نصب شده است", "BS 5839-1")
+                        ChecklistItemDef("f2d", "در سقف‌های کاذب بالای ۸۰ سانتی‌متر و داکت‌ها دتکتور و نشانگر ریموت (Remote LED) نصب شده است", "BS 5839-1"),
+                        ChecklistItemDef("f2e", "آژیرها و فلاشرها در تمام نقاط (شامل پارکینگ، اتاق‌های پرصدا و موتورخانه) پوشش شنیداری/دیداری دارند", "NFPA 72"),
+                        ChecklistItemDef("f2f", "ایزولاتورهای اتصال کوتاه در لوپ آدرس‌پذیر و اتصال ارت شیلد کابل در یک سمت برقرار است", "BS 5839-1"),
+                        ChecklistItemDef("f2g", "دتکتورهای محیط‌های ویژه (شعله، گازی، بیم‌دتکتور سوله‌های مرتفع و دتکتور خطی حرارتی) صحیح انتخاب و تست شدند", "NFPA 72"),
+                        ChecklistItemDef("f2h", "ثبت وقایع (Event Log) پنل، صحت تاریخ/ساعت سیستم و ارتباط با رپیتر/مرکز کنترل نگهبانی تایید گردید", "BS 5839-1")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۲. پمپ‌خانه آتش‌نشانی، مخزن ذخیره و شبکه اسپرینکلر / هیدرانت",
+                    title = "۳. پمپ‌خانه آتش‌نشانی، مخزن ذخیره و شبکه اسپرینکلر / هیدرانت",
                     equipTypeFilter = "sprinkler",
                     items = listOf(
                         ChecklistItemDef("f3", "شیرهای کنترلی (OS&Y) خط مکش و رانش کاملاً باز، قفل‌شده یا متصل به سوپرویزوری سوئیچ هستند", "NFPA 13 / 25"),
@@ -388,22 +486,30 @@ object DefaultTemplates {
                         ChecklistItemDef("f4b", "فاصله آزاد حداقل ۴۵ سانتی‌متر زیر سر اسپرینکلرها رعایت شده و سر اسپرینکلرها رنگ‌نشده‌اند", "NFPA 13"),
                         ChecklistItemDef("f4c", "جعبه‌های آتش‌نشانی (F-Box) و هیدرانت‌های محوطه دارای شیلنگ سالم، نازل برنجی، آچار و تست دوره‌ای هستند", "NFPA 14"),
                         ChecklistItemDef("f4d", "آچار تعویض و حداقل ۶ عدد سر اسپرینکلر زاپاس در کابینت پمپ‌خانه موجود و سیامی ورودی آتش‌نشانی آزاد است", "NFPA 13 / 14"),
-                        ChecklistItemDef("f4e", "تست هفتگی/ماهانه پمپ دیزل و شیر تخلیه اصلی (Main Drain Test) با ثبت فشار در دفترچه انجام شده است", "NFPA 25")
+                        ChecklistItemDef("f4e", "تست هفتگی/ماهانه پمپ دیزل و شیر تخلیه اصلی (Main Drain Test) با ثبت فشار در دفترچه انجام شده است", "NFPA 25"),
+                        ChecklistItemDef("f4f", "سیستم گرمایش/تهویه پمپ‌خانه، پمپ درین کف، فشارشکن طبقات و آلارم‌والو تر/خش بدون نشتی هستند", "NFPA 20"),
+                        ChecklistItemDef("f4g", "تغذیه برق الکتروپمپ آتش‌نشانی از قبل کنتور/کلید اصلی مستقل و با کابل نسوز اجرا شده است", "NFPA 20 — مبحث ۱۳"),
+                        ChecklistItemDef("f4h", "آویزها، بست‌های ضدلرزش لوله‌کشی (Seismic Bracing) و رنگ‌آمیزی قرمز استاندارد شبکه لوله‌ها سالم است", "NFPA 13")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۳. خاموش‌کننده‌های دستی و چرخ‌دار",
+                    title = "۴. خاموش‌کننده‌های دستی و چرخ‌دار",
                     equipTypeFilter = "extinguisher",
                     items = listOf(
                         ChecklistItemDef("f5", "کپسول‌های آتش‌نشانی دارای برچسب شارژ معتبر، پین پلمب، نازل و شیلنگ بدون ترک‌خوردگی‌اند", "NFPA 10"),
                         ChecklistItemDef("f5b", "نوع ماده خاموش‌کننده (پودر، CO2، فوم، بیوورسال، کلاس K) متناسب با کلاس خطر حریق هر بخش انتخاب شده است", "NFPA 10 — ISIRI 18118"),
                         ChecklistItemDef("f5c", "کپسول‌ها روی پایه دیواری/استند استاندارد در ارتفاع ۱ تا ۱.۵ متر نصب و با تابلوی راهنما مشخص شده‌اند", "مبحث ۳ — NFPA 10"),
                         ChecklistItemDef("f5d", "شعاع دسترسی تا نزدیک‌ترین خاموش‌کننده مطابق مقررات (حداکثر ۱۵ تا ۲۳ متر) رعایت شده است", "NFPA 10"),
-                        ChecklistItemDef("f5e", "کارت بازرسی ماهانه روی گردنه کپسول‌ها نصب و وزن/فشار کپسول‌های چرخ‌دار کارگاهی کنترل شده است", "NFPA 10")
+                        ChecklistItemDef("f5e", "کارت بازرسی ماهانه روی گردنه کپسول‌ها نصب و وزن/فشار کپسول‌های چرخ‌دار کارگاهی کنترل شده است", "NFPA 10"),
+                        ChecklistItemDef("f5f", "تاریخ تست هیدرواستاتیک بدنه کپسول‌ها (هر ۵ سال) منقضی نشده و پودر کپسول کلوخه‌نشده است", "NFPA 10"),
+                        ChecklistItemDef("f5g", "مقابل و اطراف کپسول‌ها کاملاً آزاد و در محیط‌های باز/خورنده دارای کاور محافظ استاندارد است", "NFPA 10"),
+                        ChecklistItemDef("f5h", "خاموش‌کننده‌های CO2 فاقد ترک‌خوردگی شیپوره عایق بوده و دسته عایق ضدسرمای آن‌ها هنگام تخلیه سالم است", "NFPA 10"),
+                        ChecklistItemDef("f5i", "کلیه پرسنل سایت با نحوه استفاده (تکنیک PASS) از کپسول‌های دستی آشنایی و آموزش ثبت‌شده دارند", "OSHA 1910.157"),
+                        ChecklistItemDef("f5j", "برای کپسول‌های ارسال‌شده به شارژ، کپسول جایگزین موقت هم‌ظرفیت در محل نصب شده است", "NFPA 10")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۴. راه‌های خروج، درب‌های فرار، روشنایی و کنترل دود",
+                    title = "۵. راه‌های خروج، درب‌های فرار، روشنایی و کنترل دود",
                     equipTypeFilter = "escape",
                     items = listOf(
                         ChecklistItemDef("f6", "چراغ‌های خروج اضطراری و تابلوهای EXIT در راهروها، پاگردها و بالای درب‌ها روشن و فعال‌اند", "مبحث ۳ — NFPA 101"),
@@ -411,31 +517,91 @@ object DefaultTemplates {
                         ChecklistItemDef("f7b", "راه‌پله فرار عاری از هرگونه انبارش، کابل‌کشی غیرمجاز و مواد قابل اشتعال است", "مبحث ۳"),
                         ChecklistItemDef("f7c", "سیستم فشار مثبت راه‌پله (Pressurization) یا اگزاست دود در حالت فرمان اعلام حریق فعال می‌شود", "NFPA 92 — مبحث ۳"),
                         ChecklistItemDef("f7d", "نقشه راه‌های خروج اضطراری و محل تجمع ایمن (Muster Point) در طبقات نصب شده است", "ISO 23601"),
-                        ChecklistItemDef("f7e", "جداکننده‌های دود و آتش (Fire Damper و آب‌بندی داکت‌های عبور کابل Firestop) سالم و نصب شده‌اند", "مبحث ۳")
+                        ChecklistItemDef("f7e", "جداکننده‌های دود و آتش (Fire Damper و آب‌بندی داکت‌های عبور کابل Firestop) سالم و نصب شده‌اند", "مبحث ۳"),
+                        ChecklistItemDef("f7f", "آرام‌بند درب‌های دودبند، درزگیر متورم‌شونده (Intumescent Strip) و شیشه سیمی/مقاوم درب‌ها سالم‌اند", "مبحث ۳"),
+                        ChecklistItemDef("f7g", "عرض راهروهای خروج، ارتفاع پله‌ها و بازگشایی قفل‌های کنترل تردد در زمان حریق کنترل شد", "NFPA 101"),
+                        ChecklistItemDef("f7h", "تعداد خروجی‌های مستقل متناسب با بار تصرف طبقه و بن‌بست‌نبودن مسیرهای تخلیه رعایت شده است", "مبحث ۳"),
+                        ChecklistItemDef("f7i", "سطح پله‌های فرار و رمپ‌ها دارای کفپوش ضدلغزش و نرده دستگرد استاندارد پیوسته است", "NFPA 101")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۵. سیستم‌های اطفاء اتوماتیک گازی (FM200 / CO2 / IG / آئروسل)",
+                    title = "۶. سیستم‌های اطفاء اتوماتیک گازی (FM200 / CO2 / IG / آئروسل)",
                     equipTypeFilter = "gaseous",
                     items = listOf(
                         ChecklistItemDef("f8", "سیستم اطفاء گازی اتاق سرور/تابلو برق دارای آژیر پیش‌اخطار، فلشر، تایمر و شاسی Manual Release / Abort است", "NFPA 2001 / NFPA 12"),
                         ChecklistItemDef("f8b", "سیلندرهای گاز اطفاء دارای مهار زنجیر/کلمپ محکم، کارت وزن‌کشی/فشارسنج سالم و گواهی هیدرواستاتیک‌اند", "NFPA 2001"),
                         ChecklistItemDef("f8c", "عملکرد قطع خودکار کولر/تهویه و بسته شدن دمپرهای اتاق هم‌زمان با تشخیص دو زون (Cross-Zone) تأیید شد", "NFPA 2001"),
-                        ChecklistItemDef("f8d", "تابلوی هشدار ورود هنگام تخلیه گاز و قفل ایمنی مکانیکی (Lock-off) هنگام تعمیرات داخل اتاق نصب است", "NFPA 12 / 2001")
+                        ChecklistItemDef("f8d", "تابلوی هشدار ورود هنگام تخلیه گاز و قفل ایمنی مکانیکی (Lock-off) هنگام تعمیرات داخل اتاق نصب است", "NFPA 12 / 2001"),
+                        ChecklistItemDef("f8e", "دریچه تخلیه فشار بیش از حد (Pressure Relief Damper) اتاق و جهت پاشش نازل‌ها بدون مانع است", "NFPA 2001"),
+                        ChecklistItemDef("f8f", "کلید انتخاب حالت اتوماتیک/دستی روی کنترل‌پنل اطفاء و سلونوئید اکتیویتور تست و کنترل شدند", "NFPA 2001"),
+                        ChecklistItemDef("f8g", "درزهای کف کاذب، سقف کاذب و عبور کابل‌ها در اتاق حفاظت‌شده کاملاً با مواد حریق‌بند هوابندی شده‌اند", "NFPA 2001"),
+                        ChecklistItemDef("f8h", "نازل‌های تخلیه گاز دارای کد دهانه صحیح طبق محاسبات هیدرولیک بوده و بدون خوردگی یا انسدادند", "NFPA 2001"),
+                        ChecklistItemDef("f8i", "مقدار عامل اطفای موجود متناسب با حجم واقعی اتاق (شامل فضای زیر کف و بالای سقف کاذب) تایید شد", "NFPA 2001"),
+                        ChecklistItemDef("f8j", "در سیستم CO2 فشار بالا، آژیر تاخیری تخلیه و قفل ایزولاسیون ورودی هنگام حضور پرسنل الزامی و فعال است", "NFPA 12")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۶. انبارهای صنعتی، مواد قابل اشتعال و هود آشپزخانه صنعتی",
+                    title = "۷. انبارهای صنعتی، مواد قابل اشتعال و مواد شیمیایی",
                     equipTypeFilter = "warehouse",
                     items = listOf(
-                        ChecklistItemDef("f9", "سیستم اطفاء هود آشپزخانه صنعتی دارای قطع‌کن خودکار گاز/برق، نازل‌های تمیز با درپوش و پتوی نسوز است", "NFPA 96 / 17A"),
-                        ChecklistItemDef("f9b", "چیدمان قفسه‌های انبار دارای فاصله ایمن از دتکتور/اسپرینکلر، راهروهای باز و تفکیک مواد ناسازگار است", "NFPA 13 / 30"),
+                        ChecklistItemDef("f9b", "چیدمان قفسه‌های انبار دارای فاصله ایمن (حداقل ۴۵cm تا ۱m) از دتکتور/اسپرینکلر و راهروهای باز است", "NFPA 13 / 30"),
                         ChecklistItemDef("f9c", "بشکه‌ها و مخازن مایعات قابل اشتعال روی پالت نشت‌گیر (Bund) نگهداری شده و دارای برچسب MSDS هستند", "NFPA 30"),
-                        ChecklistItemDef("f9d", "لیفتراک، روشنایی و تابلوهای انبار مواد اشتعال‌زا متناسب با زون خطر بوده و تهویه دود سقفی فعال است", "مبحث ۳ — NFPA 30")
+                        ChecklistItemDef("f9d", "لیفتراک، روشنایی و تابلوهای انبار مواد اشتعال‌زا متناسب با زون خطر بوده و تهویه دود سقفی فعال است", "مبحث ۳ — NFPA 30"),
+                        ChecklistItemDef("f9e", "تفکیک مواد اکسیدکننده، اسیدی، قلیایی و قابل اشتعال با دیوار حریق‌بند و برچسب‌گذاری کامل رعایت شده است", "NFPA 400"),
+                        ChecklistItemDef("f9f", "سیستم ارت و هم‌بندی قفسه‌های فلزی و ظروف انتقال مایعات قابل اشتعال برقرار است", "NFPA 77"),
+                        ChecklistItemDef("f9g", "دوش و چشم‌شوی اضطراری، کیت جذب نشت مواد شیمیایی و کپسول‌های چرخ‌دار متناسب در دسترس است", "OSHA 1910.151"),
+                        ChecklistItemDef("f9h", "سیستم کشف حریق سریع (بیم‌دتکتور یا مکشی VESDA) در انبارهای با سقف بلند فعال و تست شده است", "NFPA 72"),
+                        ChecklistItemDef("f9i", "پالت‌های چوبی و کارتن‌های خالی با فاصله ایمن خارج از محوطه بارگیری و دیوار حریق انبار دپو شده‌اند", "NFPA 1"),
+                        ChecklistItemDef("f9j", "کپسول‌های خاموش‌کننده و جعبه‌های هیدرانت در تقاطع راهروهای انبار بدون انسداد پالت و با علامت شب‌تاب نصب‌اند", "مبحث ۳"),
+                        ChecklistItemDef("f9k", "ممنوعیت کار گرم (جوشکاری/برشکاری) بدون مجوز Hot Work و نگهبان آتش در انبار اعمال می‌شود", "NFPA 51B")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۸. سیستم اطفاء فوم، مانیتور و حریق مایعات نفتی (Foam Systems)",
+                    equipTypeFilter = "foam",
+                    items = listOf(
+                        ChecklistItemDef("fm1", "مخزن کنسانتره فوم (Bladder Tank / Atmospheric Tank) دارای سطح مایع کافی و تاریخ انقضای معتبر است", "NFPA 11"),
+                        ChecklistItemDef("fm2", "کیفیت نمونه فوم (Foam Quality Test) و نسبت اختلاط (۳٪ یا ۶٪) متناسب با نوع هیدروکربن/قطبی کنترل شد", "NFPA 11"),
+                        ChecklistItemDef("fm3", "شیرهای تناسب‌ساز (Proportioner)، چمبرهای فوم بالای مخزن و فوم‌میکرها بدون خوردگی و گرفتگی هستند", "NFPA 11"),
+                        ChecklistItemDef("fm4", "مانیتورهای فوم/آب محوطه تانک‌فارم با چرخش روان، قفل موقعیت، و فاصله ایمن بدون مانع عملیاتی هستند", "NFPA 11 / 15"),
+                        ChecklistItemDef("fm5", "سیستم خنک‌کننده رینگ آبی (Water Deluge Ring) جداره مخازن ذخیره فعال و نازل‌ها باز هستند", "NFPA 15"),
+                        ChecklistItemDef("fm6", "پمپ فوم، مسیر فلاشینگ آب شستشو پس از تست و تابلوی راهنمای شیرآلات در ایستگاه فوم تکمیل است", "NFPA 11"),
+                        ChecklistItemDef("fm7", "کلیه شیرهای ایزولاسیون مخزن بلادر (ورودی آب، خروجی فوم، ونت و درین) دارای برچسب وضعیت باز/بسته صحیح‌اند", "NFPA 11"),
+                        ChecklistItemDef("fm8", "جداکننده‌های بخار شیشه‌ای (Vapor Seal) در چمبر فوم مخازن سقف ثابت سالم و بدون شکستگی‌اند", "NFPA 11"),
+                        ChecklistItemDef("fm9", "هیدرانت‌ها و اتصال سیامی تزریق فوم از بیرون محوطه دایک تانک‌فارم قابل دسترسی خودروی آتش‌نشانی‌اند", "NFPA 11 / 30"),
+                        ChecklistItemDef("fm10", "در سکوهای بارگیری تانکر، اسپرینکلر فوم-آب (Deluge) با دتکتور شعله UV/IR و شاسی دستی تست شدند", "NFPA 16")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۹. سیستم اطفاء هود آشپزخانه صنعتی و رستوران (Wet Chemical)",
+                    equipTypeFilter = "kitchen_hood",
+                    items = listOf(
+                        ChecklistItemDef("kh1", "نازل‌های اطفاء بالای اجاق، گریل، سرخ‌کن و داخل داکت هود با زاویه دقیق و درپوش تمیز محافظتی نصب‌اند", "NFPA 96 / NFPA 17A"),
+                        ChecklistItemDef("kh2", "لینک‌های حرارتی (Fusible Links) داخل هود و داکت تمیز، فاقد چربی‌گرفتگی و دارای تاریخ تعویض معتبرند", "NFPA 17A"),
+                        ChecklistItemDef("kh3", "شستی آزادسازی دستی (Manual Pull Station) در مسیر خروج آشپزخانه (فاصله ۳ تا ۶ متری) در دسترس است", "NFPA 17A"),
+                        ChecklistItemDef("kh4", "عملکرد قطع خودکار شیر برقی گاز و برق تجهیزات پخت‌وپز زیر هود هم‌زمان با فعال‌شدن سیستم تست شد", "NFPA 96"),
+                        ChecklistItemDef("kh5", "سیلندر عامل شیمیایی مرطوب با فشار سبز و کپسول دستی کلاس K در فاصله کمتر از ۹ متر از تجهیزات پخت موجود است", "NFPA 10 / 96"),
+                        ChecklistItemDef("kh6", "فیلترهای چربی‌گیر (Baffle Filters) سالم، در زاویه ۴۵ درجه نصب و برنامه شستشوی دوره‌ای داکت‌ها مستند است", "NFPA 96"),
+                        ChecklistItemDef("kh7", "فن اگزاست هود پس از فعال‌شدن اطفاء (طبق طراحی تاییدشده سیستم) در وضعیت صحیح باقی می‌ماند و دمپر ورودی بسته می‌شود", "NFPA 96"),
+                        ChecklistItemDef("kh8", "تجهیزات پخت‌زیر هود بدون جابجایی از زیر محور نازل‌ها و دارای خط‌کشی جایگاه ثابت روی کف هستند", "NFPA 17A"),
+                        ChecklistItemDef("kh9", "پتوی ضدحریق استاندارد (Fire Blanket) در آشپزخانه در دسترس و دارای دستورالعمل نصب‌شده است", "مبحث ۳"),
+                        ChecklistItemDef("kh10", "سیم‌بکسل داخل لوله‌های محافظ لینک حرارتی بدون خم‌شدگی و آزاد از گیر مکانیکی بررسی شد", "NFPA 17A")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۱۰. تابلوهای برق حریق، یکپارچه‌سازی و ایمنی عملکرد",
+                    equipTypeFilter = FIRE_ALL,
+                    items = listOf(
+                        ChecklistItemDef("fg5", "تغذیه سیستم‌های ایمنی حریق بدون قطع شدن هنگام قطع کلید اصلی ساختمان (کلید اختصاصی قرمز) برقرار است", "مبحث ۳ و ۱۳"),
+                        ChecklistItemDef("fg6", "فرمان قطع هواسازها، دمپرهای آتش، آسانسور به طبقه همکف و بازشدن درب‌های کنترل دسترسی با حریق هماهنگ است", "NFPA 72"),
+                        ChecklistItemDef("fg7", "شیرهای اصلی، تجهیزات پمپ‌خانه و پنل‌ها دارای علائم شناسایی، پلاک راهنما و روشنایی اضطراری هستند", "NFPA 25"),
+                        ChecklistItemDef("fg8", "مانیتورینگ خطاها و آلارم‌های حریق در اتاق کنترل ۲۴ ساعته / نگهبانی برقرار و تست شده است", "NFPA 72"),
+                        ChecklistItemDef("fg9", "سیستم ارت و حفاظت اضافه ولتاژ (SPD) روی پنل‌ها و تابلوهای کنترل پمپ حریق نصب و سالم است", "مبحث ۱۳")
                     )
                 )
             )
         ),
+
 
         // ==================== 3. LIFTING & CRANES ====================
         ServiceTemplate(
@@ -455,110 +621,195 @@ object DefaultTemplates {
                 SpecFieldDef("maker", "سازنده و سال ساخت", "text")
             ),
             tests = listOf(
-                TestTemplateDef("تست بار دینامیک (110% SWL) و عملکرد ترمزها", "ton", ">=", "0", "overhead,jib,mobile,tower,forklift,hoist"),
-                TestTemplateDef("تست بار استاتیک (125% SWL) به مدت ۱۰ دقیقه", "ton", ">=", "0", "overhead,jib,mobile,tower,hoist"),
-                TestTemplateDef("میزان افت بار در تست نگهداشت استاتیک (۱۰ دقیقه)", "mm", "<=", "0", "overhead,jib,mobile,tower,hoist"),
+                TestTemplateDef("تست بار دینامیک (110% SWL) و عملکرد ترمزها در تمام جهات", "ton", ">=", "0", "overhead,jib,mobile,tower,forklift,hoist,telehandler"),
+                TestTemplateDef("تست بار استاتیک (125% SWL) به مدت ۱۰ دقیقه", "ton", ">=", "0", LIFT_ALL),
+                TestTemplateDef("میزان افت بار در تست نگهداشت استاتیک (۱۰ دقیقه)", "mm", "<=", "0", LIFT_ALL),
                 TestTemplateDef("خیز تیر اصلی زیر بار نامی (نسبت به دهانه L/800)", "mm", "<=", "15", "overhead,jib"),
-                TestTemplateDef("لقی و سایش دهانه قلاب (درصد افزایش نسبت به اسم)", "%", "<=", "10", "overhead,jib,mobile,tower,hoist"),
-                TestTemplateDef("لقی شفت، سایش زین و آزمون غیرمخرب قلاب (NDT: PT/MT)", "", "manual", "فاقد ترک و تغییر شکل", "overhead,jib,mobile,tower,hoist"),
-                TestTemplateDef("تعداد مفتول بریده سیم‌بکسل در طول یک گام (6d)", "عدد", "<=", "3", "overhead,jib,mobile,tower,hoist"),
-                TestTemplateDef("کاهش قطر سیم‌بکسل بر اثر سایش و خوردگی", "%", "<=", "7", "overhead,jib,mobile,tower,hoist"),
+                TestTemplateDef("لقی و سایش دهانه قلاب (حداکثر افزایش مجاز نسبت به اسم)", "%", "<=", "10", "overhead,jib,mobile,tower,hoist,slings"),
+                TestTemplateDef("آزمون غیرمخرب قلاب، زین و شگل‌های باربرداری (NDT: PT / MT)", "", "manual", "فاقد ترک و تغییر شکل", LIFT_ALL),
+                TestTemplateDef("تعداد مفتول بریده سیم‌بکسل در طول یک گام (6d)", "عدد", "<=", "3", "overhead,jib,mobile,tower,hoist,slings"),
+                TestTemplateDef("کاهش قطر سیم‌بکسل بر اثر سایش و خوردگی", "%", "<=", "7", "overhead,jib,mobile,tower,hoist,slings"),
                 TestTemplateDef("هم‌محوری و انحراف طولی حرکت پل و کالسکه روی ریل", "mm", "<=", "10", "overhead"),
                 TestTemplateDef("تست گشتاور پیچ‌های پایه دکل و سکشن‌های تاورکرین", "", "manual", "تأیید مطابق جدول سازنده", "tower"),
                 TestTemplateDef("تست سرعت باد مجاز و عملکرد بادسنج (Anemometer) تاورکرین", "km/h", "<=", "72", "tower"),
                 TestTemplateDef("عملکرد لیمیت‌سوئیچ چرخش، ترولی و محدودکننده لنگر (Moment Limiter)", "", "manual", "قطع در حد مجاز", "tower,jib"),
-                TestTemplateDef("ضخامت شاخک لیفتراک در پاشنه (% از ضخامت اولیه)", "%", ">=", "90", "forklift"),
-                TestTemplateDef("سایش پاشنه شاخک لیفتراک (حداکثر کاهش مجاز)", "%", "<=", "10", "forklift"),
-                TestTemplateDef("تست افت فشار جک دکل با بار نامی در ۱۰ دقیقه", "mm", "<=", "25", "forklift"),
-                TestTemplateDef("عملکرد ترمز سرویس و ترمز پارک لیفتراک در شیب ۱۵٪", "", "manual", "توقف و نگهداشت کامل", "forklift"),
-                TestTemplateDef("عملکرد لیمیت‌سوئیچ بالا/پایین، Anti-Two-Block و E-Stop", "", "manual", "توقف ایمن بدون لغزش", "overhead,jib,mobile,tower,hoist"),
-                TestTemplateDef("عملکرد شاخص لحظه بار و گشتاور (LMI / RCI)", "", "manual", "هشدار دقیق در ۹۰٪ و قطع در ۱۰۵٪", "mobile,tower"),
-                TestTemplateDef("تست سیستم کاهش سرعت اضطراری و ترمز وینچ بالابر کارگاهی", "", "manual", "عملکرد ایمن بدون سریدن", "hoist"),
-                TestTemplateDef("مقاومت ارت ریل و بدنه جرثقیل", "Ω", "<=", "0.1", "overhead,jib,tower,hoist")
+                TestTemplateDef("عملکرد لیمیت‌سوئیچ بالا/پایین، Anti-Two-Block و E-Stop", "", "manual", "توقف ایمن بدون لغزش", "overhead,jib,mobile,tower,hoist,telehandler"),
+                TestTemplateDef("تست محدودکننده اضافه‌بار (Overload Limiter) در ۱۱۰٪ ظرفیت", "", "manual", "قطع فرمان بالابری", "overhead,jib,hoist"),
+                TestTemplateDef("عملکرد شاخص لحظه بار و گشتاور (LMI / RCI) و سنسور طول بوم", "", "manual", "هشدار در ۹۰٪ و قطع در ۱۰۵٪", "mobile,tower,telehandler"),
+                TestTemplateDef("تست افت فشار جک‌های تعادل (Outriggers) و جک بوم در ۱۰ دقیقه", "mm", "<=", "5", "mobile,telehandler"),
+                TestTemplateDef("ضخامت شاخک لیفتراک / تله‌هندلر در پاشنه (% از ضخامت اولیه)", "%", ">=", "90", "forklift,telehandler"),
+                TestTemplateDef("اختلاف ارتفاع نوک دو شاخک (نسبت به طول شاخک)", "mm", "<=", "10", "forklift,telehandler"),
+                TestTemplateDef("تست افت فشار جک دکل با بار نامی در ۱۰ دقیقه", "mm", "<=", "25", "forklift,telehandler"),
+                TestTemplateDef("عملکرد ترمز سرویس و ترمز پارک لیفتراک/تله‌هندلر در شیب ۱۵٪", "", "manual", "توقف و نگهداشت کامل", "forklift,telehandler"),
+                TestTemplateDef("آزمون عملکرد حسگر صندلی اپراتور (OPSS) و قطع حرکت در ترک صندلی", "s", "<=", "3", "forklift"),
+                TestTemplateDef("تست سایش زنجیرهای دکل لیفتراک (میزان کشیدگی مجاز در گام)", "%", "<=", "3", "forklift"),
+                TestTemplateDef("سطح فشار صوتی در کابین اپراتور لیفتراک / جرثقیل", "dB", "<=", "85", "mobile,forklift,telehandler"),
+                TestTemplateDef("تست سیستم کاهش سرعت اضطراری، پاراشوت و ترمز وینچ بالابر", "", "manual", "عملکرد ایمن بدون سریدن", "hoist"),
+                TestTemplateDef("تست بار کششی اثباتی اسلینگ / اسپردر بیم (Proof Load 2x WLL)", "ton", ">=", "0", "slings"),
+                TestTemplateDef("افزایش طول زنجیر باربر یا سایش لینک‌ها در نقطه تماس", "%", "<=", "5", "slings,hoist"),
+                TestTemplateDef("اندازه‌گیری افزایش دهانه شگل‌ها (D/Bow) و تغییر شکل پین", "%", "<=", "10", "slings"),
+                TestTemplateDef("بررسی سلامت دوخت، نخ ایمنی و انعطاف اسلینگ تسمه‌ای (Webbing)", "", "manual", "بدون بریدگی، گره یا سوختگی", "slings"),
+                TestTemplateDef("تست تداوم ارت ریل، بدنه و تابلو برق جرثقیل", "Ω", "<=", "0.1", "overhead,jib,tower,hoist")
             ),
             sections = listOf(
                 ChecklistSectionDef(
-                    title = "۱. مدارک فنی، ظرفیت اسمی، سیم‌بکسل و اتصالات باربرداری",
-                    equipTypeFilter = "overhead,jib,mobile,tower,hoist",
+                    title = "۱. مدارک فنی، گواهینامه اپراتور، پلاک ظرفیت و سوابق نگهداری",
+                    equipTypeFilter = LIFT_ALL,
                     items = listOf(
-                        ChecklistItemDef("lf1", "پلاک ظرفیت (SWL)، جدول بار (Load Chart)، دفترچه تعمیرات و گواهینامه اپراتور موجود است", "ASME B30.2 / B56.1"),
-                        ChecklistItemDef("lf2", "سیم‌بکسل / زنجیر بالابر فاقد پارگی مفتول بیش از حد مجاز، له‌شدگی (Birdcaging) یا پیچ‌خوردگی است", "ISO 4309"),
-                        ChecklistItemDef("lf2b", "شیار قرقره‌ها و درام بدون سایش نامتقارن بوده و حداقل ۳ دور سیم‌بکسل رزرو روی درام باقی است", "ASME B30.2"),
-                        ChecklistItemDef("lf2c", "بست انتهای سیم‌بکسل (گوه/کرپی/پرس)، شگل‌ها و اسلینگ‌ها دارای تگ ظرفیت و سلامت کامل‌اند", "ASME B30.26"),
-                        ChecklistItemDef("lf2d", "سازه اصلی، تیرها، جوش‌ها، پیچ‌های اتصال و ریل‌ها فاقد ترک، خمش یا شل‌شدگی‌اند", "FEM 1.001 — ISO 9927")
+                        ChecklistItemDef("lf1", "پلاک ظرفیت (SWL/WLL)، جدول بار (Load Chart)، دفترچه تعمیرات و گواهینامه معتبر اپراتور موجود است", "ASME B30.2 / B56.1"),
+                        ChecklistItemDef("lf1b", "گزارش آزمون‌های دوره‌ای، کالیبراسیون سنسورهای وزن/گشتاور و سوابق NDT سالانه ثبت شده است", "ISO 9927 — OSHA 1910.179"),
+                        ChecklistItemDef("lf2d", "سازه اصلی، تیرها، جوش‌های باربر، پیچ‌های اتصال و ریل‌ها فاقد ترک، خمش یا خوردگی ساختاری‌اند", "FEM 1.001 — ISO 9927"),
+                        ChecklistItemDef("lf2e", "کلیه شگل‌ها، قلاب‌ها، پین‌ها و اتصالات واسط دارای مشخصات حک‌شده ظرفیت و بدون تغییر شکل‌اند", "ASME B30.26"),
+                        ChecklistItemDef("lf2g", "چک‌لیست بازرسی روزانه پیش از کار (Pre-Use Inspection) توسط اپراتور به‌صورت مستمر تکمیل می‌شود", "OSHA 1910.179")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۲. جرثقیل سقفی، دروازه‌ای و نیم‌دروازه‌ای",
+                    title = "۲. سیم‌بکسل، زنجیر، قرقره و درام بالابری",
+                    equipTypeFilter = "overhead,jib,mobile,tower,hoist,telehandler",
+                    items = listOf(
+                        ChecklistItemDef("lf2", "سیم‌بکسل / زنجیر بالابر فاقد پارگی مفتول بیش از حد مجاز، له‌شدگی (Birdcaging) یا پیچ‌خوردگی است", "ISO 4309"),
+                        ChecklistItemDef("lf2b", "شیار قرقره‌ها و درام بدون سایش نامتقارن بوده و حداقل ۳ دور سیم‌بکسل رزرو روی درام باقی است", "ASME B30.2"),
+                        ChecklistItemDef("lf2c", "بست انتهای سیم‌بکسل (گوه/کرپی/پرس)، راهنمای سیم‌بکسل (Rope Guide) و مهار انتهایی بدون لقی است", "ASME B30.2"),
+                        ChecklistItemDef("lf2f", "کلیه قرقره‌های متحرک و ثابت دارای حفاظ جلوگیری از بیرون‌افتادن سیم‌بکسل (Rope Guard) هستند", "ASME B30.5")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۳. جرثقیل سقفی، دروازه‌ای و نیم‌دروازه‌ای",
                     equipTypeFilter = "overhead",
                     items = listOf(
                         ChecklistItemDef("lf3", "قلاب دارای ضامن ایمنی (Safety Latch) فنردار سالم، بلبرینگ روان و بدون ترک سطحی است", "ASME B30.10"),
                         ChecklistItemDef("lf4", "کلید توقف اضطراری (E-Stop)، قطع‌کن حد بالا/پایین و سیستم Anti-Two-Block فعال است", "ASME B30.2"),
                         ChecklistItemDef("lf4a", "محدودکننده اضافه‌بار (Overload Limiter) و لیمیت‌سوئیچ انتهای مسیر پل و کالسکه سالم و تنظیم‌اند", "ASME B30.2"),
                         ChecklistItemDef("lf4b", "ریموت کنترل / پندنت دارای برچسب جهت حرکت واضح، استرین‌ریلیف کابل و آژیر اخطار حرکت است", "ASME B30.16"),
-                        ChecklistItemDef("lf4c", "ضربه‌گیرهای انتهای ریل (End Stops / Buffers) و خط برق‌رسان/فستون عایق‌بندی سالم دارند", "آیین‌نامه وسایل باربری"),
-                        ChecklistItemDef("lf4d", "ترمزهای الکترومغناطیسی بالابر و ترولی بدون سایش لنت و نشتی روغن عمل می‌کنند", "ASME B30.2")
+                        ChecklistItemDef("lf4c", "ضربه‌گیرهای انتهای ریل (End Stops / Buffers) و خط برق‌رسان شینه/فستون عایق‌بندی سالم دارند", "آیین‌نامه وسایل باربری"),
+                        ChecklistItemDef("lf4d", "ترمزهای الکترومغناطیسی بالابر، ترولی و طولی بدون سایش لنت، لقی یا نشتی روغن عمل می‌کنند", "ASME B30.2"),
+                        ChecklistItemDef("lf4o1", "در جرثقیل دروازه‌ای فضای باز، گیره مهار باد (Storm Clamp)، پاک‌کن ریل و آژیر حرکت روی ریل سالم‌اند", "FEM 1.001"),
+                        ChecklistItemDef("lf4o2", "مسیر دسترسی تعمیراتی بالای پل، نردبان و پلتفرم سرویس دارای نرده محافظ و کلید ایزولاتور اصلی قفل‌شونده است", "OSHA 1910.179"),
+                        ChecklistItemDef("lf4o3", "گاورنر/قرقره‌های کالسکه، چرخ‌های راه‌انداز بدون لب‌پریدگی فلنج و تراز ریل حمال بدون لقی بست‌هاست", "ISO 12488"),
+                        ChecklistItemDef("lf4o4", "سیستم ضدبرخورد لیزری/سوئیچی در سالن‌های دارای دو جرثقیل هم‌ریل به درستی تست شده است", "ASME B30.2")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۳. جرثقیل بازویی (Jib)، ستونی و مونوریل",
+                    title = "۴. جرثقیل بازویی (Jib)، ستونی و مونوریل",
                     equipTypeFilter = "jib",
                     items = listOf(
                         ChecklistItemDef("lj1", "انکربولت‌های پایه ستون یا براکت اتصال دیوار/ستون سالن بدون ترک و لقی محکم شده‌اند", "ASME B30.11"),
                         ChecklistItemDef("lj2", "محدودکننده زاویه چرخش بوم (Slew Stops) و ترمز چرخش در موقعیت مناسب تنظیم و سالم است", "ASME B30.11"),
                         ChecklistItemDef("lj3", "تیر I یا پروفیل مونوریل فاقد سایش فلنج زیر چرخ ترولی و مجهز به ضربه‌گیر انتهای مسیر است", "ASME B30.11"),
-                        ChecklistItemDef("lj4", "زنجیر باربر یا سیم‌بکسل بالابر برقی/بادی، کیسه جمع‌کن زنجیر و قلاب ایمنی ضامن‌دار سالم‌اند", "ASME B30.16")
+                        ChecklistItemDef("lj4", "زنجیر باربر یا سیم‌بکسل بالابر برقی/بادی، کیسه جمع‌کن زنجیر و قلاب ایمنی ضامن‌دار سالم‌اند", "ASME B30.16"),
+                        ChecklistItemDef("lj5", "خط تغذیه فستون، کلید قطع اضطراری روی پندنت و لیمیت‌سوئیچ‌های حد بالا و پایین تست شدند", "ASME B30.11"),
+                        ChecklistItemDef("lj6", "جوش‌های ساپورت گردون، پین لولا و برچسب ظرفیت اسمی در هر دو سمت بوم خوانا و سالم‌اند", "ASME B30.11"),
+                        ChecklistItemDef("lj7", "رولربرینگ/تراست‌برینگ محور گردان بازو دارای گریس‌کاری مناسب و بدون لقی محوری بیش از حد است", "ASME B30.11"),
+                        ChecklistItemDef("lj8", "در بالابرهای بادی (Pneumatic)، شیلنگ تغذیه، واحد مراقبت و ترمز هوا به درستی عمل می‌کنند", "ASME B30.16"),
+                        ChecklistItemDef("lj9", "حفاظ ضدسقوط چرخ‌های ترولی از روی لبه تیر و کلید ایزولاتور اصلی برق روی پایه جرثقیل نصب است", "ASME B30.11"),
+                        ChecklistItemDef("lj10", "در سیستم مونوریل چندشاخه، سوئیچ تغییر مسیر (Track Switch) دارای قفل ایمن و سپر انتهای مسیر باز است", "ASME B30.11")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۴. الزامات اختصاصی جرثقیل موبایل و ماشینی",
+                    title = "۵. جرثقیل موبایل، ماشینی و بوم‌خشک",
                     equipTypeFilter = "mobile",
                     items = listOf(
-                        ChecklistItemDef("lf4e", "جک‌های تعادل (Outriggers)، قفل جک‌ها و صفحات زیرجک روی بستر مستحکم مستقر و بدون نشتی‌اند", "ASME B30.5"),
-                        ChecklistItemDef("lf4f", "نشانگر زاویه/طول بوم، تراز و سیستم نمایشگر گشتاور (LMI) دارای کالیبراسیون معتبر است", "ASME B30.5"),
-                        ChecklistItemDef("lf4g", "بوق، آینه، دوربین دید نقطه کور، کپسول اطفای داخل کابین و گارد خطوط برق هوایی موجود است", "OSHA 1926.1400"),
-                        ChecklistItemDef("lf4m", "جک‌های تلسکوپی بوم، پین‌های لولا، شیلنگ‌های هیدرولیک و ترمز گردون بدون نشتی و لقی‌اند", "ASME B30.5")
+                        ChecklistItemDef("lf4e", "جک‌های تعادل (Outriggers)، قفل مکانیکی/هیدرولیکی و صفحات زیرجک روی بستر مستحکم مستقرند", "ASME B30.5"),
+                        ChecklistItemDef("lf4f", "نشانگر زاویه/طول بوم، تراز حبابی و سیستم نمایشگر گشتاور (LMI) دارای کالیبراسیون معتبر است", "ASME B30.5"),
+                        ChecklistItemDef("lf4g", "بوق، آینه، دوربین دید نقطه کور، کپسول اطفای داخل کابین و برچسب فاصله حریم برق هوایی موجود است", "OSHA 1926.1400"),
+                        ChecklistItemDef("lf4m", "جک‌های تلسکوپی بوم، پین‌های لولا، شیلنگ‌های هیدرولیک و ترمز گردون بدون نشتی و لقی‌اند", "ASME B30.5"),
+                        ChecklistItemDef("lf4m2", "چراغ اخطار ۳ رنگ خارجی ظرفیت (Load Moment Indicator Lights) روی کابین سالم و قابل رویت است", "ASME B30.5"),
+                        ChecklistItemDef("lf4m3", "سیستم Anti-Two-Block در سر بوم اصلی و جیب (در صورت نصب) و قفل گردون در جابجایی سالم است", "ASME B30.5"),
+                        ChecklistItemDef("lf4m4", "لاستیک‌ها، فشار باد، ترمز حرکت جاده‌ای، چراغ‌های ترافیکی و گارد اگزوز سالم‌اند", "ASME B30.5"),
+                        ChecklistItemDef("lf4m5", "اسلایدهای تفلونی داخل سکشن‌های بوم تلسکوپی و شیرهای قفل‌شونده (Holding Valves) هیدرولیک سالم‌اند", "ASME B30.5"),
+                        ChecklistItemDef("lf4m6", "تابلوی ظرفیت بار بر اساس شعاع کاری، طول بوم و درصد بازشدن جک‌ها خوانا داخل کابین نصب است", "ASME B30.5"),
+                        ChecklistItemDef("lf4m7", "جایگاه وزنه تعادل متحرک (Counterweight) و پین‌های قفل ایمن آن بدون ترک و لقی‌اند", "ASME B30.5")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۵. الزامات اختصاصی تاورکرین (جرثقیل برجی)",
+                    title = "۶. تاورکرین (جرثقیل برجی)",
                     equipTypeFilter = "tower",
                     items = listOf(
-                        ChecklistItemDef("lf4h", "بادسنج (آنمومتر)، چراغ هشدار هوانوردی و سیستم ارت صاعقه‌گیر دکل کنترل شدند", "EN 14439"),
+                        ChecklistItemDef("lf4h", "بادسنج (آنمومتر)، چراغ هشدار هوانوردی در نوک دکل و سیستم ارت صاعقه‌گیر دکل کنترل شدند", "EN 14439"),
                         ChecklistItemDef("lf4t1", "فونداسیون، انکرها، پیچ‌های سکشن‌ها و مهارهای کمربندی به ساختمان مطابق نقشه مهندسی کنترل شدند", "ASME B30.3"),
                         ChecklistItemDef("lf4t2", "وزنه‌های تعادل (Counterweight) کامل، بدون ترک و با بست ایمنی روی کانترجیب مهار شده‌اند", "EN 14439"),
-                        ChecklistItemDef("lf4t3", "لیمیت‌سوئیچ‌های لحظه لنگر، اضافه‌بار، جلو/عقب شاریوت و سیستم ضدبرخورد (در صورت هم‌پوشانی) فعال‌اند", "EN 14439"),
-                        ChecklistItemDef("lf4t4", "نردبان صعود با سبد ایمنی یا لایف‌لاین عمودی، پلتفرم‌های استراحت و کلید قطع باد (Weathervane) سالم‌اند", "ASME B30.3")
+                        ChecklistItemDef("lf4t3", "لیمیت‌سوئیچ‌های لحظه لنگر، اضافه‌بار، جلو/عقب شاریوت و سیستم ضدبرخورد (Anti-Collision) فعال‌اند", "EN 14439"),
+                        ChecklistItemDef("lf4t4", "نردبان صعود با سبد ایمنی یا لایف‌لاین عمودی، پلتفرم‌های استراحت و کلید قطع باد (Weathervane) سالم‌اند", "ASME B30.3"),
+                        ChecklistItemDef("lf4t5", "کابین اپراتور دارای شیشه سالم، برف‌پاک‌کن، دید واضح، کپسول اطفاء و اینترکام ارتباط با ریگر است", "EN 14439"),
+                        ChecklistItemDef("lf4t6", "مسیر ریل تاورکرین ریلی تراز، مجهز به گیره ریل و ضربه‌گیر فنری/هیدرولیکی انتهای مسیر است", "EN 14439"),
+                        ChecklistItemDef("lf4t7", "کلید آزادسازی ترمز گردون در زمان بیکاری (Free-Slewing Mode) برای جلوگیری از واژگونی در باد شدید فعال است", "EN 14439"),
+                        ChecklistItemDef("lf4t8", "سنسورهای کنترل شل‌شدن سیم‌بکسل و حفاظت ترمینال‌های تابلوی برق بالا علیه رطوبت سالم‌اند", "ASME B30.3"),
+                        ChecklistItemDef("lf4t9", "نقاط ممنوعه پرواز بار بالای معابر عمومی/تاسیسات برق در سیستم Zoning (Zone Protection) محدود شده است", "EN 14439")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۶. الزامات اختصاصی لیفتراک، ریچتراک و استکر",
+                    title = "۷. لیفتراک، ریچتراک و استکر انبار",
                     equipTypeFilter = "forklift",
                     items = listOf(
-                        ChecklistItemDef("lf5", "کمربند ایمنی، سنسور صندلی، حفاظ بالاسری (FOPS) و توری تکیه‌گاه بار (Load Backrest) سالم‌اند", "ASME B56.1"),
-                        ChecklistItemDef("lf6", "شاخک‌ها بدون ترک جوش، انحراف ارتفاع نوک و دارای پین قفل سالم روی کریج هستند", "ISO 5057"),
-                        ChecklistItemDef("lf7", "ترمز دستی و پایی، فرمان‌پذیری، شیلنگ‌های دکل و زنجیرهای دکل بدون نشتی و پارگی‌اند", "ASME B56.1"),
+                        ChecklistItemDef("lf5", "کمربند ایمنی، سنسور حضور اپراتور صندلی، حفاظ بالاسری (FOPS) و توری تکیه‌گاه بار سالم‌اند", "ASME B56.1"),
+                        ChecklistItemDef("lf6", "شاخک‌ها بدون ترک جوش در پاشنه، انحراف ارتفاع نوک و دارای پین قفل سالم روی کریج هستند", "ISO 5057"),
+                        ChecklistItemDef("lf7", "ترمز دستی و پایی، فرمان‌پذیری، شیلنگ‌های دکل و زنجیرهای لیفت دکل بدون نشتی و پارگی‌اند", "ASME B56.1"),
                         ChecklistItemDef("lf7b", "چراغ جلو/عقب، چراغ گردان، چراغ خط آبی اخطار (Blue Spot)، بوق دنده‌عقب و آینه سالم‌اند", "OSHA 1910.178"),
                         ChecklistItemDef("lf7c", "تایرها بدون بریدگی عمیق/فشار نامتوازن بوده و در لیفتراک برقی باتری/پلاگ بدون سولفات و نشتی است", "ASME B56.1"),
-                        ChecklistItemDef("lf7d", "در لیفتراک دوگانه‌سوز/گازسوز بست کپسول LPG، شیلنگ و نشت‌یابی رگولاتور کنترل شد", "NFPA 505")
+                        ChecklistItemDef("lf7d", "در لیفتراک گازسوز/دوگانه‌سوز بست کپسول LPG، شیلنگ، نشت‌یابی رگولاتور و اگزوز جرقه‌گیر کنترل شد", "NFPA 505"),
+                        ChecklistItemDef("lf7e", "نمودار ظرفیت بار بر حسب مرکز ثقل و ارتفاع بالابری (Capacity Plate) خوانا و مطابق اتچمنت نصب است", "ASME B56.1"),
+                        ChecklistItemDef("lf7f", "سیستم جلوگیری از قفل شدن چرخ یا شیر محدودکننده سرعت پایین‌آمدن بار در پارگی شیلنگ (Flow Limiter) سالم است", "ISO 3691-1"),
+                        ChecklistItemDef("lf7g", "اهرم‌های هیدرولیک بالابری/تیلت/سایدشیفت دارای برچسب جهت عملکرد و فنر برگشت خودکار به مرکزند", "ASME B56.1"),
+                        ChecklistItemDef("lf7h", "کپسول آتش‌نشانی شارژشده روی پایه ثابت لیفتراک و برچسب خطرات نقطه کور نصب شده است", "OSHA 1910.178")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۷. بالابر کارگاهی، وینچ و پلتفرم بالابر (Scissor / Boom Lift)",
+                    title = "۸. بالابر کارگاهی، وینچ و پلتفرم بالابر",
                     equipTypeFilter = "hoist",
                     items = listOf(
                         ChecklistItemDef("lh1", "سنسور اضافه بار، کلید توقف اضطراری بالا/پایین و شیر پایین‌آورنده دستی در قطع برق تست شدند", "EN 280 / EN 12158"),
                         ChecklistItemDef("lh2", "درب/گیت ورودی سبد دارای قفل اینترلاک الکتریکی، نرده ۱۱۵ سانتی‌متر و قرنیز پاخور سالم است", "OSHA 1926.453"),
                         ChecklistItemDef("lh3", "سیستم جلوگیری از واژگونی (Pothole Protection / Outriggers) و سنسور شیب (Tilt Alarm) فعال است", "ANSI A92.20"),
-                        ChecklistItemDef("lh4", "درام وینچ دارای گارد حفاظتی بوده و سیستم پاراشوت / ترمز ایمنی بالابر مصالح/نفر تست شده است", "EN 12158")
+                        ChecklistItemDef("lh4", "درام وینچ دارای گارد حفاظتی بوده و سیستم پاراشوت / ترمز ایمنی بالابر مصالح/نفر تست شده است", "EN 12158"),
+                        ChecklistItemDef("lh5", "مکانیسم دنده‌شانه (Rack & Pinion) یا دکل راهنما، مهار به سازه در طبقات و اینترلاک درب طبقات سالم‌اند", "EN 12158"),
+                        ChecklistItemDef("lh6", "کابل تغذیه جمع‌شونده (Cable Basket/Guide) و تراز تابلو فرمان طبقات بدون آسیب‌دیدگی‌اند", "EN 12159"),
+                        ChecklistItemDef("lh7", "بافرهای فنری/لاستیکی پایین دکل بالابر و میکروسوئیچ‌های حد بالا و پایین مسیر سالم‌اند", "EN 12159"),
+                        ChecklistItemDef("lh8", "گیج و پلاک ظرفیت مجاز (نفر + بار) روی سبد/کابین بالابر خوانا و بدون ابهام نصب است", "EN 12158"),
+                        ChecklistItemDef("lh9", "پیچ‌های مهاری سکشن‌های دکل بالابر (Mast Bolts) کامل، با گشتاور استاندارد و بدون خوردگی‌اند", "EN 12159"),
+                        ChecklistItemDef("lh10", "در وینچ‌های کششی کارگاهی، نگهدارنده جغجغه (Pawl) و ترمز خودکار نگهداری بار بدون سایش عمل می‌کنند", "ASME B30.7")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۸. ایمنی محیط کار و عملیات باربرداری (Rigging)",
-                    equipTypeFilter = "overhead,jib,mobile,tower,forklift,hoist",
+                    title = "۹. تله‌هندلر (Telehandler) و بالابر تلسکوپی چرخ‌دار",
+                    equipTypeFilter = "telehandler",
                     items = listOf(
-                        ChecklistItemDef("lf8", "مسیر حرکت و باربرداری خط‌کشی‌شده و از تردد عابرین پیاده و نقاط کور تفکیک شده است", "OSHA 1910.178"),
-                        ChecklistItemDef("lf9", "عملیات تحت هدایت علامت‌دهنده مجاز (Rigger) و بدون عبور بار از بالای سر افراد انجام می‌شود", "ASME B30")
+                        ChecklistItemDef("th1", "نمودار بار اختصاصی تله‌هندلر متناسب با زاویه بوم، کشیدگی تلسکوپ و اتچمنت (شاخک/سبد/قلاب) در کابین موجود است", "EN 1459 — ANSI B56.6"),
+                        ChecklistItemDef("th2", "شاخص پایداری طولی و LMI با آلارم صوتی/نوری و قفل‌کن حرکات خطرناک در آستانه واژگونی فعال است", "EN 15000"),
+                        ChecklistItemDef("th3", "جک‌های تثبیت‌کننده جلو، تراز عرضی شاسی (Frame Leveling) و قفل دیفرانسیل بدون نشتی عمل می‌کنند", "ANSI B56.6"),
+                        ChecklistItemDef("th4", "پدهای لغزنده تلسکوپی بوم، شیلنگ‌های داخلی بوم، پین کوییک‌کوپلر و قفل اتچمنت سالم‌اند", "ISO 10896"),
+                        ChecklistItemDef("th5", "کابین دارای تاییدیه محافظت در برابر واژگونی و سقوط اجسام (ROPS/FOPS)، کمربند ایمنی و دید کافی است", "ISO 3471 / 3449"),
+                        ChecklistItemDef("th6", "در صورت استفاده با سبد نفربر، اینترلاک قفل انتقال، کنترل از داخل سبد و شیر قطع اضطراری تست شدند", "ASME B56.6"),
+                        ChecklistItemDef("th7", "انتخابگر نوع فرمان‌پذیری (چرخ جلو، چهارچرخ و خرچنگی) و هم‌راستایی محورها به درستی عمل می‌کند", "ANSI B56.6"),
+                        ChecklistItemDef("th8", "بوق دنده‌عقب، چراغ گردان، چراغ کار شب و دوربین دید عقب/راست بوم سالم‌اند", "EN 1459"),
+                        ChecklistItemDef("th9", "ساختار شاخک‌ها/اسلینگ اتچمنت قلاب تله‌هندلر بدون ترک و دارای پین ضامن قفل‌شونده است", "ISO 10896"),
+                        ChecklistItemDef("th10", "ترمز پارک خودکار هنگام توقف و آژیر دنده‌عقب/نزدیک‌شدن بوم به خطوط برق بررسی شدند", "ANSI B56.6")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۱۰. ادوات باربرداری، اسلینگ، شگل و اسپردر (Rigging Gear)",
+                    equipTypeFilter = "slings",
+                    items = listOf(
+                        ChecklistItemDef("slg1", "تمامی اسلینگ‌های سیمی، زنجیری و تسمه‌ای (Webbing/Round) دارای تگ فلزی/دوختی خوانای WLL در زوایای مختلف‌اند", "ASME B30.9"),
+                        ChecklistItemDef("slg2", "اسلینگ‌های تسمه‌ای پلی‌استری فاقد بریدگی لبه‌ها، سوختگی، گره‌زدگی، پوسیدگی UV یا دیده‌شدن نخ قرمز ایمنی‌اند", "EN 1492-1"),
+                        ChecklistItemDef("slg3", "اسلینگ‌های زنجیری دارای گرید مشخص (G80/G100) بوده و لینک‌ها فاقد کشیدگی، ترک، سایش >۱۰٪ یا جوش‌کاری غیرمجازند", "EN 818-4"),
+                        ChecklistItemDef("slg4", "شگل‌های D و کمانی (Bow/Anchor) دارای پین اصلی هم‌گرید، قفل اشپیل/مهره کامل و بدون بازشدگی دهانه >۱۰٪ هستند", "ASME B30.26"),
+                        ChecklistItemDef("slg5", "اسپردر بیم‌ها، کلیدهای ورق‌گیر (Plate Clamps)، آیبولت‌ها و اتصالات چرخان دارای محاسبات مهندسی و تاریخ تست NDT معتبرند", "ASME B30.20"),
+                        ChecklistItemDef("slg6", "گوشه‌گیرها/ضربه‌گیرهای محافظ اسلینگ (Edge Protectors) و قفسه نگهداری استاندارد ادوات باربرداری در محل موجود است", "ASME B30.9"),
+                        ChecklistItemDef("slg7", "اسلینگ‌های سیم‌بکسلی پرس‌شده (Flemish Eye / Sleeve) فاقد ترک‌خوردگی روی فرول آلومینیومی/فولادی و له‌شدگی‌اند", "ISO 7531"),
+                        ChecklistItemDef("slg8", "آیبولت‌های چرخان (Swivel Hoist Rings) دارای گشتاور سفت‌شدگی صحیح و پیچ با گرید استاندارد بدون لقی‌اند", "ASME B30.26"),
+                        ChecklistItemDef("slg9", "ادوات معیوب یا فاقد تگ شناسایی فوراً با تگ قرمز خارج از سرویس (Quarantine) از کارگاه جمع‌آوری می‌شوند", "ASME B30.9"),
+                        ChecklistItemDef("slg10", "تطابق زاویه بستن اسلینگ‌ها (حداقل ۴۵-۶۰ درجه افقی) و ضریب کاهش ظرفیت در جدول باربرداری رعایت شده است", "ASME B30.9")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۱۱. ایمنی محیط کار و عملیات باربرداری (Rigging & Site Safety)",
+                    equipTypeFilter = LIFT_ALL,
+                    items = listOf(
+                        ChecklistItemDef("lf8", "مسیر حرکت و محدوده باربرداری خط‌کشی‌شده، تسطیح و از تردد عابرین پیاده و نقاط کور تفکیک شده است", "OSHA 1910.178"),
+                        ChecklistItemDef("lf9", "عملیات تحت هدایت ریگر/علامت‌دهنده مجاز، با طناب راهنمای بار (Tag Line) و بدون عبور بار از بالای سر افراد انجام می‌شود", "ASME B30"),
+                        ChecklistItemDef("lf10", "حریم ایمن از خطوط برق هوایی و تأسیسات زیرزمینی (گود/کانال زیر جک‌ها) رعایت و علامت‌گذاری شده است", "OSHA 1926.1408"),
+                        ChecklistItemDef("lf11", "در باربرداری‌های سنگین/بحرانی (Critical Lift بالای ۷۵٪ ظرفیت)، طرح باربرداری (Lift Plan) تاییدشده موجود است", "ASME B30.5"),
+                        ChecklistItemDef("lf12", "تجهیزات ایمنی فردی تیم ریگر (کلاه، دستکش چرمی مقاوم، کفش ایمنی، جلیقه شب‌تاب و بی‌سیم) کامل است", "OSHA 1926")
                     )
                 )
             )
@@ -583,65 +834,112 @@ object DefaultTemplates {
             ),
             tests = listOf(
                 TestTemplateDef("تست عملکرد پاراشوت (تدریجی/آنی) و گاورنر در سرعت تریپ", "", "manual", "قفل مطمئن کابین بدون ضربه مخرب", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("تست نجات اضطراری (Blackout / UPS / چرخ دستی / شیر دستی)", "", "manual", "تراز شدن و باز شدن درب", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("فاصله لبه آستانه درب طبقه تا آستانه کابین", "mm", "<=", "35", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("هم‌ترازی کف کابین با کف طبقه در توقف (Leveling)", "mm", "<=", "10", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("نیروی قفل مکانیکی و کنتاکت ایمنی درب طبقات", "", "manual", "قطع فوری مدار ایمنی", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("تست اضافه بار (Overload 110% ظرفیت)", "", "manual", "بوق هشدار و جلوگیری از حرکت", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("تست شیر ترکیدگی لوله (Rupture Valve) و یک‌طرفه هیدرولیک", "", "manual", "توقف ایمن بدون سقوط", "hydraulic"),
+                TestTemplateDef("تست نجات اضطراری (Blackout / UPS / چرخ دستی / شیر دستی)", "", "manual", "تراز شدن و باز شدن درب", "traction,mrl,hydraulic,cargo,dumbwaiter"),
+                TestTemplateDef("فاصله لبه آستانه درب طبقه تا آستانه کابین", "mm", "<=", "35", "traction,mrl,hydraulic,cargo,dumbwaiter"),
+                TestTemplateDef("هم‌ترازی کف کابین با کف طبقه در توقف (Leveling)", "mm", "<=", "10", "traction,mrl,hydraulic,cargo,dumbwaiter"),
+                TestTemplateDef("عملکرد قفل مکانیکی و کنتاکت ایمنی درب طبقات (عدم حرکت با درب باز)", "", "manual", "قطع فوری مدار ایمنی", "traction,mrl,hydraulic,cargo,dumbwaiter"),
+                TestTemplateDef("تست اضافه بار (Overload 110% ظرفیت نامی)", "", "manual", "بوق هشدار و جلوگیری از حرکت", "traction,mrl,hydraulic,cargo,dumbwaiter"),
+                TestTemplateDef("تست ضربه‌گیرهای چاهک (Buffers) و میکروسوئیچ حد نهایی مسیر (Overtravel)", "", "manual", "عملکرد صحیح و قطع کامل", "traction,mrl,hydraulic,cargo,dumbwaiter"),
+                TestTemplateDef("تست سیستم ضدتداخل کشش و بالانس وزن سیم‌بکسل‌ها (اختلاف کشش)", "%", "<=", "5", "traction,mrl,cargo"),
+                TestTemplateDef("تست شیر ترکیدگی لوله (Rupture Valve) و یک‌طرفه هیدرولیک", "", "manual", "توقف ایمن بدون سقوط", "hydraulic,dumbwaiter"),
                 TestTemplateDef("تست سنسور دمای روغن و افت فشار جک هیدرولیک در ۱۰ دقیقه", "mm", "<=", "10", "hydraulic"),
                 TestTemplateDef("تست ترمز دوقلوی موتور گیرلس و کنترل باز شدن هر دو کفشک در MRL", "", "manual", "عملکرد مستقل دو مدار ترمز", "mrl"),
+                TestTemplateDef("تست توان ولتاژ باتری UPS و عملکرد تماس اضطراری ۲طرفه کابین", "", "manual", "برق‌رسانی و مکالمه شفاف", "traction,mrl,hydraulic,cargo"),
                 TestTemplateDef("روشنایی داخل کابین در حالت عادی", "lux", ">=", "100", "traction,mrl,hydraulic,cargo"),
                 TestTemplateDef("روشنایی موتورخانه و کف چاهک", "lux", ">=", "200", "traction,mrl,hydraulic,cargo"),
                 TestTemplateDef("تراز صدای داخل کابین در حین حرکت", "dB", "<=", "65", "traction,mrl,hydraulic"),
-                TestTemplateDef("مقاومت عایقی مدارهای قدرت و فرمان تابلو", "MΩ", ">=", "0.5", "traction,mrl,hydraulic,cargo,escalator"),
-                TestTemplateDef("مقاومت ارت بدنه تابلو، موتور و ریل‌های راهنما", "Ω", "<=", "0.1", "traction,mrl,hydraulic,cargo,escalator"),
+                TestTemplateDef("مقاومت عایقی مدارهای قدرت و فرمان تابلو", "MΩ", ">=", "0.5", ELEV_ALL),
+                TestTemplateDef("مقاومت ارت بدنه تابلو، موتور، شاسی و ریل‌های راهنما", "Ω", "<=", "0.1", ELEV_ALL),
                 TestTemplateDef("فاصله دندانه شانه تا پله پله‌برقی (Comb Plate)", "mm", "<=", "4", "escalator"),
                 TestTemplateDef("فاصله لبه پله تا دیواره دامنه (Skirt Clearance)", "mm", "<=", "4", "escalator"),
-                TestTemplateDef("تست مسافت ترمز اضطراری پله‌برقی در حالت بی‌باری", "", "manual", "در بازه استاندارد EN 115", "escalator")
+                TestTemplateDef("تست مسافت ترمز اضطراری پله‌برقی در حالت بی‌باری", "", "manual", "در بازه استاندارد EN 115", "escalator"),
+                TestTemplateDef("اختلاف سرعت دستگیره متحرک (Handrail) نسبت به پله پله‌برقی", "%", "<=", "2", "escalator"),
+                TestTemplateDef("تراز صدای موتورخانه / درایو پله‌برقی در حال کار", "dB", "<=", "70", "escalator"),
+                TestTemplateDef("آزمون سنسور افتادگی پله، شکست زنجیر محرکه و ضربه صفحه شانه", "", "manual", "توقف فوری بدون خطا", "escalator"),
+                TestTemplateDef("اندازه‌گیری روشنایی ورودی، خروجی و زیر پله‌های پله‌برقی", "lux", ">=", "50", "escalator"),
+                TestTemplateDef("تست توقف اضطراری دکمه‌های بالا/پایین و کنتاکت ورودی هندریل", "s", "<=", "1", "escalator"),
+                TestTemplateDef("تست سنسور شل‌شدن یا پارگی تسمه/سیم‌بکسل بالابر غذابر", "", "manual", "قطع فوری حرکت در شل‌شدن", "dumbwaiter"),
+                TestTemplateDef("تست زمان تاخیر مدار حرکت موتور (Motor Run Timer) بالابر", "s", "<=", "45", "dumbwaiter,cargo"),
+                TestTemplateDef("آزمون قطع کلید حفاظ جان (RCD 30mA) مدار روشنایی و پریز سرویس", "ms", "<=", "40", ELEV_ALL)
             ),
             sections = listOf(
                 ChecklistSectionDef(
-                    title = "۱. موتورخانه، تابلو فرمان و سیستم نجات (آسانسور کششی و باربر)",
-                    equipTypeFilter = "traction,cargo",
+                    title = "۱. مستندات فنی، استاندارد نصب و علائم بهره‌برداری",
+                    equipTypeFilter = ELEV_ALL,
+                    items = listOf(
+                        ChecklistItemDef("el0a", "پرونده فنی آسانسور/پله‌برقی، نقشه‌های تاییدشده، تاییدیه استاندارد اولیه/ادواری و سوابق سرویس ماهانه موجود است", "ISIRI 6303 — EN 81-20"),
+                        ChecklistItemDef("el0b", "تابلوی مشخصات ظرفیت، شماره تماس سرویس‌کار ۲۴ ساعته، کلید اصلی برق و برچسب ایمنی در دسترس نصب‌اند", "مبحث ۱۵ مقررات ملی"),
+                        ChecklistItemDef("el0c", "دسترسی مجاز به چاه، موتورخانه/تابلو کنترل فقط برای افراد آموزش‌دیده با قفل ایمن محدود شده است", "EN 81-20 / EN 115-1"),
+                        ChecklistItemDef("el0d", "گواهی کالیبراسیون ابزار آزمون، برگه دستورالعمل نجات اضطراری و دفترچه گزارش خرابی‌ها در محل نگهداری می‌شود", "ISIRI 6303-1"),
+                        ChecklistItemDef("el0e", "تمامی علائم هشدار برق‌گرفتگی، ممنوعیت دسترسی افراد غیرمجاز و مسیر تخلیه اضطراری نصب و خوانا هستند", "EN 81-20 / EN 115-1")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۲. موتورخانه، فلکه‌ها و سیستم نجات کششی (Traction)",
+                    equipTypeFilter = "traction",
                     items = listOf(
                         ChecklistItemDef("el1", "درب موتورخانه فلزی با قفل مناسب، تهویه، روشنایی ۲۰۰ لوکس و نبود لوله‌کشی غیرمرتبط برقرار است", "EN 81-20 — ISIRI 6303"),
                         ChecklistItemDef("el1b", "کلید قطع اصلی قدرت، کلید روشنایی چاه و تابلو دارای برچسب فاز/ارت و کپسول CO2 در ورودی است", "ISIRI 6303-1"),
                         ChecklistItemDef("el2b", "حفاظ فلکه کششی/هرزگرد، گاورنر، پلمب گاورنر و دستورالعمل نجات اضطراری روی تابلو نصب است", "ISIRI 6303"),
-                        ChecklistItemDef("el2c", "لنت‌های ترمز موتور و سطح روغن گیربکس سالم بوده و کنترل فاز و حفاظت حرارتی موتور فعال‌اند", "EN 81-20")
+                        ChecklistItemDef("el2c", "لنت‌های ترمز موتور، چرخ دستی نجات (نشان‌گذاری جهت طبقه روی سیم‌بکسل) و سطح روغن گیربکس سالم‌اند", "EN 81-20"),
+                        ChecklistItemDef("el2d", "کنترل فاز، حفاظت حرارتی موتور، تایمر حرکت (Motor Run Timer) و کلید محافظ جان (RCD) پریزها فعال‌اند", "ISIRI 6303-1"),
+                        ChecklistItemDef("el2e", "کف موتورخانه تراز و بدون لرزش غیرعادی، سکوهای اختلاف سطح دارای نرده و روزنه‌های سقف چاه بسته/لبه دار است", "EN 81-20"),
+                        ChecklistItemDef("el2f", "قلابی استاندارد با ظرفیت بارگذاری ثبت‌شده در سقف موتورخانه بالای موتور جهت تعمیرات و جابجایی نصب است", "EN 81-20"),
+                        ChecklistItemDef("el2g", "اهرم آزادسازی دستی ترمز موتور بدون آسیب مکانیکی در دسترس بوده و برچسب نحوه کار با آن کنار تابلو نصب است", "ISIRI 6303-1"),
+                        ChecklistItemDef("el2h", "کفپوش عایق الکتریکی جلوی تابلو فرمان اصلی پهن شده و فضای کارکرد ایمن حداقل ۷۰cm برقرار است", "مبحث ۱۳ و ۱۵"),
+                        ChecklistItemDef("el2i", "تنش، لغزش و شیارهای فلکه کششی بدون خوردگی یک‌طرفه و فاصله ایمن تا دیواره موتورخانه استاندارد است", "EN 81-20")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۲. سیستم آسانسور بدون موتورخانه (MRL)",
+                    title = "۳. سیستم آسانسور بدون موتورخانه (MRL)",
                     equipTypeFilter = "mrl",
                     items = listOf(
                         ChecklistItemDef("em1", "تابلو کنترل و نجات اضطراری بالاترین طبقه قفل‌دار، دارای شیشه دید، برچسب عملیات نجات و اینترکام است", "EN 81-20"),
                         ChecklistItemDef("em2", "موتور گیرلس بالای چاه، شاسی‌های قفل مکانیکی کار روی سقف کابین و پین ایمنی توقف فعال‌اند", "EN 81-20"),
-                        ChecklistItemDef("em3", "باتری UPS نجات اضطراری، کلید آزادسازی ترمز الکتریکی و نشانگر جهت حرکت کابین در تابلو سالم‌اند", "ISIRI 6303-1"),
-                        ChecklistItemDef("em4", "گاورنر از راه دور (Remote Trip & Reset) بدون نیاز به ورود به چاه تست و پلمب شده است", "EN 81-20")
+                        ChecklistItemDef("em3", "باتری UPS نجات اضطراری، کلید آزادسازی ترمز الکتریکی و نشانگر جهت/تراز حرکت کابین در تابلو سالم‌اند", "ISIRI 6303-1"),
+                        ChecklistItemDef("em4", "گاورنر از راه دور (Remote Trip & Reset) بدون نیاز به ورود به چاه تست و پلمب شده است", "EN 81-20"),
+                        ChecklistItemDef("em5", "ترمز دوقلوی موتور گیرلس دارای میکروسوئیچ نظارت بر باز و بسته شدن مستقل هر دو بازوی ترمز است", "EN 81-20"),
+                        ChecklistItemDef("em6", "فضای سرویس و دریچه دسترسی روی سقف/جلوی تابلو دارای نور کافی، قفل و استحکام استاندارد است", "EN 81-20"),
+                        ChecklistItemDef("em7", "سیستم تهویه فضای بالای چاه و فن خنک‌کننده درایو VVVF بدون گرفتگی و خطای دمای بالا عمل می‌کند", "EN 81-20"),
+                        ChecklistItemDef("em8", "میکروسوئیچ بازشدن درب کابین هنگام نجات دستی از بالاترین طبقه و قفل مکانیکی کار روی سقف کابین سالم‌اند", "ISIRI 6303-1"),
+                        ChecklistItemDef("em9", "نمایشگر سرعت و موقعیت کابین در زمان عملیات نجات اضطراری بدون نیاز به بازکردن درب چاه قابل رویت است", "EN 81-20"),
+                        ChecklistItemDef("em10", "کابل‌های انعطاف‌پذیر تغذیه موتور گیرلس و انکودر دارای بست کششی مطمئن و شیلد ارت‌شده هستند", "EN 81-20")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۳. پاوریونیت و ایمنی آسانسور هیدرولیک",
+                    title = "۴. پاوریونیت و ایمنی آسانسور هیدرولیک",
                     equipTypeFilter = "hydraulic",
                     items = listOf(
-                        ChecklistItemDef("el2", "مخزن روغن، شیلنگ فشار قوی، فشارسنج و شیر پایین‌آورنده دستی هیدرولیک سالم و بدون نشتی است", "EN 81-20"),
-                        ChecklistItemDef("eh2", "شیر ترکیدگی لوله (Rupture Valve) و شیر یک‌طرفه مستقیم روی جک نصب و پلمب کارخانه دارند", "ISIRI 6303-2"),
+                        ChecklistItemDef("el2", "مخزن روغن، شیلنگ فشار قوی، فشارسنج، پمپ دستی و شیر پایین‌آورنده دستی هیدرولیک سالم و بدون نشتی‌اند", "EN 81-20"),
+                        ChecklistItemDef("eh2", "شیر ترکیدگی لوله (Rupture Valve) و شیر یک‌طرفه مستقیم روی سیلندر جک نصب و پلمب کارخانه دارند", "ISIRI 6303-2"),
                         ChecklistItemDef("eh3", "ترموستات دمای روغن، سنسور سطح حداقل روغن و تایمر حداکثر زمان کار موتور فعال‌اند", "EN 81-20"),
-                        ChecklistItemDef("eh4", "سینی نشت‌گیر زیر مخزن پاوریونیت و پایه‌های جک/تلسکوپ جک بدون نشتی روغن و ترازند", "EN 81-20")
+                        ChecklistItemDef("eh4", "سینی نشت‌گیر زیر مخزن پاوریونیت و پایه‌های جک/تلسکوپ جک بدون نشتی روغن و ترازند", "EN 81-20"),
+                        ChecklistItemDef("eh5", "سیستم جلوگیری از لغزش جک (Anti-Creep / Re-leveling) و قفل مکانیکی ضدسقوط روی ریل/جک فعال است", "ISIRI 6303-2"),
+                        ChecklistItemDef("eh6", "شلنگ‌های هیدرولیک دارای تاریخ تولید معتبر و عاری از ترک، تاخوردگی یا سایش به سازه چاه هستند", "EN 81-20"),
+                        ChecklistItemDef("eh7", "شیر اطمینان فشار بالا (Pressure Relief Valve) روی بلوک هیدرولیک پلمب شده و تنظیم فشار آن با پلاک سازنده منطبق است", "EN 81-20"),
+                        ChecklistItemDef("eh8", "کاسه‌نمدهای سرسیلندر جک، شیر هواگیری و هم‌زمانی پله‌های تلسکوپی جک بدون خطا و لرزش عمل می‌کنند", "ISIRI 6303-2"),
+                        ChecklistItemDef("eh9", "کلید شل‌شدن سیم‌بکسل یا زنجیر (در جک‌های غیرمستقیم ۲:۱) به مدار ایمنی متصل و فعال است", "EN 81-20"),
+                        ChecklistItemDef("eh10", "موتورخانه پاوریونیت دارای کپسول اطفای حریق متناسب، تهویه کافی و نور ۲۰۰ لوکس است", "EN 81-20")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۴. آسانسور باربر و کارگاهی (حفاظت و مدار قفل)",
+                    title = "۵. آسانسور باربر و کارگاهی (حفاظت و مدار قفل)",
                     equipTypeFilter = "cargo",
                     items = listOf(
                         ChecklistItemDef("ec1", "درب‌های کشویی/آکاردئونی طبقات و کابین دارای قفل مکانیکی و میکروسوئیچ تایید بسته بودن کامل هستند", "EN 81-20 / ANSI A17.1"),
                         ChecklistItemDef("ec2", "پلاک ظرفیت بار (کیلوگرم)، ممنوعیت حمل مسافر (در بالابر باری خالص) و حفاظ کف/سقف کابین نصب است", "آیین‌نامه آسانسور"),
-                        ChecklistItemDef("ec3", "شکل‌بندی و استحکام ریل‌ها و براکت‌های چاهک متناسب با ضربه بارگیری لیفتراک/جک‌پالت کنترل شد", "EN 81-20")
+                        ChecklistItemDef("ec3", "شکل‌بندی و استحکام ریل‌ها و براکت‌های چاهک متناسب با ضربه بارگیری لیفتراک/جک‌پالت کنترل شد", "EN 81-20"),
+                        ChecklistItemDef("ec4", "در آسانسور باربر با موتورخانه، دسترسی تابلو، حفاظ فلکه، گاورنر، پاراشوت و کلید قطع اضطراری کامل است", "ISIRI 6303-1"),
+                        ChecklistItemDef("ec5", "ترمپر/ضربه‌گیر دیواره‌های داخلی کابین، کف ضدلغزش و روشنایی محافظ‌دار در وضعیت سالم‌اند", "EN 81-20"),
+                        ChecklistItemDef("ec6", "در بالابرهای کارگاهی، مستندات مهاربندی دکل به سازه ساختمان در فواصل استاندارد و تست افت سقوط بررسی شد", "EN 12158 / EN 12159"),
+                        ChecklistItemDef("ec7", "فنس حفاظتی پایه و دروازه ورودی طبقات بالابر کارگاهی بدون روزنه گیرکردن و با اینترلاک مکانیکی/برقی سالم است", "EN 12159"),
+                        ChecklistItemDef("ec8", "بخش دنده‌ای/چرخ‌دنده شانه (Rack & Pinion) یا درام سیم‌بکسل بدون سایش بیش از حد، شکستگی و نشتی روغن است", "EN 12159"),
+                        ChecklistItemDef("ec9", "لغزنده یا بست‌های نگهداری بار داخل کابین باربر، حسگر اضافه‌بار و چراغ هشدار صوتی/نوری حرکت فعال‌اند", "ANSI A17.1"),
+                        ChecklistItemDef("ec10", "سیستم نجات اضطراری، دسترسی امن به سقف کابین جهت بازرسی و خط ارتباط صوتی داخلی/بیرونی سالم است", "EN 81-20")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۵. چاه، ریل‌ها، سیم‌بکسل‌ها و چاهک",
+                    title = "۶. چاه، ریل‌ها، سیم‌بکسل‌ها و چاهک",
                     equipTypeFilter = "traction,mrl,hydraulic,cargo",
                     items = listOf(
                         ChecklistItemDef("el3b", "سیم‌بکسل‌های کششی و گاورنر فاقد زنگ‌زدگی و مفتول بریده بوده و کشش بین رشته‌ها یکنواخت است", "EN 81-20 — ISO 4344"),
@@ -652,7 +950,7 @@ object DefaultTemplates {
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۶. کابین، درب‌های طبقات و ایمنی مسافر",
+                    title = "۷. کابین، درب‌های طبقات و ایمنی مسافر",
                     equipTypeFilter = "traction,mrl,hydraulic,cargo",
                     items = listOf(
                         ChecklistItemDef("el3", "تلفن/اینترکام اضطراری به نگهبانی، زنگ اخبار و روشنایی اضطراری کابین در قطع برق فعال می‌شود", "EN 81-20"),
@@ -663,13 +961,46 @@ object DefaultTemplates {
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۷. ایمنی پله‌برقی و پیاده‌رو متحرک",
+                    title = "۸. ایمنی پله‌برقی و پیاده‌رو متحرک",
                     equipTypeFilter = "escalator",
                     items = listOf(
                         ChecklistItemDef("el5", "شاسی توقف اضطراری بالا و پایین، براش دامنه‌ها و کنتاکت دستگیره متحرک (Handrail) فعال است", "EN 115-1"),
                         ChecklistItemDef("el6", "هم‌زمانی سرعت دستگیره و پله و سلامت صفحه‌شانه ورودی و خروجی (Comb Plate) بدون شکستگی کنترل شد", "EN 115-1"),
                         ChecklistItemDef("el7", "سنسور تشخیص افتادگی پله (Missing Step) و حفاظ تقاطع سقف (Deflector) نصب و سالم است", "EN 115-1"),
-                        ChecklistItemDef("el8", "خط‌کشی زرد ایمنی حاشیه پله‌ها، روشنایی زیر پله، کلید توقف داخل چاهک سرویس و تابلوهای راهنما نصب هستند", "EN 115-1")
+                        ChecklistItemDef("el8", "خط‌کشی زرد ایمنی حاشیه پله‌ها، روشنایی زیر پله، کلید توقف داخل چاهک سرویس و تابلوهای راهنما نصب هستند", "EN 115-1"),
+                        ChecklistItemDef("el9", "سنسور گیرکردن شانه ورودی (Comb Impact)، سوئیچ شل‌شدن زنجیر محرکه/پله و ترمز کمکی (Auxiliary Brake) فعال‌اند", "EN 115-1"),
+                        ChecklistItemDef("el10", "در پله‌برقی فضای باز یا شیب متغیر، چاهک تخلیه آب (Sump Pump) و حفاظت IP تجهیزات برقی سالم است", "EN 115-1"),
+                        ChecklistItemDef("el11", "تابلوی پیکتوگرام ممنوعیت کالسکه، چمدان سنگین، کفش بدون بند و الزام گرفتن دستگیره در دو ورودی نصب است", "EN 115-1"),
+                        ChecklistItemDef("el12", "پلیت‌های دسترسی سرویس بالا و پایین (Floor Landing Plates) تراز، ضدلغزش و مجهز به میکروسوئیچ بازشدن ایمن هستند", "EN 115-1"),
+                        ChecklistItemDef("el13", "نرده میانی بین دو پله‌برقی مجاور، حفاظ شیشه‌ای سکوریت دیواره (Balustrade) و پوشش پیچ‌ها کامل و ایمن‌اند", "EN 115-1"),
+                        ChecklistItemDef("el14", "قفل نگهداری تعمیرات زنجیر محرکه، مدار کنترل سرعت بیش از حد (Overspeed) و سیستم روانکاری زنجیر سالم‌اند", "EN 115-1")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۹. بالابر کوچک‌بر، غذابر (Dumbwaiter) و هم‌سطح‌ساز بار",
+                    equipTypeFilter = "dumbwaiter",
+                    items = listOf(
+                        ChecklistItemDef("dw1", "ظرفیت اسمی (معمولاً <=۳۰۰kg)، ابعاد مجاز کابین و تابلو «حمل مسافر اکیداً ممنوع» روی تمام درب‌ها نصب است", "EN 81-3"),
+                        ChecklistItemDef("dw2", "تمام درب‌های کشویی عمودی/لولایی طبقات مجهز به قفل مکانیکی و میکروسوئیچ اینترلاک بدون قابلیت بازشدن در نبود کابین‌اند", "EN 81-3"),
+                        ChecklistItemDef("dw3", "دکمه ارسال/احضار طبقات فقط بیرون از کابین نصب بوده و چراغ نشانگر «کابین در طبقه» فعال است", "EN 81-3"),
+                        ChecklistItemDef("dw4", "سیستم جلوگیری از سقوط (پاراشوت / مکانیسم قفل آنی در صورت عبور چاه از زیر فضا) و سیم‌بکسل/زنجیر سالم‌اند", "EN 81-3"),
+                        ChecklistItemDef("dw5", "کلید قطع اضطراری روی تابلو و موتورخانه، کلید حد نهایی بالا/پایین (Final Limit) و حفاظ رویزیون سالم‌اند", "EN 81-3"),
+                        ChecklistItemDef("dw6", "در داک‌لولر و هم‌سطح‌سازها، سنسور ضدله‌شدگی پاخور (Toe Guard / Pinch Point)، شیر ترکیدگی و پایه تعمیرات قفل‌شونده سالم‌اند", "EN 1570-1"),
+                        ChecklistItemDef("dw7", "ریل‌های راهنما، قرقره‌های هدایت و سیم‌بکسل/زنجیر غذابر عاری از پوسیدگی، سایش یا گرفتگی در مسیر حرکت‌اند", "EN 81-3"),
+                        ChecklistItemDef("dw8", "بدنه داخلی کابین غذابر (استیل بهداشتی یا فلز مقاوم) بدون لبه تیز و مجهز به گیت/درب محافظ بار است", "EN 81-3"),
+                        ChecklistItemDef("dw9", "چاه بالابر از نظر حریق‌بندی (دیواره مقاوم در برابر حریق بین طبقات) و بسته بودن تمام درزها کنترل شد", "EN 81-3 / مبحث ۳"),
+                        ChecklistItemDef("dw10", "در هم‌سطح‌ساز بار هیدرولیکی، شیلنگ‌ها، شیر کنترل سرعت نزول، ضربه‌گیرهای داک (Dock Bumpers) و چراغ وضعیت سبز/قرمز سالم‌اند", "EN 1570-1")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۱۰. ایمنی برق، تابلو فرمان، حفاظت و ارتینگ سیستم",
+                    equipTypeFilter = ELEV_ALL,
+                    items = listOf(
+                        ChecklistItemDef("ele1", "کلید قطع اصلی قدرت قابل قفل‌گذاری (LOTO)، برچسب مدارها و حفاظت فاز/اضافه‌بار در تابلو نصب و فعال است", "IEC 60364 / EN 81-20"),
+                        ChecklistItemDef("ele2", "کلید محافظ جان (RCD 30mA) برای روشنایی چاه، پریزهای سرویس و موتورخانه نصب و عمل می‌کند", "EN 81-20 — مبحث ۱۳"),
+                        ChecklistItemDef("ele3", "بدنه موتور، تابلو فرمان، سازه فلزی، ریل‌های راهنما و کابین با هادی مناسب به سیستم ارت هم‌بندی متصل‌اند", "مبحث ۱۳ و ۱۵"),
+                        ChecklistItemDef("ele4", "سیم‌کشی مدار ایمنی بدون پل کردن (Bypass)، روکش کابل‌ها سالم و جداسازی مدار قدرت از فرمان رعایت شده است", "EN 81-20"),
+                        ChecklistItemDef("ele5", "روشنایی اضطراری در موتورخانه/تابلو و خط تلفن/آژیر اضطراری پس از قطع برق اصلی بدون اختلال کار می‌کنند", "EN 81-20 / EN 115-1")
                     )
                 )
             )
@@ -693,34 +1024,41 @@ object DefaultTemplates {
                 SpecFieldDef("volume", "حجم (لیتر / مترمکعب)", "text")
             ),
             tests = listOf(
-                TestTemplateDef("حداقل ضخامت اندازه‌گیری شده بدنه (UT Grid)", "mm", ">=", "4", "air_vessel,steam_boiler,autoclave,lpg_cryo,storage_tank"),
-                TestTemplateDef("حداقل ضخامت کله‌گی / عدسی‌ها (UT)", "mm", ">=", "4", "air_vessel,steam_boiler,autoclave,lpg_cryo"),
+                TestTemplateDef("حداقل ضخامت اندازه‌گیری شده بدنه / پوسته (UT Grid)", "mm", ">=", "4", PRESS_ALL),
+                TestTemplateDef("حداقل ضخامت کله‌گی / عدسی‌ها (UT)", "mm", ">=", "4", "air_vessel,steam_boiler,autoclave,lpg_cryo,heat_exchanger"),
                 TestTemplateDef("حداقل ضخامت ورق کف مخزن ذخیره (UT / MFL)", "mm", ">=", "5", "storage_tank"),
-                TestTemplateDef("اختلاف ضخامت با حداقل ضخامت محاسباتی مجاز (t_min)", "mm", ">=", "0.5", "air_vessel,steam_boiler,autoclave,lpg_cryo,storage_tank"),
-                TestTemplateDef("نرخ خوردگی سالانه برآوردی (Corrosion Rate)", "mm/yr", "<=", "0.25", "air_vessel,steam_boiler,autoclave,lpg_cryo,storage_tank"),
-                TestTemplateDef("فشار تنظیم شیر اطمینان (PSV Set Pressure)", "bar", "<=", "12", "air_vessel,steam_boiler,autoclave,lpg_cryo"),
-                TestTemplateDef("تست بازشدگی مجدد (Pop Test) و نشست شیر اطمینان", "", "manual", "بازشدن در فشار ست بدون نشتی", "air_vessel,steam_boiler,autoclave,lpg_cryo"),
+                TestTemplateDef("حداقل ضخامت ورق سقف و رینگ بالایی مخزن ذخیره (UT)", "mm", ">=", "4", "storage_tank"),
+                TestTemplateDef("اختلاف ضخامت با حداقل ضخامت محاسباتی مجاز (t_min)", "mm", ">=", "0.5", PRESS_ALL),
+                TestTemplateDef("نرخ خوردگی سالانه برآوردی (Corrosion Rate)", "mm/yr", "<=", "0.25", PRESS_ALL),
+                TestTemplateDef("فشار تنظیم شیر اطمینان (PSV Set Pressure)", "bar", "<=", "12", "air_vessel,steam_boiler,autoclave,lpg_cryo,heat_exchanger"),
+                TestTemplateDef("تست بازشدگی مجدد (Pop Test) و نشست شیر اطمینان", "", "manual", "بازشدن در فشار ست بدون نشتی", "air_vessel,steam_boiler,autoclave,lpg_cryo,heat_exchanger"),
                 TestTemplateDef("فشار قطع پرشرسوئیچ بالا و پایین", "bar", "<=", "10", "air_vessel,steam_boiler,autoclave,lpg_cryo"),
-                TestTemplateDef("خطای فشارسنج نصب‌شده نسبت به مانومتر مرجع", "%", "<=", "2", "air_vessel,steam_boiler,autoclave,lpg_cryo"),
-                TestTemplateDef("خطای ترمومتر و کنترلر دما در چرخه استریل / پخت", "°C", "<=", "1.5", "autoclave,steam_boiler"),
+                TestTemplateDef("خطای فشارسنج نصب‌شده نسبت به مانومتر مرجع", "%", "<=", "2", "air_vessel,steam_boiler,autoclave,lpg_cryo,heat_exchanger"),
+                TestTemplateDef("خطای ترمومتر و کنترلر دما در چرخه استریل / فرآیند", "°C", "<=", "1.5", "autoclave,steam_boiler,heat_exchanger"),
                 TestTemplateDef("تست قفل درب و اینترلاک فشار باقیمانده اتوکلاو", "", "manual", "عدم امکان بازشدن در فشار > 0.05 bar", "autoclave"),
                 TestTemplateDef("تست عملکرد شیر برقی اضطراری (ESD) و شیر اضافه جریان LPG", "", "manual", "بسته‌شدن فوری در قطع هوا/برق", "lpg_cryo"),
-                TestTemplateDef("فشار تست هیدرواستاتیک (ضریب ۱.۳ تا ۱.۵ فشار طراحی)", "bar", ">=", "0", "air_vessel,steam_boiler,autoclave,lpg_cryo"),
-                TestTemplateDef("مدت زمان نگهداشت فشار تست هیدرواستاتیک بدون افت", "min", ">=", "30", "air_vessel,steam_boiler,autoclave,lpg_cryo"),
-                TestTemplateDef("آزمون غیرمخرب جوش‌ها و نازل‌ها (PT / MT / UT)", "", "manual", "فاقد ترک و ناپیوستگی", "air_vessel,steam_boiler,autoclave,lpg_cryo,storage_tank"),
-                TestTemplateDef("تست نشتی اتصالات و فلنج‌ها با کف صابون/گازدتکتور در فشار کاری", "", "manual", "بدون نشتی", "air_vessel,steam_boiler,autoclave,lpg_cryo,storage_tank"),
-                TestTemplateDef("مقاومت ارت هم‌بندی مخزن و سکو", "Ω", "<=", "1", "air_vessel,steam_boiler,autoclave,lpg_cryo,storage_tank")
+                TestTemplateDef("فشار تست هیدرواستاتیک پوسته / لوله‌ها (ضریب ۱.۳ تا ۱.۵ طراحی)", "bar", ">=", "0", "air_vessel,steam_boiler,autoclave,lpg_cryo,heat_exchanger"),
+                TestTemplateDef("مدت زمان نگهداشت فشار تست هیدرواستاتیک بدون افت", "min", ">=", "30", "air_vessel,steam_boiler,autoclave,lpg_cryo,heat_exchanger"),
+                TestTemplateDef("آزمون غیرمخرب جوش‌ها، نازل‌ها و تیوب‌شیت (PT / MT / UT)", "", "manual", "فاقد ترک و ناپیوستگی", PRESS_ALL),
+                TestTemplateDef("تست نشتی اتصالات، فلنج‌ها و دسته‌لوله‌های مبدل در فشار کاری", "", "manual", "بدون نشتی و اختلاط دو سیال", PRESS_ALL),
+                TestTemplateDef("تست وکیوم‌باکس جوش‌های کف و زاویه کف-بدنه مخزن ذخیره (Vacuum Box)", "", "manual", "بدون حباب و نشتی", "storage_tank"),
+                TestTemplateDef("شاقولی پوسته و نشست پیرامونی فونداسیون مخزن ذخیره", "mm", "<=", "15", "storage_tank"),
+                TestTemplateDef("عملکرد فشار باز و خلا شیر تنفسی (PV Vent) مخزن ذخیره", "", "manual", "بازشدن روان بدون گیرکردن دیسک", "storage_tank"),
+                TestTemplateDef("ضخامت رنگ و عایق پوشش ضدخوردگی (DFT) بدنه مخزن", "μm", ">=", "250", "storage_tank,lpg_cryo"),
+                TestTemplateDef("اختلاف فشار دو طرف مبدل حرارتی (ΔP پوسته و تیوب)", "bar", "<=", "1.5", "heat_exchanger"),
+                TestTemplateDef("مقاومت ارت هم‌بندی مخزن، سکو و لوله‌های ورودی/خروجی", "Ω", "<=", "1", PRESS_ALL)
             ),
             sections = listOf(
                 ChecklistSectionDef(
                     title = "۱. شناسنامه فنی، پلاک مشخصات و بازرسی بدنه و جوش",
-                    equipTypeFilter = "air_vessel,steam_boiler,autoclave,lpg_cryo,storage_tank",
+                    equipTypeFilter = PRESS_ALL,
                     items = listOf(
                         ChecklistItemDef("pr1", "پلاک مشخصات سازنده (فشار و دمای طراحی، ضخامت اسمی، سال ساخت) خوانا و شناسنامه موجود است", "API 510 — ASME VIII"),
-                        ChecklistItemDef("pr1b", "نقشه نقاط ضخامت‌سنجی (TML) و سوابق تعمیرات و بازرسی‌های دوره‌ای ثبت و به‌روز است", "API 510"),
-                        ChecklistItemDef("pr2", "بدنه و عدسی‌ها فاقد خوردگی حفره‌ای (Pitting)، فرورفتگی، تاول و نشتی است", "API 510"),
+                        ChecklistItemDef("pr1b", "نقشه نقاط ضخامت‌سنجی (TML) و سوابق تعمیرات، تست هیدرواستاتیک و بازرسی‌های دوره‌ای ثبت و به‌روز است", "API 510"),
+                        ChecklistItemDef("pr2", "بدنه و عدسی‌ها فاقد خوردگی حفره‌ای (Pitting)، فرورفتگی، تاول، ورقه‌شدگی و نشتی است", "API 510"),
                         ChecklistItemDef("pr2b", "خطوط جوش طولی، محیطی، نازل‌ها، پیچ و مهره فلنج‌ها بدون ترک، آندرکات یا خوردگی‌اند", "ASME Sec VIII Div.1"),
-                        ChecklistItemDef("pr2c", "پایه‌ها، سدل‌ها، بولت‌های مهاری فونداسیون و رنگ/عایق ضدزنگ مخزن سالم است", "API 510")
+                        ChecklistItemDef("pr2c", "پایه‌ها، سدل‌ها، بولت‌های مهاری فونداسیون، دریچه بازدید (Manway) و پوشش ضدخوردگی سالم‌اند", "API 510"),
+                        ChecklistItemDef("pr2d", "عمر باقیمانده (Remaining Life) و حداکثر فشار کاری مجاز (MAWP) بر اساس حداقل ضخامت واقعی محاسبه و تایید شده است", "API 510")
                     )
                 ),
                 ChecklistSectionDef(
@@ -729,9 +1067,14 @@ object DefaultTemplates {
                     items = listOf(
                         ChecklistItemDef("pr3", "شیر اطمینان دارای گواهی کالیبراسیون، پلمب معتبر، ظرفیت کافی و مسیر تخلیه ایمن به بیرون است", "API 520 / 576"),
                         ChecklistItemDef("pr3b", "هیچ شیر قطع‌کن (Isolation Valve) در مسیر بین مخزن و شیر اطمینان نصب نشده است", "ASME VIII — API 576"),
-                        ChecklistItemDef("pr4", "شیر تخلیه کندانس و رطوبت (Drain) در پایین‌ترین نقطه کف مخزن بدون گرفتگی و فعال است", "ISIRI 18132"),
+                        ChecklistItemDef("pr4", "شیر تخلیه کندانس و رطوبت (Drain / Auto-Drain) در پایین‌ترین نقطه کف مخزن بدون گرفتگی و فعال است", "ISIRI 18132"),
                         ChecklistItemDef("pr4b", "پرشرسوئیچ قطع کمپرسور در زیر فشار تنظیم PSV عمل کرده و مانومتر دارای خط قرمز حد مجاز است", "API 576 — ISIRI 18132"),
-                        ChecklistItemDef("pr4c", "شیر سه‌راهه تست زیر مانومتر و سپراتور رطوبت/روغن در مسیر هوای فشرده موجود است", "ISIRI 18132")
+                        ChecklistItemDef("pr4c", "شیر سه‌راهه تست زیر مانومتر، سپراتور رطوبت/روغن و شیر یک‌طرفه خط تغذیه در مسیر هوای فشرده موجود است", "ISIRI 18132"),
+                        ChecklistItemDef("pr4c2", "پایه‌های مخزن هوا بدون لرزش غیرعادی با لرزه‌گیر مناسب به فونداسیون مهار شده و اتصالات خروجی دارای شل‌گیر است", "ASME VIII"),
+                        ChecklistItemDef("pr4c3", "دریچه بازدید دستی (Handhole / Inspection Opening) و واشر آب‌بند آن بدون زنگ‌زدگی و نشتی است", "ASME VIII Div.1"),
+                        ChecklistItemDef("pr4c4", "خروجی شیر تخلیه کندانس و خروجی اگزوز کمپرسور به سپراتور روغن-آب هدایت شده و خطر پاشش ندارد", "ISIRI 18132"),
+                        ChecklistItemDef("pr4c5", "دمای هوای ورودی به مخزن و افترکولر کمپرسور در محدوده ایمن (پیشگیری از خوداشتعالی روغن داخل رسیور) است", "OSHA / CGA"),
+                        ChecklistItemDef("pr4c6", "لوله‌های اتصال کوپر/فولادی مخزن به کمپرسور دارای ساپورت، عایق ارتعاش و بدون خم‌شدگی و ترک خستگی‌اند", "ASME B31.3")
                     )
                 ),
                 ChecklistSectionDef(
@@ -740,7 +1083,14 @@ object DefaultTemplates {
                     items = listOf(
                         ChecklistItemDef("pr4e", "سیستم دبل کنترل سطح آب (LWCO)، عایق حرارتی لوله‌های بخار و تله‌های بخار (Steam Trap) سالم‌اند", "ASME Sec I"),
                         ChecklistItemDef("pr4f", "سختی‌سنجی آب ورودی، بلودان و شیشه آب‌نمای محافظ‌دار مطابق دستورالعمل انجام می‌شود", "ISIRI 7911"),
-                        ChecklistItemDef("pr4g", "شیر اطمینان دوبل با لوله تخلیه مستقل به بیرون و بدون شیر قطع زیرین نصب شده است", "ISIRI 7911 — ASME Sec I")
+                        ChecklistItemDef("pr4g", "شیر اطمینان دوبل با لوله تخلیه مستقل به بیرون و بدون شیر قطع زیرین نصب شده است", "ISIRI 7911 — ASME Sec I"),
+                        ChecklistItemDef("pr4h", "لوله تغذیه آب، چک‌والو خط برگشت کندانس، دماسنج و پرشرسوئیچ حدی با ریست دستی سالم‌اند", "ASME CSD-1"),
+                        ChecklistItemDef("pr4i", "مقررات بازرسی داخلی (رسوب‌زدایی لوله‌های آتشخوار/آب‌خوار و نسوزهای کوره) مطابق برنامه ثبت شده است", "ISIRI 7911"),
+                        ChecklistItemDef("pr4j", "سیفون (Pigtail / U-Tube) زیر فشارسنج بخار پر از آب و سالم بوده و نشانگر فشار بدون لرزش و رسوب است", "ASME Sec I"),
+                        ChecklistItemDef("pr4k", "مانومتر دارای صفحه خوانا با دامنه ۱.۵ تا ۲ برابر فشار کاری و علامت قرمز حداکثر فشار مجاز (MAWP) است", "ISIRI 7911"),
+                        ChecklistItemDef("pr4l", "شیرهای اصلی خروجی بخار (Main Steam Stop Valve) بدون نشتی گلند، عایق‌بندی‌شده و با ساپورت مقاوم در برابر ضربه قوچ‌اند", "ASME B31.1"),
+                        ChecklistItemDef("pr4m", "تانک کندانس و منبع آب تغذیه دارای دماسنج، هواکش، کنترل سطح و تخلیه ایمن سرریز هستند", "ISIRI 7911"),
+                        ChecklistItemDef("pr4n", "لوله تخلیه زیرآب (Bottom Blowdown) به تانک بلودان ایمن با فشار آزاد هدایت شده و شیر آن دوتایی و بدون نشتی است", "ASME Sec I")
                     )
                 ),
                 ChecklistSectionDef(
@@ -750,7 +1100,13 @@ object DefaultTemplates {
                         ChecklistItemDef("pr4d", "اینترلاک مکانیکی و فشار درب اتوکلاو مانع باز شدن درب هنگام وجود فشار/بخار باقیمانده می‌شود", "ASME PVHO — EN 285"),
                         ChecklistItemDef("au2", "واشر (گسکت) سیلیکونی درب، لولا، کلمپ‌ها و مکانیسم قفل‌شونده بدون پارگی و لقی است", "EN 285 / OSHA"),
                         ChecklistItemDef("au3", "شیر اطمینان چمبر و ژاکت، فشارسنج‌های دوگانه و رکوردر ثبت دما و فشار سیکل استریل فعال‌اند", "EN 285"),
-                        ChecklistItemDef("au4", "تست بووی-دیک (Bowie-Dick)، نشانگرهای بیولوژیکی و دستورالعمل تخلیه ایمن سبدها کنترل شد", "ISO 17665")
+                        ChecklistItemDef("au4", "تست بووی-دیک (Bowie-Dick)، نشانگرهای بیولوژیکی و دستورالعمل تخلیه ایمن سبدها کنترل شد", "ISO 17665"),
+                        ChecklistItemDef("au5", "تله بخار چمبر، فیلتر باکتری‌گیر هوای ورودی و مسیر تخلیه بخار داغ بدون ایجاد خطر سوختگی اپراتور است", "EN 285"),
+                        ChecklistItemDef("au6", "شیرهای بازوئی/چرخ‌دستی قفل‌کن درب بدون لقی، ترک یا سایش رزوه و مجهز به میکروسوئیچ تایید بسته شدن کامل‌اند", "EN 285"),
+                        ChecklistItemDef("au7", "پمپ وکیوم، شیر فشارشکن بخار ورودی (PRV) و گیج فشار ژاکت/محفظه کالیبره و بدون نشتی‌اند", "ISO 17665"),
+                        ChecklistItemDef("au8", "سطوح داغ لوله بخار و درب در صورت تماس اپراتور دارای حفاظ حرارتی و تابلو هشدار سوختگی هستند", "OSHA 1910"),
+                        ChecklistItemDef("au9", "برق تغذیه اتوکلاو دارای کلید قطع اضطراری در دسترس اپراتور، کلید RCD و اتصال ارت بدنه است", "IEC 61010-2-040"),
+                        ChecklistItemDef("au10", "پرسنل اپراتور گواهینامه کار ایمن با اتوکلاو و دستکش نسوز/عینک محافظ هنگام تخلیه بار در اختیار دارند", "ISO 17665")
                     )
                 ),
                 ChecklistSectionDef(
@@ -760,7 +1116,13 @@ object DefaultTemplates {
                         ChecklistItemDef("lp1", "شیرهای اضافه جریان (Excess Flow Valve)، یک‌طرفه و شیرهای برقی قطع اضطراری (ESD) فعال‌اند", "NFPA 58 — ASME VIII"),
                         ChecklistItemDef("lp2", "سیستم خنک‌کننده آب‌پاش (Water Deluge / Spray) بالای مخزن و دتکتور گاز محیطی در دسترس و سالم‌اند", "NFPA 58"),
                         ChecklistItemDef("lp3", "گیج درصد حجمی (Rotogauge / Magnetic Gauge)، دماسنج و خط قرمز حداکثر پرشدگی (۸۵٪) خواناست", "NFPA 58"),
-                        ChecklistItemDef("lp4", "فاصله ایمن از ساختمان‌ها، تابلوهای منع شعله، حصار پیرامونی و پاپوش بتنی نسوز پایه‌ها رعایت شده است", "NFPA 58")
+                        ChecklistItemDef("lp4", "فاصله ایمن از ساختمان‌ها، تابلوهای منع شعله، حصار پیرامونی و پاپوش بتنی نسوز پایه‌ها رعایت شده است", "NFPA 58"),
+                        ChecklistItemDef("lp5", "در مخازن کرایوژنیک، وضعیت خلأ جداره دوجداره (عدم تعریق/یخ‌زدگی غیرعادی بدنه) و دیسک ترکیدگی (Rupture Disc) کنترل شد", "CGA S-1.3"),
+                        ChecklistItemDef("lp6", "اواپراتور محیطی/بخار مخزن کرایوژنیک، رگولاتور فشار، گیج دیفرانسیل سطح و شیرهای فشارشکن سالم و عاری از یخ‌زدگی شدیدند", "CGA P-18"),
+                        ChecklistItemDef("lp7", "شیرهای اطمینان دوتایی با منیفولد سه‌راهه تغییر مسیر (Changeover Valve) برای سرویس دوره بدون تخلیه مخزن نصب‌اند", "ASME VIII / NFPA 58"),
+                        ChecklistItemDef("lp8", "بولت‌های اتصال تکیه‌گاه مخزن به فونداسیون، مسیر تخلیه خودروی سوخت‌رسان و کلمپ ارت تانکر آماده و سالم‌اند", "NFPA 58 / NFPA 77"),
+                        ChecklistItemDef("lp9", "تمامی شیرها، فلنج‌ها و اتصالات دارای تگ شناسایی (Valve Tag)، کد رنگ استاندارد و دسترسی سریع بدون مانع هستند", "NFPA 58"),
+                        ChecklistItemDef("lp10", "در مخازن آمونیاک، ایستگاه دوش‌واش و چشم‌شوی اضطراری، بادنما، ماسک تنفسی SCBA و دتکتور NH3 در دسترس‌اند", "IIAR / OSHA")
                     )
                 ),
                 ChecklistSectionDef(
@@ -770,15 +1132,39 @@ object DefaultTemplates {
                         ChecklistItemDef("pr5", "شیر تنفسی (PV Vent)، شعله‌گیر (Flame Arrester) و دریچه اضطراری بام مخزن سالم است", "API 653 — API 2000"),
                         ChecklistItemDef("pr5b", "دایک (Bund Wall) پیرامونی سالم بوده، ظرفیت ۱۱۰٪ بزرگ‌ترین مخزن را دارد و شیر تخلیه آن بسته است", "NFPA 30 — API 653"),
                         ChecklistItemDef("pr6", "نردبان دسترسی، سکو، هندریل سقف و اتصال ارت بدنه و سقف شناور/ثابت سالم است", "API 653"),
-                        ChecklistItemDef("pr6b", "لول‌سنج (Level Gauge) خوانا و آلارم سرریز (High-High Level Alarm) روی مخزن فعال است", "API 2350")
+                        ChecklistItemDef("pr6b", "لول‌سنج (Level Gauge) خوانا و آلارم سرریز (High-High Level Alarm) روی مخزن فعال است", "API 2350"),
+                        ChecklistItemDef("pr6c", "نشست پیرامونی فونداسیون، عایق کف (Chime Seal) و خطوط تخلیه و فوم‌پاش ثابت کنار مخزن بررسی شدند", "API 653 — NFPA 11"),
+                        ChecklistItemDef("pr6d", "انواع سقف شناور: وضعیت آب‌بند پیرامونی (Rim Seal)، تخلیه آب باران سقف و سیم‌های هم‌بندی شانت سالم‌اند", "API 653"),
+                        ChecklistItemDef("pr6e", "لوله‌های ونت اضطراری، گیج هچ (Gauge Hatch) خودبسته‌شو و دریچه‌های نمونه‌گیری بدون فرار بخار و آسیب هستند", "API 2000"),
+                        ChecklistItemDef("pr6f", "شیرهای اصلی ورودی و خروجی ریشه مخزن (Tank Root Valves) از نوع ایمن در آتش (Fire-safe) و قابل دسترس سریع‌اند", "NFPA 30"),
+                        ChecklistItemDef("pr6g", "سیستم حفاظت کاتدیک کف مخزن (CP) و پتانسیل حفاظتی اندازه‌گیری‌شده در محدوده استاندارد بدون خوردگی است", "API RP 651"),
+                        ChecklistItemDef("pr6h", "سازه پله حلزونی یا نردبان قفس‌دار، توری حفاظتی بالای سقف و پوشش ضدلغزش پله‌ها سالم و بدون خوردگی‌اند", "API 653 — OSHA")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۷. هم‌بندی الکتریکی و علائم ایمنی محیطی",
-                    equipTypeFilter = "air_vessel,steam_boiler,autoclave,lpg_cryo,storage_tank",
+                    title = "۷. مبدل‌های حرارتی پوسته-لوله، صفحه‌ای و ظروف فرآیندی",
+                    equipTypeFilter = "heat_exchanger",
+                    items = listOf(
+                        ChecklistItemDef("hx1", "پلاک مشخصات مجزا برای سمت پوسته (Shell Side) و سمت لوله (Tube Side) با فشار/دمای طراحی خوانا موجود است", "TEMA — ASME VIII"),
+                        ChecklistItemDef("hx2", "شیر اطمینان انبساط حرارتی (Thermal Relief PSV) در هر دو مسیر پوسته و تیوب هنگام ایزوله‌شدن سیال فعال است", "API 521"),
+                        ChecklistItemDef("hx3", "درزهای واشر سرپوش (Channel Cover)، فلنج‌های تیوب‌شیت و واشرهای مبدل صفحه‌ای بدون نشتی یا چکه خارجی‌اند", "API 510"),
+                        ChecklistItemDef("hx4", "آزمون نشتی بین دو سمت (Tube Integrity / Hydrostatic Shell Test) عدم شکستگی تیوب و اختلاط دو سیال را تایید کرد", "ASME PCC-2"),
+                        ChecklistItemDef("hx5", "پله‌های ساپورت کشویی (Sliding Saddle) آزاد برای انبساط حرارتی بوده و عایق حفاظت پرسنلی سطوح >۶۰°C نصب است", "OSHA / ASME"),
+                        ChecklistItemDef("hx6", "شیرهای ونت هواگیری (Vent) و تخلیه (Drain) و گیج‌های دما/فشار ورودی و خروجی دو سیال سالم و کالیبره‌اند", "API 510"),
+                        ChecklistItemDef("hx7", "در مبدل‌های صفحه‌ای، ضخامت بسته صفحه‌ها (Tightening Dimension A)، پیچ‌های جمع‌کننده و کاور پاشش نصب هستند", "TEMA / ASME"),
+                        ChecklistItemDef("hx8", "مفتول‌ها، پیچ و مهره فلنج‌های کله‌گی و دسته‌لوله‌ها دارای طول درگیری کامل رزوه و بدون خوردگی گلوانیک‌اند", "ASME PCC-1"),
+                        ChecklistItemDef("hx9", "مسیر شیربند و تخلیه جهت ایزولاسیون ایمن با فلنج کور (Blind Flange / Spectacle Blind) در تعمیرات تعبیه شده است", "OSHA 1910.147"),
+                        ChecklistItemDef("hx10", "پاکسازی، ضخامت‌سنجی تیوب‌شیت/نازل‌ها و کنترل خوردگی بافل‌ها/تیوب‌ها مطابق برنامه بازرسی ثبت شده است", "API 510")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۸. هم‌بندی الکتریکی، عایق حرارتی و علائم ایمنی محیطی",
+                    equipTypeFilter = PRESS_ALL,
                     items = listOf(
                         ChecklistItemDef("pr7", "بدنه مخزن و جامپر فلنج‌های سیالات قابل اشتعال به شبکه ارت هم‌بندی متصل است", "NFPA 77"),
-                        ChecklistItemDef("pr8", "تابلوی هشدار مشخصات سیال، حریم ایمنی و کپسول اطفای متناسب در مجاورت مخزن نصب است", "آیین‌نامه ظروف تحت فشار")
+                        ChecklistItemDef("pr8", "تابلوی هشدار مشخصات سیال، حریم ایمنی، SDS و کپسول اطفای متناسب در مجاورت مخزن نصب است", "آیین‌نامه ظروف تحت فشار"),
+                        ChecklistItemDef("pr9", "در صورت وجود عایق حرارتی، درزهای روکش آلومینیومی بدون نفوذ آب باران (پیشگیری از خوردگی زیر عایق CUI) است", "API RP 583"),
+                        ChecklistItemDef("pr10", "دسترسی سکوها، نردبان‌ها، نورپردازی محوطه و محافظ حرارتی سطوح داغ برای بازرسی و بهره‌برداری ایمن فراهم است", "OSHA 1910")
                     )
                 )
             )
@@ -807,31 +1193,38 @@ object DefaultTemplates {
                 TestTemplateDef("راندمان احتراق مشعل (آنالیز احتراق)", "%", ">=", "82", "steam,hot_water,gas_train"),
                 TestTemplateDef("دمای گاز دودکش خروجی در بار کامل", "°C", "<=", "250", "steam,hot_water,gas_train"),
                 TestTemplateDef("مکش و فشار منفی دودکش (Draft Test)", "", "manual", "مکش مثبت بدون پس‌زدن دود", "steam,hot_water,chiller,gas_train"),
+                TestTemplateDef("غلظت اکسیژن محیطی و CO داخل موتورخانه در حین کارکرد کامل", "ppm", "<=", "25", BOILER_ALL),
                 TestTemplateDef("فشار منظم گاز ورودی پس از رگولاتور", "mbar", "<=", "25", "gas_train,steam,hot_water"),
                 TestTemplateDef("زمان تریپ و قطع مشعل با افت یا افزایش فشار گاز", "s", "<=", "3", "gas_train"),
-                TestTemplateDef("تست تریپ دتکتور گاز در ۲۰٪ LEL و قطع شیر برقی", "", "manual", "قطع فوری جریان گاز", "gas_train,steam,hot_water"),
+                TestTemplateDef("تست تریپ دتکتور گاز در ۲۰٪ LEL و قطع شیر برقی", "", "manual", "قطع فوری جریان گاز", "gas_train,steam,hot_water,pump_piping"),
                 TestTemplateDef("تست نشتی رگولاتور و شیرهای برقی دوگانه قطار گاز", "", "manual", "بدون نشتی و افت فشار", "gas_train"),
                 TestTemplateDef("زمان واکنش قطع شعله مشعل (فتوسل / میله یون)", "s", "<=", "3", "steam,hot_water,gas_train"),
                 TestTemplateDef("عملکرد قطع‌کن کم‌آبی (LWCO) و آلارم سطح پایین", "", "manual", "قطع ایمن مشعل", "steam"),
-                TestTemplateDef("فشار بخار کاری در محدوده مجاز تنظیم کنترلر فشار", "bar", "<=", "10", "steam"),
-                TestTemplateDef("کنترل حد بالای دمای آب (High Limit Aquastat)", "°C", "<=", "95", "hot_water"),
-                TestTemplateDef("اختلاف فشار دو سر صافی / پمپ سیرکولاسیون گرمایش", "bar", "<=", "1.5", "hot_water,chiller"),
+                TestTemplateDef("فشار بخار کاری در محدوده مجاز تنظیم کنترلر فشار", "bar", "<=", "10", "steam,pump_piping"),
+                TestTemplateDef("کنترل حد بالای دمای آب (High Limit Aquastat)", "°C", "<=", "95", "hot_water,pump_piping"),
+                TestTemplateDef("اختلاف فشار دو سر صافی / پمپ سیرکولاسیون گرمایش", "bar", "<=", "1.5", "hot_water,chiller,pump_piping"),
+                TestTemplateDef("تست فشار پیش‌شارژ منبع انبساط دیافراگمی و عمل‌کرد شیر هواگیری", "bar", ">=", "1", "hot_water,pump_piping"),
+                TestTemplateDef("لرزش و صدای مجاز الکتروپمپ‌های سیرکولاسیون و بوستر", "dB", "<=", "82", "pump_piping,chiller"),
+                TestTemplateDef("تست خطای کلید جریان آب (Flow Switch) در مسیر چیلر / دیگ", "", "manual", "قطع ایمن ظرف <= 3 ثانیه", "chiller,pump_piping"),
                 TestTemplateDef("میزان خلأ ژنراتور / ابزوربر چیلر جذبی (مقدار نشتی)", "mmHg", "<=", "5", "chiller"),
                 TestTemplateDef("غلظت کلر آزاد / تست میکروبی آب تشتک برج خنک‌کن", "ppm", ">=", "1", "chiller"),
-                TestTemplateDef("دمای سطح خارجی جداره عایق‌شده دیگ", "°C", "<=", "55", "steam,hot_water"),
-                TestTemplateDef("تست بازشدن دستی/عملکرد شیر اطمینان دیگ و منبع", "", "manual", "بدون گرفتگی و نشتی", "steam,hot_water,chiller"),
-                TestTemplateDef("مقاومت ارت بدنه دیگ‌ها، مشعل‌ها، پمپ‌ها و تابلو", "Ω", "<=", "0.1", "steam,hot_water,chiller,gas_train")
+                TestTemplateDef("اختلاف دمای رفت و برگشت برج خنک‌کن / چیلر (ΔT طراحی)", "°C", ">=", "4", "chiller"),
+                TestTemplateDef("دمای سطح خارجی جداره عایق‌شده دیگ و کلکتورها", "°C", "<=", "55", "steam,hot_water,pump_piping"),
+                TestTemplateDef("سختی کل آب سختی‌گیر ورودی مدار گرمایش/چیلر", "ppm", "<=", "50", BOILER_ALL),
+                TestTemplateDef("تست بازشدن دستی/عملکرد شیر اطمینان دیگ و منبع", "", "manual", "بدون گرفتگی و نشتی", BOILER_ALL),
+                TestTemplateDef("مقاومت ارت بدنه دیگ‌ها، مشعل‌ها، کلکتور، پمپ‌ها و تابلو", "Ω", "<=", "0.1", BOILER_ALL)
             ),
             sections = listOf(
                 ChecklistSectionDef(
                     title = "۱. تهویه هوا، دودکش و ایمنی عمومی موتورخانه",
-                    equipTypeFilter = "steam,hot_water,chiller,gas_train",
+                    equipTypeFilter = BOILER_ALL,
                     items = listOf(
                         ChecklistItemDef("br1", "دریچه تامین هوای تازه احتراق با مساحت استاندارد باز و بدون مسدودشدگی موجود است", "مبحث ۱۴ و ۱۷"),
                         ChecklistItemDef("br1b", "قطر، شیب، آب‌بندی و عایق دودکش و کلاهک H با ارتفاع استاندارد بالای بام اجرا شده است", "مبحث ۱۷ — NFPA 54"),
                         ChecklistItemDef("br1c", "شیر قطع دستی اضطراری گاز و کلید قطع برق اضطراری موتورخانه در بیرون درب ورودی نصب است", "مبحث ۱۴ و ۱۷"),
                         ChecklistItemDef("br1d", "درب موتورخانه مقاوم در برابر حریق و خودبسته‌شو بوده و موتورخانه فاقد انبارش مواد قابل اشتعال است", "مبحث ۳ — مبحث ۱۴"),
-                        ChecklistItemDef("br1e", "کف موتورخانه تمیز، بدون آب‌گرفتگی/نشت روغن و مجهز به کف‌شوی یا پمپ کف‌کش است", "مبحث ۱۴")
+                        ChecklistItemDef("br1e", "کف موتورخانه تمیز، بدون آب‌گرفتگی/نشت روغن و مجهز به کف‌شوی یا پمپ کف‌کش است", "مبحث ۱۴"),
+                        ChecklistItemDef("br1f", "تهویه بالا و پایین موتورخانه متناسب با توان حرارتی کل تجهیزات برای خروج گرما و گازهای سبک/سنگین فعال است", "مبحث ۱۴")
                     )
                 ),
                 ChecklistSectionDef(
@@ -842,7 +1235,12 @@ object DefaultTemplates {
                         ChecklistItemDef("br2a", "پرشرسوئیچ حداقل و حداکثر فشار گاز به مدار فرمان مشعل متصل و تست شد", "EN 676 — NFPA 85"),
                         ChecklistItemDef("br2c", "دتکتور گاز شهری و CO بالای مشعل و دیگ نصب و متصل به شیر برقی قطع‌کن و آژیر اخطار است", "مبحث ۱۷ — شرکت ملی گاز"),
                         ChecklistItemDef("br2d", "فتوسل / الکترود یونیزاسیون تمیز و سالم بوده و جرقه/شعله بدون انفجار اولیه تشکیل می‌شود", "EN 676"),
-                        ChecklistItemDef("br2e", "لوله‌کشی گاز با رنگ استاندارد زرد، دارای بست محکم و عاری از هرگونه نشتی در اتصالات است", "مبحث ۱۷")
+                        ChecklistItemDef("br2e", "لوله‌کشی گاز با رنگ استاندارد زرد، دارای بست محکم و عاری از هرگونه نشتی در اتصالات است", "مبحث ۱۷"),
+                        ChecklistItemDef("br2f", "دمپر هوای ورودی مشعل، پیش‌تخلیه کوره (Pre-purge) و خط تخلیه هواکش رگولاتور (Vent Line) به بیرون هدایت شده‌اند", "NFPA 85"),
+                        ChecklistItemDef("br2g", "سیستم بررسی نشتی شیرهای برقی (Valve Proving System) در مشعل‌های بالای ۱۲۰۰kW نصب و سالم است", "EN 676 / NFPA 85"),
+                        ChecklistItemDef("br2h", "شیرهای سوزنی زیر گیج فشار گاز، شیر تخلیه هوای قطار و عایق دی‌الکتریک ورودی کنتور سالم و بدون نشتی‌اند", "مبحث ۱۷"),
+                        ChecklistItemDef("br2i", "تغییر وضعیت سوخت مشعل‌های دوگانه‌سوز، پمپ گازوئیل، صافی سوخت مایع و شیلنگ‌های انعطاف‌پذیر سالم‌اند", "EN 267"),
+                        ChecklistItemDef("br2j", "لبه مشعل در دیگ محکم و آب‌بند شده (بدون نشت گاز داغ کوره) و میکروسوئیچ بازبودن لولای مشعل فعال است", "EN 676")
                     )
                 ),
                 ChecklistSectionDef(
@@ -852,17 +1250,29 @@ object DefaultTemplates {
                         ChecklistItemDef("br3s", "شیر اطمینان دیگ بخار دارای پلمب معتبر، بدون شیر قطع زیرین و با لوله تخلیه ایمن به بیرون است", "ASME I — ISIRI 7911"),
                         ChecklistItemDef("br5", "شیشه آب‌نما (Sight Glass) با حفاظ شیشه‌ای، شیر تست و شیر بلودان در دیگ بخار سالم و شفاف است", "ISIRI 7911"),
                         ChecklistItemDef("br5s1", "دو کنترلر مستقل سطح آب (LWCO) با تست تخلیه دستی (Blowdown) و قطع فوری مشعل تست شدند", "ASME CSD-1"),
-                        ChecklistItemDef("br5s2", "کنترلر فشار کاری، پرشرسوئیچ حدی (High Pressure Cutout) با ریست دستی و سختی‌گیر در مدار فعال‌اند", "ISIRI 7911")
+                        ChecklistItemDef("br5s2", "کنترلر فشار کاری، پرشرسوئیچ حدی (High Pressure Cutout) با ریست دستی و سختی‌گیر در مدار فعال‌اند", "ISIRI 7911"),
+                        ChecklistItemDef("br5s3", "پمپ تغذیه آب دیگ (رزرو/اصلی)، شیر یک‌طرفه خط تغذیه و تانک کندانس بدون رسوب و نشتی‌اند", "ASME Sec I"),
+                        ChecklistItemDef("br5s4", "عایق بدنه دیگ بخار، دریچه انفجاری کوره و نشانگر دمای آب تغذیه سالم و خوانا هستند", "ISIRI 7911"),
+                        ChecklistItemDef("br5s5", "تست بلودان مداوم و متناوب (TDS Control) و گزارش شیمی آب دیگ بخار مطابق برنامه روزانه ثبت می‌شود", "ISIRI 7911"),
+                        ChecklistItemDef("br5s6", "سیفون Uشکل زیر مانومتر بخار، شیر سه‌راهه کالیبراسیون و شیر برقی/دستی بلودان بدون گرفتگی و نشتی‌اند", "ASME Sec I"),
+                        ChecklistItemDef("br5s7", "دسترسی ایمن به سکو و پله بالای دیگ بخار برای کنترل شیرهای اصلی و اطمینان با نرده محافظ مهیاست", "OSHA 1910"),
+                        ChecklistItemDef("br5s8", "تایمر و کنترلر پس‌تخلیه کوره، پلاک ظرفیت بخار (kg/h) و برگه‌های معاینه فنی سالانه دیگ بخار کامل است", "ISIRI 7911")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۴. دیگ آبگرم، منبع انبساط، پمپ‌ها و منبع کوئل‌دار",
+                    title = "۴. دیگ آبگرم، ترموستات‌ها و منبع کوئل‌دار",
                     equipTypeFilter = "hot_water",
                     items = listOf(
                         ChecklistItemDef("br3", "شیر اطمینان دیگ آبگرم و منبع کوئل‌دار دارای پلمب معتبر، بدون شیر قطع زیرین و با لوله تخلیه ایمن است", "ASME IV"),
                         ChecklistItemDef("br3b", "ترموستات کار، ترموستات حدی (High Limit) و دماسنج/فشارسنج‌های دیگ سالم و کالیبره‌اند", "مبحث ۱۴"),
                         ChecklistItemDef("br5b", "منبع انبساط باز/بسته، لوله سرریز، خط تعادل فشار و شیر هواگیری اتوماتیک سالم است", "مبحث ۱۴"),
-                        ChecklistItemDef("br5c", "کوپلینگ پمپ‌ها دارای گارد حفاظتی، لوله‌های داغ عایق‌کاری‌شده و صافی Y تمیز هستند", "آیین‌نامه حفاظت فنی")
+                        ChecklistItemDef("br5c", "آکوستات ضد یخ‌زدگی، شیر مخلوط سه‌راهه/چهارراهه و پرکن اتوماتیک آب سالم و کالیبره‌اند", "مبحث ۱۴"),
+                        ChecklistItemDef("br5d", "پرهیز از تغذیه آب سرد مستقیم به دیگ داغ، سختی‌سنجی آب مدار و سلامت لوله‌های فایر-تیوب کنترل شد", "آیین‌نامه حفاظت فنی"),
+                        ChecklistItemDef("br5e", "بدنه پره‌های چدنی یا تیوب‌های دیگ فولادی بدون ترک، زنگ‌زدگی یا نشت آب در درزهای عقب و جلو است", "مبحث ۱۴"),
+                        ChecklistItemDef("br5f", "کلید جریان آب (Flow Switch) جهت جلوگیری از روشن‌شدن مشعل در زمان توقف پمپ سیرکولاسیون فعال است", "ASME IV"),
+                        ChecklistItemDef("br5g", "جداره عایق دیگ و درب عقبی/جلو کوره عاری از پشم‌شیشه رهاشده، دودزدگی و شکستگی آجر نسوز است", "مبحث ۱۴ و ۱۹"),
+                        ChecklistItemDef("br5h", "شیر تخلیه رسوب کف دیگ، خط برگشت بای‌پس ضدتعریق و شیرهای ایزولاسیون ورودی و خروجی سالم‌اند", "مبحث ۱۴"),
+                        ChecklistItemDef("br5i", "کنترل دمای آب مصرفی بهداشتی منبع کوئل‌دار (پیشگیری از سوختگی و کنترل رشد باکتری لژیونلا >=60°C) برقرار است", "ASHRAE 188")
                     )
                 ),
                 ChecklistSectionDef(
@@ -872,16 +1282,39 @@ object DefaultTemplates {
                         ChecklistItemDef("ch1", "کلید جریان آب (Flow Switch) در مدار اواپراتور و کندانسور چیلر و حفاظت ضد یخ‌زدگی فعال‌اند", "ASHRAE 15"),
                         ChecklistItemDef("ch2", "پمپ خلأ (Purge Unit)، شیرهای اطمینان/راپچر دیسک ژنراتور و سنسور دمای سوخت سالم‌اند", "ASHRAE 15"),
                         ChecklistItemDef("ch3", "فن برج خنک‌کن دارای گارد حفاظتی، کلید قطع تعمیراتی مجزا در کنار برج و نردبان ایمن است", "مبحث ۱۴ — OSHA"),
-                        ChecklistItemDef("ch4", "حوضچه برج خنک‌کن تمیز و عاری از جلبک/رسوب بوده و برنامه گندزدایی برای کنترل لژیونلا اجرا می‌شود", "ASHRAE 188")
+                        ChecklistItemDef("ch4", "حوضچه برج خنک‌کن تمیز و عاری از جلبک/رسوب بوده و برنامه گندزدایی برای کنترل لژیونلا اجرا می‌شود", "ASHRAE 188"),
+                        ChecklistItemDef("ch5", "در چیلر تراکمی، پرشرسوئیچ فشار بالا/پایین مبرد، هیتر کارتل، نشت‌یاب مبرد و تهویه مکانیکی اضطراری فعال‌اند", "ASHRAE 15"),
+                        ChecklistItemDef("ch6", "سطح پکینگ‌ها و قطره گیر (Drift Eliminator) برج خنک‌کن سالم، تمیز و بدون پاشش آب به محیط اطراف است", "ASHRAE 188"),
+                        ChecklistItemDef("ch7", "لرزه‌گیرهای پایه‌های چیلر، لوله‌های اواپراتور/کندانسور و عایق الاستومری بخاربند بدون تعریق‌اند", "مبحث ۱۴ و ۱۹"),
+                        ChecklistItemDef("ch8", "در چیلرهای جذبی شعله‌مستقیم، تمام تجهیزات ایمنی قطار گاز و دودکش مطابق استاندارد دیگ تست شده‌اند", "NFPA 85"),
+                        ChecklistItemDef("ch9", "کابل‌کشی موتورهای فن هواساز/برج خنک‌کن، ترموستات ضد یخ (Freezestat) کویل هواساز و دمپر دود/حریق سالم‌اند", "مبحث ۳ و ۱۴"),
+                        ChecklistItemDef("ch10", "در اتاق چیلرهای تراکمی دارای مبرد، تجهیزات تنفسی اضطراری، دتکتور نشت و برگه ایمنی مبرد (SDS) موجود است", "ASHRAE 15")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۶. تابلو برق موتورخانه، روشنایی اضطراری و اطفاء حریق",
-                    equipTypeFilter = "steam,hot_water,chiller,gas_train",
+                    title = "۶. پمپ‌خانه، کلکتور، منبع انبساط و عایق‌کاری لوله‌ها",
+                    equipTypeFilter = "pump_piping",
+                    items = listOf(
+                        ChecklistItemDef("pp1", "کلیه کوپلینگ‌های پمپ‌های سیرکولاسیون، کندانسور و تغذیه دارای حفاظ مکانیکی محکم و هم‌محوری شفت‌اند", "آیین‌نامه حفاظت فنی"),
+                        ChecklistItemDef("pp2", "لرزه‌گیرهای لاستیکی/فلزی ورودی و خروجی پمپ‌ها، ساپورت‌های فنری لوله‌ها و شیرهای یک‌طرفه سالم‌اند", "مبحث ۱۴"),
+                        ChecklistItemDef("pp3", "کلکتورهای رفت و برگشت دارای برچسب رنگ‌بندی مسیر (قرمز/آبی/سبز)، گیج فشار، ترمومتر و شیر تخلیه‌اند", "مبحث ۱۴"),
+                        ChecklistItemDef("pp4", "تمامی لوله‌های بخار، آب داغ و کلکتورها عایق‌کاری حرارتی و روکش آلومینیومی بدون پشم‌شیشه رهاشده دارند", "مبحث ۱۹"),
+                        ChecklistItemDef("pp5", "منابع کوئل‌دار/دوجداره، دی‌اریتور، منبع انبساط بسته (فشار باد پیش‌شارژ تیوب) و شیر فشارشکن سالم‌اند", "مبحث ۱۴"),
+                        ChecklistItemDef("pp6", "صافی‌های Y-Strainer تمیز، مکانیکال سیل/پکینگ پمپ‌ها بدون چکه شدید و فنداسیون بتنی پمپ‌ها سالم‌اند", "ASME B73"),
+                        ChecklistItemDef("pp7", "بوسترپمپ آبرسانی/آتش‌نشانی دارای کلید فشار، منبع تحت فشار سالم، پمپ رزرو و تست چرخش نوبتی (Lead-Lag) است", "مبحث ۱۴ و ۱۶"),
+                        ChecklistItemDef("pp8", "پایش دما و صدای بیرینگ الکتروپمپ‌ها بدون لرزش غیرعادی و نصب گیج مکش و دهش روی پمپ‌ها انجام شده است", "ASME B73"),
+                        ChecklistItemDef("pp9", "اتصال زمین بدنه تمام الکتروموتورها و شاسی فلزی پمپ‌ها، و کلید قطع محلی تعمیراتی کنار بوسترپمپ نصب است", "مبحث ۱۳"),
+                        ChecklistItemDef("pp10", "مسیر رفت و آمد بین لوله‌ها و کلکتورها فاقد لوله کم‌ارتفاع یا مانع خطرناک بوده و کف‌پله‌های عبور دارای حفاظ‌اند", "آیین‌نامه حفاظت فنی")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۷. تابلو برق موتورخانه، روشنایی اضطراری و اطفاء حریق",
+                    equipTypeFilter = BOILER_ALL,
                     items = listOf(
                         ChecklistItemDef("br2b", "تجهیزات الکتریکی و تابلو برق موتورخانه دارای IP مناسب، کلید محافظ جان (RCD) و ارت بدنه هستند", "مبحث ۱۳ و ۱۴"),
                         ChecklistItemDef("br4", "روشنایی اضطراری و مدار دتکتور گاز مستقل از کلید قطع اضطراری پمپ‌ها/مشعل عمل می‌کنند", "مبحث ۳ و ۱۳"),
-                        ChecklistItemDef("br6", "کپسول آتش‌نشانی پودر و CO2 استاندارد در ورودی موتورخانه نصب و دستورالعمل بهره‌برداری نصب است", "مبحث ۳ — NFPA 10")
+                        ChecklistItemDef("br6", "کپسول آتش‌نشانی پودر و CO2 استاندارد در ورودی موتورخانه نصب و دستورالعمل بهره‌برداری نصب است", "مبحث ۳ — NFPA 10"),
+                        ChecklistItemDef("br7", "فشار و دمای کاری تجهیزات در تابلوی کنترل مرکزی / BMS و کلیدهای دستی-اتوماتیک با لیبل شفاف مشخص‌اند", "مبحث ۱۴")
                     )
                 )
             )
@@ -905,33 +1338,51 @@ object DefaultTemplates {
                 SpecFieldDef("ipRating", "درجه حفاظت تابلو (IP)", "combo", listOf("IP41", "IP54", "IP65", "Ex d"))
             ),
             tests = listOf(
-                TestTemplateDef("حداکثر دمای نقاط اتصال شین‌ها و کلیدها در ترموگرافی", "°C", "<=", "70", "lv,mv,gen,ex_elec,solar"),
-                TestTemplateDef("حداکثر دمای کابل‌های قدرت و سرکابل‌ها در ترموگرافی", "°C", "<=", "65", "lv,mv,gen,solar"),
-                TestTemplateDef("اختلاف دمای بین فازها در نقاط مشابه (ΔT)", "°C", "<=", "15", "lv,mv,gen"),
-                TestTemplateDef("عدم تعادل ولتاژ بین سه فاز", "%", "<=", "2", "lv,gen"),
-                TestTemplateDef("عدم تعادل جریان بین سه فاز در بار کاری", "%", "<=", "10", "lv,gen"),
-                TestTemplateDef("اعوجاج هارمونیک کل ولتاژ (THD-V)", "%", "<=", "5", "lv,mv,solar"),
+                TestTemplateDef("حداکثر دمای نقاط اتصال شین‌ها و کلیدها در ترموگرافی", "°C", "<=", "70", ELEC_ALL),
+                TestTemplateDef("حداکثر دمای کابل‌های قدرت و سرکابل‌ها در ترموگرافی", "°C", "<=", "65", "lv,mv,gen,solar,mcc_vfd"),
+                TestTemplateDef("اختلاف دمای بین فازها در نقاط مشابه (ΔT)", "°C", "<=", "15", "lv,mv,gen,ex_elec,mcc_vfd"),
+                TestTemplateDef("عدم تعادل ولتاژ بین سه فاز", "%", "<=", "2", "lv,gen,mcc_vfd"),
+                TestTemplateDef("عدم تعادل جریان بین سه فاز در بار کاری", "%", "<=", "10", "lv,gen,mcc_vfd"),
+                TestTemplateDef("اعوجاج هارمونیک کل ولتاژ (THD-V)", "%", "<=", "5", "lv,mv,solar,mcc_vfd"),
                 TestTemplateDef("ضریب توان (Power Factor) در خروجی تابلوی خازنی", "", ">=", "0.9", "lv"),
-                TestTemplateDef("مقاومت عایقی شین‌باس و فیدرها (1000V DC)", "MΩ", ">=", "10", "lv,ex_elec"),
+                TestTemplateDef("مقاومت عایقی شین‌باس و فیدرها (1000V DC)", "MΩ", ">=", "10", "lv,gen,ex_elec,mcc_vfd"),
                 TestTemplateDef("مقاومت عایقی استرینگ‌های DC خورشیدی (1000V DC)", "MΩ", ">=", "10", "solar"),
+                TestTemplateDef("ولتاژ مدار باز (Voc) استرینگ‌های DC در محدوده ایمن طراحی", "V", "<=", "1000", "solar"),
+                TestTemplateDef("عدم نشتی جریان به زمین در مدار DC اینورتر (Riso)", "MΩ", ">=", "1", "solar"),
+                TestTemplateDef("جریان خطای اتصال زمین در آرایه DC خورشیدی (GFDI)", "A", "<=", "1", "solar"),
+                TestTemplateDef("دمای ترموگرافی جانکشن‌باکس پنل‌ها، کانکتورهای MC4 و بدنه اینورتر", "°C", "<=", "75", "solar"),
                 TestTemplateDef("مقاومت عایقی سیم‌پیچ و سلول فشار متوسط (2500V DC)", "MΩ", ">=", "100", "mv"),
-                TestTemplateDef("زمان قطع کلید حفاظت نشتی جریان (RCD 30mA)", "ms", "<=", "40", "lv,ex_elec,solar"),
-                TestTemplateDef("مقاومت ارت بدنه تابلو، سینی و درب لولادار", "Ω", "<=", "0.1", "lv,mv,gen,ex_elec,solar"),
+                TestTemplateDef("ولتاژ شکست عایقی روغن ترانسفورماتور (BDV Test)", "kV", ">=", "40", "mv"),
+                TestTemplateDef("فشار گاز SF6 در سلول‌های GIS / RMU فشار متوسط", "bar", ">=", "1.2", "mv"),
+                TestTemplateDef("زمان قطع کلید حفاظت نشتی جریان (RCD 30mA)", "ms", "<=", "40", "lv,gen,ex_elec,solar,mcc_vfd"),
+                TestTemplateDef("امپدانس حلقه خطا (Zs) در دورترین فیدر و پریز صنعتی", "Ω", "<=", "1.15", "lv,ex_elec,mcc_vfd"),
+                TestTemplateDef("مقاومت ارت بدنه تابلو، سینی و درب لولادار", "Ω", "<=", "0.1", ELEC_ALL),
                 TestTemplateDef("مقاومت اتصال ارت نول ترانسفورماتور و بدنه پست MV", "Ω", "<=", "2", "mv"),
                 TestTemplateDef("تست عملکرد رله اضافه‌جریان و ارت‌فالت (50/51/50N) سلول MV", "", "manual", "تریپ صحیح با تزریق ثانویه", "mv"),
                 TestTemplateDef("زمان سوئیچ چنج‌اور اتوماتیک ژنراتور / ATS / UPS", "s", "<=", "10", "gen"),
+                TestTemplateDef("ولتاژ و دانسیته الکترولیت / تست بار باتری استارت دیزل و UPS", "V", ">=", "12.4", "gen"),
+                TestTemplateDef("تست اینترلاک مکانیکی/برقی جلوگیری از پارالل ناخواسته شبکه و ژنراتور", "", "manual", "قفل قطعی هم‌زمان", "gen"),
+                TestTemplateDef("تست عملکرد شاسی توقف اضطراری بیرون اتاق دیزل‌ژنراتور", "", "manual", "خاموشی فوری ژنراتور", "gen"),
                 TestTemplateDef("تست عملکرد رله حفاظت ضدجزیره‌ای (Anti-Islanding) اینورتر", "s", "<=", "2", "solar"),
-                TestTemplateDef("تداوم ارت تجهیزات ضدانفجار و گشتاور بست گلند Ex", "Ω", "<=", "0.5", "ex_elec")
+                TestTemplateDef("تداوم ارت تجهیزات ضدانفجار و گشتاور بست گلند Ex", "Ω", "<=", "0.5", "ex_elec"),
+                TestTemplateDef("مقاومت عایقی کابل و موتور تجهیزات محیط‌های خطرناک Ex (500/1000V)", "MΩ", ">=", "10", "ex_elec"),
+                TestTemplateDef("بازرسی فاصله گپ شعله‌گیر (Flameproof Gap) محفظه Ex d با فیلرگیج", "mm", "<=", "0.15", "ex_elec"),
+                TestTemplateDef("آزمون عملکرد کلید قفل‌دار LOTO و تایید قطع بی‌برق (Zero Energy Test)", "", "manual", "عدم ولتاژ در تست دو مرحله‌ای", "ex_elec"),
+                TestTemplateDef("تست سنسور گاز و قطع خودکار تغذیه غیر Ex هنگام هشدار محیطی", "", "manual", "قطع سریع منبع غیر ایمن", "ex_elec"),
+                TestTemplateDef("تست تریپ رله اضافه‌بار حرارتی، کنترل فاز و توقف اضطراری کشوهای MCC", "", "manual", "قطع فوری فرمان موتور", "mcc_vfd"),
+                TestTemplateDef("دمای هیت‌سینک درایو VFD و سلامت فن‌های خنک‌کننده", "°C", "<=", "60", "mcc_vfd"),
+                TestTemplateDef("روشنایی اضطراری اتاق برق، پست و تابلوهای کنترل", "lux", ">=", "50", ELEC_ALL)
             ),
             sections = listOf(
                 ChecklistSectionDef(
                     title = "۱. مستندات، تابلوهای هشدار و حریم کار اتاق برق",
-                    equipTypeFilter = "lv,mv,gen,ex_elec,solar",
+                    equipTypeFilter = ELEC_ALL,
                     items = listOf(
                         ChecklistItemDef("elc1", "کف‌پوش عایق لاستیکی استاندارد (IEC 61111) جلوی تابلو، نقشه تک‌خطی و لیبل قوس الکتریکی نصب است", "NFPA 70E — مبحث ۱۳"),
                         ChecklistItemDef("elc1b", "لیبل‌گذاری کامل کلیدها، فیدرها، تابلوی هشدار ولتاژ بالا و علائم کمک‌های اولیه برق‌گرفتگی موجود است", "OSHA 1910.303"),
                         ChecklistItemDef("el3", "حداقل فاصله کارکرد ایمن (۱۰۰ تا ۱۵۰cm) جلوی تابلوها آزاد بوده و مسیر خروج دوم و نور اضطراری برقرار است", "مبحث ۱۳ — NFPA 70E"),
-                        ChecklistItemDef("el3b", "دمای اتاق برق، تهویه مناسب و عدم وجود نشتی رطوبت/لوله آب بالای تابلوها کنترل شد", "مبحث ۱۳")
+                        ChecklistItemDef("el3b", "دمای اتاق برق، تهویه مناسب و عدم وجود نشتی رطوبت/لوله آب بالای تابلوها کنترل شد", "مبحث ۱۳"),
+                        ChecklistItemDef("el3c", "اتاق برق و پست‌ها عاری از انبارش اقلام متفرقه و کارتن بوده و درب دارای قفل و بازشو به سمت بیرون است", "مبحث ۳ و ۱۳")
                     )
                 ),
                 ChecklistSectionDef(
@@ -941,7 +1392,13 @@ object DefaultTemplates {
                         ChecklistItemDef("elc2", "سپر پلکسی حفاظت شین‌های برق‌دار (IP2X)، ترمینال‌پوش و ارت درب لولادار تابلو کامل است", "IEC 61439"),
                         ChecklistItemDef("elc2b", "کابل‌ها دارای وایرشو و سرسیم پرس‌شده، رنگ‌بندی استاندارد و گلند ورودی آب‌بند در کف/سقف تابلو هستند", "IEC 61439 — مبحث ۱۳"),
                         ChecklistItemDef("elc2c", "کنتاکتورها، فیوزها و خازن‌های بانک خازنی فاقد آثار داغ‌شدگی، تغییر رنگ، دودزدگی یا بادکردگی هستند", "NFPA 70B"),
-                        ChecklistItemDef("elc2d", "درب کابینت تابلو دارای قفل و درزگیر کامل بوده و روزنه باز جهت ورود گردوغبار یا جوندگان وجود ندارد", "IEC 60529 (IP)")
+                        ChecklistItemDef("elc2d", "درب کابینت تابلو دارای قفل و درزگیر کامل بوده و روزنه باز جهت ورود گردوغبار یا جوندگان وجود ندارد", "IEC 60529 (IP)"),
+                        ChecklistItemDef("elc2e", "رله حفاظت نشتی زمین (ELR/RCD)، برق‌گیر (SPD) و تست تریپ کلید هوایی ACB/MCCB سالم و کالیبره‌اند", "IEC 61439"),
+                        ChecklistItemDef("elc2f", "بست شینه‌ها، ساپورت کابل‌ها در برابر تنش اتصال کوتاه و تفکیک کامل مدار قدرت و فرمان رعایت شده است", "IEC 61439"),
+                        ChecklistItemDef("elc2g", "بانک خازنی دارای رگولاتور سالم، مقاومت تخلیه سریع روی سلول‌ها، فیوز/کنتاکتور خازنی و تهویه مناسب است", "IEC 61921"),
+                        ChecklistItemDef("elc2h", "رنگ‌بندی فازها (L1/L2/L3)، شین نول (آبی) و شین ارت (زرد-سبز) روی مقره‌های مجزا و بدون اتصال مشترک اجرا شده است", "مبحث ۱۳"),
+                        ChecklistItemDef("elc2i", "توری‌های فیلتر فن تابلو تمیز و ترموستات کنترل دما/هیتر ضدتعریق داخل تابلو به درستی عمل می‌کنند", "IEC 61439"),
+                        ChecklistItemDef("elc2j", "سنسورها و نمایشگرهای آمپرمتر/ولتمتر روی درب تابلو دقیق بوده و دسترسی سریع به کلید اصلی (Main Breaker) آزاد است", "OSHA 1910.303")
                     )
                 ),
                 ChecklistSectionDef(
@@ -951,7 +1408,13 @@ object DefaultTemplates {
                         ChecklistItemDef("elc4", "تجهیزات ایمنی ولتاژ بالا (دستکش عایق معتبر، چکمه، عصای نجات، ارت موقت و فازمتر MV کالیبره) موجود است", "OSHA 1910.269"),
                         ChecklistItemDef("elc5", "اینترلاک مکانیکی/کلیدی سلول‌های MV (سکسیونر، دژنکتور و ارت‌سوئیچ) برای جلوگیری از خطای مانور سالم است", "IEC 62271"),
                         ChecklistItemDef("elc5b", "سطح روغن ترانسفورماتور، رنگ رطوبت‌گیر سیلیکاژل، رله بوخهلتس و ترمومتر/بوشینگ‌ها در وضعیت سالم‌اند", "IEC 60076"),
-                        ChecklistItemDef("elc5c", "گارد محافظ اطراف ترانس، حوضچه جمع‌آوری روغن و کپسول CO2 / سیستم اطفاء اتوماتیک در پست موجود است", "مبحث ۱۳ — NFPA 850")
+                        ChecklistItemDef("elc5c", "گارد محافظ اطراف ترانس، حوضچه جمع‌آوری روغن و کپسول CO2 / سیستم اطفاء اتوماتیک در پست موجود است", "مبحث ۱۳ — NFPA 850"),
+                        ChecklistItemDef("elc5d", "فشار گاز SF6 سلول‌های GIS/RMU، نشانگر خازنی ولتاژ و هیتر ضدتعریق داخل سلول‌ها در محدوده نرمال‌اند", "IEC 62271-200"),
+                        ChecklistItemDef("elc5e", "آرسترهای سرخط، زمین حفاظتی حصار پست و تابلو دستورالعمل مانور و قطع و وصل نصب شده‌اند", "IEEE C2"),
+                        ChecklistItemDef("elc5f", "در ترانسفورماتور خشک (Dry Type)، تمیزی سیم‌پیچ‌ها، فن خنک‌کننده و سنسور دمای PT100 (آلارم و تریپ) بررسی شد", "IEC 60076-11"),
+                        ChecklistItemDef("elc5g", "رله‌های حفاظتی میکروپروسسوری، باتری شارژر DC تغذیه مدار تریپ و پریز تست تزریق ثانویه سالم‌اند", "IEC 60255"),
+                        ChecklistItemDef("elc5h", "ترانشه‌های کابل‌کشی داخل پست دارای درپوش کامل فلزی/بتنی و درزگیر ضدحریق در محل ورود کابل‌ها (Fire Stop) هستند", "NFPA 850"),
+                        ChecklistItemDef("elc5i", "تابلوهای قفل‌گذاری مانور، چارت شماره‌گذاری فیدرها و شماره اضطراری دیسپاچینگ در پست MV نصب‌اند", "OSHA 1910.269")
                     )
                 ),
                 ChecklistSectionDef(
@@ -961,7 +1424,13 @@ object DefaultTemplates {
                         ChecklistItemDef("elc6", "قطعات دوار، تسمه‌ها و لوله اگزوز داغ دیزل‌ژنراتور دارای حفاظ و عایق حرارتی ایمن‌اند", "NFPA 110"),
                         ChecklistItemDef("elc7", "مخزن سوخت روزانه دیزل دارای سینی نشت‌گیر (Spill Tray)، شیر قطع اضطراری و شیلنگ بدون نشتی است", "NFPA 37"),
                         ChecklistItemDef("elc8", "تهویه اتاق باتری UPS برای تخلیه هیدروژن فعال و سرقطب‌ها تمیز و بدون سولفاتگی هستند", "IEEE 484"),
-                        ChecklistItemDef("elc9", "شاسی توقف اضطراری ژنراتور در بیرون اتاق و اینترلاک مکانیکی/الکتریکی تابلو ATS بررسی شد", "NFPA 110")
+                        ChecklistItemDef("elc9", "شاسی توقف اضطراری ژنراتور در بیرون اتاق و اینترلاک مکانیکی/الکتریکی تابلو ATS بررسی شد", "NFPA 110"),
+                        ChecklistItemDef("elc9b", "دوشواش/چشم‌شوی اضطراری در اتاق باتری اسیدی، پیش‌گرم‌کن آب/روغن ژنراتور و تست استارت اتوماتیک سالم‌اند", "NFPA 110 — OSHA"),
+                        ChecklistItemDef("elc9c", "دمپر ورودی و خروجی هوای رادیاتور دیزل، سنسور دمای آب/فشار روغن پایین و آلارم خطا در کنترلر تست شدند", "NFPA 110"),
+                        ChecklistItemDef("elc9d", "کابین سایلنت / اگزوز دیزل عاری از نشت دود به داخل اتاق بوده و ارت نول ژنراتور و شاسی موتور کامل است", "NFPA 110 — مبحث ۱۳"),
+                        ChecklistItemDef("elc9e", "تجهیزات UPS دارای بای‌پس دستی ایمن، فاصله کافی خنک‌کاری پشت رک و تست انتقال بدون وقفه بار (Zero Break) هستند", "IEC 62040"),
+                        ChecklistItemDef("elc9f", "رک باتری‌های UPS دارای دی‌سی بریکر اختصاصی، فیوز محافظ، فاصله عایقی و عاری از تورم بدنه باتری‌هاست", "IEEE 484"),
+                        ChecklistItemDef("elc9g", "دفترچه ثبت تست هفتگی ژنراتور (زیر بار/بی‌بار)، کپسول اطفای CO2 و گوشی حفاظتی صدا در اتاق دیزل موجود است", "NFPA 110")
                     )
                 ),
                 ChecklistSectionDef(
@@ -971,7 +1440,13 @@ object DefaultTemplates {
                         ChecklistItemDef("ex1", "تجهیزات برقی نصب‌شده در Zone 0/1/2 دارای گواهی معتبر ATEX/IECEx و گپ شعله‌گیر تمیز هستند", "IEC 60079-17"),
                         ChecklistItemDef("ex2", "تمام گلندها از نوع Ex d/Ex e دارای واشر آب‌بندی، پلاگ کورکن فلزی در سوراخ‌های بدون استفاده و بدون شکستگی‌اند", "IEC 60079-14"),
                         ChecklistItemDef("ex3", "پلاک مشخصات کلاس دما (T1-T6) و گروه گاز متناسب با مواد محیط بررسی شده و تغییر غیرمجاز وجود ندارد", "IEC 60079-17"),
-                        ChecklistItemDef("elc10", "سیستم قفل و برچسب‌گذاری (LOTO) شامل قفل اختصاصی، هسپ و تگ هشدار برای تعمیرات ایمن اجرا می‌شود", "OSHA 1910.147")
+                        ChecklistItemDef("ex4", "پیچ‌های درب محفظه‌های ضدجرقه (Flameproof) کامل، گریس‌کاری استاندارد و بدون آسیب رزوه هستند", "IEC 60079-17"),
+                        ChecklistItemDef("elc10", "سیستم قفل و برچسب‌گذاری (LOTO) شامل قفل اختصاصی، هسپ و تگ هشدار برای تعمیرات ایمن اجرا می‌شود", "OSHA 1910.147"),
+                        ChecklistItemDef("ex5", "حفاظ شیشه‌ای چراغ‌های روشنایی Ex و دکمه‌های فرمان/آژیر ضدجرقه بدون ترک، کدورت شدید یا نشت رطوبت‌اند", "IEC 60079-17"),
+                        ChecklistItemDef("ex6", "مدارهای ذاتاً ایمن (Intrinsic Safety - Ex i) دارای کابل‌های آبی متمایز، بریر زنر/گالوانیک ایزوله و جداسازی از کابل قدرتند", "IEC 60079-11"),
+                        ChecklistItemDef("ex7", "در تابلوهای فشار مثبت (Ex px/pz)، فشارسنج پرج هوا/گاز خنثی، زمان پیش‌تخلیه و اینترلاک قطع برق در افت فشار فعال‌اند", "IEC 60079-2"),
+                        ChecklistItemDef("ex8", "پریزها و دوشاخه‌های صنعتی در منطقه خطرناک دارای اینترلاک مکانیکی ضدجرقه (عدم قطع زیر بار) هستند", "IEC 60079-14"),
+                        ChecklistItemDef("ex9", "موتورهای برقی Ex دارای ترموستات سیم‌پیچ، یاتاقان‌های بدون داغ‌شدن غیرعادی و ارت مجزای بدنه هستند", "IEC 60079-17")
                     )
                 ),
                 ChecklistSectionDef(
@@ -981,15 +1456,40 @@ object DefaultTemplates {
                         ChecklistItemDef("sl1", "کابل‌های DC دارای روکش مقاوم در برابر اشعه UV با عایق دوتایی، فیوز سررشته و کانکتور MC4 استانداردند", "IEC 62446-1"),
                         ChecklistItemDef("sl2", "تابلو DC Combiner دارای کلید قطع زیر بار (DC Isolator)، برق‌گیر SPD تایپ II و برچسب ولتاژ دوگانه AC/DC است", "IEC 62548"),
                         ChecklistItemDef("sl3", "فریم آلومینیومی تمام پنل‌ها، سازه فلزی و اینورتر با واشر دنده‌ای ضدخوردگی به شبکه ارت هم‌بندی متصل‌اند", "IEC 62446-1"),
-                        ChecklistItemDef("sl4", "دوربین ترموگرافی نقاط داغ (Hot-spot) پنل‌ها و تهویه فضای اینورتر بدون انسداد کنترل شد", "IEC TS 62446-3")
+                        ChecklistItemDef("sl4", "دوربین ترموگرافی نقاط داغ (Hot-spot) پنل‌ها و تهویه فضای اینورتر بدون انسداد کنترل شد", "IEC TS 62446-3"),
+                        ChecklistItemDef("sl5", "کلید قطع اضطراری آتشنشانی (Rapid Shutdown / DC Fireman Switch) و تابلوهای هشدار ولتاژ DC در بام نصب‌اند", "NEC 690.12 — IEC 62548"),
+                        ChecklistItemDef("sl6", "کابل‌های DC در مسیر استراکچر با بست‌های مقاوم UV و بدون سایش به لبه‌های تیز فلزی مهار شده‌اند", "IEC 62548"),
+                        ChecklistItemDef("sl7", "تمام کانکتورهای MC4 جفت‌شده هم‌برند/هم‌مدل بوده و هیچ اتصال آویزان روی سقف یا در مسیر جریان آب وجود ندارد", "IEC 62446-1"),
+                        ChecklistItemDef("sl8", "حفاظت ضدجزیره‌ای اینورتر و رله کنترل ولتاژ/فرکانس سمت AC با شبکه توزیع منطبق و فعال است", "IEEE 1547 / IEC 62109"),
+                        ChecklistItemDef("sl9", "در سیستم‌های هیبریدی/باتری‌دار، BMS باتری لیتیوم، فیوز DC پرقدرت، تهویه و دتکتور دود اتاق تجهیزات سالم‌اند", "NFPA 855"),
+                        ChecklistItemDef("sl10", "دسترسی ایمن بام، راهروهای نگهداری بدون خطر سقوط روی پنل‌ها و تابلوهای دو منبع تغذیه (PV + شبکه) نصب‌اند", "IEC 62446-1")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۷. ابزار عایق و کابل‌کشی عمومی محوطه",
-                    equipTypeFilter = "lv,mv,gen,ex_elec,solar",
+                    title = "۷. تابلوهای کنترل موتور (MCC) و درایو سرعت متغیر (VFD)",
+                    equipTypeFilter = "mcc_vfd",
+                    items = listOf(
+                        ChecklistItemDef("mc1", "کشوهای کشویی/ثابت MCC دارای اینترلاک مکانیکی درب بوده و بدون قطع کلید اصلی باز نمی‌شوند", "IEC 61439-2"),
+                        ChecklistItemDef("mc2", "شیلد کابل‌های موتور خروجی درایو VFD در دو سمت با بست ارت ۳۶۰ درجه به زمین حفاظتی متصل شده است", "IEC 61800-5-1"),
+                        ChecklistItemDef("mc3", "فن‌های خنک‌کننده، فیلترهای هوا و هیت‌سینک درایوهای VFD و سافت‌استارترها تمیز و بدون هشدار دمای بالا هستند", "IEC 61800"),
+                        ChecklistItemDef("mc4", "تخلیه خازن‌های DC Bus پیش از سرویس (تابلو هشدار زمان انتظار تخلیه) و عملکرد شاسی‌های لوکال/ریموت تست شدند", "NFPA 70E"),
+                        ChecklistItemDef("mc5", "حفاظت‌های بی‌متال/رله الکترونیکی موتور، کنترل فاز، حفاظت تک‌فازشدن و سیستم LOTO کشوها بررسی شد", "OSHA 1910.147"),
+                        ChecklistItemDef("mc6", "دکمه توقف اضطراری کنار موتورهای صنعتی (Local E-Stop) و تداوم ارت بدنه الکتروموتورها تایید گردید", "IEC 60204-1"),
+                        ChecklistItemDef("mc7", "چوک‌های خط AC/DC، مقاومت‌های ترمز (Braking Resistors) و حفاظ حرارتی آن‌ها با جریان درایو متناسب و سالم‌اند", "IEC 61800-5-1"),
+                        ChecklistItemDef("mc8", "کانال‌های شینه افقی/عمودی پشت کشوها و عایق‌کاری ریل کشوهای MCC بدون آثار جرقه، گردوغبار رسانا یا آسیب مکانیکی‌اند", "IEC 61439-2"),
+                        ChecklistItemDef("mc9", "سیستم مدار ایمنی توقف گشتاور (STO - Safe Torque Off) در درایوها و رله ایمنی ماشین بدون پل‌شدن عمل می‌کند", "IEC 61800-5-2"),
+                        ChecklistItemDef("mc10", "در تابلوهای با توان بالا، فیلترهای هارمونیک پسیو/اکتیو و کنتاکتورهای بای‌پس سافت‌استارتر بدون داغ‌شدن غیرعادی‌اند", "IEEE 519")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۸. ابزار عایق، کابل‌کشی محوطه و تجهیزات ایمنی فردی (Arc Flash)",
+                    equipTypeFilter = ELEC_ALL,
                     items = listOf(
                         ChecklistItemDef("elc11", "کابل‌کشی موقت غیرایمن، سیم‌های لخت، دوشاخه‌های شکسته و انشعابات غیراصولی در محوطه وجود ندارد", "OSHA 1926.405"),
-                        ChecklistItemDef("elc12", "پرسنل برق دارای مدرک صلاحیت، ابزار عایق ۱۰۰۰V و تجهیزات حفاظت فردی ضدقوس (Arc Flash PPE) هستند", "NFPA 70E")
+                        ChecklistItemDef("elc12", "پرسنل برق دارای مدرک صلاحیت، ابزار عایق ۱۰۰۰V و تجهیزات حفاظت فردی ضدقوس (Arc Flash PPE) هستند", "NFPA 70E"),
+                        ChecklistItemDef("elc13", "کپسول اطفاء حریق غیرهادی (CO2) در دسترس بوده و آموزش احیای قلبی-ریوی (CPR) پرسنل ثبت شده است", "OSHA 1910.269"),
+                        ChecklistItemDef("elc14", "سوابق بازرسی دوره‌ای، نقشه‌های اصلاح‌شده (As-Built) و چک‌لیست تست RCD ماهانه در اتاق کنترل بایگانی شده است", "NFPA 70B"),
+                        ChecklistItemDef("elc15", "مدارهای روشنایی اضطراری راه‌های خروج و اتاق برق پس از قطع برق اصلی حداقل ۹۰ دقیقه فعال باقی می‌مانند", "مبحث ۳ و ۱۳")
                     )
                 )
             )
@@ -1016,18 +1516,42 @@ object DefaultTemplates {
                 TestTemplateDef("بار کششی نقطه اتصال (Anchor Point EN 795)", "kN", ">=", "22", "lifeline,rope,cradle"),
                 TestTemplateDef("پیش‌تنیدگی (Pre-tension) سیم‌بکسل لایف‌لاین افقی", "kN", ">=", "0.8", "lifeline"),
                 TestTemplateDef("حداکثر افتادگی سیم‌بکسل لایف‌لاین زیر بار آزمون", "cm", "<=", "30", "lifeline"),
-                TestTemplateDef("حداکثر فاصله سقوط آزاد محاسبه‌شده (Free Fall)", "m", "<=", "1.8", "lifeline,rope"),
-                TestTemplateDef("تست عملکرد قفل‌کن خودکار سقوط (Fall Arrester / SRL)", "", "manual", "قفل فوری بدون لغزش", "lifeline,rope"),
+                TestTemplateDef("حداکثر فاصله سقوط آزاد محاسبه‌شده (Free Fall)", "m", "<=", "1.8", "lifeline,rope,mewp"),
+                TestTemplateDef("عمق فضای آزاد سقوط (Fall Clearance) تا سطح زیرین", "m", ">=", "4", "lifeline,rope,scaffold,cradle,mewp"),
+                TestTemplateDef("ظرفیت کششی انکر و بست‌های استاندارد لایف‌لاین بدون تغییر شکل", "", "manual", "عدم تغییر شکل دائمی در تست کشش", "lifeline"),
+                TestTemplateDef("تست عملکرد قفل‌کن خودکار سقوط (Fall Arrester / SRL)", "", "manual", "قفل فوری بدون لغزش", "lifeline,rope,scaffold,ladder"),
+                TestTemplateDef("تست کشش دستی مکانیسم قفل کارابین دوضامنه و جاذب شوک هارنس", "", "manual", "بسته شدن خودکار و سلامت نشانگر", "lifeline,rope,cradle,mewp"),
                 TestTemplateDef("تست ترمز خودکار طناب فرود (Descender / ASAP) در بار کاری", "", "manual", "توقف ایمن با رها کردن دسته", "rope"),
+                TestTemplateDef("قطر و کشش طناب نیمه‌استاتیک استاندارد راپل (EN 1891 Type A)", "mm", ">=", "10.5", "rope"),
+                TestTemplateDef("آزمون گره‌ها، دو کارگاه مستقل و تعویض مسیر (Pass Obstruction)", "", "manual", "انتقال ایمن و بدون افت تنش", "rope"),
+                TestTemplateDef("بررسی گواهی معاینه و سلامت برچسب سالانه کیت طناب و یراق‌آلات", "", "manual", "تاریخ معتبر و بدون خرابی", "rope,lifeline"),
                 TestTemplateDef("ضخامت دیواره لوله استاندارد داربست فلزی", "mm", ">=", "3.2", "scaffold"),
+                TestTemplateDef("قطر بیرونی استاندارد لوله داربست (اسکفولد)", "mm", ">=", "48.3", "scaffold"),
                 TestTemplateDef("شاغولی پایه‌های داربست (انحراف مجاز در کل ارتفاع)", "mm", "<=", "25", "scaffold"),
-                TestTemplateDef("ارتفاع نرده محافظ بالایی سکوی کار داربست", "cm", ">=", "100", "scaffold,ladder"),
-                TestTemplateDef("ارتفاع قرنیز پاخور (Toe Board) سکوی داربست", "cm", ">=", "15", "scaffold"),
+                TestTemplateDef("گشتاور سفتی بست‌های داربست (Torque Wrench Check)", "N·m", ">=", "50", "scaffold"),
+                TestTemplateDef("حداکثر فاصله مهارهای اتصال به سازه (Tie-in) داربست", "m", "<=", "4", "scaffold"),
                 TestTemplateDef("فاصله لبه سکوی کار داربست تا دیواره کار", "cm", "<=", "20", "scaffold"),
+                TestTemplateDef("ارتفاع نرده محافظ بالایی سکوی کار داربست / MEWP", "cm", ">=", "100", "scaffold,ladder,mewp,cradle"),
+                TestTemplateDef("ارتفاع قرنیز پاخور (Toe Board) سکوی داربست / سبد", "cm", ">=", "15", "scaffold,cradle,mewp"),
+                TestTemplateDef("فاصله حریم ایمن داربست و بالابر از خطوط برق فشار ضعیف/متوسط", "m", ">=", "3", "scaffold,ladder,mewp,cradle"),
                 TestTemplateDef("زاویه استقرار نردبان پرتابل (نسبت ۴ به ۱)", "deg", ">=", "70", "ladder"),
                 TestTemplateDef("میزان هم‌پوشانی پله‌های نردبان تلسکوپی / ارتفاع تداوم بالای سکو", "cm", ">=", "100", "ladder"),
-                TestTemplateDef("سرعت باد مجاز در زمان انجام کار در ارتفاع", "km/h", "<=", "40", "scaffold,lifeline,cradle,rope,ladder"),
-                TestTemplateDef("آزمون ترمز اضطراری ثانویه (Overspeed Lock) و بالابر کلایمر", "", "manual", "قفل فوری با انحراف مجاز", "cradle")
+                TestTemplateDef("فاصله یکنواخت بین پله‌های نردبان و تست عدم لغزش پایه‌ها", "cm", "<=", "30", "ladder"),
+                TestTemplateDef("آزمون تحمل بار استاتیک نردبان پرتابل / ایستاده (حداقل ۱.۵ برابر)", "", "manual", "بدون خمش، ترک یا لقی پله", "ladder"),
+                TestTemplateDef("آزمون اتصال و سلامت سبد محافظ نردبان ثابت (یا لایف‌لاین عمودی)", "", "manual", "یکپارچه و قفل‌کن فعال", "ladder"),
+                TestTemplateDef("تست عایق بودن نردبان فایبرگلاس جهت کار در مجاورت تابلو و تجهیزات برق", "", "manual", "عدم رسانایی و سلامت روکش", "ladder"),
+                TestTemplateDef("تست ترمز اضطراری ثانویه (Overspeed Lock) و بالابر کلایمر", "", "manual", "قفل فوری با انحراف مجاز", "cradle"),
+                TestTemplateDef("عملکرد کلید حد بالایی و شاسی‌های توقف اضطراری سبد کلایمر", "", "manual", "توقف آنی در ارتفاع مجاز", "cradle"),
+                TestTemplateDef("آزمون پایین‌آورنده دستی و رهاسازی ایمن کلایمر هنگام قطع برق", "", "manual", "نزول کنترل‌شده بدون شوک", "cradle"),
+                TestTemplateDef("قطر و سلامت سیم‌بکسل‌های اصلی و ایمنی کلایمر (بدون مفتول بریده)", "mm", ">=", "8", "cradle"),
+                TestTemplateDef("کنترل زاویه تراز بودن سبد کلایمر (تراز بودن دو سر سبد در حرکت)", "deg", "<=", "3", "cradle"),
+                TestTemplateDef("تست عملکرد میکروسوئیچ و قفل وزنه تعادل تیرآهن بام کلایمر", "", "manual", "وزنه‌های قفل‌شده طبق محاسبه", "cradle"),
+                TestTemplateDef("عملکرد سنسور شیب (Tilt Alarm) و پایین‌آورنده اضطراری دستی MEWP", "", "manual", "آژیر در شیب مجاز و نزول ایمن", "mewp"),
+                TestTemplateDef("تست حسگر اضافه بار سبد (Load Sensing) و Pothole Protection", "", "manual", "قفل حرکت بالا/جلو در اضافه‌بار", "mewp"),
+                TestTemplateDef("تست عملکرد کنترل زمینی (Ground Override) و کلید پایی MEWP", "", "manual", "برتری فرمان زمینی در اضطرار", "mewp"),
+                TestTemplateDef("آزمون سرعت خزش حرکت در ارتفاع بالا و فشار تایر/جک تثبیت‌کننده MEWP", "", "manual", "کاهش خودکار سرعت در بازشدن بوم", "mewp"),
+                TestTemplateDef("سرعت باد مجاز در زمان انجام کار در ارتفاع", "km/h", "<=", "40", WAH_ALL),
+                TestTemplateDef("بازبینی مستندات معاینه پزشکی ارتفاع‌نوردی، PTW و کیت نجات", "", "manual", "تأیید و تکمیل پیش از شروع کار", WAH_ALL)
             ),
             sections = listOf(
                 ChecklistSectionDef(
@@ -1039,7 +1563,11 @@ object DefaultTemplates {
                         ChecklistItemDef("wh2", "نرده محافظ بالایی (۱۰۰-۱۱۰cm)، میانی (۵۰cm) و قرنیز پاخور (۱۵cm) در تمام لبه‌های باز نصب شده است", "OSHA 1926.451"),
                         ChecklistItemDef("wh2b", "تخته‌های زیرپایی فلزی/چوبی بدون ترک و پوسیدگی، با فاصله <۲.۵cm و مهارشده روی جایگاه کار نصب‌اند", "آیین‌نامه کار در ارتفاع"),
                         ChecklistItemDef("wh2c", "نردبان دسترسی ایمن با مهار بالا و تداوم ۱ متر بالای سکو (یا پلکان داربستی) و دریچه دسترسی برقرار است", "OSHA 1926.451"),
-                        ChecklistItemDef("wh2d", "برچسب وضعیت داربست (Scafftag سبز/قرمز) با تاریخ و امضای بازرس و فاصله ایمن از خطوط برق رعایت شده است", "آیین‌نامه کار در ارتفاع")
+                        ChecklistItemDef("wh2d", "برچسب وضعیت داربست (Scafftag سبز/قرمز) با تاریخ و امضای بازرس و فاصله ایمن از خطوط برق رعایت شده است", "آیین‌نامه کار در ارتفاع"),
+                        ChecklistItemDef("wh2e", "لوله‌ها و بست‌های ثابت/گردان فاقد خمیدگی، زنگ‌زدگی عمیق، ترک یا جوشکاری تعمیری غیراستانداردند", "BS 1139 — EN 74"),
+                        ChecklistItemDef("wh2f", "در داربست‌های متحرک، چرخ‌ها دارای ترمز قفل‌شونده فعال، نسبت ارتفاع به عرض قاعده <= ۳ و قفل‌شدن حین کار برقرار است", "OSHA 1926.452"),
+                        ChecklistItemDef("wh2g", "بازه آویز تخته سکو (Overhang) بین ۵ تا ۳۰ سانتی‌متر رعایت شده و توری حفاظتی سقوط اشیاء در بخش‌های مشرف نصب است", "EN 12811"),
+                        ChecklistItemDef("wh2h", "بازرسی دوره‌ای هفتگی و بازرسی ویژه پس از باد شدید (>۴۰km/h) یا تغییر سازه توسط فرد ذیصلاح ثبت شده است", "آیین‌نامه کار در ارتفاع")
                     )
                 ),
                 ChecklistSectionDef(
@@ -1050,17 +1578,28 @@ object DefaultTemplates {
                         ChecklistItemDef("wh3b", "لنیارد جاذب شوک دوگانه (Twin-tail) جهت اتصال ۱۰۰٪ در جابجایی و برچسب بازرسی دوره‌ای هارنس موجود است", "EN 355 — EN 365"),
                         ChecklistItemDef("wh3c", "کلیپس‌ها، تنشنر، جاذب شوک خط و اتصالات انکر لایف‌لاین افقی/عمودی بدون خوردگی و شل‌شدگی‌اند", "EN 795"),
                         ChecklistItemDef("wh4", "فاصله آزاد سقوط (Clearance Distance) و جلوگیری از اثر پاندولی (Swing Fall) محاسبه و کنترل شد", "ANSI Z359.2"),
-                        ChecklistItemDef("wh4b", "استفاده از کلاه ایمنی چانه‌بنددار مخصوص کار در ارتفاع و مهار ابزارهای دستی (Tool Lanyard) رعایت می‌شود", "آیین‌نامه کار در ارتفاع")
+                        ChecklistItemDef("wh4b", "استفاده از کلاه ایمنی چانه‌بنددار مخصوص کار در ارتفاع و مهار ابزارهای دستی (Tool Lanyard) رعایت می‌شود", "آیین‌نامه کار در ارتفاع"),
+                        ChecklistItemDef("wh4c", "تکیه‌گاه‌ها و نقاط انکر سازه‌ای (Beam Clamp / Eyebolt) دارای تاییدیه مقاومت حداقل ۲۲kN به ازای هر نفرند", "EN 795"),
+                        ChecklistItemDef("wh4d", "حداکثر تعداد نفرات مجاز هم‌زمان روی هر اسپن لایف‌لاین افقی با پلاک طراحی و تنش خط مطابقت دارد", "EN 795-C"),
+                        ChecklistItemDef("wh4e", "شاطل (Glider / Shuttle) متحرک لایف‌لاین از نوع بازشونده یا عبوری روان از روی براکت‌های میانی (Pass-through) بدون گیر کردن است", "EN 795 / EN 353"),
+                        ChecklistItemDef("wh4f", "در لایف‌لاین عمودی ریل/سیم‌بکسل نردبان، قفل‌کن سقوط جهت صحیح نصب (Arrow Up) و فاصله لنیارد اتصال کوتاه (<۳۰cm) دارد", "EN 353-1 / EN 353-2"),
+                        ChecklistItemDef("wh4g", "تراما استرپ (Trauma Suspension Relief Strap) روی هارنس جهت پیشگیری از شوک تعلیق نصب شده است", "ANSI Z359.2")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۳. کلایمر، سبد نفر معلق و بالابر نفربر",
+                    title = "۳. کلایمر، سبد نفر معلق و بالابر نمای ساختمان",
                     equipTypeFilter = "cradle",
                     items = listOf(
                         ChecklistItemDef("wh5", "سیم‌بکسل بار و سیم‌بکسل ثانویه ایمنی (Safety Wire) مستقل با وزنه تعادل بام ایمن و قفل‌شده است", "EN 1808"),
                         ChecklistItemDef("wh5b", "ترمز ضدسقوط، کلید حد بالایی، شاسی توقف اضطراری و شیر پایین‌آورنده دستی در قطع برق تست شدند", "EN 1808"),
                         ChecklistItemDef("wh5c", "نرده‌های سبد، کف ضدلغزش، تابلو ظرفیت مجاز (نفر/کیلوگرم) و اتصال لایف‌لاین مستقل نفرات برقرار است", "OSHA 1926.452"),
-                        ChecklistItemDef("wh5d", "تست روزانه پیش از کار و کالیبراسیون دوره‌ای وینچ کششی، کابل برق معلق و محافظ اضافه‌بار ثبت شده است", "EN 1808")
+                        ChecklistItemDef("wh5d", "تست روزانه پیش از کار و کالیبراسیون دوره‌ای وینچ کششی، کابل برق معلق و محافظ اضافه‌بار ثبت شده است", "EN 1808"),
+                        ChecklistItemDef("wh5e", "استابلایزرها/سازه بام (Parapet Clamp / Outrigger Beam) دارای محاسبات ضریب اطمینان ۴ برابر بار کاری‌اند", "EN 1808"),
+                        ChecklistItemDef("wh5f", "طول سیم‌بکسل‌ها به گونه‌ای است که در پایین‌ترین سطح، حداقل ۳ دور یا قید انتهایی مطمئن باقی می‌ماند و وزنه انتهایی کشش نصب است", "EN 1808"),
+                        ChecklistItemDef("wh5g", "اتصال زمین حفاظتی، کلید RCD 30mA تابلو تغذیه کلایمر و راهنمای کابل معلق برای جلوگیری از گیرکردن در نمای ساختمان سالم‌اند", "EN 1808 — IEC 60364"),
+                        ChecklistItemDef("wh5h", "طراحی قفل مکانیکی وزنه‌های تعادل (ضدسرقت و ضدسقوط از بام) با پین یا پیچ قفل‌شونده تایید شده است", "OSHA 1926.451"),
+                        ChecklistItemDef("wh5i", "نقاط مهار لایف‌لاین عمودی مستقل نفرات روی سازه بام کاملاً جدا از تیرهای تعلیق کلایمر نصب شده‌اند", "OSHA 1926.451(g)"),
+                        ChecklistItemDef("wh5j", "سطح دیوار و نمای مقابل دارای غلطک فاصله‌گذار (Wall Rollers) بدون کوبش و چرخش بیش از حد سبد است", "EN 1808")
                     )
                 ),
                 ChecklistSectionDef(
@@ -1070,7 +1609,13 @@ object DefaultTemplates {
                         ChecklistItemDef("rp1", "سیستم دوطنابی مستقل (طناب کاری Working Line + طناب پشتیبان Safety Line) با انکرهای مجزا برقرار است", "ISO 22846 — IRATA ICOP"),
                         ChecklistItemDef("rp2", "گارد لبه‌های تیز (Rope Protector / Edge Roller) در مسیر عبور طناب از لبه بام و نبشی‌ها نصب شده است", "ISO 22846"),
                         ChecklistItemDef("rp3", "ابزار فرود اتوماتیک (Descender)، بک‌آپ متحرک (ASAP)، صندلی کار و گره‌های انتهای طناب استانداردند", "EN 12841 — EN 1891"),
-                        ChecklistItemDef("rp4", "تکنسین‌ها دارای مدرک معتبر (سطح ۱/۲/۳)، ثبت لاگ‌بوک کارکرد و حضور حداقل ۲ نفر برای نجات متقابل‌اند", "IRATA ICOP")
+                        ChecklistItemDef("rp4", "تکنسین‌ها دارای مدرک معتبر (سطح ۱/۲/۳)، ثبت لاگ‌بوک کارکرد و حضور حداقل ۲ نفر برای نجات متقابل‌اند", "IRATA ICOP"),
+                        ChecklistItemDef("rp5", "تاریخچه مصرف طناب‌ها و تجهیزات فلزی بدون سابقه سقوط شدید یا تماس با مواد شیمیایی اسیدی ثبت و بررسی شد", "ISO 22846"),
+                        ChecklistItemDef("rp6", "شماره سریال منحصر‌به‌فرد و گواهی بازرسی شش‌ماهه روی تمام طناب‌ها، هارنس‌ها و ابزارهای فلزی ثبت و قابل پیگیری است", "EN 365 — IRATA"),
+                        ChecklistItemDef("rp7", "انتهای طناب‌های کاری و ایمنی دارای گره ایست (Stopper Knot) و فاصله کافی تا زمین/موانع است", "ISO 22846"),
+                        ChecklistItemDef("rp8", "در محیط‌های جوشکاری، برشکاری یا پاشش شیمیایی، از طناب و کاورهای مقاوم به حرارت/آرامید و محافظ جرقه استفاده می‌شود", "IRATA ICOP"),
+                        ChecklistItemDef("rp9", "سرپرست تیم (لول ۳) در محل کار حضور مستمر دارد و کیت نجات سریع (Pre-rigged Rescue Kit) در کارگاه آماده است", "IRATA ICOP"),
+                        ChecklistItemDef("rp10", "کلیه ابزارهای برقی/دستی سنگین با لنیارد مجزا (نه روی هارنس بدن فرد در بالای ۵kg) به صندلی یا خط جدا مهار شده‌اند", "ISO 22846")
                     )
                 ),
                 ChecklistSectionDef(
@@ -1080,16 +1625,51 @@ object DefaultTemplates {
                         ChecklistItemDef("wh6", "نردبان‌های پرتابل دارای پایه ضدلغزش، زاویه ۷۵ درجه (نسبت ۴:۱) و مهارشده در بالا بدون تکیه‌گاه سست هستند", "OSHA 1926.1053"),
                         ChecklistItemDef("ld2", "نردبان‌های دوطرفه (A-Frame) دارای بازوی قفل‌شونده سالم بوده و از بالاترین پله به عنوان جای پا استفاده نمی‌شود", "EN 131"),
                         ChecklistItemDef("ld3", "نردبان‌های ثابت بالای ۳ تا ۶ متر دارای سبد محافظ (Safety Cage) یا ریل/لایف‌لاین عمودی سقوط‌گیر هستند", "OSHA 1910.23"),
-                        ChecklistItemDef("wh7", "کلیه بازشوهای کف، سقف و داکت‌ها دارای پوشش مقاوم برچسب‌دار یا نرده حفاظتی استاندارد هستند", "OSHA 1926.501")
+                        ChecklistItemDef("wh7", "کلیه بازشوهای کف، سقف و داکت‌ها دارای پوشش مقاوم برچسب‌دار یا نرده حفاظتی استاندارد هستند", "OSHA 1926.501"),
+                        ChecklistItemDef("ld4", "در عملیات برقی، نردبان‌های مورد استفاده کاملاً فایبرگلاس/عایق (Non-conductive) و فاقد پله لق یا روغن‌زده‌اند", "OSHA 1910.269"),
+                        ChecklistItemDef("ld5", "در صعود و فرود از نردبان قانون سه‌نقطه تماس (Three-point Contact) و حمل ابزار با کیف کمری/طناب بالابر رعایت می‌شود", "OSHA 1926.1053"),
+                        ChecklistItemDef("ld6", "استقرار نردبان در مجاورت درب‌های بازشونده یا مسیر تردد خودروها با قفل درب، تابلو هشدار و فرد نگهبان ایمن شده است", "EN 131"),
+                        ChecklistItemDef("ld7", "قفل‌های اتوماتیک پله‌های نردبان کشویی/تلسکوپی در جای خود قفل شده و پله‌ها بدون گریس و لیزخوردگی‌اند", "EN 131-6"),
+                        ChecklistItemDef("ld8", "سکوهای استراحت نردبان‌های ثابت بلند (هر ۶ تا ۹ متر) دارای گیت ورودی خودبسته‌شو و نرده حفاظتی استانداردند", "OSHA 1910.23"),
+                        ChecklistItemDef("ld9", "سقف‌های شیب‌دار یا شکننده (آزبست/پلی‌کربنات/ایرانیت) دارای تخته عبور (Crawling Board)، توری زیرکار و تابلو هشدارند", "آیین‌نامه کار در ارتفاع")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۶. مجوز کار در ارتفاع (PTW)، حریم خطرات و طرح نجات",
-                    equipTypeFilter = "scaffold,lifeline,cradle,rope,ladder",
+                    title = "۶. بالابر نفربر متحرک (MEWP / آکاردئونی / بوم‌لیفت)",
+                    equipTypeFilter = "mewp",
+                    items = listOf(
+                        ChecklistItemDef("mw1", "درب ورودی خودبسته‌شو، نرده محافظ سبد، قرنیز پاخور و نقطه اتصال استاندارد هارنس داخل سبد سالم‌اند", "EN 280 — ANSI A92.20"),
+                        ChecklistItemDef("mw2", "پانل کنترل بالا و کنترل زمینی (Ground Override)، شاسی توقف اضطراری بالا/پایین و کلید پایی فعال‌اند", "EN 280"),
+                        ChecklistItemDef("mw3", "سیستم پایین‌آورنده اضطراری در قطع برق/موتور، سنسور اضافه‌بار و آلارم شیب زمین تست و تایید شدند", "ANSI A92.20"),
+                        ChecklistItemDef("mw4", "گارد ضدچاله‌افتادگی (Pothole Protection) در بالابر آکاردئونی و جک‌های تثبیت‌کننده بدون نشتی روغن سالم‌اند", "EN 280"),
+                        ChecklistItemDef("mw5", "بوق، چراغ گردان، حرکت با سبد پایین یا سرعت خزش ایمن و فاصله حریم خطوط برق رعایت می‌شود", "ANSI A92.22"),
+                        ChecklistItemDef("mw6", "گواهینامه اپراتور (IPAF / معادل معتبر) و چک‌لیست بازرسی روزانه پیش از بهره‌برداری در سبد موجود است", "ANSI A92.22"),
+                        ChecklistItemDef("mw7", "تایرها بدون بریدگی و کم‌بادی (یا لاستیک توپر سالم)، پیچ و مهره چرخ‌ها و پین‌های مفصل بوم کامل و بدون لقی‌اند", "EN 280"),
+                        ChecklistItemDef("mw8", "در بوم‌لیفت‌ها، استفاده تمام افراد سبد از هارنس با لنیارد مهاری کوتاه (Restraint Lanyard) جهت جلوگیری از پرتاب الزامی است", "ANSI A92.22"),
+                        ChecklistItemDef("mw9", "استحکام خاک، شیب سطح مسیر، پوشش چاله‌ها و صفحات زیر جک‌ها (Outrigger Pads) پیش از بالا بردن سبد بررسی شد", "EN 280"),
+                        ChecklistItemDef("mw10", "در بالابرهای برقی/دیزلی، حفاظت باتری/شارژر، شیلنگ‌های هیدرولیک بوم و برچسب ظرفیت و ارتفاع مجاز در سبد خواناست", "EN 280")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۷. مجوز کار در ارتفاع (PTW)، حریم خطرات و طرح نجات",
+                    equipTypeFilter = WAH_ALL,
                     items = listOf(
                         ChecklistItemDef("wh8", "طرح نجات اضطراری افراد آویزان (Rescue Plan) برای پیشگیری از شوک تعلیق و کیت نجات آماده است", "ANSI Z359.2"),
                         ChecklistItemDef("wh9", "مجوز کار در ارتفاع (PTW)، گواهینامه آموزش و معاینه پزشکی عدم سرگیجه/ترس از ارتفاع نفرات کنترل شد", "آیین‌نامه کار در ارتفاع"),
-                        ChecklistItemDef("wh10", "محوطه زیر عملیات ارتفاعی برای جلوگیری از سقوط اشیاء نوارکشی و تابلودهی شده است", "OSHA 1926.501")
+                        ChecklistItemDef("wh10", "محوطه زیر عملیات ارتفاعی برای جلوگیری از سقوط اشیاء نوارکشی، توری ایمنی و تابلودهی شده است", "OSHA 1926.501"),
+                        ChecklistItemDef("wh11", "بادسنج دستی یا اطلاع‌رسانی هواشناسی جهت توقف عملیات در وزش باد بالای ۴۰km/h، رعدوبرق یا یخبندان برقرار است", "آیین‌نامه کار در ارتفاع"),
+                        ChecklistItemDef("wh12", "فاصله حریم ایمن از خطوط برق هوایی، لوله‌های داغ و تجهیزات متحرک (جرثقیل سقفی/لیفتراک) با سیستم LOTO ایزوله شده است", "OSHA 1926")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۸. تجهیزات حفاظت فردی، انبارش و بازرسی قبل از کار",
+                    equipTypeFilter = WAH_ALL,
+                    items = listOf(
+                        ChecklistItemDef("wh13", "تجهیزات کار در ارتفاع در محیط خشک، خنک، دور از نور خورشید مستقیم، اسیدها و اشیاء تیز نگهداری می‌شوند", "EN 365"),
+                        ChecklistItemDef("wh14", "تمامی تجهیزات حفاظت فردی (هارنس، کارابین، کلاه چانه‌بنددار، کفش ایمنی ضدلغزش) دارای گواهی CE/ANSI معتبرند", "EN 365"),
+                        ChecklistItemDef("wh15", "دفترچه ردیابی و بازرسی دوره‌ای شش‌ماهه/سالانه توسط بازرس ذیصلاح برای تمام ادوات سقوط‌گیر تکمیل شده است", "EN 365"),
+                        ChecklistItemDef("wh16", "تجهیزاتی که سقوط را متوقف کرده‌اند یا دارای آسیب‌دیدگی و اتمام عمر مفید سازنده‌اند فوراً از رده خارج و علامت‌گذاری شده‌اند", "ANSI Z359"),
+                        ChecklistItemDef("wh17", "کفش ایمنی استاندارد با زیره ضدلغزش، لباس کار فیت بدون بخش آویزان و تجهیزات ارتباطی بی‌سیم در ارتفاع فراهم است", "آیین‌نامه کار در ارتفاع")
                     )
                 )
             )

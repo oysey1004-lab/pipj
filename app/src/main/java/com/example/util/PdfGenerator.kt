@@ -29,6 +29,11 @@ import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.ServiceTemplate
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 
@@ -39,6 +44,7 @@ object PdfGenerator {
     private const val LAND_W = 842
     private const val LAND_H = 595
     private const val MARGIN = 30f
+    private val archiveIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private fun loadTypeface(context: Context): Typeface = try {
         ResourcesCompat.getFont(context, R.font.vazirmatn) ?: Typeface.DEFAULT
@@ -54,20 +60,43 @@ object PdfGenerator {
         file: File,
         chooserTitle: String
     ) {
-        val savedRes = FullArchiveExporter.saveLiveDocumentFile(
-            context = context,
-            workspaceName = workspaceName,
-            relativeDirSegments = relativeDirSegments,
-            fileName = organizedFileName,
-            mimeType = "application/pdf",
-            sourceFile = file
-        )
-        savedRes.onSuccess { dest ->
-            Toast.makeText(
-                context,
-                "فایل PDF در پوشه $dest ذخیره شد.",
-                Toast.LENGTH_LONG
-            ).show()
+        val appCtx = context.applicationContext
+        val bytesSnapshot = runCatching { file.readBytes() }.getOrNull()
+        archiveIoScope.launch {
+            val savedRes = if (bytesSnapshot != null && bytesSnapshot.isNotEmpty()) {
+                FullArchiveExporter.saveLiveDocumentBytes(
+                    context = appCtx,
+                    workspaceName = workspaceName,
+                    relativeDirSegments = relativeDirSegments,
+                    fileName = organizedFileName,
+                    mimeType = "application/pdf",
+                    bytes = bytesSnapshot
+                )
+            } else {
+                FullArchiveExporter.saveLiveDocumentFile(
+                    context = appCtx,
+                    workspaceName = workspaceName,
+                    relativeDirSegments = relativeDirSegments,
+                    fileName = organizedFileName,
+                    mimeType = "application/pdf",
+                    sourceFile = file
+                )
+            }
+            withContext(Dispatchers.Main) {
+                savedRes.onSuccess { dest ->
+                    Toast.makeText(
+                        appCtx,
+                        "فایل PDF در پوشه $dest ذخیره شد.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { err ->
+                    Toast.makeText(
+                        appCtx,
+                        "خطا در ذخیره خودکار PDF: ${err.message ?: "بررسی دسترسی پوشه"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
         try {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

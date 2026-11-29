@@ -1011,7 +1011,8 @@ private fun CourseDetailDialog(
                             ExcelHelper.exportAttendeeSampleXlsx(
                                 context = context,
                                 courseTitle = course.title,
-                                targetCompanyName = resolvedExcelCompany
+                                targetCompanyName = resolvedExcelCompany,
+                                workspaceName = workspace.name
                             )
                         },
                         modifier = Modifier.fillMaxWidth().testTag("download_sample_excel_button")

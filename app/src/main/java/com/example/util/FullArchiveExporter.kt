@@ -9,6 +9,7 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.util.Base64
+import android.util.Log
 import androidx.annotation.RequiresApi
 import com.example.model.CasePhoto
 import com.example.model.ChequeItem
@@ -27,10 +28,19 @@ import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.coroutines.coroutineContext
+
+data class LiveArchiveStatusRecord(
+    val lastSavedDest: String = "",
+    val lastError: String = "",
+    val lastUpdatedAt: String = ""
+)
 
 data class FullArchiveProgress(
     val current: Int = 0,
@@ -91,14 +101,15 @@ private class MediaStoreDownloadsSink(
         }
         if (existingUri != null) {
             try {
-                resolver.delete(existingUri!!, null, null)
-            } catch (_: Exception) {
+                resolver.openOutputStream(existingUri!!, "wt")?.use { out ->
+                    out.write(bytes)
+                    out.flush()
+                }
+                return
+            } catch (_: Throwable) {
                 try {
-                    resolver.openOutputStream(existingUri!!, "wt")?.use { out ->
-                        out.write(bytes)
-                    }
-                    return
-                } catch (_: Exception) {
+                    resolver.delete(existingUri!!, null, null)
+                } catch (_: Throwable) {
                 }
             }
         }
@@ -109,11 +120,12 @@ private class MediaStoreDownloadsSink(
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-            ?: throw IllegalStateException("خطا در ایجاد فایل $fileName در Downloads")
+            ?: throw IllegalStateException("خطا در ایجاد فایل $fileName در پوشه Downloads")
         try {
             resolver.openOutputStream(uri)?.use { out ->
                 out.write(bytes)
-            } ?: throw IllegalStateException("خطا در نوشتن فایل $fileName")
+                out.flush()
+            } ?: throw IllegalStateException("خطا در نوشتن فایل $fileName در پوشه Downloads")
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
             resolver.update(uri, values, null, null)
@@ -123,6 +135,35 @@ private class MediaStoreDownloadsSink(
             } catch (_: Exception) {
             }
             throw t
+        }
+    }
+}
+
+private class CompositeArchiveSink(
+    private val sinks: List<ArchiveSink>,
+    private val requiredIndices: Set<Int> = emptySet()
+) : ArchiveSink {
+    override fun writeBytes(relativeDirSegments: List<String>, fileName: String, mimeType: String, bytes: ByteArray) {
+        var successCount = 0
+        var lastError: Throwable? = null
+        var requiredError: Throwable? = null
+        sinks.forEachIndexed { idx, sink ->
+            try {
+                sink.writeBytes(relativeDirSegments, fileName, mimeType, bytes)
+                successCount++
+            } catch (t: Throwable) {
+                Log.w("FullArchiveExporter", "Composite sink[$idx] write failed for $fileName", t)
+                lastError = t
+                if (idx in requiredIndices && requiredError == null) {
+                    requiredError = t
+                }
+            }
+        }
+        if (requiredError != null) {
+            throw requiredError!!
+        }
+        if (successCount == 0) {
+            throw lastError ?: IllegalStateException("خطا در ذخیره فایل $fileName")
         }
     }
 }
@@ -140,6 +181,13 @@ private class DocumentTreeArchiveSink(
     init {
         dirDocIdCache[emptyList()] = treeRootDocId
     }
+
+    private fun normalizeLookup(raw: String): String = raw
+        .replace('ي', 'ی')
+        .replace('ك', 'ک')
+        .replace("\u200C", "")
+        .trim()
+        .lowercase()
 
     private fun listChildDirs(parentDocId: String): Map<String, String> {
         val map = HashMap<String, String>()
@@ -160,42 +208,52 @@ private class DocumentTreeArchiveSink(
                         val docId = cursor.getString(idIdx).orEmpty()
                         val name = cursor.getString(nameIdx).orEmpty()
                         if (docId.isNotBlank() && name.isNotBlank()) {
-                            map[name] = docId
+                            map[normalizeLookup(name)] = docId
                         }
                     }
                 }
             }
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            Log.w("FullArchiveExporter", "listChildDirs failed", t)
         }
         return map
     }
 
     private fun resolveDirDocId(segments: List<String>): String {
         val fullSegments = listOf(rootFolder) + segments
-        dirDocIdCache[fullSegments]?.let { return it }
+        val cacheKey = fullSegments.map(::normalizeLookup)
+        dirDocIdCache[cacheKey]?.let { return it }
 
         var currentKey = emptyList<String>()
         var currentDocId = treeRootDocId
         for (seg in fullSegments) {
-            val nextKey = currentKey + seg
+            val normSeg = normalizeLookup(seg)
+            val nextKey = currentKey + normSeg
             val cached = dirDocIdCache[nextKey]
             if (cached != null) {
                 currentDocId = cached
                 currentKey = nextKey
                 continue
             }
-            val existing = listChildDirs(currentDocId)[seg]
+            val existing = listChildDirs(currentDocId)[normSeg]
             val targetDocId = if (!existing.isNullOrBlank()) {
                 existing
             } else {
                 val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, currentDocId)
-                val createdUri = DocumentsContract.createDocument(
-                    resolver,
-                    parentUri,
-                    DocumentsContract.Document.MIME_TYPE_DIR,
-                    seg
-                ) ?: throw IllegalStateException("خطا در ساخت پوشه $seg")
-                DocumentsContract.getDocumentId(createdUri)
+                val createdUri = runCatching {
+                    DocumentsContract.createDocument(
+                        resolver,
+                        parentUri,
+                        DocumentsContract.Document.MIME_TYPE_DIR,
+                        seg
+                    )
+                }.getOrNull()
+                if (createdUri != null) {
+                    DocumentsContract.getDocumentId(createdUri)
+                } else {
+                    listChildDirs(currentDocId)[normSeg]
+                        ?: throw IllegalStateException("امکان ساخت پوشه «$seg» در مسیر انتخاب‌شده وجود ندارد.")
+                }
             }
             dirDocIdCache[nextKey] = targetDocId
             currentDocId = targetDocId
@@ -205,6 +263,7 @@ private class DocumentTreeArchiveSink(
     }
 
     private fun findChildFileDocId(parentDocId: String, fileName: String): String? {
+        val targetNorm = normalizeLookup(fileName)
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
         val projection = arrayOf(
             DocumentsContract.Document.COLUMN_DOCUMENT_ID,
@@ -220,7 +279,7 @@ private class DocumentTreeArchiveSink(
                     val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else ""
                     if (mime != DocumentsContract.Document.MIME_TYPE_DIR && idIdx >= 0 && nameIdx >= 0) {
                         val name = cursor.getString(nameIdx).orEmpty()
-                        if (name.equals(fileName, ignoreCase = true)) {
+                        if (normalizeLookup(name) == targetNorm) {
                             return cursor.getString(idIdx)
                         }
                     }
@@ -231,14 +290,20 @@ private class DocumentTreeArchiveSink(
         return null
     }
 
+    private fun openOverwriteStream(uri: Uri) =
+        runCatching { resolver.openOutputStream(uri, "wt") }.getOrNull()
+            ?: runCatching { resolver.openOutputStream(uri, "rwt") }.getOrNull()
+            ?: runCatching { resolver.openOutputStream(uri, "w") }.getOrNull()
+
     override fun writeBytes(relativeDirSegments: List<String>, fileName: String, mimeType: String, bytes: ByteArray) {
         val parentDocId = resolveDirDocId(relativeDirSegments)
         val existingDocId = findChildFileDocId(parentDocId, fileName)
         if (!existingDocId.isNullOrBlank()) {
             val existingUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, existingDocId)
             try {
-                resolver.openOutputStream(existingUri, "wt")?.use { out ->
+                openOverwriteStream(existingUri)?.use { out ->
                     out.write(bytes)
+                    out.flush()
                 } ?: throw IllegalStateException("خطا در بازنویسی فایل $fileName")
                 return
             } catch (_: Exception) {
@@ -253,6 +318,7 @@ private class DocumentTreeArchiveSink(
             ?: throw IllegalStateException("خطا در ایجاد فایل $fileName")
         resolver.openOutputStream(docUri)?.use { out ->
             out.write(bytes)
+            out.flush()
         } ?: throw IllegalStateException("خطا در نوشتن فایل $fileName")
     }
 }
@@ -296,6 +362,19 @@ object FullArchiveExporter {
 
     private const val ARCHIVE_PREFS = "parham_archive_prefs"
     private const val KEY_LIVE_TREE_URI = "live_tree_uri"
+    private val liveWriteLock = Any()
+
+    private val _liveStatusFlow = MutableStateFlow(LiveArchiveStatusRecord())
+    val liveStatusFlow: StateFlow<LiveArchiveStatusRecord> = _liveStatusFlow.asStateFlow()
+
+    private val _pinnedTreeLabelFlow = MutableStateFlow<String?>(null)
+    val pinnedTreeLabelFlow: StateFlow<String?> = _pinnedTreeLabelFlow.asStateFlow()
+
+    fun refreshPinnedLabel(context: Context): String? {
+        val lbl = getPinnedLiveTreeLabel(context)
+        _pinnedTreeLabelFlow.value = lbl
+        return lbl
+    }
 
     fun liveRootFolderName(workspaceName: String): String {
         val safeWs = sanitizeSegment(workspaceName, fallback = "پرهام_ایمن_پرداز_جنوب", maxLen = 36)
@@ -314,35 +393,105 @@ object FullArchiveExporter {
     }
 
     fun getPinnedLiveTreeUri(context: Context): Uri? {
-        val raw = context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_LIVE_TREE_URI, null)
+        val prefs = context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_LIVE_TREE_URI, null)
             ?.takeIf { it.isNotBlank() }
-            ?: return null
-        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
+            ?: run {
+                _pinnedTreeLabelFlow.value = null
+                return null
+            }
+        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: run {
+            _pinnedTreeLabelFlow.value = null
+            return null
+        }
         val hasPerm = context.contentResolver.persistedUriPermissions.any {
             it.uri == uri && it.isWritePermission
         }
-        return if (hasPerm) uri else null
+        if (!hasPerm) {
+            prefs.edit().remove(KEY_LIVE_TREE_URI).apply()
+            _pinnedTreeLabelFlow.value = null
+            return null
+        }
+        _pinnedTreeLabelFlow.value = formatTreeUriLabel(uri)
+        return uri
     }
 
     fun setPinnedLiveTreeUri(context: Context, uri: Uri?) {
         val prefs = context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
         if (uri == null) {
             prefs.edit().remove(KEY_LIVE_TREE_URI).apply()
+            _pinnedTreeLabelFlow.value = null
             return
         }
+        val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+            android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         runCatching {
-            val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             context.contentResolver.takePersistableUriPermission(uri, flags)
         }
-        prefs.edit().putString(KEY_LIVE_TREE_URI, uri.toString()).apply()
+        val hasPerm = context.contentResolver.persistedUriPermissions.any {
+            it.uri == uri && it.isWritePermission
+        }
+        if (hasPerm) {
+            prefs.edit().putString(KEY_LIVE_TREE_URI, uri.toString()).apply()
+            _pinnedTreeLabelFlow.value = formatTreeUriLabel(uri)
+        }
+    }
+
+    fun formatTreeUriLabel(uri: Uri): String {
+        val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+        return docId?.substringAfter(':')?.ifBlank { docId } ?: uri.lastPathSegment ?: "پوشه انتخابی"
+    }
+
+    /**
+     * Takes persistable RW permission, verifies that the permission actually persisted
+     * in ContentResolver.persistedUriPermissions, and tests creating & deleting a small probe
+     * document so virtual/non-writable providers (such as Android's Downloads root) fail loudly
+     * right when the user selects them.
+     */
+    fun verifyAndPinLiveTreeUri(context: Context, uri: Uri): Result<String> {
+        return try {
+            val resolver = context.contentResolver
+            val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            resolver.takePersistableUriPermission(uri, flags)
+            val persisted = resolver.persistedUriPermissions.any {
+                it.uri == uri && it.isWritePermission
+            }
+            if (!persisted) {
+                throw IllegalStateException("سیستم اجازه دسترسی دائمی به این مسیر را ثبت نکرد. لطفاً یک پوشه داخل حافظه داخلی یا Documents انتخاب/ایجاد کنید.")
+            }
+            val rootDocId = DocumentsContract.getTreeDocumentId(uri)
+            val rootUri = DocumentsContract.buildDocumentUriUsingTree(uri, rootDocId)
+            val probeName = ".parham_write_probe_${System.currentTimeMillis()}.tmp"
+            val createdUri = DocumentsContract.createDocument(resolver, rootUri, "application/octet-stream", probeName)
+                ?: throw IllegalStateException("سیستم اجازه ساخت پوشه و فایل در این مسیر را نمی‌دهد. لطفاً یک پوشه داخل حافظه داخلی یا Documents انتخاب/ایجاد کنید.")
+            try {
+                resolver.openOutputStream(createdUri)?.use {
+                    it.write(byteArrayOf(0x50))
+                    it.flush()
+                } ?: throw IllegalStateException("امکان نوشتن در پوشه انتخابی وجود ندارد.")
+            } finally {
+                runCatching { DocumentsContract.deleteDocument(resolver, createdUri) }
+            }
+            context.getSharedPreferences(ARCHIVE_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_LIVE_TREE_URI, uri.toString())
+                .commit()
+            val label = formatTreeUriLabel(uri)
+            _pinnedTreeLabelFlow.value = label
+            Result.success(label)
+        } catch (t: Throwable) {
+            Log.w("FullArchiveExporter", "verifyAndPinLiveTreeUri failed for $uri", t)
+            val msg = t.message?.takeIf { it.isNotBlank() }
+                ?: "پوشه انتخاب‌شده قابل نوشتن نیست. لطفاً داخل حافظه داخلی (یا Documents) یک پوشه جدید بسازید و انتخاب کنید."
+            _pinnedTreeLabelFlow.value = getPinnedLiveTreeLabel(context)
+            Result.failure(IllegalStateException(msg, t))
+        }
     }
 
     fun getPinnedLiveTreeLabel(context: Context): String? {
         val uri = getPinnedLiveTreeUri(context) ?: return null
-        val docId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
-        return docId?.substringAfter(':')?.ifBlank { docId } ?: uri.lastPathSegment
+        return formatTreeUriLabel(uri)
     }
 
     fun saveLiveDocumentBytes(
@@ -352,11 +501,12 @@ object FullArchiveExporter {
         fileName: String,
         mimeType: String,
         bytes: ByteArray
-    ): Result<String> {
+    ): Result<String> = synchronized(liveWriteLock) {
         val rootName = liveRootFolderName(workspaceName)
         val cleanDirs = relativeDirSegments.filter { it.isNotBlank() }
         val savedLabels = mutableListOf<String>()
-        var lastError: Throwable? = null
+        var downloadsError: Throwable? = null
+        var safError: Throwable? = null
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
@@ -364,7 +514,8 @@ object FullArchiveExporter {
                 val sub = if (cleanDirs.isEmpty()) "" else "/${cleanDirs.joinToString("/")}"
                 savedLabels += "Downloads/$rootName$sub/$fileName"
             } catch (t: Throwable) {
-                lastError = t
+                Log.w("FullArchiveExporter", "Downloads live write failed for $fileName", t)
+                downloadsError = t
             }
         }
 
@@ -372,18 +523,45 @@ object FullArchiveExporter {
         if (pinnedUri != null) {
             try {
                 DocumentTreeArchiveSink(context, pinnedUri, rootName).writeBytes(cleanDirs, fileName, mimeType, bytes)
-                val folderLbl = getPinnedLiveTreeLabel(context) ?: "پوشه انتخابی"
+                val folderLbl = formatTreeUriLabel(pinnedUri)
                 val sub = if (cleanDirs.isEmpty()) "" else "/${cleanDirs.joinToString("/")}"
                 savedLabels += "$folderLbl/$rootName$sub/$fileName"
             } catch (t: Throwable) {
-                lastError = t
+                Log.w("FullArchiveExporter", "SAF live write failed for $fileName", t)
+                safError = t
             }
         }
 
-        return if (savedLabels.isNotEmpty()) {
-            Result.success(savedLabels.joinToString(" و "))
+        val nowStr = ShamsiCalendar.nowTimeStr()
+        return if (safError != null) {
+            val errMsg = safError.message?.takeIf { it.isNotBlank() }
+                ?: "خطا در ذخیره فایل $fileName در پوشه انتخاب‌شده"
+            _liveStatusFlow.value = LiveArchiveStatusRecord(
+                lastSavedDest = if (savedLabels.isNotEmpty()) savedLabels.joinToString(" و ") else _liveStatusFlow.value.lastSavedDest,
+                lastError = errMsg,
+                lastUpdatedAt = nowStr
+            )
+            Result.failure(IllegalStateException(errMsg, safError))
+        } else if (savedLabels.isNotEmpty()) {
+            val dest = savedLabels.joinToString(" و ")
+            _liveStatusFlow.value = LiveArchiveStatusRecord(
+                lastSavedDest = dest,
+                lastError = "",
+                lastUpdatedAt = nowStr
+            )
+            Result.success(dest)
         } else {
-            Result.failure(lastError ?: IllegalStateException("خطا در ذخیره فایل $fileName در پوشه بایگانی"))
+            val fallbackMsg = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && pinnedUri == null) {
+                "در اندروید ۸ و پایین‌تر ابتدا از بخش «مدیریت»، پوشه ذخیره خودکار اضافه را انتخاب کنید."
+            } else {
+                downloadsError?.message?.takeIf { it.isNotBlank() } ?: "خطا در ذخیره فایل $fileName در پوشه بایگانی"
+            }
+            _liveStatusFlow.value = LiveArchiveStatusRecord(
+                lastSavedDest = _liveStatusFlow.value.lastSavedDest,
+                lastError = fallbackMsg,
+                lastUpdatedAt = nowStr
+            )
+            Result.failure(IllegalStateException(fallbackMsg, downloadsError))
         }
     }
 
@@ -627,6 +805,90 @@ object FullArchiveExporter {
             useDigitalStamp = useDigitalStamp,
             onProgress = onProgress
         )
+    }
+
+    suspend fun syncAllToLiveFolder(
+        context: Context,
+        workspace: Workspace,
+        clients: List<Client>,
+        staff: List<StaffMember>,
+        services: List<ServiceTemplate>,
+        equipment: List<EquipmentItem>,
+        cases: List<InspectionCase>,
+        courses: List<TrainingCourse>,
+        nonConformities: List<NonConformity>,
+        pettyCash: List<PettyCashTx>,
+        journals: List<JournalEntry>,
+        cheques: List<ChequeItem>,
+        suppliers: List<Supplier>,
+        purchases: List<PurchaseInvoice>,
+        casePhotosMap: Map<String, List<CasePhoto>>,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        onProgress: (FullArchiveProgress) -> Unit = {}
+    ): Result<FullArchiveResult> {
+        val rootName = liveRootFolderName(workspace.name)
+        val sinks = mutableListOf<ArchiveSink>()
+        val destParts = mutableListOf<String>()
+        val requiredIndices = mutableSetOf<Int>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            sinks += MediaStoreDownloadsSink(context, rootName)
+            destParts += "Downloads/$rootName"
+        }
+        val pinnedUri = getPinnedLiveTreeUri(context)
+        if (pinnedUri != null) {
+            requiredIndices += sinks.size
+            sinks += DocumentTreeArchiveSink(context, pinnedUri, rootName)
+            val lbl = formatTreeUriLabel(pinnedUri)
+            destParts += "$lbl/$rootName"
+        }
+        if (sinks.isEmpty()) {
+            return Result.failure(
+                IllegalStateException("مسیر ذخیره خودکار در دسترس نیست؛ از «تعیین پوشه خودکار اضافه» یک پوشه انتخاب کنید.")
+            )
+        }
+        val composite = object : ArchiveSink {
+            override fun writeBytes(relativeDirSegments: List<String>, fileName: String, mimeType: String, bytes: ByteArray) {
+                synchronized(liveWriteLock) {
+                    CompositeArchiveSink(sinks, requiredIndices).writeBytes(relativeDirSegments, fileName, mimeType, bytes)
+                }
+            }
+        }
+        val exportResult = runExport(
+            context = context,
+            sink = composite,
+            rootFolderName = rootName,
+            destinationLabel = destParts.joinToString(" و "),
+            workspace = workspace,
+            clients = clients,
+            staff = staff,
+            services = services,
+            equipment = equipment,
+            cases = cases,
+            courses = courses,
+            nonConformities = nonConformities,
+            pettyCash = pettyCash,
+            journals = journals,
+            cheques = cheques,
+            suppliers = suppliers,
+            purchases = purchases,
+            casePhotosMap = casePhotosMap,
+            useDigitalStamp = useDigitalStamp,
+            onProgress = onProgress
+        )
+        exportResult.onSuccess { info ->
+            _liveStatusFlow.value = LiveArchiveStatusRecord(
+                lastSavedDest = info.destinationLabel,
+                lastError = if (info.failedFilesCount > 0) "${info.failedFilesCount} فایل ذخیره نشد." else "",
+                lastUpdatedAt = ShamsiCalendar.nowTimeStr()
+            )
+        }.onFailure { err ->
+            _liveStatusFlow.value = LiveArchiveStatusRecord(
+                lastSavedDest = _liveStatusFlow.value.lastSavedDest,
+                lastError = err.message ?: "خطا در همگام‌سازی بایگانی",
+                lastUpdatedAt = ShamsiCalendar.nowTimeStr()
+            )
+        }
+        return exportResult
     }
 
     private suspend fun runExport(

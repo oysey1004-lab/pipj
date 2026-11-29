@@ -97,6 +97,7 @@ class MainAppViewModel(
 
     fun attachContext(context: Context) {
         attachedAppContext = context.applicationContext
+        FullArchiveExporter.refreshPinnedLabel(context.applicationContext)
     }
 
     fun syncWorkspace(latest: Workspace) {
@@ -105,10 +106,50 @@ class MainAppViewModel(
         }
     }
 
-    private fun launchLiveArchive(block: suspend (Context) -> Unit) {
-        val ctx = attachedAppContext ?: return
+    data class LiveArchiveStatus(
+        val lastSavedDest: String = "",
+        val lastError: String = "",
+        val lastUpdatedAt: String = ""
+    )
+
+    private val _liveArchiveStatus = MutableStateFlow(LiveArchiveStatus())
+    val liveArchiveStatus: StateFlow<LiveArchiveStatus> = _liveArchiveStatus.asStateFlow()
+
+    private fun recordLiveResult(result: Result<String>) {
+        result.onSuccess { dest ->
+            _liveArchiveStatus.value = LiveArchiveStatus(
+                lastSavedDest = dest,
+                lastError = "",
+                lastUpdatedAt = ShamsiCalendar.nowTimeStr()
+            )
+        }.onFailure { err ->
+            val msg = err.message?.takeIf { it.isNotBlank() } ?: "خطا در ذخیره خودکار فایل در پوشه"
+            Log.w("MainAppViewModel", "Live archive error: $msg", err)
+            _liveArchiveStatus.value = LiveArchiveStatus(
+                lastSavedDest = _liveArchiveStatus.value.lastSavedDest,
+                lastError = msg,
+                lastUpdatedAt = ShamsiCalendar.nowTimeStr()
+            )
+            _toastMessage.value = "خطا در ذخیره خودکار پوشه: $msg"
+        }
+    }
+
+    private fun launchLiveArchive(block: suspend (Context) -> Result<String>?) {
+        val ctx = attachedAppContext
+        if (ctx == null) {
+            Log.w("MainAppViewModel", "launchLiveArchive skipped: attachedAppContext is null")
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching { block(ctx) }
+            try {
+                val res = block(ctx)
+                if (res != null) recordLiveResult(res)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                Log.w("MainAppViewModel", "launchLiveArchive exception", t)
+                recordLiveResult(Result.failure(t))
+            }
         }
     }
 
@@ -132,11 +173,56 @@ class MainAppViewModel(
         }
     }
 
-    private fun archiveCaseFinancialPdf(ctx: Context, caseItem: InspectionCase) {
+    private fun archiveCaseFinancialAndContractPdf(ctx: Context, caseItem: InspectionCase): Result<String>? {
+        val finRes = archiveCaseFinancialPdf(ctx, caseItem)
+        val ctrRes = archiveCaseContractPdf(ctx, caseItem)
+        return when {
+            finRes != null && finRes.isFailure -> finRes
+            ctrRes != null && ctrRes.isFailure -> ctrRes
+            else -> finRes ?: ctrRes
+        }
+    }
+
+    private fun archiveCaseContractPdf(ctx: Context, caseItem: InspectionCase): Result<String>? {
+        val ws = workspace
+        val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
+        val tmpFile = File(tmpDir, "ctr_${caseItem.caseNo.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
+        return try {
+            PdfGenerator.exportContractPdf(
+                context = ctx,
+                workspace = ws,
+                caseItem = caseItem,
+                client = resolveClientForCase(caseItem),
+                useDigitalStamp = ws.useDigitalStampOnPdf,
+                inspectorSigBase64 = resolveExpertSigForCase(caseItem),
+                silentOutputFile = tmpFile
+            )
+            if (tmpFile.exists() && tmpFile.length() > 0L) {
+                FullArchiveExporter.saveLiveDocumentFile(
+                    context = ctx,
+                    workspaceName = ws.name,
+                    relativeDirSegments = listOf(
+                        FullArchiveExporter.DIR_INSPECTION_CASES,
+                        FullArchiveExporter.caseFolderName(caseItem),
+                        FullArchiveExporter.DIR_CASE_FINANCE
+                    ),
+                    fileName = FullArchiveExporter.caseContractFileName(caseItem),
+                    mimeType = "application/pdf",
+                    sourceFile = tmpFile
+                )
+            } else {
+                Result.failure(IllegalStateException("فایل PDF قرارداد ایجاد نشد."))
+            }
+        } finally {
+            runCatching { tmpFile.delete() }
+        }
+    }
+
+    private fun archiveCaseFinancialPdf(ctx: Context, caseItem: InspectionCase): Result<String>? {
         val ws = workspace
         val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
         val tmpFile = File(tmpDir, "fin_${caseItem.caseNo.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
-        try {
+        return try {
             PdfGenerator.exportInvoicePdf(
                 context = ctx,
                 workspace = ws,
@@ -160,19 +246,21 @@ class MainAppViewModel(
                     mimeType = "application/pdf",
                     sourceFile = tmpFile
                 )
+            } else {
+                Result.failure(IllegalStateException("فایل PDF فاکتور ایجاد نشد."))
             }
         } finally {
             runCatching { tmpFile.delete() }
         }
     }
 
-    private suspend fun archiveCaseReportPdf(ctx: Context, caseItem: InspectionCase) {
+    private suspend fun archiveCaseReportPdf(ctx: Context, caseItem: InspectionCase): Result<String>? {
         val ws = workspace
         val service = servicesState.value.items().firstOrNull { it.code == caseItem.serviceCode }
         val photos = runCatching { opsRepo.fetchCasePhotosOnce(wsId, caseItem.id, currentUserId) }.getOrDefault(emptyList())
         val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
         val tmpFile = File(tmpDir, "rep_${caseItem.caseNo.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
-        try {
+        return try {
             PdfGenerator.exportInspectionReportPdf(
                 context = ctx,
                 workspace = ws,
@@ -198,18 +286,22 @@ class MainAppViewModel(
                     mimeType = "application/pdf",
                     sourceFile = tmpFile
                 )
+            } else {
+                Result.failure(IllegalStateException("فایل PDF گزارش/گواهینامه ایجاد نشد."))
             }
         } finally {
             runCatching { tmpFile.delete() }
         }
     }
 
-    private fun archiveCourseInvoices(ctx: Context, course: TrainingCourse, targetInvoices: List<CoursePartyInvoice>) {
+    private fun archiveCourseInvoices(ctx: Context, course: TrainingCourse, targetInvoices: List<CoursePartyInvoice>): Result<String>? {
         val ws = workspace
         val allClients = clientsState.value.items()
         val instSig = resolveInstructorSigForCourse(course)
         val courseFolder = FullArchiveExporter.courseFolderName(course)
         val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
+        var firstFailure: Result<String>? = null
+        var lastSuccess: Result<String>? = null
         targetInvoices.filter { it.totalAmount() > 0.0 || it.lineItems.isNotEmpty() || it.invoiceStage >= 1 }.forEachIndexed { idx, inv ->
             val matchedClient = if (inv.partyType == "CLIENT") {
                 allClients.firstOrNull { it.id == inv.clientId }
@@ -232,7 +324,7 @@ class MainAppViewModel(
                     silentOutputFile = tmpFile
                 )
                 if (tmpFile.exists() && tmpFile.length() > 0L) {
-                    FullArchiveExporter.saveLiveDocumentFile(
+                    val res = FullArchiveExporter.saveLiveDocumentFile(
                         context = ctx,
                         workspaceName = ws.name,
                         relativeDirSegments = listOf(
@@ -248,18 +340,29 @@ class MainAppViewModel(
                         mimeType = "application/pdf",
                         sourceFile = tmpFile
                     )
+                    if (res.isFailure && firstFailure == null) firstFailure = res
+                    if (res.isSuccess) lastSuccess = res
                 }
             } finally {
                 runCatching { tmpFile.delete() }
             }
         }
+        return firstFailure ?: lastSuccess
     }
 
-    private fun archiveCourseCertsAndRoster(ctx: Context, course: TrainingCourse, newCertAttendees: List<CourseAttendee>) {
+    private fun archiveCourseCertsAndRoster(ctx: Context, course: TrainingCourse, newCertAttendees: List<CourseAttendee>): Result<String>? {
         val ws = workspace
         val instSig = resolveInstructorSigForCourse(course)
         val courseFolder = FullArchiveExporter.courseFolderName(course)
         val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
+        var lastSuccess: Result<String>? = null
+        var firstFailure: Result<String>? = null
+
+        fun capture(res: Result<String>) {
+            if (res.isFailure && firstFailure == null) firstFailure = res
+            if (res.isSuccess) lastSuccess = res
+        }
+
         newCertAttendees.filter { it.certNo.isNotBlank() }.forEachIndexed { idx, att ->
             val tmpCert = File(tmpDir, "ccert_${idx}_${System.currentTimeMillis()}.pdf")
             try {
@@ -273,17 +376,19 @@ class MainAppViewModel(
                     silentOutputFile = tmpCert
                 )
                 if (tmpCert.exists() && tmpCert.length() > 0L) {
-                    FullArchiveExporter.saveLiveDocumentFile(
-                        context = ctx,
-                        workspaceName = ws.name,
-                        relativeDirSegments = listOf(
-                            FullArchiveExporter.DIR_TRAINING_COURSES,
-                            courseFolder,
-                            FullArchiveExporter.DIR_COURSE_CERTS
-                        ),
-                        fileName = FullArchiveExporter.courseCertFileName(att.certNo, att.name),
-                        mimeType = "application/pdf",
-                        sourceFile = tmpCert
+                    capture(
+                        FullArchiveExporter.saveLiveDocumentFile(
+                            context = ctx,
+                            workspaceName = ws.name,
+                            relativeDirSegments = listOf(
+                                FullArchiveExporter.DIR_TRAINING_COURSES,
+                                courseFolder,
+                                FullArchiveExporter.DIR_COURSE_CERTS
+                            ),
+                            fileName = FullArchiveExporter.courseCertFileName(att.certNo, att.name),
+                            mimeType = "application/pdf",
+                            sourceFile = tmpCert
+                        )
                     )
                 }
             } finally {
@@ -304,17 +409,19 @@ class MainAppViewModel(
                     silentOutputFile = tmpBatch
                 )
                 if (tmpBatch.exists() && tmpBatch.length() > 0L) {
-                    FullArchiveExporter.saveLiveDocumentFile(
-                        context = ctx,
-                        workspaceName = ws.name,
-                        relativeDirSegments = listOf(
-                            FullArchiveExporter.DIR_TRAINING_COURSES,
-                            courseFolder,
-                            FullArchiveExporter.DIR_COURSE_CERTS
-                        ),
-                        fileName = FullArchiveExporter.courseBatchCertFileName(course.courseCode, allIssued.size),
-                        mimeType = "application/pdf",
-                        sourceFile = tmpBatch
+                    capture(
+                        FullArchiveExporter.saveLiveDocumentFile(
+                            context = ctx,
+                            workspaceName = ws.name,
+                            relativeDirSegments = listOf(
+                                FullArchiveExporter.DIR_TRAINING_COURSES,
+                                courseFolder,
+                                FullArchiveExporter.DIR_COURSE_CERTS
+                            ),
+                            fileName = FullArchiveExporter.courseBatchCertFileName(course.courseCode, allIssued.size),
+                            mimeType = "application/pdf",
+                            sourceFile = tmpBatch
+                        )
                     )
                 }
             } finally {
@@ -332,21 +439,104 @@ class MainAppViewModel(
                 silentOutputFile = tmpRoster
             )
             if (tmpRoster.exists() && tmpRoster.length() > 0L) {
-                FullArchiveExporter.saveLiveDocumentFile(
-                    context = ctx,
-                    workspaceName = ws.name,
-                    relativeDirSegments = listOf(
-                        FullArchiveExporter.DIR_TRAINING_COURSES,
-                        courseFolder,
-                        FullArchiveExporter.DIR_COURSE_ROSTER
-                    ),
-                    fileName = FullArchiveExporter.courseRosterFileName(course.courseCode),
-                    mimeType = "application/pdf",
-                    sourceFile = tmpRoster
+                capture(
+                    FullArchiveExporter.saveLiveDocumentFile(
+                        context = ctx,
+                        workspaceName = ws.name,
+                        relativeDirSegments = listOf(
+                            FullArchiveExporter.DIR_TRAINING_COURSES,
+                            courseFolder,
+                            FullArchiveExporter.DIR_COURSE_ROSTER
+                        ),
+                        fileName = FullArchiveExporter.courseRosterFileName(course.courseCode),
+                        mimeType = "application/pdf",
+                        sourceFile = tmpRoster
+                    )
                 )
             }
         } finally {
             runCatching { tmpRoster.delete() }
+        }
+        return firstFailure ?: lastSuccess
+    }
+
+    private fun archiveEquipmentQrPdf(ctx: Context): Result<String>? {
+        val list = equipmentState.value.items()
+        if (list.isEmpty()) return null
+        val ws = workspace
+        val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
+        val tmpFile = File(tmpDir, "qr_all_${System.currentTimeMillis()}.pdf")
+        return try {
+            PdfGenerator.exportEquipmentQrCardsPdf(ctx, ws, list, silentOutputFile = tmpFile)
+            if (tmpFile.exists() && tmpFile.length() > 0L) {
+                FullArchiveExporter.saveLiveDocumentFile(
+                    context = ctx,
+                    workspaceName = ws.name,
+                    relativeDirSegments = listOf(FullArchiveExporter.DIR_EQUIPMENT_QR),
+                    fileName = "برچسب‌های_QR_کلیه_تجهیزات.pdf",
+                    mimeType = "application/pdf",
+                    sourceFile = tmpFile
+                )
+            } else {
+                null
+            }
+        } finally {
+            runCatching { tmpFile.delete() }
+        }
+    }
+
+    private fun archiveSealsBatch(
+        ctx: Context,
+        stampBase64: String,
+        directorSigBase64: String,
+        techDirectorSigBase64: String
+    ): Result<String>? {
+        val wsName = workspace.name
+        val entries = listOf(
+            "مهر_رسمی_شرکت.png" to stampBase64,
+            "امضای_مدیریت.png" to directorSigBase64,
+            "امضای_مدیر_فنی.png" to techDirectorSigBase64
+        )
+        var firstFailure: Result<String>? = null
+        var lastSuccess: Result<String>? = null
+        for ((fn, b64) in entries) {
+            if (b64.isBlank()) continue
+            val pngBytes = run {
+                val bmp = com.example.util.DigitalSealHelper.decodeSealBitmap(b64)
+                if (bmp != null) {
+                    try {
+                        java.io.ByteArrayOutputStream().use { baos ->
+                            bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, baos)
+                            baos.toByteArray()
+                        }
+                    } finally {
+                        bmp.recycle()
+                    }
+                } else {
+                    FullArchiveExporter.decodeBase64BytesPublic(b64)
+                }
+            } ?: continue
+            val res = FullArchiveExporter.saveLiveDocumentBytes(
+                context = ctx,
+                workspaceName = wsName,
+                relativeDirSegments = listOf(FullArchiveExporter.DIR_SEALS_SIGNATURES),
+                fileName = fn,
+                mimeType = "image/png",
+                bytes = pngBytes
+            )
+            if (res.isFailure && firstFailure == null) firstFailure = res
+            if (res.isSuccess) lastSuccess = res
+        }
+        return firstFailure ?: lastSuccess
+    }
+
+    fun archiveCompanySealsNow(
+        stampBase64: String = workspace.stampImageBase64,
+        directorSigBase64: String = workspace.directorSignatureBase64,
+        techDirectorSigBase64: String = workspace.techDirectorSignatureBase64
+    ) {
+        launchLiveArchive { ctx ->
+            archiveSealsBatch(ctx, stampBase64, directorSigBase64, techDirectorSigBase64)
         }
     }
 
@@ -436,6 +626,17 @@ class MainAppViewModel(
     private var inspectedTemplatesChecked = false
 
     init {
+        viewModelScope.launch {
+            FullArchiveExporter.liveStatusFlow.collect { rec ->
+                if (rec.lastUpdatedAt.isNotBlank()) {
+                    _liveArchiveStatus.value = LiveArchiveStatus(
+                        lastSavedDest = rec.lastSavedDest,
+                        lastError = rec.lastError,
+                        lastUpdatedAt = rec.lastUpdatedAt
+                    )
+                }
+            }
+        }
         if (isFinanceUser || userRole == UserRole.INSTRUCTOR) {
             viewModelScope.launch {
                 combine(publicExamsState, coursesState) { exState, crsState ->
@@ -576,7 +777,7 @@ class MainAppViewModel(
             )
             val res = opsRepo.createCase(wsId, workspace.memberUids, newCase)
             res.onSuccess {
-                launchLiveArchive { ctx -> archiveCaseFinancialPdf(ctx, newCase) }
+                launchLiveArchive { ctx -> archiveCaseFinancialAndContractPdf(ctx, newCase) }
                 _toastMessage.value = "پرونده و پیش‌فاکتور $caseNo با موفقیت ایجاد و در بایگانی ذخیره شد."
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -630,7 +831,23 @@ class MainAppViewModel(
                     "financialNote" to financialNote.trim().take(1000)
                 )
             )
-            res.onSuccess { _toastMessage.value = "اقلام و اطلاعات مالی پیش‌فاکتور ${liveCase.caseNo} به‌روزرسانی شد." }
+            res.onSuccess {
+                val updatedCase = liveCase.copy(
+                    description = description.trim().take(1000),
+                    lineItems = cleanItems,
+                    discount = totals.discount,
+                    subTotal = totals.subTotal,
+                    netAmount = totals.netAmount,
+                    vatAmount = totals.vatAmount,
+                    poNumber = poNumber.trim().take(120),
+                    paymentTerms = paymentTerms.trim().take(300),
+                    pfUntilShamsi = pfUntilShamsi.trim(),
+                    invoiceDueShamsi = invoiceDueShamsi.trim(),
+                    financialNote = financialNote.trim().take(1000)
+                )
+                launchLiveArchive { ctx -> archiveCaseFinancialAndContractPdf(ctx, updatedCase) }
+                _toastMessage.value = "اقلام و اطلاعات مالی پیش‌فاکتور ${liveCase.caseNo} به‌روزرسانی شد."
+            }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -685,7 +902,7 @@ class MainAppViewModel(
                     }
                 }
                 val updatedCase = liveCase.copy(stage = 1, invoiceDateShamsi = today, invoiceDueShamsi = due)
-                launchLiveArchive { ctx -> archiveCaseFinancialPdf(ctx, updatedCase) }
+                launchLiveArchive { ctx -> archiveCaseFinancialAndContractPdf(ctx, updatedCase) }
                 _toastMessage.value = "پرونده تأیید، فاکتور رسمی در بایگانی ذخیره و سند فروش ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -738,6 +955,8 @@ class MainAppViewModel(
                     ),
                     refNo = refNo.ifBlank { liveCase.caseNo }
                 )
+                val updatedCase = liveCase.copy(paidAmount = newPaid, payments = newPayments)
+                launchLiveArchive { ctx -> archiveCaseFinancialPdf(ctx, updatedCase) }
                 _toastMessage.value = "دریافت مبلغ ${ShamsiCalendar.formatRial(amount)} ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -783,6 +1002,8 @@ class MainAppViewModel(
                     ),
                     refNo = target.refNo.ifBlank { liveCase.caseNo }
                 )
+                val updatedCase = liveCase.copy(paidAmount = updatedPaid, payments = updatedPayments)
+                launchLiveArchive { ctx -> archiveCaseFinancialPdf(ctx, updatedCase) }
                 _toastMessage.value = "دریافت مبلغ ${ShamsiCalendar.formatRial(target.amount)} ابطال و سند برگشتی ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -841,6 +1062,8 @@ class MainAppViewModel(
                         )
                     }
                 }
+                val updatedCase = liveCase.copy(stage = 0, invoiceDateShamsi = "", invoiceDueShamsi = "")
+                launchLiveArchive { ctx -> archiveCaseFinancialAndContractPdf(ctx, updatedCase) }
                 _toastMessage.value = "فاکتور پرونده با ثبت سند برگشتی به مرحله پیش‌فاکتور بازگشت."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -1056,7 +1279,10 @@ class MainAppViewModel(
                     )
                 }
 
-                if (issueCertificate || targetStage >= 4) {
+                if (issueCertificate || targetStage >= 3 ||
+                    testResults.any { it.hasEnteredValue() } ||
+                    checklistAnswers.isNotEmpty()
+                ) {
                     val updatedCase = caseItem.copy(
                         stage = targetStage,
                         visitDateShamsi = caseItem.visitDateShamsi.ifBlank { today },
@@ -1129,7 +1355,10 @@ class MainAppViewModel(
                         )
                     )
                 }
-                if (caseItem.stage >= 4) {
+                if (caseItem.stage >= 3 || caseItem.trackingCode.isNotBlank() ||
+                    caseItem.testResults.any { it.hasEnteredValue() } ||
+                    caseItem.checklistAnswers.isNotEmpty()
+                ) {
                     val updatedCase = caseItem.copy(validUntilShamsi = cleanValidUntil, projectAddress = resolvedAddr)
                     launchLiveArchive { ctx -> archiveCaseReportPdf(ctx, updatedCase) }
                 }
@@ -1180,7 +1409,7 @@ class MainAppViewModel(
             val createRes = opsRepo.createCase(wsId, workspace.memberUids, renewedCase)
             if (createRes.isSuccess) {
                 opsRepo.updateCaseFields(wsId, oldCase.id, mapOf("renewed" to true))
-                launchLiveArchive { ctx -> archiveCaseFinancialPdf(ctx, renewedCase) }
+                launchLiveArchive { ctx -> archiveCaseFinancialAndContractPdf(ctx, renewedCase) }
                 _toastMessage.value = "پرونده تمدید دوره‌ای با شماره $newCaseNo ایجاد و در بایگانی ذخیره شد."
             } else {
                 createRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -1208,7 +1437,8 @@ class MainAppViewModel(
                 val targetCase = casesState.value.items().firstOrNull { it.id == caseId }
                 if (targetCase != null) {
                     launchLiveArchive { ctx ->
-                        val bytes = FullArchiveExporter.resolvePhotoBytesPublic(localPath, thumbBase64) ?: return@launchLiveArchive
+                        val bytes = FullArchiveExporter.resolvePhotoBytesPublic(localPath, thumbBase64)
+                            ?: return@launchLiveArchive Result.failure(IllegalStateException("داده تصویر بازرسی یافت نشد."))
                         val existingCount = runCatching { opsRepo.fetchCasePhotosOnce(wsId, caseId, currentUserId).size }.getOrDefault(1).coerceAtLeast(1)
                         FullArchiveExporter.saveLiveDocumentBytes(
                             context = ctx,
@@ -1235,7 +1465,10 @@ class MainAppViewModel(
     fun saveCourse(course: TrainingCourse) {
         viewModelScope.launch {
             val res = opsRepo.saveCourse(wsId, workspace.memberUids, course)
-            res.onSuccess { _toastMessage.value = "اطلاعات دوره آموزشی ذخیره شد." }
+            res.onSuccess {
+                launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, course, emptyList()) }
+                _toastMessage.value = "اطلاعات دوره آموزشی ذخیره شد."
+            }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -1320,6 +1553,9 @@ class MainAppViewModel(
                     val updatedCourse = liveCourse.copy(attendees = finalList)
                     launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, listOf(att)) }
                     _toastMessage.value = "گواهینامه ${att.name} با سریال ${att.certNo} صادر، در بایگانی ذخیره و در سامانه استعلام ثبت شد."
+                } else {
+                    val updatedCourse = liveCourse.copy(attendees = finalList)
+                    launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, emptyList()) }
                 }
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -1364,16 +1600,18 @@ class MainAppViewModel(
                 mapOf("attendees" to merged.map { it.toMap() })
             )
             res.onSuccess {
+                val updatedCourse = liveCourse.copy(attendees = merged)
                 if (liveCourse.sharedExamToken.isNotBlank() && liveCourse.examQuestions.isNotEmpty()) {
                     opsRepo.createOrSyncSharedPublicExam(
                         wsId = wsId,
                         workspaceName = workspace.name,
                         memberUids = workspace.memberUids,
-                        course = liveCourse.copy(attendees = merged),
+                        course = updatedCourse,
                         createdAtShamsi = effectiveDateShamsi(),
                         forceNewToken = false
                     )
                 }
+                launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, emptyList()) }
                 val withMobile = newOnes.count { it.phone.isNotBlank() }
                 val dupPart = if (duplicateSkipped > 0) " ($duplicateSkipped تکراری رد شد)" else ""
                 val labelPart = if (companyLabel.isNotBlank()) "برای «$companyLabel» " else ""
@@ -1463,7 +1701,11 @@ class MainAppViewModel(
                 att.copy(attendanceBySession = att.attendanceBySession + (key to true))
             }
             val res = opsRepo.updateCourseFields(wsId, course.id, mapOf("attendees" to updatedList.map { it.toMap() }))
-            res.onSuccess { _toastMessage.value = "حضور همه فراگیران در جلسه $sessionNumber ثبت شد." }
+            res.onSuccess {
+                val updatedCourse = course.copy(attendees = updatedList)
+                launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, emptyList()) }
+                _toastMessage.value = "حضور همه فراگیران در جلسه $sessionNumber ثبت شد."
+            }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -1518,7 +1760,14 @@ class MainAppViewModel(
     fun updateCourseTemplateStyle(course: TrainingCourse, style: String) {
         viewModelScope.launch {
             val res = opsRepo.updateCourseFields(wsId, course.id, mapOf("templateStyle" to style))
-            res.onSuccess { _toastMessage.value = "قالب گواهینامه دوره به‌روزرسانی شد." }
+            res.onSuccess {
+                val updatedCourse = course.copy(templateStyle = style)
+                val issued = updatedCourse.attendees.filter { it.certNo.isNotBlank() }
+                if (issued.isNotEmpty()) {
+                    launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, issued) }
+                }
+                _toastMessage.value = "قالب گواهینامه دوره به‌روزرسانی شد."
+            }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -1538,7 +1787,18 @@ class MainAppViewModel(
                 fields["instructorSignatureBase64"] = instructorSignatureBase64
             }
             val res = opsRepo.updateCourseFields(wsId, course.id, fields)
-            res.onSuccess { _toastMessage.value = "قالب، متن و مهر/امضاهای گواهینامه دوره ذخیره شد." }
+            res.onSuccess {
+                val updatedCourse = course.copy(
+                    templateStyle = templateStyle,
+                    certLayoutJson = certLayoutJson,
+                    instructorSignatureBase64 = instructorSignatureBase64 ?: course.instructorSignatureBase64
+                )
+                val issued = updatedCourse.attendees.filter { it.certNo.isNotBlank() }
+                if (issued.isNotEmpty()) {
+                    launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, issued) }
+                }
+                _toastMessage.value = "قالب، متن و مهر/امضاهای گواهینامه دوره ذخیره شد."
+            }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -1575,6 +1835,12 @@ class MainAppViewModel(
                     "techDirectorSignatureBase64" to techDirectorSignatureBase64
                 )
             )
+            res.onSuccess {
+                launchLiveArchive { ctx ->
+                    archiveSealsBatch(ctx, stampImageBase64, directorSignatureBase64, techDirectorSignatureBase64)
+                }
+                _toastMessage.value = "مهر و امضای گواهینامه ذخیره شد."
+            }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -1693,6 +1959,8 @@ class MainAppViewModel(
                             "آزمون ${exam.attendeeName} دریافت و نمره نظری (${score.toInt()} از ۱۰۰) ثبت شد."
                         )
                     }
+                    val updatedCourse = course.copy(attendees = updatedAttendees)
+                    launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, emptyList()) }
                 }
             }
             if (showToast && totalGraded > 0) {
@@ -1792,6 +2060,8 @@ class MainAppViewModel(
                             "آزمون ${p.attendeeName} دریافت و نمره نظری (${score.toInt()} از ۱۰۰) ثبت شد."
                         )
                     }
+                    val updatedCourse = course.copy(attendees = updatedAttendees)
+                    launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, emptyList()) }
                 }
             }
             if (showToast && totalGraded > 0) {
@@ -2098,16 +2368,19 @@ class MainAppViewModel(
                 mapOf("attendees" to updatedList.map { it.toMap() })
             )
             res.onSuccess {
+                val updatedCourse = liveCourse.copy(attendees = updatedList)
                 if (liveCourse.sharedExamToken.isNotBlank() && liveCourse.examQuestions.isNotEmpty() && cleanNid.isNotBlank()) {
                     opsRepo.createOrSyncSharedPublicExam(
                         wsId = wsId,
                         workspaceName = workspace.name,
                         memberUids = workspace.memberUids,
-                        course = liveCourse.copy(attendees = updatedList),
+                        course = updatedCourse,
                         createdAtShamsi = effectiveDateShamsi(),
                         forceNewToken = false
                     )
                 }
+                val certAtts = updatedList.filter { it.attendeeId == attendeeId && it.certNo.isNotBlank() }
+                launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, certAtts) }
                 _toastMessage.value = "کد ملی ${target.name} ذخیره شد."
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -2132,6 +2405,8 @@ class MainAppViewModel(
                 mapOf("attendees" to updatedList.map { it.toMap() })
             )
             res.onSuccess {
+                val updatedCourse = liveCourse.copy(attendees = updatedList)
+                launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, emptyList()) }
                 _toastMessage.value = "شماره موبایل ${target.name} ذخیره شد."
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -2170,6 +2445,9 @@ class MainAppViewModel(
                 mapOf("attendees" to updatedList.map { it.toMap() })
             )
             res.onSuccess {
+                val updatedCourse = liveCourse.copy(attendees = updatedList)
+                val certAtts = updatedList.filter { it.attendeeId == attendeeId && it.certNo.isNotBlank() }
+                launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, certAtts) }
                 _toastMessage.value = "اطلاعات و نمرات ${target.name} ذخیره شد."
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -2225,16 +2503,19 @@ class MainAppViewModel(
                 mapOf("attendees" to updatedList.map { it.toMap() })
             )
             res.onSuccess {
+                val updatedCourse = liveCourse.copy(attendees = updatedList)
                 if (liveCourse.sharedExamToken.isNotBlank() && liveCourse.examQuestions.isNotEmpty() && cleanNid.isNotBlank()) {
                     opsRepo.createOrSyncSharedPublicExam(
                         wsId = wsId,
                         workspaceName = workspace.name,
                         memberUids = workspace.memberUids,
-                        course = liveCourse.copy(attendees = updatedList),
+                        course = updatedCourse,
                         createdAtShamsi = effectiveDateShamsi(),
                         forceNewToken = false
                     )
                 }
+                val certAtts = updatedList.filter { it.attendeeId == attendeeId && it.certNo.isNotBlank() }
+                launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, certAtts) }
                 _toastMessage.value = "مشخصات و نمرات $cleanName ذخیره شد."
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -2792,6 +3073,8 @@ class MainAppViewModel(
                     ),
                     refNo = refNo.ifBlank { invNo }
                 )
+                val updatedCourse = liveCourse.copy(courseInvoices = list)
+                launchLiveArchive { ctx -> archiveCourseInvoices(ctx, updatedCourse, listOf(updatedInv)) }
                 _toastMessage.value = "دریافت ${ShamsiCalendar.formatRial(amount)} برای «$party» ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -2851,6 +3134,8 @@ class MainAppViewModel(
                     ),
                     refNo = target.refNo.ifBlank { invNo }
                 )
+                val updatedCourse = liveCourse.copy(courseInvoices = list)
+                launchLiveArchive { ctx -> archiveCourseInvoices(ctx, updatedCourse, listOf(updatedInv)) }
                 _toastMessage.value = "دریافت مبلغ ${ShamsiCalendar.formatRial(target.amount)} ابطال و سند برگشتی ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -2876,11 +3161,12 @@ class MainAppViewModel(
             return
         }
         viewModelScope.launch {
-            list[idx] = inv.copy(
+            val revertedInv = inv.copy(
                 invoiceStage = 0,
                 invoiceDateShamsi = "",
                 invoiceDueShamsi = ""
             )
+            list[idx] = revertedInv
             val res = opsRepo.updateCourseFields(
                 wsId,
                 liveCourse.id,
@@ -2912,6 +3198,8 @@ class MainAppViewModel(
                         )
                     }
                 }
+                val updatedCourse = liveCourse.copy(courseInvoices = list)
+                launchLiveArchive { ctx -> archiveCourseInvoices(ctx, updatedCourse, listOf(revertedInv)) }
                 _toastMessage.value = "فاکتور «${inv.partyName}» با سند برگشتی به پیش‌فاکتور بازگشت."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -3012,7 +3300,7 @@ class MainAppViewModel(
                                 appendLine()
                             }
                         }
-                        FullArchiveExporter.saveLiveDocumentBytes(
+                        val txtRes = FullArchiveExporter.saveLiveDocumentBytes(
                             context = ctx,
                             workspaceName = workspace.name,
                             relativeDirSegments = listOf(FullArchiveExporter.DIR_INSPECTION_CASES, caseFolder, FullArchiveExporter.DIR_CASE_NCS),
@@ -3024,7 +3312,7 @@ class MainAppViewModel(
                             val fixBytes = FullArchiveExporter.decodeBase64BytesPublic(fixThumb)
                             val ncIdx = (caseNcs.indexOfFirst { it.id == updatedNc.id }.takeIf { it >= 0 } ?: 0) + 1
                             if (fixBytes != null && fixBytes.isNotEmpty()) {
-                                FullArchiveExporter.saveLiveDocumentBytes(
+                                val imgRes = FullArchiveExporter.saveLiveDocumentBytes(
                                     context = ctx,
                                     workspaceName = workspace.name,
                                     relativeDirSegments = listOf(FullArchiveExporter.DIR_INSPECTION_CASES, caseFolder, FullArchiveExporter.DIR_CASE_NCS),
@@ -3032,8 +3320,10 @@ class MainAppViewModel(
                                     mimeType = "image/jpeg",
                                     bytes = fixBytes
                                 )
+                                if (imgRes.isFailure) return@launchLiveArchive imgRes
                             }
                         }
+                        txtRes
                     }
                 }
                 _toastMessage.value = "وضعیت عدم انطباق و مستندات آن در بایگانی به‌روزرسانی شد."
@@ -3053,7 +3343,23 @@ class MainAppViewModel(
     fun saveStaff(staff: StaffMember) {
         viewModelScope.launch {
             val res = opsRepo.saveStaff(wsId, workspace.memberUids, staff)
-            res.onSuccess { _toastMessage.value = "اطلاعات پرسنل و نرخ کارمزد ذخیره شد." }
+            res.onSuccess {
+                if (staff.signatureImageBase64.isNotBlank()) {
+                    launchLiveArchive { ctx ->
+                        val bytes = FullArchiveExporter.decodeBase64BytesPublic(staff.signatureImageBase64)
+                            ?: return@launchLiveArchive null
+                        FullArchiveExporter.saveLiveDocumentBytes(
+                            context = ctx,
+                            workspaceName = workspace.name,
+                            relativeDirSegments = listOf(FullArchiveExporter.DIR_SEALS_SIGNATURES),
+                            fileName = "امضای_${FullArchiveExporter.sanitizeSegment(staff.name, "پرسنل", 28)}.png",
+                            mimeType = "image/png",
+                            bytes = bytes
+                        )
+                    }
+                }
+                _toastMessage.value = "اطلاعات پرسنل و نرخ کارمزد ذخیره شد."
+            }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -3069,7 +3375,10 @@ class MainAppViewModel(
     fun saveEquipment(item: EquipmentItem) {
         viewModelScope.launch {
             val res = opsRepo.saveEquipment(wsId, workspace.memberUids, item)
-            res.onSuccess { _toastMessage.value = "تجهیز با شناسه QR ثبت شد." }
+            res.onSuccess {
+                launchLiveArchive { ctx -> archiveEquipmentQrPdf(ctx) }
+                _toastMessage.value = "تجهیز با شناسه QR ثبت شد."
+            }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -3774,6 +4083,11 @@ class MainAppViewModel(
                 }
                 res.onSuccess { info ->
                     _archiveExportState.value = ArchiveExportUiState.Completed(info)
+                    _liveArchiveStatus.value = LiveArchiveStatus(
+                        lastSavedDest = info.destinationLabel,
+                        lastError = if (info.failedFilesCount > 0) "${info.failedFilesCount} فایل ذخیره نشد." else "",
+                        lastUpdatedAt = ShamsiCalendar.nowTimeStr()
+                    )
                     _toastMessage.value = "بایگانی جامع (${info.totalFilesWritten} فایل) در ${info.destinationLabel} ذخیره شد."
                 }.onFailure { err ->
                     val msg = err.message?.ifBlank { null } ?: "خطا در ذخیره بایگانی جامع مدارک"
@@ -3785,6 +4099,86 @@ class MainAppViewModel(
             } catch (t: Throwable) {
                 val msg = t.message?.ifBlank { null } ?: "خطای غیرمنتظره در ذخیره مدارک"
                 _archiveExportState.value = ArchiveExportUiState.Failed(msg)
+                _toastMessage.value = msg
+            }
+        }
+    }
+
+    fun syncAllToLiveFolderNow(
+        context: Context,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf
+    ) {
+        if (_archiveExportState.value is ArchiveExportUiState.Running) return
+        val appContext = context.applicationContext
+        val allCases = casesState.value.items()
+        val allCourses = coursesState.value.items()
+        val allClients = clientsState.value.items()
+        val allStaff = staffState.value.items()
+        val allServices = servicesState.value.items()
+        val allEquipment = equipmentState.value.items()
+        val allNcs = ncState.value.items()
+        val allPettyCash = pettyCashState.value.items()
+        val allJournals = journalsState.value.items()
+        val allCheques = chequesState.value.items()
+        val allSuppliers = suppliersState.value.items()
+        val allPurchases = purchasesState.value.items()
+
+        viewModelScope.launch {
+            _archiveExportState.value = ArchiveExportUiState.Running(
+                FullArchiveProgress(0, maxOf(allCases.size, 1), "در حال همگام‌سازی فوری مدارک در پوشه خودکار...")
+            )
+            try {
+                val photosMap = HashMap<String, List<CasePhoto>>()
+                allCases.forEachIndexed { idx, cs ->
+                    _archiveExportState.value = ArchiveExportUiState.Running(
+                        FullArchiveProgress(
+                            idx + 1,
+                            maxOf(allCases.size, 1),
+                            "گردآوری تصاویر پرونده ${cs.caseNo} (${idx + 1}/${allCases.size})..."
+                        )
+                    )
+                    val photos = opsRepo.fetchCasePhotosOnce(wsId, cs.id, currentUserId)
+                    if (photos.isNotEmpty()) photosMap[cs.id] = photos
+                }
+                val res = FullArchiveExporter.syncAllToLiveFolder(
+                    context = appContext,
+                    workspace = workspace,
+                    clients = allClients,
+                    staff = allStaff,
+                    services = allServices,
+                    equipment = allEquipment,
+                    cases = allCases,
+                    courses = allCourses,
+                    nonConformities = allNcs,
+                    pettyCash = allPettyCash,
+                    journals = allJournals,
+                    cheques = allCheques,
+                    suppliers = allSuppliers,
+                    purchases = allPurchases,
+                    casePhotosMap = photosMap,
+                    useDigitalStamp = useDigitalStamp,
+                    onProgress = { prog -> _archiveExportState.value = ArchiveExportUiState.Running(prog) }
+                )
+                res.onSuccess { info ->
+                    _archiveExportState.value = ArchiveExportUiState.Completed(info)
+                    _liveArchiveStatus.value = LiveArchiveStatus(
+                        lastSavedDest = info.destinationLabel,
+                        lastError = if (info.failedFilesCount > 0) "${info.failedFilesCount} فایل ذخیره نشد." else "",
+                        lastUpdatedAt = ShamsiCalendar.nowTimeStr()
+                    )
+                    _toastMessage.value = "همگام‌سازی فوری (${info.totalFilesWritten} فایل) در ${info.destinationLabel} انجام شد."
+                }.onFailure { err ->
+                    val msg = err.message?.ifBlank { null } ?: "خطا در همگام‌سازی با پوشه خودکار"
+                    _archiveExportState.value = ArchiveExportUiState.Failed(msg)
+                    _liveArchiveStatus.value = _liveArchiveStatus.value.copy(lastError = msg, lastUpdatedAt = ShamsiCalendar.nowTimeStr())
+                    _toastMessage.value = msg
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                val msg = t.message?.ifBlank { null } ?: "خطا در همگام‌سازی پوشه خودکار"
+                _archiveExportState.value = ArchiveExportUiState.Failed(msg)
+                _liveArchiveStatus.value = _liveArchiveStatus.value.copy(lastError = msg, lastUpdatedAt = ShamsiCalendar.nowTimeStr())
                 _toastMessage.value = msg
             }
         }

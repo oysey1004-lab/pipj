@@ -169,20 +169,26 @@ fun CaseDetailSheet(
     val selectedInstruments = remember(caseItem.id) { mutableStateMapOf<String, Boolean>().apply { caseItem.instrumentIds.forEach { put(it, true) } } }
     val testList = remember(caseItem.id, service?.tests) {
         val serviceFilterMap = service?.tests?.associate { it.label to it.equipTypeFilter }.orEmpty()
-        mutableStateOf(
-            if (caseItem.testResults.isNotEmpty()) {
-                caseItem.testResults.map { tr ->
-                    if (tr.equipTypeFilter.isBlank()) {
-                        val synced = serviceFilterMap[tr.label].orEmpty()
-                        if (synced.isNotBlank()) tr.copy(equipTypeFilter = synced) else tr
-                    } else tr
+        val existing = if (caseItem.testResults.isNotEmpty()) {
+            caseItem.testResults.map { tr ->
+                val synced = serviceFilterMap[tr.label].orEmpty()
+                if (synced.isNotBlank() && synced != tr.equipTypeFilter) {
+                    tr.copy(equipTypeFilter = synced)
+                } else {
+                    tr
                 }
-            } else {
-                service?.tests?.map {
-                    TestResultItem(it.label, it.unit, it.operator, it.defaultLimit, equipTypeFilter = it.equipTypeFilter)
-                }.orEmpty()
             }
-        )
+        } else {
+            emptyList()
+        }
+        val existingLabels = existing.map { it.label }.toSet()
+        val missingFromService = service?.tests
+            ?.filter { it.label !in existingLabels }
+            ?.map {
+                TestResultItem(it.label, it.unit, it.operator, it.defaultLimit, equipTypeFilter = it.equipTypeFilter)
+            }
+            .orEmpty()
+        mutableStateOf(existing + missingFromService)
     }
     val checkAnswers = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.checklistAnswers) } }
     val checkNotes = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.checklistNotes) } }

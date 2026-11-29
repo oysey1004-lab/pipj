@@ -183,7 +183,7 @@ fun FinanceScreen(
                             Text("ثبت سند دستی")
                         }
                         OutlinedButton(
-                            onClick = { ExcelHelper.exportFinancialAndCasesWorkbook(context, cases, courses, journals) },
+                            onClick = { ExcelHelper.exportFinancialAndCasesWorkbook(context, cases, courses, journals, workspaceName = workspace.name) },
                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))

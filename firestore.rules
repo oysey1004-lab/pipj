@@ -268,6 +268,7 @@ service cloud.firestore {
         (!('payments' in d) || (d.payments is list && d.payments.size() <= 100)) &&
         (!('testResults' in d) || (d.testResults is list && d.testResults.size() <= 200)) &&
         (!('inspectorNote' in d) || (d.inspectorNote is string && d.inspectorNote.size() <= 4000)) &&
+        (!('projectAddress' in d) || (d.projectAddress is string && d.projectAddress.size() <= 500)) &&
         (!('inspectorSignature' in d) || (d.inspectorSignature is string && d.inspectorSignature.size() <= 50000)) &&
         (!('clientSignature' in d) || (d.clientSignature is string && d.clientSignature.size() <= 50000)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
@@ -880,7 +881,7 @@ service cloud.firestore {
             'serviceCode', 'serviceName', 'costCenter', 'stage', 'dateShamsi', 'timeStr',
             'pfUntilShamsi', 'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote', 'description',
             'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments',
-            'expertId', 'expertUid', 'expertName', 'visitDateShamsi', 'gpsCoords', 'kind',
+            'expertId', 'expertUid', 'expertName', 'projectAddress', 'visitDateShamsi', 'gpsCoords', 'kind',
             'equipTypeFilter', 'equipmentId', 'specs', 'instrumentIds', 'testResults',
             'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
             'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
@@ -901,7 +902,7 @@ service cloud.firestore {
                 'costCenter', 'stage', 'dateShamsi', 'timeStr', 'pfUntilShamsi',
                 'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote', 'description', 'lineItems', 'discount',
                 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'expertId',
-                'expertUid', 'expertName', 'visitDateShamsi', 'gpsCoords', 'kind',
+                'expertUid', 'expertName', 'projectAddress', 'visitDateShamsi', 'gpsCoords', 'kind',
                 'equipTypeFilter', 'equipmentId', 'specs', 'instrumentIds', 'testResults',
                 'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
                 'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
@@ -910,7 +911,7 @@ service cloud.firestore {
               ])) ||
             (isWorkspaceMember(workspaceId) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
-                'stage', 'visitDateShamsi', 'gpsCoords', 'kind', 'equipTypeFilter', 'equipmentId',
+                'stage', 'projectAddress', 'visitDateShamsi', 'gpsCoords', 'kind', 'equipTypeFilter', 'equipmentId',
                 'specs', 'instrumentIds', 'testResults', 'checklistAnswers', 'checklistNotes',
                 'inspectorNote', 'overallResult', 'trackingCode', 'issuedDateShamsi',
                 'validUntilShamsi', 'fieldExpenseAmount', 'hoursWorked', 'inspectorSignature',

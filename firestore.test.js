@@ -323,6 +323,7 @@ test("4. InspectionCase field execution vs finance isolation and CasePhoto + NC"
       expertId: "staff_insp_1",
       expertUid: INSPECTOR_UID,
       expertName: "مهندس رضایی",
+      projectAddress: "بندر ماهشهر، منطقه ویژه اقتصادی پتروشیمی، سایت ۳",
       createdAt: ts,
       updatedAt: ts,
     })
@@ -346,6 +347,7 @@ test("4. InspectionCase field execution vs finance isolation and CasePhoto + NC"
   await assertSucceeds(
     inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
       stage: 3,
+      projectAddress: "بندر ماهشهر، سایت ۳، واحد الفین",
       visitDateShamsi: "1404/09/03",
       gpsCoords: "30.4321,49.0876",
       overallResult: "PASS",

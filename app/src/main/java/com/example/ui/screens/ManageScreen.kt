@@ -1904,20 +1904,36 @@ private fun CompanySettingsTab(
     }
 
     val archiveState by viewModel.archiveExportState.collectAsStateWithLifecycle()
+    val liveArchiveStatus by viewModel.liveArchiveStatus.collectAsStateWithLifecycle()
     var archiveUseDigitalStamp by remember(workspace.id, workspace.useDigitalStampOnPdf) {
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
     var archiveIncludeTimeSuffix by remember { mutableStateOf(true) }
-    var pinnedLiveLabel by remember(workspace.id) {
-        mutableStateOf(FullArchiveExporter.getPinnedLiveTreeLabel(context))
+    val pinnedLiveLabel by FullArchiveExporter.pinnedTreeLabelFlow.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(workspace.id) {
+        FullArchiveExporter.refreshPinnedLabel(context)
     }
+    var isVerifyingLiveFolder by remember { mutableStateOf(false) }
     val liveFolderPinLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
     ) { treeUri ->
         if (treeUri != null) {
-            FullArchiveExporter.setPinnedLiveTreeUri(context, treeUri)
-            pinnedLiveLabel = FullArchiveExporter.getPinnedLiveTreeLabel(context)
-            onShowMessage("پوشه ذخیره خودکار روی «${pinnedLiveLabel ?: "پوشه انتخابی"}» تنظیم شد.")
+            isVerifyingLiveFolder = true
+            scope.launch {
+                val verifyRes = withContext(Dispatchers.IO) {
+                    FullArchiveExporter.verifyAndPinLiveTreeUri(context, treeUri)
+                }
+                isVerifyingLiveFolder = false
+                verifyRes.onSuccess { label ->
+                    onShowMessage("پوشه ذخیره خودکار روی «$label» تأیید شد؛ همگام‌سازی فوری مدارک در این پوشه آغاز گردید...")
+                    viewModel.syncAllToLiveFolderNow(
+                        context = context,
+                        useDigitalStamp = archiveUseDigitalStamp
+                    )
+                }.onFailure { err ->
+                    onShowMessage(err.message ?: "پوشه انتخاب‌شده قابل نوشتن نیست. لطفاً داخل حافظه داخلی یا Documents یک پوشه جدید بسازید.")
+                }
+            }
         }
     }
     val archiveFolderLauncher = rememberLauncherForActivityResult(
@@ -2177,6 +2193,11 @@ private fun CompanySettingsTab(
                                     "examPortalBaseUrl" to examPortalBaseUrl.trim().ifBlank { Workspace.DEFAULT_EXAM_PORTAL_URL }
                                 )
                             )
+                            viewModel.archiveCompanySealsNow(
+                                stampBase64 = stampImageBase64,
+                                directorSigBase64 = directorSignatureBase64,
+                                techDirectorSigBase64 = techDirectorSignatureBase64
+                            )
                         },
                         enabled = !isProcessingSeal,
                         modifier = Modifier.fillMaxWidth().testTag("save_company_settings_button")
@@ -2364,10 +2385,30 @@ private fun CompanySettingsTab(
                         )
                         if (!pinnedLiveLabel.isNullOrBlank()) {
                             Text(
-                                "پوشه اضافی انتخاب‌شده: $pinnedLiveLabel/$liveRoot",
+                                "پوشه اضافی تأییدشده: $pinnedLiveLabel/$liveRoot",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Medium
+                            )
+                        } else {
+                            Text(
+                                "راهنما: در صورت انتخاب پوشه اضافه، به‌جای ریشه «Downloads» سیستم، یک پوشه داخل حافظه داخلی یا «Documents» انتخاب/ایجاد کنید.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (liveArchiveStatus.lastSavedDest.isNotBlank()) {
+                            Text(
+                                "آخرین ذخیره خودکار (${liveArchiveStatus.lastUpdatedAt}): ${liveArchiveStatus.lastSavedDest}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PassEmerald
+                            )
+                        }
+                        if (liveArchiveStatus.lastError.isNotBlank()) {
+                            Text(
+                                "خطای اخیر ذخیره خودکار: ${liveArchiveStatus.lastError}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FailCrimson
                             )
                         }
                         FlowRow(
@@ -2377,6 +2418,7 @@ private fun CompanySettingsTab(
                         ) {
                             OutlinedButton(
                                 onClick = { liveFolderPinLauncher.launch(null) },
+                                enabled = !isVerifyingLiveFolder,
                                 modifier = Modifier
                                     .weight(1f)
                                     .widthIn(min = 148.dp)
@@ -2384,19 +2426,40 @@ private fun CompanySettingsTab(
                             ) {
                                 Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text(if (pinnedLiveLabel.isNullOrBlank()) "تعیین پوشه خودکار اضافه" else "تغییر پوشه خودکار")
+                                Text(
+                                    when {
+                                        isVerifyingLiveFolder -> "در حال بررسی دسترسی..."
+                                        pinnedLiveLabel.isNullOrBlank() -> "تعیین پوشه خودکار اضافه"
+                                        else -> "تغییر پوشه خودکار"
+                                    }
+                                )
                             }
                             if (!pinnedLiveLabel.isNullOrBlank()) {
                                 OutlinedButton(
                                     onClick = {
                                         FullArchiveExporter.setPinnedLiveTreeUri(context, null)
-                                        pinnedLiveLabel = null
-                                        onShowMessage("ذخیره خودکار در Downloads ادامه خواهد یافت.")
+                                        onShowMessage("پوشه اضافه حذف شد؛ ذخیره خودکار در Downloads ادامه خواهد یافت.")
                                     }
                                 ) {
                                     Text("حذف پوشه اضافه")
                                 }
                             }
+                        }
+                        Button(
+                            onClick = {
+                                viewModel.syncAllToLiveFolderNow(
+                                    context = context,
+                                    useDigitalStamp = archiveUseDigitalStamp
+                                )
+                            },
+                            enabled = archiveState !is MainAppViewModel.ArchiveExportUiState.Running,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("sync_live_archive_now_button")
+                        ) {
+                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("همگام‌سازی فوری کل مدارک در پوشه خودکار")
                         }
                     }
                 }

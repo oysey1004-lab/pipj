@@ -524,37 +524,48 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun `every usage type across all 8 safety inspection services has dedicated tests and checklist sections while training stays intact`() {
+  fun `every usage type across all 8 safety inspection services has comprehensive tests and checklists without duplicate codes`() {
     val templates = DefaultTemplates.defaultServices("ws_test", "uid_test").associateBy { it.code }
     val inspectionCodes = listOf("earthing", "fire", "lifting", "elevator", "pressure", "boilerroom", "electrical", "workatheight")
+    var totalUsageCount = 0
 
     for (code in inspectionCodes) {
       val svc = templates[code]
       assertNotNull("Service $code must exist", svc)
+      assertTrue("Service $code tests (${svc!!.tests.size}) must fit Firestore limit <= 200", svc.tests.size <= 200)
+      assertTrue("Service $code sections (${svc.sections.size}) must fit Firestore limit <= 100", svc.sections.size <= 100)
+
+      val allCodes = svc.sections.flatMap { s -> s.items.map { it.code } }
+      val duplicates = allCodes.groupingBy { it }.eachCount().filter { it.value > 1 }.keys
+      assertTrue("Service $code has duplicate checklist codes: $duplicates", duplicates.isEmpty())
+
       val opts = DefaultTemplates.filterOptionsForService(code).filter { it.first.isNotBlank() }
-      assertTrue("Service $code should have multiple expanded usage options", opts.size >= 4)
+      assertTrue("Service $code should have multiple expanded usage options", opts.size >= 5)
 
       for ((usageKey, usageLabel) in opts) {
-        val matchingTests = svc!!.tests.filter {
+        totalUsageCount++
+        val matchingTests = svc.tests.filter {
           InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, usageKey, showAll = false)
         }
         val matchingSections = svc.sections.filter {
           InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, usageKey, showAll = false)
         }
+        val matchingItemsCount = matchingSections.sumOf { it.items.size }
         assertTrue(
-          "Service '$code' usage '$usageKey' ($usageLabel) must have at least 2 matching tests",
-          matchingTests.size >= 2
+          "Service '$code' usage '$usageKey' ($usageLabel) must have at least 10 matching tests (got ${matchingTests.size})",
+          matchingTests.size >= 10
         )
         assertTrue(
-          "Service '$code' usage '$usageKey' ($usageLabel) must have at least 1 matching checklist section",
-          matchingSections.isNotEmpty()
+          "Service '$code' usage '$usageKey' ($usageLabel) must have at least 2 matching checklist sections",
+          matchingSections.size >= 2
         )
         assertTrue(
-          "Service '$code' usage '$usageKey' checklist sections must contain items",
-          matchingSections.sumOf { it.items.size } >= 3
+          "Service '$code' usage '$usageKey' ($usageLabel) must have at least 20 matching checklist items (got $matchingItemsCount)",
+          matchingItemsCount >= 20
         )
       }
     }
+    assertEquals(54, totalUsageCount)
 
     // Verify training service template was left completely untouched
     val training = templates["training"]
@@ -577,5 +588,28 @@ class ExampleUnitTest {
     assertEquals("ماهشهر، منطقه ویژه اقتصادی، سایت ۲، واحد الفین", original.projectAddress)
     val copied = original.copy(stage = 4)
     assertEquals("ماهشهر، منطقه ویژه اقتصادی، سایت ۲، واحد الفین", copied.projectAddress)
+  }
+
+  @Test
+  fun `live archive status flow and sanitized folder helpers initialize cleanly`() {
+    val initialStatus = FullArchiveExporter.liveStatusFlow.value
+    assertEquals("", initialStatus.lastSavedDest)
+    assertEquals("", initialStatus.lastError)
+    assertNull(FullArchiveExporter.pinnedTreeLabelFlow.value)
+
+    assertEquals("مستندات_فنی_ایمنی", FullArchiveExporter.sanitizeSegment("مستندات/فنی: ایمنی*?"))
+    assertEquals("۰۱_گواهینامه_و_گزارش_فنی", FullArchiveExporter.DIR_CASE_CERTIFICATES)
+    assertEquals(
+      "بایگانی_اسناد_پارس/۰۲_دوره‌های_آموزشی_و_گواهینامه‌ها/TRN-101_-_ارتفاع/۰۲_فاکتورها_و_پیش_فاکتورهای_دوره/فاکتور_رسمی_INV-1_-_کارفرما.pdf",
+      FullArchiveExporter.buildOrganizedRelativePath(
+        workspaceName = "پارس",
+        relativeDirSegments = listOf(
+          FullArchiveExporter.DIR_TRAINING_COURSES,
+          FullArchiveExporter.courseFolderName(TrainingCourse(courseCode = "TRN-101", title = "ارتفاع")),
+          FullArchiveExporter.DIR_COURSE_INVOICES
+        ),
+        fileName = FullArchiveExporter.courseInvoiceFileName("INV-1", "کارفرما", 1)
+      )
+    )
   }
 }

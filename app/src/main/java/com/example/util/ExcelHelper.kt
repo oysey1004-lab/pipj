@@ -12,6 +12,11 @@ import com.example.model.CourseAttendee
 import com.example.model.InspectionCase
 import com.example.model.JournalEntry
 import com.example.model.TrainingCourse
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import java.io.BufferedReader
 import java.io.File
@@ -29,6 +34,8 @@ data class SheetData(
 )
 
 object ExcelHelper {
+
+    private val archiveIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun exportAttendeeSampleXlsx(
         context: Context,
@@ -114,20 +121,43 @@ object ExcelHelper {
         file: File,
         chooserTitle: String
     ) {
-        val savedRes = FullArchiveExporter.saveLiveDocumentFile(
-            context = context,
-            workspaceName = workspaceName,
-            relativeDirSegments = relativeDirSegments,
-            fileName = organizedFileName,
-            mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            sourceFile = file
-        )
-        savedRes.onSuccess { dest ->
-            Toast.makeText(
-                context,
-                "فایل اکسل در پوشه $dest ذخیره شد.",
-                Toast.LENGTH_LONG
-            ).show()
+        val appCtx = context.applicationContext
+        val bytesSnapshot = runCatching { file.readBytes() }.getOrNull()
+        archiveIoScope.launch {
+            val savedRes = if (bytesSnapshot != null && bytesSnapshot.isNotEmpty()) {
+                FullArchiveExporter.saveLiveDocumentBytes(
+                    context = appCtx,
+                    workspaceName = workspaceName,
+                    relativeDirSegments = relativeDirSegments,
+                    fileName = organizedFileName,
+                    mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    bytes = bytesSnapshot
+                )
+            } else {
+                FullArchiveExporter.saveLiveDocumentFile(
+                    context = appCtx,
+                    workspaceName = workspaceName,
+                    relativeDirSegments = relativeDirSegments,
+                    fileName = organizedFileName,
+                    mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    sourceFile = file
+                )
+            }
+            withContext(Dispatchers.Main) {
+                savedRes.onSuccess { dest ->
+                    Toast.makeText(
+                        appCtx,
+                        "فایل اکسل در پوشه $dest ذخیره شد.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }.onFailure { err ->
+                    Toast.makeText(
+                        appCtx,
+                        "خطا در ذخیره خودکار اکسل: ${err.message ?: "بررسی دسترسی پوشه"}",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+            }
         }
         try {
             val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
