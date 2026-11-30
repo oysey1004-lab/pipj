@@ -89,9 +89,15 @@ class MainAppViewModel(
     val workspace: Workspace
         get() = _workspace.value
 
+    val userRoles: Set<UserRole> = initialWorkspace.rolesForUid(currentUserId)
     val userRole: UserRole = initialWorkspace.roleForUid(currentUserId)
-    val isFinanceUser: Boolean = userRole == UserRole.ADMIN || userRole == UserRole.ACCOUNTANT
-    val isAdmin: Boolean = userRole == UserRole.ADMIN
+    val userRolesLabel: String = initialWorkspace.rolesLabelForUid(currentUserId)
+    val isAdmin: Boolean = UserRole.ADMIN in userRoles
+    val isAccountant: Boolean = UserRole.ACCOUNTANT in userRoles
+    val isFinanceUser: Boolean = isAdmin || isAccountant
+    val isInspector: Boolean = UserRole.INSPECTOR in userRoles
+    val isInstructor: Boolean = UserRole.INSTRUCTOR in userRoles
+    val canManageCourses: Boolean = isFinanceUser || isInstructor
 
     private var attachedAppContext: Context? = null
 
@@ -718,7 +724,7 @@ class MainAppViewModel(
                 }
             }
         }
-        if (isFinanceUser || userRole == UserRole.INSTRUCTOR) {
+        if (canManageCourses) {
             viewModelScope.launch {
                 combine(publicExamsState, coursesState) { exState, crsState ->
                     val exams = (exState as? UiState.Success)?.data ?: emptyList()
@@ -1628,6 +1634,42 @@ class MainAppViewModel(
         }
     }
 
+    fun updateCourseInstructor(
+        course: TrainingCourse,
+        instructor: StaffMember?,
+        instructorFee: Double
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تغییر مدرس یا حق‌التدریس دوره فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
+            val cleanFee = instructorFee.coerceAtLeast(0.0)
+            val fields = mapOf<String, Any?>(
+                "instructorId" to instructor?.id.orEmpty(),
+                "instructorUid" to instructor?.uid.orEmpty(),
+                "instructorName" to instructor?.name.orEmpty(),
+                "instructorSignatureBase64" to instructor?.signatureImageBase64.orEmpty(),
+                "instructorFee" to cleanFee
+            )
+            val res = opsRepo.updateCourseFields(wsId, liveCourse.id, fields)
+            res.onSuccess {
+                val updatedCourse = liveCourse.copy(
+                    instructorId = instructor?.id.orEmpty(),
+                    instructorUid = instructor?.uid.orEmpty(),
+                    instructorName = instructor?.name.orEmpty(),
+                    instructorSignatureBase64 = instructor?.signatureImageBase64.orEmpty(),
+                    instructorFee = cleanFee
+                )
+                val issued = updatedCourse.attendees.filter { it.certNo.isNotBlank() }
+                launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, issued) }
+                _toastMessage.value = "مدرس و حق‌التدریس دوره به‌روزرسانی شد."
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
     fun updateCourseAttendeesAndIssueCert(
         course: TrainingCourse,
         updatedAttendees: List<CourseAttendee>,
@@ -2044,7 +2086,7 @@ class MainAppViewModel(
         coursesList: List<TrainingCourse>,
         showToast: Boolean
     ): Int {
-        if (!isFinanceUser && userRole != UserRole.INSTRUCTOR) return 0
+        if (!canManageCourses) return 0
         val toProcess = submittedExams.filter { exam ->
             exam.examToken.isNotBlank() &&
                 exam.examToken !in gradingTokensInFlight &&
@@ -2136,7 +2178,7 @@ class MainAppViewModel(
         coursesList: List<TrainingCourse>,
         showToast: Boolean
     ): Int {
-        if (!isFinanceUser && userRole != UserRole.INSTRUCTOR) return 0
+        if (!canManageCourses) return 0
         val toProcess = submittedParticipants.filter { p ->
             val lockKey = "${p.examToken}::${p.nationalId}::${p.attemptNumber}"
             p.examToken.isNotBlank() &&
@@ -2237,7 +2279,7 @@ class MainAppViewModel(
         durationMinutes: Int,
         questions: List<ExamQuestion>
     ) {
-        if (!isFinanceUser && userRole != UserRole.INSTRUCTOR) {
+        if (!canManageCourses) {
             _toastMessage.value = "ویرایش سوالات آزمون فقط برای مدیر یا مدرس مجاز است."
             return
         }
@@ -2284,7 +2326,7 @@ class MainAppViewModel(
         forceRegenerate: Boolean = false,
         onTokenReady: (String) -> Unit = {}
     ) {
-        if (!isFinanceUser && userRole != UserRole.INSTRUCTOR) {
+        if (!canManageCourses) {
             _toastMessage.value = "ساخت لینک آزمون فقط برای مدیر، حسابدار یا مدرس مجاز است."
             return
         }
@@ -2339,7 +2381,7 @@ class MainAppViewModel(
         attendee: CourseAttendee,
         onTokenCreated: (String) -> Unit = {}
     ) {
-        if (!isFinanceUser && userRole != UserRole.INSTRUCTOR) {
+        if (!canManageCourses) {
             _toastMessage.value = "ساخت لینک آزمون فقط برای مدیر، حسابدار یا مدرس مجاز است."
             return
         }
@@ -3497,23 +3539,72 @@ class MainAppViewModel(
 
     fun saveStaff(staff: StaffMember) {
         viewModelScope.launch {
-            val res = opsRepo.saveStaff(wsId, workspace.memberUids, staff)
+            val normalized = staff.withRoles(staff.roleEnums())
+            val res = opsRepo.saveStaff(wsId, workspace.memberUids, normalized, isAdmin = isAdmin)
             res.onSuccess {
-                if (staff.signatureImageBase64.isNotBlank()) {
+                var roleSyncFailed = false
+                if (isAdmin && normalized.uid.isNotBlank() && normalized.uid in workspace.memberUids) {
+                    val syncRes = workspaceRepo.syncLinkedUserRoles(
+                        workspace = workspace,
+                        targetUid = normalized.uid,
+                        roles = normalized.roleEnums()
+                    )
+                    syncRes.onSuccess { updatedWs -> _workspace.value = updatedWs }
+                    syncRes.onFailure { roleSyncFailed = true }
+                }
+                if (normalized.signatureImageBase64.isNotBlank()) {
                     launchLiveArchive { ctx ->
-                        val bytes = FullArchiveExporter.decodeBase64BytesPublic(staff.signatureImageBase64)
+                        val bytes = FullArchiveExporter.decodeBase64BytesPublic(normalized.signatureImageBase64)
                             ?: return@launchLiveArchive null
                         FullArchiveExporter.saveLiveDocumentBytes(
                             context = ctx,
                             workspaceName = workspace.name,
                             relativeDirSegments = listOf(FullArchiveExporter.DIR_SEALS_SIGNATURES),
-                            fileName = "امضای_${FullArchiveExporter.sanitizeSegment(staff.name, "پرسنل", 28)}.png",
+                            fileName = "امضای_${FullArchiveExporter.sanitizeSegment(normalized.name, "پرسنل", 28)}.png",
                             mimeType = "image/png",
                             bytes = bytes
                         )
                     }
                 }
-                _toastMessage.value = "اطلاعات پرسنل و نرخ کارمزد ذخیره شد."
+                _toastMessage.value = if (roleSyncFailed) {
+                    "اطلاعات پرسنل ذخیره شد، اما همگام‌سازی نقش کاربری به فضای کاری ناموفق بود."
+                } else {
+                    "اطلاعات پرسنل، نقش‌ها و نرخ کارمزد ذخیره شد."
+                }
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteStaff(
+        staff: StaffMember,
+        revokeWorkspaceAccess: Boolean = false,
+        onDeleted: () -> Unit = {}
+    ) {
+        if (!isAdmin) {
+            _toastMessage.value = "حذف پرسنل فقط برای مدیرعامل مجاز است."
+            return
+        }
+        if (staff.uid.isNotBlank() && staff.uid == workspace.ownerUid) {
+            _toastMessage.value = "حساب مالک اصلی شرکت قابل حذف نیست."
+            return
+        }
+        viewModelScope.launch {
+            val res = opsRepo.deleteStaff(wsId, staff.id)
+            res.onSuccess {
+                var revokedMsg = ""
+                if (revokeWorkspaceAccess && staff.uid.isNotBlank() && staff.uid in workspace.memberUids) {
+                    val rmRes = workspaceRepo.removeMemberFromWorkspace(workspace, staff.uid)
+                    rmRes.onSuccess { updatedWs ->
+                        _workspace.value = updatedWs
+                        revokedMsg = " و دسترسی کاربری لغو شد"
+                    }
+                    rmRes.onFailure {
+                        revokedMsg = " (اما لغو دسترسی حساب کاربری با خطا مواجه شد)"
+                    }
+                }
+                _toastMessage.value = "${staff.name} از فهرست پرسنل حذف شد$revokedMsg؛ سوابق پرونده‌ها و مالی حفظ گردید."
+                onDeleted()
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }

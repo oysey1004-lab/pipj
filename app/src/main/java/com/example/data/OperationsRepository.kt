@@ -183,49 +183,72 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         }
     }
 
-    suspend fun saveStaff(wsId: String, memberUids: List<String>, staff: StaffMember): Result<String> {
+    suspend fun saveStaff(
+        wsId: String,
+        memberUids: List<String>,
+        staff: StaffMember,
+        isAdmin: Boolean = true
+    ): Result<String> {
         val id = staff.id.ifBlank { newDocId("st") }
         val path = "workspaces/$wsId/staff/$id"
         return try {
             val uid = requireUserId()
-            require(staff.name.isNotBlank()) { "نام همکار الزامی است." }
+            val normalized = staff.withRoles(staff.roleEnums())
+            val orderedRoles = normalized.roleEnums().map { it.name }
+            val primaryRole = normalized.roleEnum().name
             val ref = wsRef(wsId).collection("staff").document(id)
-            if (staff.id.isBlank()) {
+            if (normalized.id.isBlank()) {
+                require(isAdmin) { "افزودن پرسنل جدید فقط برای مدیرعامل مجاز است." }
+                require(normalized.name.isNotBlank()) { "نام همکار الزامی است." }
                 val payload = mutableMapOf<String, Any>(
                     "workspaceId" to wsId,
                     "memberUids" to safeMemberUids(memberUids, uid),
                     "createdByUid" to uid,
-                    "name" to staff.name.trim().take(160),
-                    "email" to staff.email.take(200),
-                    "nid" to staff.nid.take(40),
-                    "phone" to staff.phone.take(60),
-                    "bankAccount" to staff.bankAccount.take(120),
-                    "role" to staff.role,
-                    "commissionMode" to staff.commissionMode,
-                    "commissionRate" to staff.commissionRate.coerceAtLeast(0.0),
-                    "partnerSharePercent" to staff.partnerSharePercent.coerceIn(0.0, 100.0),
-                    "pettyCashBalance" to staff.pettyCashBalance,
-                    "signatureImageBase64" to staff.signatureImageBase64.take(180000),
-                    "active" to staff.active,
+                    "name" to normalized.name.trim().take(160),
+                    "email" to normalized.email.take(200),
+                    "nid" to normalized.nid.take(40),
+                    "phone" to normalized.phone.take(60),
+                    "bankAccount" to normalized.bankAccount.take(120),
+                    "role" to primaryRole,
+                    "roles" to orderedRoles,
+                    "commissionMode" to normalized.commissionMode,
+                    "commissionRate" to normalized.commissionRate.coerceAtLeast(0.0),
+                    "partnerSharePercent" to normalized.partnerSharePercent.coerceIn(0.0, 100.0),
+                    "pettyCashBalance" to normalized.pettyCashBalance,
+                    "signatureImageBase64" to normalized.signatureImageBase64.take(180000),
+                    "active" to normalized.active,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (staff.uid.isNotBlank()) payload["uid"] = staff.uid
+                if (normalized.uid.isNotBlank()) payload["uid"] = normalized.uid
                 ref.set(payload).await()
-            } else {
+            } else if (isAdmin) {
+                require(normalized.name.isNotBlank()) { "نام همکار الزامی است." }
                 ref.update(
                     mapOf(
-                        "name" to staff.name.trim().take(160),
-                        "email" to staff.email.take(200),
-                        "nid" to staff.nid.take(40),
-                        "phone" to staff.phone.take(60),
-                        "bankAccount" to staff.bankAccount.take(120),
-                        "role" to staff.role,
-                        "commissionMode" to staff.commissionMode,
-                        "commissionRate" to staff.commissionRate.coerceAtLeast(0.0),
-                        "partnerSharePercent" to staff.partnerSharePercent.coerceIn(0.0, 100.0),
-                        "signatureImageBase64" to staff.signatureImageBase64.take(180000),
-                        "active" to staff.active,
+                        "name" to normalized.name.trim().take(160),
+                        "email" to normalized.email.take(200),
+                        "nid" to normalized.nid.take(40),
+                        "phone" to normalized.phone.take(60),
+                        "bankAccount" to normalized.bankAccount.take(120),
+                        "role" to primaryRole,
+                        "roles" to orderedRoles,
+                        "commissionMode" to normalized.commissionMode,
+                        "commissionRate" to normalized.commissionRate.coerceAtLeast(0.0),
+                        "partnerSharePercent" to normalized.partnerSharePercent.coerceIn(0.0, 100.0),
+                        "signatureImageBase64" to normalized.signatureImageBase64.take(180000),
+                        "active" to normalized.active,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } else {
+                // Non-admin finance users may only update bank/commission/signature fields per Firestore rules
+                ref.update(
+                    mapOf(
+                        "bankAccount" to normalized.bankAccount.take(120),
+                        "commissionMode" to normalized.commissionMode,
+                        "commissionRate" to normalized.commissionRate.coerceAtLeast(0.0),
+                        "signatureImageBase64" to normalized.signatureImageBase64.take(180000),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
@@ -740,6 +763,9 @@ class OperationsRepository(private val db: FirebaseFirestore) {
 
     suspend fun deleteClient(wsId: String, clientId: String): Result<Unit> =
         deleteSimpleDoc(wsId, "clients", clientId)
+
+    suspend fun deleteStaff(wsId: String, staffId: String): Result<Unit> =
+        deleteSimpleDoc(wsId, "staff", staffId)
 
     suspend fun deletePettyCashTx(wsId: String, txId: String): Result<Unit> =
         deleteSimpleDoc(wsId, "pettyCash", txId)

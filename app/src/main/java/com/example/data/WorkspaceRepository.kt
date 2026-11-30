@@ -283,6 +283,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                     "name" to displayName.ifBlank { "مدیرعامل" },
                     "email" to email,
                     "role" to UserRole.ADMIN.name,
+                    "roles" to listOf(UserRole.ADMIN.name),
                     "commissionMode" to CommissionMode.PERCENT_GROSS.name,
                     "commissionRate" to 25.0,
                     "partnerSharePercent" to 100.0,
@@ -415,6 +416,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                         "name" to displayName.ifBlank { "همکار جدید" },
                         "email" to email,
                         "role" to invite.role,
+                        "roles" to listOf(invite.roleEnum().name),
                         "commissionMode" to CommissionMode.PERCENT_GROSS.name,
                         "commissionRate" to 0.0,
                         "partnerSharePercent" to 0.0,
@@ -524,6 +526,113 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             clean["updatedAt"] = FieldValue.serverTimestamp()
             db.collection("workspaces").document(wsId).update(clean).await()
             Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun syncLinkedUserRoles(
+        workspace: Workspace,
+        targetUid: String,
+        roles: Collection<UserRole>
+    ): Result<Workspace> {
+        if (targetUid.isBlank()) return Result.success(workspace)
+        val path = "workspaces/${workspace.id}"
+        return try {
+            requireUserId()
+            val cleanRoles = roles.toMutableSet()
+            if (targetUid == workspace.ownerUid) {
+                cleanRoles += UserRole.ADMIN
+            }
+            if (cleanRoles.isEmpty()) {
+                cleanRoles += UserRole.INSPECTOR
+            }
+            val newMembers = (workspace.memberUids + targetUid).distinct()
+            val newAdmins = (workspace.adminUids.filter { it != targetUid } +
+                if (UserRole.ADMIN in cleanRoles || targetUid == workspace.ownerUid) listOf(targetUid) else emptyList()).distinct()
+            val newAccountants = (workspace.accountantUids.filter { it != targetUid } +
+                if (UserRole.ACCOUNTANT in cleanRoles) listOf(targetUid) else emptyList()).distinct()
+            val newInspectors = (workspace.inspectorUids.filter { it != targetUid } +
+                if (UserRole.INSPECTOR in cleanRoles) listOf(targetUid) else emptyList()).distinct()
+            val newInstructors = (workspace.instructorUids.filter { it != targetUid } +
+                if (UserRole.INSTRUCTOR in cleanRoles) listOf(targetUid) else emptyList()).distinct()
+
+            val updatedWs = workspace.copy(
+                memberUids = newMembers,
+                adminUids = newAdmins,
+                accountantUids = newAccountants,
+                inspectorUids = newInspectors,
+                instructorUids = newInstructors
+            )
+            db.collection("workspaces").document(workspace.id).update(
+                mapOf(
+                    "memberUids" to newMembers,
+                    "adminUids" to newAdmins,
+                    "accountantUids" to newAccountants,
+                    "inspectorUids" to newInspectors,
+                    "instructorUids" to newInstructors,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            if (workspace.financeUids().toSet() != updatedWs.financeUids().toSet() ||
+                workspace.memberUids.toSet() != updatedWs.memberUids.toSet()
+            ) {
+                syncMembershipToSubcollections(
+                    wsId = workspace.id,
+                    memberUids = updatedWs.memberUids,
+                    financeUids = updatedWs.financeUids()
+                )
+            }
+            Result.success(updatedWs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeMemberFromWorkspace(
+        workspace: Workspace,
+        targetUid: String
+    ): Result<Workspace> {
+        if (targetUid.isBlank() || targetUid == workspace.ownerUid) {
+            return Result.success(workspace)
+        }
+        val path = "workspaces/${workspace.id}"
+        return try {
+            requireUserId()
+            val newMembers = workspace.memberUids.filter { it != targetUid }
+            val newAdmins = workspace.adminUids.filter { it != targetUid }
+            val newAccountants = workspace.accountantUids.filter { it != targetUid }
+            val newInspectors = workspace.inspectorUids.filter { it != targetUid }
+            val newInstructors = workspace.instructorUids.filter { it != targetUid }
+            val updatedWs = workspace.copy(
+                memberUids = newMembers,
+                adminUids = newAdmins,
+                accountantUids = newAccountants,
+                inspectorUids = newInspectors,
+                instructorUids = newInstructors
+            )
+            db.collection("workspaces").document(workspace.id).update(
+                mapOf(
+                    "memberUids" to newMembers,
+                    "adminUids" to newAdmins,
+                    "accountantUids" to newAccountants,
+                    "inspectorUids" to newInspectors,
+                    "instructorUids" to newInstructors,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            syncMembershipToSubcollections(
+                wsId = workspace.id,
+                memberUids = updatedWs.memberUids,
+                financeUids = updatedWs.financeUids()
+            )
+            Result.success(updatedWs)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

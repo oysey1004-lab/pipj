@@ -79,6 +79,7 @@ fun DashboardScreen(
     db: FirebaseFirestore,
     workspace: Workspace,
     userRole: UserRole,
+    userRolesLabel: String = userRole.labelFa,
     isFinanceUser: Boolean,
     cases: List<InspectionCase>,
     courses: List<TrainingCourse>,
@@ -152,7 +153,7 @@ fun DashboardScreen(
                                     color = Color.White
                                 )
                                 Text(
-                                    ShamsiCalendar.toPersianDigits("امروز $today  •  نقش: ${userRole.labelFa}"),
+                                    ShamsiCalendar.toPersianDigits("امروز $today  •  نقش: $userRolesLabel"),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color.White.copy(alpha = 0.88f)
                                 )

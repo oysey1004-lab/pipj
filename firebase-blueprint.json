@@ -110,6 +110,7 @@
         "bankAccount": { "type": "string" },
         "signatureImageBase64": { "type": "string" },
         "role": { "type": "string", "enum": ["ADMIN", "ACCOUNTANT", "INSPECTOR", "INSTRUCTOR"] },
+        "roles": { "type": "array" },
         "commissionMode": { "type": "string", "enum": ["PERCENT_GROSS", "PERCENT_NET", "FIXED", "HOURLY", "PER_STUDENT", "NONE"] },
         "commissionRate": { "type": "number" },
         "partnerSharePercent": { "type": "number" },

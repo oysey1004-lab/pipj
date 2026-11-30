@@ -227,6 +227,9 @@ fun ManageScreen(
                 sessionViewModel = sessionViewModel,
                 workspace = workspace,
                 staff = staff,
+                cases = cases,
+                courses = courses,
+                pettyCash = pettyCash,
                 myInvites = myInvites,
                 onShowMessage = onShowMessage
             )
@@ -1098,12 +1101,20 @@ private fun StaffAndTeamTab(
     sessionViewModel: SessionViewModel,
     workspace: Workspace,
     staff: List<StaffMember>,
+    cases: List<InspectionCase>,
+    courses: List<TrainingCourse>,
+    pettyCash: List<PettyCashTx>,
     myInvites: List<WorkspaceInvite>,
     onShowMessage: (String) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
     var editingStaff by remember { mutableStateOf<StaffMember?>(null) }
+    var deleteTarget by remember { mutableStateOf<StaffMember?>(null) }
+    var roleFilter by remember { mutableStateOf<UserRole?>(null) }
     var inviteRole by remember { mutableStateOf(UserRole.INSPECTOR) }
+    val filteredStaff = remember(staff, roleFilter) {
+        if (roleFilter == null) staff else staff.filter { it.hasRole(roleFilter!!) }
+    }
 
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
@@ -1122,7 +1133,7 @@ private fun StaffAndTeamTab(
                             Text("دعوت همکاران و مدیریت دسترسی تیم", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                         Text(
-                            "نقش کاربر جدید را انتخاب کرده و کد دعوت بسازید تا همکار شما با حساب گوگل به همین فضای کاری متصل شود.",
+                            "نقش کاربر جدید را انتخاب کرده و کد دعوت بسازید تا همکار شما با حساب گوگل به همین فضای کاری متصل شود (امکان افزودن نقش‌های بیشتر پس از عضویت وجود دارد).",
                             style = MaterialTheme.typography.bodySmall
                         )
                         Row(
@@ -1197,12 +1208,42 @@ private fun StaffAndTeamTab(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("فهرست پرسنل و کارشناسان (${staff.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                if (viewModel.isFinanceUser) {
-                    OutlinedButton(onClick = { editingStaff = StaffMember() }) {
+                Text(
+                    ShamsiCalendar.toPersianDigits("فهرست پرسنل و کارشناسان (${filteredStaff.size})"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (viewModel.isAdmin) {
+                    OutlinedButton(
+                        onClick = { editingStaff = StaffMember() },
+                        modifier = Modifier.testTag("add_staff_button")
+                    ) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("پرسنل جدید")
+                    }
+                }
+            }
+        }
+
+        if (staff.isNotEmpty()) {
+            item {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilterChip(
+                        selected = roleFilter == null,
+                        onClick = { roleFilter = null },
+                        label = { Text(ShamsiCalendar.toPersianDigits("همه (${staff.size})")) }
+                    )
+                    UserRole.entries.forEach { r ->
+                        val count = staff.count { it.hasRole(r) }
+                        FilterChip(
+                            selected = roleFilter == r,
+                            onClick = { roleFilter = if (roleFilter == r) null else r },
+                            label = { Text(ShamsiCalendar.toPersianDigits("${r.shortLabelFa} ($count)")) }
+                        )
                     }
                 }
             }
@@ -1216,30 +1257,91 @@ private fun StaffAndTeamTab(
                     subtitle = "اعضای تیم و نرخ کارمزد هر بازرس یا مدرس را از این بخش مدیریت کنید."
                 )
             }
+        } else if (filteredStaff.isEmpty()) {
+            item {
+                EmptyStateCard(
+                    icon = Icons.Default.Group,
+                    title = "پرسنلی با این نقش یافت نشد",
+                    subtitle = "فیلتر را روی «همه» قرار دهید یا از ویرایش پرسنل نقش‌های بیشتری به همکاران اختصاص دهید."
+                )
+            }
         } else {
-            items(staff, key = { it.id }) { member ->
+            items(filteredStaff, key = { it.id }) { member ->
+                val isOwnerAccount = member.uid.isNotBlank() && member.uid == workspace.ownerUid
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(member.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                "${member.roleEnum().labelFa}  •  ${member.email.ifBlank { member.phone }}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(member.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                                if (!member.active) {
+                                    Surface(
+                                        color = FailCrimson.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            "غیرفعال",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = FailCrimson,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                member.roleEnums().forEach { r ->
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            r.shortLabelFa,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            val contact = member.email.ifBlank { member.phone }
+                            if (contact.isNotBlank()) {
+                                Text(
+                                    contact,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                             Text(
                                 ShamsiCalendar.toPersianDigits("نحوه کارمزد: ${member.commModeEnum().labelFa} (${member.commissionRate})"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
-                        if (viewModel.isFinanceUser) {
-                            IconButton(onClick = { editingStaff = member }) {
-                                Icon(Icons.Default.Edit, contentDescription = "ویرایش پرسنل")
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (viewModel.isFinanceUser) {
+                                IconButton(
+                                    onClick = { editingStaff = member },
+                                    modifier = Modifier.testTag("edit_staff_${member.id}")
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = "ویرایش پرسنل")
+                                }
+                            }
+                            if (viewModel.isAdmin && !isOwnerAccount) {
+                                IconButton(
+                                    onClick = { deleteTarget = member },
+                                    modifier = Modifier.testTag("delete_staff_${member.id}")
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = "حذف پرسنل", tint = FailCrimson)
+                                }
                             }
                         }
                     }
@@ -1251,10 +1353,73 @@ private fun StaffAndTeamTab(
     editingStaff?.let { stTarget ->
         StaffEditorDialog(
             initial = stTarget,
+            isAdmin = viewModel.isAdmin,
+            isWorkspaceOwner = stTarget.uid.isNotBlank() && stTarget.uid == workspace.ownerUid,
             onDismiss = { editingStaff = null },
             onSave = {
                 viewModel.saveStaff(it)
                 editingStaff = null
+            }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        val linkedCases = cases.count { it.expertId == target.id }
+        val linkedCourses = courses.count { it.instructorId == target.id }
+        val linkedPetty = pettyCash.count { it.staffId == target.id }
+        val hasLinkedMember = target.uid.isNotBlank() &&
+            target.uid in workspace.memberUids &&
+            target.uid != workspace.ownerUid
+        var revokeWorkspaceAccess by remember(target.id) { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            title = { Text("حذف پرسنل", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("آیا از حذف «${target.name}» از فهرست پرسنل مطمئن هستید؟")
+                    Text(
+                        "سوابق پرونده‌ها، دوره‌های آموزشی و مانده تنخواه و کارمزدهای قبلی این همکار در گزارش‌های تاریخی حفظ می‌شوند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (linkedCases > 0 || linkedCourses > 0 || linkedPetty > 0) {
+                        Text(
+                            ShamsiCalendar.toPersianDigits(
+                                "سوابق متصل: $linkedCases پرونده بازرسی • $linkedCourses دوره آموزشی • $linkedPetty تراکنش تنخواه"
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (hasLinkedMember) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = revokeWorkspaceAccess,
+                                onCheckedChange = { revokeWorkspaceAccess = it }
+                            )
+                            Text(
+                                "لغو همزمان دسترسی حساب گوگل این همکار به فضای کاری شرکت",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.deleteStaff(
+                            staff = target,
+                            revokeWorkspaceAccess = revokeWorkspaceAccess
+                        )
+                        deleteTarget = null
+                    }
+                ) { Text("حذف پرسنل") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { deleteTarget = null }) { Text("انصراف") }
             }
         )
     }
@@ -1264,6 +1429,8 @@ private fun StaffAndTeamTab(
 @Composable
 private fun StaffEditorDialog(
     initial: StaffMember,
+    isAdmin: Boolean,
+    isWorkspaceOwner: Boolean = false,
     onDismiss: () -> Unit,
     onSave: (StaffMember) -> Unit
 ) {
@@ -1273,7 +1440,13 @@ private fun StaffEditorDialog(
     var phone by remember { mutableStateOf(initial.phone) }
     var nid by remember { mutableStateOf(initial.nid) }
     var bankAcc by remember { mutableStateOf(initial.bankAccount) }
-    var role by remember { mutableStateOf(initial.roleEnum()) }
+    var selectedRoles by remember(initial.id, initial.roles, initial.role, isWorkspaceOwner) {
+        mutableStateOf(
+            initial.roleEnums().toSet().let { base ->
+                if (isWorkspaceOwner) base + UserRole.ADMIN else base
+            }
+        )
+    }
     var commMode by remember { mutableStateOf(initial.commModeEnum()) }
     var commRate by remember { mutableStateOf(initial.commissionRate.toString()) }
     var partnerShare by remember { mutableStateOf(initial.partnerSharePercent.toString()) }
@@ -1300,20 +1473,55 @@ private fun StaffEditorDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (initial.id.isBlank()) "پرسنل جدید" else "تنظیم کارمزد و مشخصات پرسنل", fontWeight = FontWeight.Bold) },
+        title = { Text(if (initial.id.isBlank()) "پرسنل جدید" else "تنظیم نقش‌ها، کارمزد و مشخصات پرسنل", fontWeight = FontWeight.Bold) },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام و نام خانوادگی *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("تلفن") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = nid, onValueChange = { nid = it }, label = { Text("کد ملی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                if (!isAdmin) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "در دسترسی حسابدار امکان ویرایش شبا، مدل و نرخ کارمزد و امضا فعال است؛ تغییر نام، کد ملی و نقش‌ها توسط مدیرعامل انجام می‌شود.",
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(8.dp)
+                        )
+                    }
+                }
+                OutlinedTextField(value = name, onValueChange = { name = it }, enabled = isAdmin, label = { Text("نام و نام خانوادگی *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = phone, onValueChange = { phone = it }, enabled = isAdmin, label = { Text("تلفن") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = nid, onValueChange = { nid = it }, enabled = isAdmin, label = { Text("کد ملی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = bankAcc, onValueChange = { bankAcc = it }, label = { Text("شماره شبا / کارت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
 
-                Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "نقش‌های همکار (انتخاب یک یا چند نقش همزمان):",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     UserRole.entries.forEach { r ->
-                        FilterChip(selected = role == r, onClick = { role = r }, label = { Text(r.labelFa) })
+                        val lockedOwnerAdmin = isWorkspaceOwner && r == UserRole.ADMIN
+                        FilterChip(
+                            selected = r in selectedRoles,
+                            enabled = isAdmin && !lockedOwnerAdmin,
+                            onClick = {
+                                if (r in selectedRoles) {
+                                    if (selectedRoles.size > 1) {
+                                        selectedRoles = selectedRoles - r
+                                    }
+                                } else {
+                                    selectedRoles = selectedRoles + r
+                                }
+                            },
+                            label = { Text(r.labelFa) }
+                        )
                     }
                 }
 
@@ -1344,13 +1552,18 @@ private fun StaffEditorDialog(
                 OutlinedTextField(
                     value = partnerShare,
                     onValueChange = { partnerShare = it },
+                    enabled = isAdmin,
                     label = { Text("سهم مشارکت (٪)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = active, onCheckedChange = { active = it })
+                    Checkbox(
+                        checked = active,
+                        enabled = isAdmin && !isWorkspaceOwner,
+                        onCheckedChange = { active = it }
+                    )
                     Text("همکار فعال است")
                 }
 
@@ -1407,22 +1620,29 @@ private fun StaffEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    onSave(
+                    val saved = if (isAdmin) {
                         initial.copy(
                             name = name.trim(),
                             phone = phone.trim(),
                             nid = nid.trim(),
                             bankAccount = bankAcc.trim(),
-                            role = role.name,
                             commissionMode = commMode.name,
                             commissionRate = ShamsiCalendar.parseDoubleOrNull(commRate) ?: 0.0,
                             partnerSharePercent = ShamsiCalendar.parseDoubleOrNull(partnerShare) ?: 0.0,
                             signatureImageBase64 = sigBase64,
                             active = active
-                        )
-                    )
+                        ).withRoles(selectedRoles)
+                    } else {
+                        initial.copy(
+                            bankAccount = bankAcc.trim(),
+                            commissionMode = commMode.name,
+                            commissionRate = ShamsiCalendar.parseDoubleOrNull(commRate) ?: 0.0,
+                            signatureImageBase64 = sigBase64
+                        ).withRoles(initial.roleEnums())
+                    }
+                    onSave(saved)
                 },
-                enabled = name.isNotBlank() && !isProcessingSig
+                enabled = (if (isAdmin) name.isNotBlank() else true) && selectedRoles.isNotEmpty() && !isProcessingSig
             ) { Text("ذخیره") }
         },
         dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
@@ -1997,7 +2217,7 @@ private fun CompanySettingsTab(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("حساب کاربری و ظاهر برنامه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("ایمیل متصل: $userEmail", style = MaterialTheme.typography.bodyMedium)
-                Text("نقش شما در این شرکت: ${viewModel.userRole.labelFa}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                Text("نقش‌های شما در این شرکت: ${viewModel.userRolesLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

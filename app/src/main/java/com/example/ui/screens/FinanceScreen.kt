@@ -75,6 +75,7 @@ import com.example.model.PettyCashTx
 import com.example.model.PettyCashType
 import com.example.model.PurchaseInvoice
 import com.example.model.StaffMember
+import com.example.model.StaffSelector
 import com.example.model.Supplier
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
@@ -626,6 +627,9 @@ private fun SubLedgersTab(
     suppliers: List<Supplier>,
     purchases: List<PurchaseInvoice>
 ) {
+    val deletedSummaries = remember(staff, cases, courses, pettyCash) {
+        StaffSelector.collectDeletedStaffSummaries(staff, cases, courses, pettyCash)
+    }
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -686,7 +690,7 @@ private fun SubLedgersTab(
                 }
             }
             1 -> {
-                if (staff.isEmpty()) {
+                if (staff.isEmpty() && deletedSummaries.isEmpty()) {
                     item { EmptyStateCard(Icons.Default.People, "پرسنلی ثبت نشده است", "کارشناسان و مدرسین را از بخش مدیریت پرسنل تعریف کنید.") }
                 } else {
                     items(staff, key = { "st_${it.id}" }) { st ->
@@ -698,12 +702,31 @@ private fun SubLedgersTab(
                         val pettyRemain = adv - exp - set
                         Card(shape = MaterialTheme.shapes.small) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("${st.name} (${st.roleEnum().labelFa})", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "${st.name} (${st.rolesLabelFa(compact = true)})${if (!st.active) " • غیرفعال" else ""}",
+                                    fontWeight = FontWeight.Bold
+                                )
                                 Text("کارمزد بازرسی: ${ShamsiCalendar.formatRial(comm)}  |  حق‌التدریس: ${ShamsiCalendar.formatRial(instFee)}", style = MaterialTheme.typography.bodySmall)
                                 Text(
                                     "مانده تنخواه نزد کارشناس: ${ShamsiCalendar.formatRial(pettyRemain)}",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (pettyRemain > 0) AmberSecondary else PassEmerald
+                                )
+                            }
+                        }
+                    }
+                    items(deletedSummaries, key = { "del_st_${it.staffId}" }) { summary ->
+                        Card(shape = MaterialTheme.shapes.small) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("${summary.displayName} (حذف‌شده از پرسنل)", fontWeight = FontWeight.Bold)
+                                Text(
+                                    "کارمزد بازرسی: ${ShamsiCalendar.formatRial(summary.inspectionCommission)}  |  حق‌التدریس: ${ShamsiCalendar.formatRial(summary.instructorFee)}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "مانده تنخواه تاریخی: ${ShamsiCalendar.formatRial(summary.pettyCashRemaining)}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (summary.pettyCashRemaining > 0) AmberSecondary else PassEmerald
                                 )
                             }
                         }
@@ -934,7 +957,8 @@ private fun PettyCashSubmitDialog(
     onDismiss: () -> Unit,
     onSave: (StaffMember, PettyCashType, Double, String) -> Unit
 ) {
-    var st by remember { mutableStateOf(staff.first()) }
+    val staffOptions = remember(staff) { StaffSelector.activeStaffOrFallback(staff) }
+    var st by remember(staffOptions) { mutableStateOf(staffOptions.first()) }
     var tp by remember { mutableStateOf(if (allowAdvance) PettyCashType.ADVANCE else PettyCashType.EXPENSE) }
     var amtStr by remember { mutableStateOf("") }
     var desc by remember { mutableStateOf("") }
@@ -949,9 +973,21 @@ private fun PettyCashSubmitDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ExposedDropdownMenuBox(expanded = expSt, onExpandedChange = { expSt = it }) {
-                    OutlinedTextField(value = st.name, onValueChange = {}, readOnly = true, label = { Text("کارشناس") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expSt) }, modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable))
+                    OutlinedTextField(
+                        value = "${st.name} (${st.rolesLabelFa(compact = true)})",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("کارشناس") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expSt) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    )
                     ExposedDropdownMenu(expanded = expSt, onDismissRequest = { expSt = false }) {
-                        staff.forEach { s -> DropdownMenuItem(text = { Text(s.name) }, onClick = { st = s; expSt = false }) }
+                        staffOptions.forEach { s ->
+                            DropdownMenuItem(
+                                text = { Text("${s.name} (${s.rolesLabelFa(compact = true)})") },
+                                onClick = { st = s; expSt = false }
+                            )
+                        }
                     }
                 }
                 if (allowAdvance) {

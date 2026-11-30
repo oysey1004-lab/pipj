@@ -249,8 +249,8 @@ private fun AuthenticatedRoot(
                     onSignOut = onSignOut
                 )
             } else {
-                val activeRole = activeWs.roleForUid(user.uid).name
-                key("${user.uid}_${activeWs.id}_$activeRole") {
+                val activeRoleKey = activeWs.rolesForUid(user.uid).sortedBy { it.ordinal }.joinToString(",") { it.name }
+                key("${user.uid}_${activeWs.id}_$activeRoleKey") {
                     MainWorkspaceShell(
                         user = user,
                         db = db,
@@ -290,7 +290,7 @@ private fun MainWorkspaceShell(
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
-    val roleKey = workspace.roleForUid(user.uid).name
+    val roleKey = workspace.rolesForUid(user.uid).sortedBy { it.ordinal }.joinToString(",") { it.name }
     val mainViewModel: MainAppViewModel = viewModel(
         key = "main_${user.uid}_${workspace.id}_$roleKey",
         factory = object : ViewModelProvider.Factory {
@@ -312,7 +312,14 @@ private fun MainWorkspaceShell(
         sessionViewModel.ensureAdminLockOnActiveWorkspace(workspace)
     }
 
-    LaunchedEffect(workspace.id, workspace.memberUids, workspace.adminUids, workspace.accountantUids) {
+    LaunchedEffect(
+        workspace.id,
+        workspace.memberUids,
+        workspace.adminUids,
+        workspace.accountantUids,
+        workspace.inspectorUids,
+        workspace.instructorUids
+    ) {
         if (mainViewModel.isAdmin || mainViewModel.isFinanceUser) {
             sessionViewModel.syncTeamAccessSilently(workspace)
         }
@@ -447,7 +454,7 @@ private fun MainWorkspaceShell(
                             )
                             if (!isCompactHeight) {
                                 Text(
-                                    mainViewModel.userRole.labelFa,
+                                    mainViewModel.userRolesLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     maxLines = 1,
@@ -569,6 +576,7 @@ private fun MainWorkspaceShell(
                                 db = db,
                                 workspace = workspace,
                                 userRole = mainViewModel.userRole,
+                                userRolesLabel = mainViewModel.userRolesLabel,
                                 isFinanceUser = mainViewModel.isFinanceUser,
                                 cases = cases,
                                 courses = courses,

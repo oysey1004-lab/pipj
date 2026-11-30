@@ -114,7 +114,7 @@ fun CourseExamManagerDialog(
     BackHandler(onBack = onDismiss)
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
-    val canManageExam = viewModel.isFinanceUser || viewModel.userRole == UserRole.INSTRUCTOR
+    val canManageExam = viewModel.canManageCourses
     val sharedParticipantsMap by viewModel.sharedExamParticipantsState.collectAsStateWithLifecycle()
     val sharedParticipants = remember(sharedParticipantsMap, course.sharedExamToken) {
         sharedParticipantsMap[course.sharedExamToken].orEmpty()

@@ -942,3 +942,76 @@ test("10. Multi-client/attendee courseInvoices allow finance updates and block i
     outsiderDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_multi").get()
   );
 });
+
+test("11. Multi-role StaffMember CRUD, validation, and admin deletion", async () => {
+  await seedWorkspaceWithTeam();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const ts = pastTs(10000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+
+  // Rejects invalid role inside roles array
+  await assertFails(
+    adminDb.collection("workspaces").doc(WS_ID).collection("staff").doc("st_bad").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      name: "همکار نامعتبر",
+      role: "ADMIN",
+      roles: ["ADMIN", "UNKNOWN_ROLE"],
+      commissionMode: "PERCENT_GROSS",
+      commissionRate: 25,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Admin creates multi-role StaffMember (CEO + Inspector + Instructor)
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("staff").doc("st_multi").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      name: "مهندس سهرابی",
+      phone: "09120000000",
+      role: "ADMIN",
+      roles: ["ADMIN", "INSPECTOR", "INSTRUCTOR"],
+      commissionMode: "PERCENT_GROSS",
+      commissionRate: 30,
+      partnerSharePercent: 50,
+      pettyCashBalance: 0,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Accountant cannot overwrite roles or delete staff
+  await assertFails(
+    acctDb.collection("workspaces").doc(WS_ID).collection("staff").doc("st_multi").update({
+      roles: ["INSPECTOR"],
+      updatedAt: pastTs(500),
+    })
+  );
+  await assertFails(
+    acctDb.collection("workspaces").doc(WS_ID).collection("staff").doc("st_multi").delete()
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("staff").doc("st_multi").delete()
+  );
+
+  // Admin can update roles and delete StaffMember
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("staff").doc("st_multi").update({
+      role: "INSPECTOR",
+      roles: ["INSPECTOR", "INSTRUCTOR"],
+      updatedAt: pastTs(400),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("staff").doc("st_multi").delete()
+  );
+});
+

@@ -86,7 +86,9 @@ object BackupHelper {
         root.put("staff", JSONArray().apply {
             staff.forEach { s ->
                 put(JSONObject().apply {
-                    put("name", s.name); put("role", s.role); put("phone", s.phone)
+                    put("name", s.name); put("role", s.roleEnum().name)
+                    put("roles", JSONArray(s.roleEnums().map { it.name }))
+                    put("phone", s.phone)
                     put("commissionMode", s.commissionMode); put("commissionRate", s.commissionRate)
                 })
             }

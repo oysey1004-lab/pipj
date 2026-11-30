@@ -16,12 +16,17 @@ import com.example.model.InspectionCase
 import com.example.model.InspectionReportFilter
 import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.LineItem
+import com.example.model.PettyCashTx
+import com.example.model.PettyCashType
 import com.example.model.ServiceSubItem
 import com.example.model.ServiceTemplate
 import com.example.model.SpecFieldDef
+import com.example.model.StaffMember
+import com.example.model.StaffSelector
 import com.example.model.TestResultItem
 import com.example.model.TestTemplateDef
 import com.example.model.TrainingCourse
+import com.example.model.UserRole
 import com.example.model.Workspace
 import com.example.model.computeInvoiceTotals
 import com.example.model.distributeAmountExact
@@ -798,5 +803,102 @@ class ExampleUnitTest {
     assertFalse(FullArchiveExporter.shouldWriteDownloadsFallback(hasPinnedTree = true, sdkInt = 29))
     assertTrue(FullArchiveExporter.shouldWriteDownloadsFallback(hasPinnedTree = false, sdkInt = 34))
     assertFalse(FullArchiveExporter.shouldWriteDownloadsFallback(hasPinnedTree = false, sdkInt = 28))
+  }
+
+  @Test
+  fun `staff multi-role normalization and legacy single-role backward compatibility work cleanly`() {
+    val legacy = StaffMember(id = "st_1", name = "مهندس رضایی", role = UserRole.INSPECTOR.name)
+    assertEquals(listOf(UserRole.INSPECTOR), legacy.roleEnums())
+    assertTrue(legacy.hasRole(UserRole.INSPECTOR))
+    assertFalse(legacy.hasRole(UserRole.INSTRUCTOR))
+
+    val multi = legacy.withRoles(setOf(UserRole.INSTRUCTOR, UserRole.ADMIN, UserRole.INSPECTOR))
+    assertEquals(UserRole.ADMIN.name, multi.role)
+    assertEquals(listOf("ADMIN", "INSPECTOR", "INSTRUCTOR"), multi.roles)
+    assertTrue(multi.hasRole(UserRole.ADMIN))
+    assertTrue(multi.hasRole(UserRole.INSPECTOR))
+    assertTrue(multi.hasRole(UserRole.INSTRUCTOR))
+    assertFalse(multi.hasRole(UserRole.ACCOUNTANT))
+    assertEquals("مدیرعامل • کارشناس • مدرس", multi.rolesLabelFa(compact = true))
+  }
+
+  @Test
+  fun `workspace rolesForUid resolves all simultaneous roles for multi-role members`() {
+    val ws = Workspace(
+      id = "ws_1",
+      ownerUid = "uid_owner",
+      memberUids = listOf("uid_owner", "uid_dual"),
+      adminUids = listOf("uid_owner"),
+      accountantUids = listOf("uid_dual"),
+      inspectorUids = listOf("uid_owner", "uid_dual"),
+      instructorUids = listOf("uid_owner")
+    )
+    assertEquals(
+      setOf(UserRole.ADMIN, UserRole.INSPECTOR, UserRole.INSTRUCTOR),
+      ws.rolesForUid("uid_owner")
+    )
+    assertEquals(UserRole.ADMIN, ws.roleForUid("uid_owner"))
+    assertEquals(
+      setOf(UserRole.ACCOUNTANT, UserRole.INSPECTOR),
+      ws.rolesForUid("uid_dual")
+    )
+    assertEquals(UserRole.ACCOUNTANT, ws.roleForUid("uid_dual"))
+  }
+
+  @Test
+  fun `staff selector filters active inspectors and instructors with safe fallback`() {
+    val ceoDual = StaffMember(
+      id = "st_ceo",
+      name = "مهندس محمدی",
+      active = true
+    ).withRoles(setOf(UserRole.ADMIN, UserRole.INSPECTOR))
+    val trainer = StaffMember(
+      id = "st_teach",
+      name = "دکتر کریمی",
+      active = true
+    ).withRoles(setOf(UserRole.INSTRUCTOR))
+    val inactiveInspector = StaffMember(
+      id = "st_old",
+      name = "بازرس غیرفعال",
+      active = false
+    ).withRoles(setOf(UserRole.INSPECTOR))
+    val all = listOf(ceoDual, trainer, inactiveInspector)
+
+    val caseInspectors = StaffSelector.inspectorsForCases(all)
+    assertEquals(listOf("st_ceo"), caseInspectors.map { it.id })
+
+    val preserved = StaffSelector.inspectorsForCases(all, preserveSelectedId = "st_old")
+    assertEquals(listOf("st_old", "st_ceo"), preserved.map { it.id })
+
+    val courseInstructors = StaffSelector.instructorsForCourses(all)
+    assertEquals(listOf("st_teach"), courseInstructors.map { it.id })
+
+    // Fallback when nobody has INSTRUCTOR role yet
+    val fallback = StaffSelector.instructorsForCourses(listOf(ceoDual))
+    assertEquals(listOf("st_ceo"), fallback.map { it.id })
+  }
+
+  @Test
+  fun `deleted staff historical commissions fees and petty cash are preserved in summaries`() {
+    val activeStaff = listOf(StaffMember(id = "st_active", name = "همکار فعلی"))
+    val cases = listOf(
+      InspectionCase(id = "c1", expertId = "st_deleted", expertName = "بازرس سابق", commissionAmount = 2_500_000.0),
+      InspectionCase(id = "c2", expertId = "st_active", expertName = "همکار فعلی", commissionAmount = 1_000_000.0)
+    )
+    val courses = listOf(
+      TrainingCourse(id = "crs1", instructorId = "st_deleted", instructorName = "بازرس سابق", instructorFee = 3_000_000.0)
+    )
+    val petty = listOf(
+      PettyCashTx(id = "pc1", staffId = "st_deleted", staffName = "بازرس سابق", txType = PettyCashType.ADVANCE.name, amount = 5_000_000.0, approved = true),
+      PettyCashTx(id = "pc2", staffId = "st_deleted", staffName = "بازرس سابق", txType = PettyCashType.EXPENSE.name, amount = 1_500_000.0, approved = true)
+    )
+    val summaries = StaffSelector.collectDeletedStaffSummaries(activeStaff, cases, courses, petty)
+    assertEquals(1, summaries.size)
+    val s = summaries.first()
+    assertEquals("st_deleted", s.staffId)
+    assertEquals("بازرس سابق", s.displayName)
+    assertEquals(2_500_000.0, s.inspectionCommission, 0.01)
+    assertEquals(3_000_000.0, s.instructorFee, 0.01)
+    assertEquals(3_500_000.0, s.pettyCashRemaining, 0.01)
   }
 }

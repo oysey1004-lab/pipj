@@ -214,6 +214,7 @@ service cloud.firestore {
         (!('uid' in d) || (d.uid is string && d.uid.size() <= 128)) &&
         d.name is string && d.name.size() >= 1 && d.name.size() <= 160 &&
         (d.role in ['ADMIN', 'ACCOUNTANT', 'INSPECTOR', 'INSTRUCTOR']) &&
+        (!('roles' in d) || (d.roles is list && d.roles.size() >= 1 && d.roles.size() <= 4 && d.roles.hasOnly(['ADMIN', 'ACCOUNTANT', 'INSPECTOR', 'INSTRUCTOR']))) &&
         (d.commissionMode in ['PERCENT_GROSS', 'PERCENT_NET', 'FIXED', 'HOURLY', 'PER_STUDENT', 'NONE']) &&
         d.commissionRate is number && d.commissionRate >= 0 && d.commissionRate <= 1000000000 &&
         (!('partnerSharePercent' in d) || (d.partnerSharePercent is number && d.partnerSharePercent >= 0 && d.partnerSharePercent <= 100)) &&
@@ -787,7 +788,7 @@ service cloud.firestore {
           incoming().createdByUid == request.auth.uid &&
           request.auth.uid in incoming().memberUids &&
           incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'name', 'role', 'commissionMode', 'commissionRate', 'active', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'uid', 'name', 'email', 'nid', 'phone', 'bankAccount', 'signatureImageBase64', 'role', 'commissionMode', 'commissionRate', 'partnerSharePercent', 'pettyCashBalance', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'uid', 'name', 'email', 'nid', 'phone', 'bankAccount', 'signatureImageBase64', 'role', 'roles', 'commissionMode', 'commissionRate', 'partnerSharePercent', 'pettyCashBalance', 'active', 'createdAt', 'updatedAt']) &&
           isValidStaffMember(incoming()) && (
             isWorkspaceAdmin(workspaceId) ||
             (isWorkspaceMember(workspaceId) && incoming().uid == request.auth.uid && incoming().commissionRate == 0 && (!('partnerSharePercent' in incoming()) || incoming().partnerSharePercent == 0) && (!('pettyCashBalance' in incoming()) || incoming().pettyCashBalance == 0))
@@ -799,7 +800,7 @@ service cloud.firestore {
           incoming().createdByUid == existing().createdByUid &&
           incoming().createdAt == existing().createdAt && (
             (isWorkspaceAdmin(workspaceId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'uid', 'name', 'email', 'nid', 'phone', 'bankAccount', 'signatureImageBase64', 'role', 'commissionMode', 'commissionRate', 'partnerSharePercent', 'pettyCashBalance', 'active', 'updatedAt'])) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'uid', 'name', 'email', 'nid', 'phone', 'bankAccount', 'signatureImageBase64', 'role', 'roles', 'commissionMode', 'commissionRate', 'partnerSharePercent', 'pettyCashBalance', 'active', 'updatedAt'])) ||
             (isWorkspaceFinance(workspaceId) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'bankAccount', 'signatureImageBase64', 'commissionMode', 'commissionRate', 'pettyCashBalance', 'updatedAt'])) ||
             (isWorkspaceMember(workspaceId) && existing().uid == request.auth.uid &&

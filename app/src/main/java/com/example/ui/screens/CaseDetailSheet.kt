@@ -122,6 +122,7 @@ import com.example.model.InspectionReportFilter
 import com.example.model.LineItem
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
+import com.example.model.StaffSelector
 import com.example.model.TestResultItem
 import com.example.model.Workspace
 import com.example.ui.components.DraftLineItem
@@ -413,14 +414,14 @@ fun CaseDetailSheet(
                                                 Text("تأیید و صدور فاکتور")
                                             }
                                         }
-                                        if (caseItem.stage <= 2) {
+                                        if (caseItem.stage <= 2 || (viewModel.isFinanceUser && caseItem.stage <= 3)) {
                                             OutlinedButton(
                                                 onClick = { showDispatchDialog = true },
                                                 modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                             ) {
                                                 Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
-                                                Text("اعزام کارشناس")
+                                                Text(if (caseItem.stage <= 2) "اعزام کارشناس" else "تغییر کارشناس")
                                             }
                                         }
                                     }
@@ -1531,21 +1532,38 @@ fun CaseDetailSheet(
     }
 
     if (showDispatchDialog) {
+        val inspectorOptions = remember(staff, caseItem.expertId) {
+            StaffSelector.inspectorsForCases(staff, preserveSelectedId = caseItem.expertId)
+        }
+        val currentExpertMissing = caseItem.expertId.isNotBlank() && staff.none { it.id == caseItem.expertId }
         var visitDate by remember { mutableStateOf(caseItem.visitDateShamsi.ifBlank { ShamsiCalendar.todayShamsi() }) }
-        var pickedExpert by remember { mutableStateOf(staff.firstOrNull { it.id == caseItem.expertId } ?: staff.firstOrNull()) }
+        var pickedExpert by remember(inspectorOptions, caseItem.expertId) {
+            mutableStateOf(
+                when {
+                    caseItem.expertId.isNotBlank() -> inspectorOptions.firstOrNull { it.id == caseItem.expertId }
+                    else -> inspectorOptions.firstOrNull()
+                }
+            )
+        }
         var exp by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { showDispatchDialog = false },
-            title = { Text("اعزام کارشناس") },
+            title = { Text(if (caseItem.stage <= 2) "اعزام کارشناس" else "تغییر کارشناس مسئول") },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (viewModel.isFinanceUser && staff.isNotEmpty()) {
+                    if (viewModel.isFinanceUser && inspectorOptions.isNotEmpty()) {
+                        val fieldValue = pickedExpert?.let { "${it.name} (${it.rolesLabelFa(compact = true)})" }
+                            ?: if (currentExpertMissing && caseItem.expertName.isNotBlank()) {
+                                "${caseItem.expertName} (پرسنل حذف‌شده — انتخاب کارشناس جدید)"
+                            } else {
+                                "انتخاب کارشناس"
+                            }
                         ExposedDropdownMenuBox(expanded = exp, onExpandedChange = { exp = it }) {
                             OutlinedTextField(
-                                value = pickedExpert?.name ?: "انتخاب کارشناس",
+                                value = fieldValue,
                                 onValueChange = {},
                                 readOnly = true,
                                 label = { Text("کارشناس") },
@@ -1553,8 +1571,11 @@ fun CaseDetailSheet(
                                 modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
                             )
                             ExposedDropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
-                                staff.forEach { st ->
-                                    DropdownMenuItem(text = { Text(st.name) }, onClick = { pickedExpert = st; exp = false })
+                                inspectorOptions.forEach { st ->
+                                    DropdownMenuItem(
+                                        text = { Text("${st.name} (${st.rolesLabelFa(compact = true)})") },
+                                        onClick = { pickedExpert = st; exp = false }
+                                    )
                                 }
                             }
                         }
@@ -1571,7 +1592,7 @@ fun CaseDetailSheet(
                 Button(onClick = {
                     viewModel.assignInspectorAndDispatch(caseItem, pickedExpert, visitDate)
                     showDispatchDialog = false
-                }) { Text("ثبت اعزام") }
+                }) { Text(if (caseItem.stage <= 2) "ثبت اعزام" else "ذخیره کارشناس") }
             },
             dismissButton = { OutlinedButton(onClick = { showDispatchDialog = false }) { Text("انصراف") } }
         )

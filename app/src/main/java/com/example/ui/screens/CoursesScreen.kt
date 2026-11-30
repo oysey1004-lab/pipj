@@ -90,6 +90,7 @@ import com.example.model.CoursePartyInvoice
 import com.example.model.CourseStatus
 import com.example.model.PublicExam
 import com.example.model.StaffMember
+import com.example.model.StaffSelector
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.model.nextCourseSequence
@@ -129,7 +130,7 @@ fun CoursesScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (viewModel.isFinanceUser || viewModel.userRole == com.example.model.UserRole.INSTRUCTOR) {
+            if (viewModel.canManageCourses) {
                 FloatingActionButton(
                     onClick = { showCreate = true },
                     modifier = Modifier.testTag("new_course_fab")
@@ -274,7 +275,8 @@ private fun CreateCourseDialog(
     var hoursStr by remember { mutableStateOf("16") }
     var period by remember { mutableStateOf(defaultDate) }
     var location by remember { mutableStateOf("سالن آموزش شرکت پرهام") }
-    var instructor by remember(staff) { mutableStateOf(staff.firstOrNull()) }
+    val instructorOptions = remember(staff) { StaffSelector.instructorsForCourses(staff) }
+    var instructor by remember(instructorOptions) { mutableStateOf(instructorOptions.firstOrNull()) }
     var minScoreStr by remember { mutableStateOf("70") }
     var maxAbsStr by remember { mutableStateOf("1") }
     var sessionsStr by remember { mutableStateOf("2") }
@@ -305,10 +307,10 @@ private fun CreateCourseDialog(
                 )
                 OutlinedTextField(value = location, onValueChange = { location = it }, label = { Text("محل برگزاری") }, modifier = Modifier.fillMaxWidth())
 
-                if (staff.isNotEmpty()) {
+                if (instructorOptions.isNotEmpty()) {
                     ExposedDropdownMenuBox(expanded = expInst, onExpandedChange = { expInst = it }) {
                         OutlinedTextField(
-                            value = instructor?.name ?: "انتخاب مدرس",
+                            value = instructor?.let { "${it.name} (${it.rolesLabelFa(compact = true)})" } ?: "انتخاب مدرس",
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("مدرس دوره") },
@@ -316,8 +318,11 @@ private fun CreateCourseDialog(
                             modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
                         )
                         ExposedDropdownMenu(expanded = expInst, onDismissRequest = { expInst = false }) {
-                            staff.forEach { st ->
-                                DropdownMenuItem(text = { Text(st.name) }, onClick = { instructor = st; expInst = false })
+                            instructorOptions.forEach { st ->
+                                DropdownMenuItem(
+                                    text = { Text("${st.name} (${st.rolesLabelFa(compact = true)})") },
+                                    onClick = { instructor = st; expInst = false }
+                                )
                             }
                         }
                     }
@@ -364,6 +369,7 @@ private fun CreateCourseDialog(
                             instructorId = instructor?.id.orEmpty(),
                             instructorUid = instructor?.uid.orEmpty(),
                             instructorName = instructor?.name.orEmpty(),
+                            instructorSignatureBase64 = instructor?.signatureImageBase64.orEmpty(),
                             minPassingScore = ShamsiCalendar.parseDoubleOrNull(minScoreStr) ?: 70.0,
                             maxAbsences = ShamsiCalendar.parseIntOrNull(maxAbsStr) ?: 1,
                             totalSessions = totSess,
@@ -403,6 +409,7 @@ private fun CourseDetailDialog(
     var deleteAttendeeTarget by remember { mutableStateOf<CourseAttendee?>(null) }
     var showDeleteCourseConfirm by remember { mutableStateOf(false) }
     var showLayoutEditor by remember { mutableStateOf(false) }
+    var showEditInstructor by remember { mutableStateOf(false) }
     var showExamManager by remember { mutableStateOf(false) }
     var showFeeSplitDialog by remember { mutableStateOf(false) }
     var showPartyInvoiceEditor by remember { mutableStateOf(false) }
@@ -507,6 +514,14 @@ private fun CourseDetailDialog(
                                     fontWeight = FontWeight.Bold,
                                     color = if (course.netProfit() >= 0) PassEmerald else FailCrimson
                                 )
+                                OutlinedButton(
+                                    onClick = { showEditInstructor = true },
+                                    modifier = Modifier.fillMaxWidth().testTag("edit_course_instructor_button")
+                                ) {
+                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تغییر مدرس و حق‌التدریس (${course.instructorName.ifBlank { "تعیین‌نشده" }})")
+                                }
                             }
                             Text("قالب گواهینامه PDF دوره:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                             Row(
@@ -1064,6 +1079,96 @@ private fun CourseDetailDialog(
                 }
             },
             dismissButton = { OutlinedButton(onClick = { showCompanyExcelDialog = false }) { Text("بستن") } }
+        )
+    }
+
+    if (showEditInstructor) {
+        val instOptions = remember(staff, course.instructorId) {
+            StaffSelector.instructorsForCourses(staff, preserveSelectedId = course.instructorId)
+        }
+        val currentMissing = course.instructorId.isNotBlank() && staff.none { it.id == course.instructorId }
+        var pickedInst by remember(instOptions, course.instructorId) {
+            mutableStateOf(
+                when {
+                    course.instructorId.isNotBlank() -> instOptions.firstOrNull { it.id == course.instructorId }
+                    else -> instOptions.firstOrNull()
+                }
+            )
+        }
+        var feeStr by remember(course.id, course.instructorFee) {
+            mutableStateOf(if (course.instructorFee > 0.0) course.instructorFee.toLong().toString() else "0")
+        }
+        var expInstEdit by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showEditInstructor = false },
+            title = { Text("تغییر مدرس و حق‌التدریس دوره", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (instOptions.isNotEmpty()) {
+                        val fieldLabel = pickedInst?.let { "${it.name} (${it.rolesLabelFa(compact = true)})" }
+                            ?: if (currentMissing && course.instructorName.isNotBlank()) {
+                                "${course.instructorName} (پرسنل حذف‌شده — انتخاب مدرس جدید)"
+                            } else {
+                                "انتخاب مدرس"
+                            }
+                        ExposedDropdownMenuBox(expanded = expInstEdit, onExpandedChange = { expInstEdit = it }) {
+                            OutlinedTextField(
+                                value = fieldLabel,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("مدرس دوره") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expInstEdit) },
+                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            )
+                            ExposedDropdownMenu(expanded = expInstEdit, onDismissRequest = { expInstEdit = false }) {
+                                instOptions.forEach { st ->
+                                    DropdownMenuItem(
+                                        text = { Text("${st.name} (${st.rolesLabelFa(compact = true)})") },
+                                        onClick = { pickedInst = st; expInstEdit = false }
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            "هیچ پرسنلی در فهرست فعلی نیست؛ نام فعلی مدرس (${course.instructorName.ifBlank { "-" }}) حفظ می‌شود.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    OutlinedTextField(
+                        value = feeStr,
+                        onValueChange = { feeStr = it },
+                        label = { Text("حق‌التدریس مدرس (ریال)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val targetInst = pickedInst ?: if (course.instructorId.isNotBlank()) {
+                        StaffMember(
+                            id = course.instructorId,
+                            uid = course.instructorUid,
+                            name = course.instructorName,
+                            signatureImageBase64 = course.instructorSignatureBase64
+                        )
+                    } else null
+                    viewModel.updateCourseInstructor(
+                        course = course,
+                        instructor = targetInst,
+                        instructorFee = ShamsiCalendar.parseAmount(feeStr)
+                    )
+                    showEditInstructor = false
+                }) { Text("ذخیره") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showEditInstructor = false }) { Text("انصراف") } }
         )
     }
 

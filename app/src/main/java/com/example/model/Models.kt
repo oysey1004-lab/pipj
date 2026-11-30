@@ -14,11 +14,11 @@ inline fun <reified T : Enum<T>> safeEnumOf(raw: String?, default: T): T {
 
 // ==================== ENUMS ====================
 
-enum class UserRole(val labelFa: String) {
-    ADMIN("مدیرعامل / مدیر سیستم"),
-    ACCOUNTANT("حسابدار / مالی"),
-    INSPECTOR("بازرس / کارشناس ایمنی"),
-    INSTRUCTOR("مدرس دوره آموزشی")
+enum class UserRole(val labelFa: String, val shortLabelFa: String) {
+    ADMIN("مدیرعامل / مدیر سیستم", "مدیرعامل"),
+    ACCOUNTANT("حسابدار / مالی", "حسابدار"),
+    INSPECTOR("بازرس / کارشناس ایمنی", "کارشناس"),
+    INSTRUCTOR("مدرس دوره آموزشی", "مدرس")
 }
 
 enum class CommissionMode(val labelFa: String) {
@@ -514,11 +514,24 @@ data class Workspace(
         return "$base/?token=$token"
     }
 
-    fun roleForUid(uid: String): UserRole = when {
-        uid == ownerUid || uid in adminUids -> UserRole.ADMIN
-        uid in accountantUids -> UserRole.ACCOUNTANT
-        uid in instructorUids -> UserRole.INSTRUCTOR
-        else -> UserRole.INSPECTOR
+    fun rolesForUid(uid: String): Set<UserRole> {
+        if (uid.isBlank()) return emptySet()
+        val set = linkedSetOf<UserRole>()
+        if (uid == ownerUid || uid in adminUids) set += UserRole.ADMIN
+        if (uid in accountantUids) set += UserRole.ACCOUNTANT
+        if (uid in inspectorUids) set += UserRole.INSPECTOR
+        if (uid in instructorUids) set += UserRole.INSTRUCTOR
+        if (set.isEmpty() && uid in memberUids) set += UserRole.INSPECTOR
+        return set
+    }
+
+    fun roleForUid(uid: String): UserRole =
+        UserRole.entries.firstOrNull { it in rolesForUid(uid) } ?: UserRole.INSPECTOR
+
+    fun rolesLabelForUid(uid: String, compact: Boolean = false): String {
+        val list = UserRole.entries.filter { it in rolesForUid(uid) }
+        if (list.isEmpty()) return if (compact) UserRole.INSPECTOR.shortLabelFa else UserRole.INSPECTOR.labelFa
+        return list.joinToString(" • ") { if (compact) it.shortLabelFa else it.labelFa }
     }
 
     fun financeUids(): List<String> =
@@ -573,6 +586,7 @@ data class StaffMember(
     val phone: String = "",
     val bankAccount: String = "",
     val role: String = UserRole.INSPECTOR.name,
+    val roles: List<String> = emptyList(),
     val commissionMode: String = CommissionMode.PERCENT_GROSS.name,
     val commissionRate: Double = 25.0,
     val partnerSharePercent: Double = 0.0,
@@ -582,7 +596,29 @@ data class StaffMember(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun roleEnum(): UserRole = safeEnumOf(role, UserRole.INSPECTOR)
+    fun roleEnums(): List<UserRole> {
+        val parsed = roles.mapNotNull { raw ->
+            UserRole.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+        }.distinct()
+        val base = parsed.ifEmpty { listOf(safeEnumOf(role, UserRole.INSPECTOR)) }
+        return UserRole.entries.filter { it in base }
+    }
+
+    fun roleEnum(): UserRole = roleEnums().firstOrNull() ?: safeEnumOf(role, UserRole.INSPECTOR)
+
+    fun hasRole(target: UserRole): Boolean = target in roleEnums()
+
+    fun rolesLabelFa(compact: Boolean = false): String =
+        roleEnums().joinToString(" • ") { if (compact) it.shortLabelFa else it.labelFa }
+
+    fun withRoles(selected: Collection<UserRole>): StaffMember {
+        val ordered = UserRole.entries.filter { it in selected }.ifEmpty { listOf(roleEnum()) }
+        return copy(
+            role = ordered.first().name,
+            roles = ordered.map { it.name }
+        )
+    }
+
     fun commModeEnum(): CommissionMode = safeEnumOf(commissionMode, CommissionMode.PERCENT_GROSS)
 }
 
@@ -1271,4 +1307,81 @@ fun nextCourseSequence(existing: List<TrainingCourse>, year: Int): Int {
     }.maxOrNull() ?: 100
     return maxOf(maxSeq + 1, 101)
 }
+
+data class DeletedStaffFinancialSummary(
+    val staffId: String,
+    val displayName: String,
+    val inspectionCommission: Double,
+    val instructorFee: Double,
+    val pettyCashRemaining: Double
+)
+
+object StaffSelector {
+    fun activeStaffOrFallback(staff: List<StaffMember>): List<StaffMember> {
+        val active = staff.filter { it.active }
+        return active.ifEmpty { staff }
+    }
+
+    fun inspectorsForCases(
+        staff: List<StaffMember>,
+        preserveSelectedId: String = ""
+    ): List<StaffMember> {
+        val active = activeStaffOrFallback(staff)
+        val inspectors = active.filter { it.hasRole(UserRole.INSPECTOR) }
+        val base = inspectors.ifEmpty { active }
+        if (preserveSelectedId.isBlank() || base.any { it.id == preserveSelectedId }) return base
+        val extra = staff.firstOrNull { it.id == preserveSelectedId }
+        return if (extra != null) listOf(extra) + base else base
+    }
+
+    fun instructorsForCourses(
+        staff: List<StaffMember>,
+        preserveSelectedId: String = ""
+    ): List<StaffMember> {
+        val active = activeStaffOrFallback(staff)
+        val instructors = active.filter { it.hasRole(UserRole.INSTRUCTOR) }
+        val base = instructors.ifEmpty { active }
+        if (preserveSelectedId.isBlank() || base.any { it.id == preserveSelectedId }) return base
+        val extra = staff.firstOrNull { it.id == preserveSelectedId }
+        return if (extra != null) listOf(extra) + base else base
+    }
+
+    fun collectDeletedStaffSummaries(
+        staff: List<StaffMember>,
+        cases: List<InspectionCase>,
+        courses: List<TrainingCourse>,
+        pettyCash: List<PettyCashTx>
+    ): List<DeletedStaffFinancialSummary> {
+        val existingIds = staff.map { it.id }.toSet()
+        val orphanIds = linkedSetOf<String>()
+        cases.filter { it.expertId.isNotBlank() && it.expertId !in existingIds && it.commissionAmount != 0.0 }
+            .forEach { orphanIds += it.expertId }
+        courses.filter { it.instructorId.isNotBlank() && it.instructorId !in existingIds && it.instructorFee != 0.0 }
+            .forEach { orphanIds += it.instructorId }
+        pettyCash.filter { it.staffId.isNotBlank() && it.staffId !in existingIds && it.approved }
+            .forEach { orphanIds += it.staffId }
+
+        return orphanIds.mapNotNull { id ->
+            val comm = cases.filter { it.expertId == id }.sumOf { it.commissionAmount }
+            val instFee = courses.filter { it.instructorId == id }.sumOf { it.instructorFee }
+            val adv = pettyCash.filter { it.staffId == id && it.approved && it.typeEnum() == PettyCashType.ADVANCE }.sumOf { it.amount }
+            val exp = pettyCash.filter { it.staffId == id && it.approved && it.typeEnum() == PettyCashType.EXPENSE }.sumOf { it.amount }
+            val set = pettyCash.filter { it.staffId == id && it.approved && it.typeEnum() == PettyCashType.SETTLEMENT }.sumOf { it.amount }
+            val remain = adv - exp - set
+            if (comm == 0.0 && instFee == 0.0 && remain == 0.0) return@mapNotNull null
+            val name = cases.firstOrNull { it.expertId == id }?.expertName?.takeIf { it.isNotBlank() }
+                ?: courses.firstOrNull { it.instructorId == id }?.instructorName?.takeIf { it.isNotBlank() }
+                ?: pettyCash.firstOrNull { it.staffId == id }?.staffName?.takeIf { it.isNotBlank() }
+                ?: "همکار حذف‌شده"
+            DeletedStaffFinancialSummary(
+                staffId = id,
+                displayName = name,
+                inspectionCommission = comm,
+                instructorFee = instFee,
+                pettyCashRemaining = remain
+            )
+        }
+    }
+}
+
 

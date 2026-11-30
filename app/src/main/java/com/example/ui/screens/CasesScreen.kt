@@ -62,6 +62,7 @@ import com.example.model.InspectionReportFilter
 import com.example.model.LineItem
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
+import com.example.model.StaffSelector
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.DraftLineItem
@@ -280,8 +281,9 @@ private fun CreateCaseDialog(
     var quickClientName by remember { mutableStateOf("") }
     var selectedServiceCode by remember { mutableStateOf(services.firstOrNull()?.code.orEmpty()) }
     val selectedService = services.firstOrNull { it.code == selectedServiceCode } ?: services.firstOrNull()
-    var selectedExpertId by remember { mutableStateOf(staff.firstOrNull()?.id.orEmpty()) }
-    val selectedExpert = staff.firstOrNull { it.id == selectedExpertId } ?: staff.firstOrNull()
+    val inspectorOptions = remember(staff) { StaffSelector.inspectorsForCases(staff) }
+    var selectedExpertId by remember(inspectorOptions) { mutableStateOf(inspectorOptions.firstOrNull()?.id.orEmpty()) }
+    val selectedExpert = inspectorOptions.firstOrNull { it.id == selectedExpertId } ?: inspectorOptions.firstOrNull()
     var selectedEquip by remember { mutableStateOf<EquipmentItem?>(null) }
     var equipTypeFilter by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -466,8 +468,11 @@ private fun CreateCaseDialog(
                         modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
                     )
                     ExposedDropdownMenu(expanded = expandExpert, onDismissRequest = { expandExpert = false }) {
-                        staff.forEach { st ->
-                            DropdownMenuItem(text = { Text("${st.name} (${st.roleEnum().labelFa})") }, onClick = { selectedExpertId = st.id; expandExpert = false })
+                        inspectorOptions.forEach { st ->
+                            DropdownMenuItem(
+                                text = { Text("${st.name} (${st.rolesLabelFa(compact = true)})") },
+                                onClick = { selectedExpertId = st.id; expandExpert = false }
+                            )
                         }
                     }
                 }
