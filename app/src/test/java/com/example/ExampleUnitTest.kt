@@ -752,4 +752,43 @@ class ExampleUnitTest {
       )
     )
   }
+
+  @Test
+  fun `new case initial payload generated from any expanded service fits Firestore security rule constraints`() {
+    val services = DefaultTemplates.defaultServices("ws_1", "uid_admin")
+    val validCostCenters = setOf("INSPECTION", "TRAINING", "GENERAL")
+
+    services.forEach { svc ->
+      val resolved = DefaultTemplates.resolveEffectiveService(svc, svc.code, "ws_1", "uid_admin") ?: svc
+      val initialTests = resolved.tests.take(200).map { t ->
+        TestResultItem(
+          label = t.label,
+          unit = t.unit,
+          operator = t.operator,
+          limit = t.defaultLimit,
+          equipTypeFilter = t.equipTypeFilter
+        )
+      }
+      val c = InspectionCase(
+        caseNo = "P-1405-107",
+        clientId = "cli_sample_01",
+        clientName = "شرکت نمونه ایمنی",
+        serviceCode = resolved.code,
+        serviceName = resolved.name,
+        costCenter = resolved.category,
+        stage = 0,
+        dateShamsi = "1405/09/09",
+        projectAddress = "اهواز، شهرک صنعتی شماره ۲، فاز ۱",
+        testResults = initialTests
+      )
+      assertTrue("${svc.code} costCenter=${c.costCenter}", c.costCenter in validCostCenters)
+      assertTrue("${svc.code} tests=${c.testResults.size}", c.testResults.size <= 200)
+      assertTrue(c.caseNo.length in 1..60)
+      assertTrue(c.clientId.length in 1..128)
+      assertTrue(c.clientName.length in 1..200)
+      assertTrue(c.serviceCode.length in 1..64)
+      assertTrue(c.dateShamsi.length in 1..20)
+      assertTrue(c.projectAddress.length <= 500)
+    }
+  }
 }

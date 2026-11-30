@@ -43,6 +43,15 @@ class OperationsRepository(private val db: FirebaseFirestore) {
     private fun requireUserId(): String =
         auth.currentUser?.uid ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
 
+    private fun safeMemberUids(memberUids: List<String>, uid: String): List<String> =
+        (memberUids + uid).filter { it.isNotBlank() }.distinct().take(100)
+
+    private fun safeNonNegative(value: Double): Double =
+        if (value.isFinite()) value.coerceAtLeast(0.0) else 0.0
+
+    private fun safeCostCenter(raw: String): String =
+        raw.trim().takeIf { it in setOf("INSPECTION", "TRAINING", "GENERAL") } ?: "INSPECTION"
+
     private fun wsRef(wsId: String) = db.collection("workspaces").document(wsId)
 
     private inline fun <reified T> observeWorkspaceCollection(
@@ -136,7 +145,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             if (client.id.isBlank()) {
                 val payload = mapOf(
                     "workspaceId" to wsId,
-                    "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                    "memberUids" to safeMemberUids(memberUids, uid),
                     "createdByUid" to uid,
                     "name" to client.name.trim().take(200),
                     "nid" to client.nid.take(40),
@@ -184,7 +193,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             if (staff.id.isBlank()) {
                 val payload = mutableMapOf<String, Any>(
                     "workspaceId" to wsId,
-                    "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                    "memberUids" to safeMemberUids(memberUids, uid),
                     "createdByUid" to uid,
                     "name" to staff.name.trim().take(160),
                     "email" to staff.email.take(200),
@@ -237,20 +246,25 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             require(svc.name.isNotBlank() && svc.code.isNotBlank()) { "کد و نام خدمت الزامی است." }
             val ref = wsRef(wsId).collection("services").document(id)
+            val safeCategory = safeCostCenter(svc.category)
+            val safeSubItems = svc.subItems.take(100).map { it.toMap() }
+            val safeSpecs = svc.specFields.map { it.toMap() }
+            val safeTests = svc.tests.take(200).map { it.toMap() }
+            val safeSections = svc.sections.take(100).map { it.toMap() }
             if (svc.id.isBlank()) {
                 ref.set(
                     mapOf(
                         "workspaceId" to wsId,
-                        "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                        "memberUids" to safeMemberUids(memberUids, uid),
                         "createdByUid" to uid,
                         "code" to svc.code.trim().take(64),
                         "name" to svc.name.trim().take(160),
-                        "category" to svc.category,
+                        "category" to safeCategory,
                         "reportTitle" to svc.reportTitle.take(200),
-                        "subItems" to svc.subItems.map { it.toMap() },
-                        "specFields" to svc.specFields.map { it.toMap() },
-                        "tests" to svc.tests.map { it.toMap() },
-                        "sections" to svc.sections.map { it.toMap() },
+                        "subItems" to safeSubItems,
+                        "specFields" to safeSpecs,
+                        "tests" to safeTests,
+                        "sections" to safeSections,
                         "customDefined" to svc.customDefined,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -261,12 +275,12 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                     mapOf(
                         "code" to svc.code.trim().take(64),
                         "name" to svc.name.trim().take(160),
-                        "category" to svc.category,
+                        "category" to safeCategory,
                         "reportTitle" to svc.reportTitle.take(200),
-                        "subItems" to svc.subItems.map { it.toMap() },
-                        "specFields" to svc.specFields.map { it.toMap() },
-                        "tests" to svc.tests.map { it.toMap() },
-                        "sections" to svc.sections.map { it.toMap() },
+                        "subItems" to safeSubItems,
+                        "specFields" to safeSpecs,
+                        "tests" to safeTests,
+                        "sections" to safeSections,
                         "customDefined" to svc.customDefined,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -292,7 +306,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                 ref.set(
                     mapOf(
                         "workspaceId" to wsId,
-                        "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                        "memberUids" to safeMemberUids(memberUids, uid),
                         "createdByUid" to uid,
                         "qrCode" to item.qrCode.trim().take(120),
                         "name" to item.name.trim().take(200),
@@ -341,45 +355,54 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/cases/$id"
         return try {
             val uid = requireUserId()
-            val payload = mapOf(
+            val cleanClientId = c.clientId.trim().take(128)
+            require(cleanClientId.isNotBlank()) { "شناسه کارفرما نامعتبر است؛ لطفاً کارفرما را مجدداً انتخاب کنید." }
+            val cleanCaseNo = c.caseNo.trim().ifBlank { "P-CASE" }.take(60)
+            val cleanClientName = c.clientName.trim().ifBlank { "کارفرما" }.take(200)
+            val cleanServiceCode = c.serviceCode.trim().ifBlank { "general" }.take(64)
+            val cleanDateShamsi = c.dateShamsi.trim().ifBlank { "1405/01/01" }.take(20)
+            val payload = mutableMapOf<String, Any>(
                 "workspaceId" to wsId,
-                "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                "memberUids" to safeMemberUids(memberUids, uid),
                 "createdByUid" to uid,
-                "caseNo" to c.caseNo,
-                "clientId" to c.clientId,
-                "clientName" to c.clientName,
-                "serviceCode" to c.serviceCode,
-                "serviceName" to c.serviceName,
-                "costCenter" to c.costCenter,
-                "stage" to c.stage,
-                "dateShamsi" to c.dateShamsi,
-                "timeStr" to c.timeStr,
-                "pfUntilShamsi" to c.pfUntilShamsi,
-                "invoiceDateShamsi" to c.invoiceDateShamsi,
-                "invoiceDueShamsi" to c.invoiceDueShamsi,
-                "poNumber" to c.poNumber.take(120),
-                "paymentTerms" to c.paymentTerms.take(300),
-                "financialNote" to c.financialNote.take(1000),
-                "description" to c.description.take(1000),
-                "lineItems" to c.lineItems.map { it.toMap() },
-                "discount" to c.discount,
-                "subTotal" to c.subTotal,
-                "netAmount" to c.netAmount,
-                "vatAmount" to c.vatAmount,
-                "paidAmount" to c.paidAmount,
-                "payments" to c.payments.map { it.toMap() },
-                "expertId" to c.expertId,
-                "expertUid" to c.expertUid,
-                "expertName" to c.expertName,
-                "projectAddress" to c.projectAddress.trim().take(500),
-                "kind" to c.kind,
-                "equipTypeFilter" to c.equipTypeFilter,
-                "equipmentId" to c.equipmentId,
-                "testResults" to c.testResults.map { it.toMap() },
+                "caseNo" to cleanCaseNo,
+                "clientId" to cleanClientId,
+                "clientName" to cleanClientName,
+                "serviceCode" to cleanServiceCode,
+                "serviceName" to c.serviceName.trim().take(160),
+                "costCenter" to safeCostCenter(c.costCenter),
+                "stage" to c.stage.coerceIn(0, 4),
+                "dateShamsi" to cleanDateShamsi,
+                "timeStr" to c.timeStr.take(20),
+                "pfUntilShamsi" to c.pfUntilShamsi.take(20),
+                "invoiceDateShamsi" to c.invoiceDateShamsi.take(20),
+                "invoiceDueShamsi" to c.invoiceDueShamsi.take(20),
+                "poNumber" to c.poNumber.trim().take(120),
+                "paymentTerms" to c.paymentTerms.trim().take(300),
+                "financialNote" to c.financialNote.trim().take(1000),
+                "description" to c.description.trim().take(1000),
+                "lineItems" to c.lineItems.take(100).map { it.toMap() },
+                "discount" to safeNonNegative(c.discount),
+                "subTotal" to safeNonNegative(c.subTotal),
+                "netAmount" to safeNonNegative(c.netAmount),
+                "vatAmount" to safeNonNegative(c.vatAmount),
+                "paidAmount" to safeNonNegative(c.paidAmount),
+                "payments" to c.payments.take(100).map { it.toMap() },
+                "expertId" to c.expertId.take(128),
+                "expertUid" to c.expertUid.take(128),
+                "expertName" to c.expertName.take(160),
+                "kind" to c.kind.take(120),
+                "equipTypeFilter" to c.equipTypeFilter.take(120),
+                "equipmentId" to c.equipmentId.take(128),
+                "testResults" to c.testResults.take(200).map { it.toMap() },
                 "renewed" to false,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            val cleanProjectAddress = c.projectAddress.trim().take(500)
+            if (cleanProjectAddress.isNotEmpty()) {
+                payload["projectAddress"] = cleanProjectAddress
+            }
             wsRef(wsId).collection("cases").document(id).set(payload).await()
             Result.success(id)
         } catch (e: CancellationException) {
@@ -395,6 +418,21 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         return try {
             requireUserId()
             val clean = fields.filterValues { it != null }.toMutableMap()
+            (clean["projectAddress"] as? String)?.let { clean["projectAddress"] = it.trim().take(500) }
+            (clean["inspectorNote"] as? String)?.let { clean["inspectorNote"] = it.take(4000) }
+            (clean["poNumber"] as? String)?.let { clean["poNumber"] = it.trim().take(120) }
+            (clean["paymentTerms"] as? String)?.let { clean["paymentTerms"] = it.trim().take(300) }
+            (clean["financialNote"] as? String)?.let { clean["financialNote"] = it.trim().take(1000) }
+            (clean["description"] as? String)?.let { clean["description"] = it.trim().take(1000) }
+            (clean["inspectorSignature"] as? String)?.let { clean["inspectorSignature"] = it.take(50000) }
+            (clean["clientSignature"] as? String)?.let { clean["clientSignature"] = it.take(50000) }
+            (clean["testResults"] as? List<*>)?.let { clean["testResults"] = it.take(200) }
+            (clean["lineItems"] as? List<*>)?.let { clean["lineItems"] = it.take(100) }
+            (clean["payments"] as? List<*>)?.let { clean["payments"] = it.take(100) }
+            (clean["stage"] as? Int)?.let { clean["stage"] = it.coerceIn(0, 4) }
+            listOf("discount", "subTotal", "netAmount", "vatAmount", "paidAmount", "commissionAmount").forEach { numKey ->
+                (clean[numKey] as? Double)?.let { clean[numKey] = safeNonNegative(it) }
+            }
             clean["updatedAt"] = FieldValue.serverTimestamp()
             wsRef(wsId).collection("cases").document(caseId).update(clean).await()
             Result.success(Unit)
@@ -415,7 +453,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                 .collection("photos").document(id).set(
                     mapOf(
                         "workspaceId" to wsId,
-                        "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                        "memberUids" to safeMemberUids(memberUids, uid),
                         "createdByUid" to uid,
                         "caseId" to photo.caseId,
                         "itemKey" to photo.itemKey,
@@ -447,7 +485,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                 ref.set(
                     mapOf(
                         "workspaceId" to wsId,
-                        "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                        "memberUids" to safeMemberUids(memberUids, uid),
                         "createdByUid" to uid,
                         "courseCode" to course.courseCode,
                         "title" to course.title,
@@ -577,7 +615,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             wsRef(wsId).collection("nonConformities").document(id).set(
                 mapOf(
                     "workspaceId" to wsId,
-                    "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                    "memberUids" to safeMemberUids(memberUids, uid),
                     "createdByUid" to uid,
                     "caseId" to nc.caseId,
                     "caseNo" to nc.caseNo,
@@ -626,7 +664,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             wsRef(wsId).collection("pettyCash").document(id).set(
                 mapOf(
                     "workspaceId" to wsId,
-                    "memberUids" to memberUids.ifEmpty { listOf(uid) },
+                    "memberUids" to safeMemberUids(memberUids, uid),
                     "createdByUid" to uid,
                     "staffId" to tx.staffId,
                     "staffUid" to tx.staffUid,

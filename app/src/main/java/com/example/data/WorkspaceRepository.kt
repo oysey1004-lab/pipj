@@ -597,7 +597,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/${workspace.id}/services"
         return try {
             val uid = requireUserId()
-            val memberUids = workspace.memberUids.ifEmpty { listOf(uid) }
+            val memberUids = (workspace.memberUids + uid).filter { it.isNotBlank() }.distinct().take(100)
             val inspectionCodes = DefaultTemplates.inspectionServiceCodes()
             val inspectionDefaults = DefaultTemplates.defaultServices(workspace.id, uid)
                 .filter { it.code in inspectionCodes }
@@ -624,6 +624,10 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 val targetDocId = existing?.id?.takeIf { it.isNotBlank() } ?: "svc_${svc.code}"
                 val docRef = wsRef.collection("services").document(targetDocId)
                 val snap = docRef.get().await()
+                val safeSubItems = payloadSvc.subItems.take(100).map { it.toMap() }
+                val safeSpecFields = payloadSvc.specFields.map { it.toMap() }
+                val safeTests = payloadSvc.tests.take(200).map { it.toMap() }
+                val safeSections = payloadSvc.sections.take(100).map { it.toMap() }
                 if (snap.exists()) {
                     docRef.update(
                         mapOf(
@@ -632,10 +636,10 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                             "name" to payloadSvc.name,
                             "category" to payloadSvc.category,
                             "reportTitle" to payloadSvc.reportTitle,
-                            "subItems" to payloadSvc.subItems.map { it.toMap() },
-                            "specFields" to payloadSvc.specFields.map { it.toMap() },
-                            "tests" to payloadSvc.tests.map { it.toMap() },
-                            "sections" to payloadSvc.sections.map { it.toMap() },
+                            "subItems" to safeSubItems,
+                            "specFields" to safeSpecFields,
+                            "tests" to safeTests,
+                            "sections" to safeSections,
                             "customDefined" to preserveCustomFlag,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
@@ -650,10 +654,10 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                             "name" to payloadSvc.name,
                             "category" to payloadSvc.category,
                             "reportTitle" to payloadSvc.reportTitle,
-                            "subItems" to payloadSvc.subItems.map { it.toMap() },
-                            "specFields" to payloadSvc.specFields.map { it.toMap() },
-                            "tests" to payloadSvc.tests.map { it.toMap() },
-                            "sections" to payloadSvc.sections.map { it.toMap() },
+                            "subItems" to safeSubItems,
+                            "specFields" to safeSpecFields,
+                            "tests" to safeTests,
+                            "sections" to safeSections,
                             "customDefined" to preserveCustomFlag,
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
@@ -676,7 +680,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/${workspace.id}/services"
         return try {
             val uid = requireUserId()
-            val memberUids = workspace.memberUids.ifEmpty { listOf(uid) }
+            val memberUids = (workspace.memberUids + uid).filter { it.isNotBlank() }.distinct().take(100)
             val defaults = DefaultTemplates.defaultServices(workspace.id, uid)
             for (svc in defaults) {
                 val docRef = wsRef.collection("services").document("svc_${svc.code}")

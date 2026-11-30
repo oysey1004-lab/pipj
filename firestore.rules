@@ -88,7 +88,7 @@ service cloud.firestore {
     }
 
     function isWorkspaceMember(wsId) {
-      return isSignedIn() && wsExists(wsId) && isWsMemberData(wsData(wsId));
+      return isSignedIn() && wsExists(wsId) && (isWsMemberData(wsData(wsId)) || isWsAdminData(wsData(wsId)));
     }
 
     function isWorkspaceAdmin(wsId) {
