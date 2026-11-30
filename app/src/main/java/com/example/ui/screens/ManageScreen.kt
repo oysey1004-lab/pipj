@@ -2419,7 +2419,11 @@ private fun CompanySettingsTab(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "هر گواهینامه، فاکتور، پیش‌فاکتور، قرارداد، تصویر بازرسی، عدم انطباق یا اکسل جدید بلافاصله هنگام صدور داخل پوشه مادر فعال («Downloads/$liveRoot») و پوشه منتخب زیر به‌روزرسانی و ذخیره می‌شود.",
+                            if (!pinnedLiveLabel.isNullOrBlank()) {
+                                "هر گواهینامه، فاکتور، پیش‌فاکتور، قرارداد، تصویر بازرسی، عدم انطباق یا اکسل جدید بلافاصله هنگام صدور فقط داخل پوشه مادر متصل زیر پوشه‌بندی و ذخیره می‌شود (بدون ذخیره تکراری در Downloads)."
+                            } else {
+                                "هر گواهینامه، فاکتور، پیش‌فاکتور، قرارداد، تصویر بازرسی، عدم انطباق یا اکسل جدید بلافاصله هنگام صدور داخل پوشه مادر پیش‌فرض («Downloads/$liveRoot») یا پوشه مادر متصل زیر به‌روزرسانی و ذخیره می‌شود."
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -625,6 +625,11 @@ object FullArchiveExporter {
         return formatTreeUriLabel(uri)
     }
 
+    fun shouldWriteDownloadsFallback(
+        hasPinnedTree: Boolean,
+        sdkInt: Int = Build.VERSION.SDK_INT
+    ): Boolean = !hasPinnedTree && sdkInt >= Build.VERSION_CODES.Q
+
     fun saveLiveDocumentBytes(
         context: Context,
         workspaceName: String,
@@ -642,17 +647,6 @@ object FullArchiveExporter {
         val pinnedUri = getPinnedLiveTreeUri(context)
         val isDirectSaf = if (pinnedUri != null) isPinnedTreeDirectMotherFolder(context) else false
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            try {
-                MediaStoreDownloadsSink(context, rootName).writeBytes(cleanDirs, fileName, mimeType, bytes)
-                val sub = if (cleanDirs.isEmpty()) "" else "/${cleanDirs.joinToString("/")}"
-                savedLabels += "Downloads/$rootName$sub/$fileName"
-            } catch (t: Throwable) {
-                Log.w("FullArchiveExporter", "Downloads live write failed for $fileName", t)
-                downloadsError = t
-            }
-        }
-
         if (pinnedUri != null) {
             val safRoot = if (isDirectSaf) "" else rootName
             try {
@@ -664,6 +658,15 @@ object FullArchiveExporter {
             } catch (t: Throwable) {
                 Log.w("FullArchiveExporter", "SAF live write failed for $fileName", t)
                 safError = t
+            }
+        } else if (shouldWriteDownloadsFallback(hasPinnedTree = false)) {
+            try {
+                MediaStoreDownloadsSink(context, rootName).writeBytes(cleanDirs, fileName, mimeType, bytes)
+                val sub = if (cleanDirs.isEmpty()) "" else "/${cleanDirs.joinToString("/")}"
+                savedLabels += "Downloads/$rootName$sub/$fileName"
+            } catch (t: Throwable) {
+                Log.w("FullArchiveExporter", "Downloads live write failed for $fileName", t)
+                downloadsError = t
             }
         }
 
@@ -1002,19 +1005,16 @@ object FullArchiveExporter {
         val rootName = getActiveMotherFolderName(context, workspace.name)
         val sinks = mutableListOf<ArchiveSink>()
         val destParts = mutableListOf<String>()
-        val requiredIndices = mutableSetOf<Int>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            sinks += MediaStoreDownloadsSink(context, rootName)
-            destParts += "Downloads/$rootName"
-        }
         val pinnedUri = getPinnedLiveTreeUri(context)
         if (pinnedUri != null) {
             val isDirectSaf = isPinnedTreeDirectMotherFolder(context)
             val safRoot = if (isDirectSaf) "" else rootName
-            requiredIndices += sinks.size
             sinks += DocumentTreeArchiveSink(context, pinnedUri, safRoot)
             val lbl = formatTreeUriLabel(pinnedUri)
             destParts += if (safRoot.isBlank()) lbl else "$lbl/$safRoot"
+        } else if (shouldWriteDownloadsFallback(hasPinnedTree = false)) {
+            sinks += MediaStoreDownloadsSink(context, rootName)
+            destParts += "Downloads/$rootName"
         }
         if (sinks.isEmpty()) {
             return Result.failure(
@@ -1024,7 +1024,7 @@ object FullArchiveExporter {
         val composite = object : ArchiveSink {
             override fun writeBytes(relativeDirSegments: List<String>, fileName: String, mimeType: String, bytes: ByteArray) {
                 synchronized(liveWriteLock) {
-                    CompositeArchiveSink(sinks, requiredIndices).writeBytes(relativeDirSegments, fileName, mimeType, bytes)
+                    CompositeArchiveSink(sinks, setOf(0)).writeBytes(relativeDirSegments, fileName, mimeType, bytes)
                 }
             }
         }

@@ -52,7 +52,7 @@ object PdfGenerator {
         Typeface.DEFAULT
     }
 
-    private fun saveToDownloadsAndShare(
+    private fun saveToArchiveAndShare(
         context: Context,
         workspaceName: String,
         relativeDirSegments: List<String>,
@@ -788,7 +788,7 @@ object PdfGenerator {
             val organizedName = archiveFileNameOverride ?: FullArchiveExporter.caseFinancialFileName(
                 if (isProforma) caseItem.copy(stage = 0) else caseItem.copy(stage = maxOf(caseItem.stage, 1))
             )
-            saveToDownloadsAndShare(
+            saveToArchiveAndShare(
                 context = context,
                 workspaceName = workspace.name,
                 relativeDirSegments = subDirs,
@@ -941,7 +941,7 @@ object PdfGenerator {
         val fileName = "contract_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(
+            saveToArchiveAndShare(
                 context = context,
                 workspaceName = workspace.name,
                 relativeDirSegments = listOf(
@@ -1200,7 +1200,7 @@ object PdfGenerator {
         val fileName = "report_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(
+            saveToArchiveAndShare(
                 context = context,
                 workspaceName = workspace.name,
                 relativeDirSegments = listOf(
@@ -1278,7 +1278,7 @@ object PdfGenerator {
         FileOutputStream(outFile).use { doc.writeTo(it) }
         doc.close()
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(
+            saveToArchiveAndShare(
                 context = context,
                 workspaceName = workspace.name,
                 relativeDirSegments = listOf(
@@ -1337,7 +1337,7 @@ object PdfGenerator {
         FileOutputStream(outFile).use { doc.writeTo(it) }
         doc.close()
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(
+            saveToArchiveAndShare(
                 context = context,
                 workspaceName = workspace.name,
                 relativeDirSegments = listOf(
@@ -1458,7 +1458,7 @@ object PdfGenerator {
         val fileName = "roster_${course.courseCode.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
         if (silentOutputFile == null) {
-            saveToDownloadsAndShare(
+            saveToArchiveAndShare(
                 context = context,
                 workspaceName = workspace.name,
                 relativeDirSegments = listOf(
@@ -1590,7 +1590,7 @@ object PdfGenerator {
         doc.close()
         if (silentOutputFile == null) {
             val todaySafe = ShamsiCalendar.todayShamsi().replace("/", "-")
-            saveToDownloadsAndShare(
+            saveToArchiveAndShare(
                 context = context,
                 workspaceName = workspace.name,
                 relativeDirSegments = listOf(FullArchiveExporter.DIR_EQUIPMENT_QR),

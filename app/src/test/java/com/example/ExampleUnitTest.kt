@@ -791,4 +791,12 @@ class ExampleUnitTest {
       assertTrue(c.projectAddress.length <= 500)
     }
   }
+
+  @Test
+  fun `downloads fallback is disabled whenever a custom mother folder is pinned`() {
+    assertFalse(FullArchiveExporter.shouldWriteDownloadsFallback(hasPinnedTree = true, sdkInt = 34))
+    assertFalse(FullArchiveExporter.shouldWriteDownloadsFallback(hasPinnedTree = true, sdkInt = 29))
+    assertTrue(FullArchiveExporter.shouldWriteDownloadsFallback(hasPinnedTree = false, sdkInt = 34))
+    assertFalse(FullArchiveExporter.shouldWriteDownloadsFallback(hasPinnedTree = false, sdkInt = 28))
+  }
 }

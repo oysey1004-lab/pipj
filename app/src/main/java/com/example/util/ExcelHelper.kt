@@ -103,7 +103,7 @@ object ExcelHelper {
         val organizedName = if (suffix.isNotBlank()) "نمونه_اکسل_فراگیران_$suffix.xlsx" else "نمونه_اکسل_فراگیران.xlsx"
         val file = File(dir, fileName)
         writeXlsxFile(file, listOf(sampleSheet, guideSheet))
-        saveXlsxToDownloadsAndShare(
+        saveXlsxToArchiveAndShare(
             context = context,
             workspaceName = workspaceName,
             relativeDirSegments = listOf(FullArchiveExporter.DIR_REPORTS_DATA, "فایل‌های_نمونه_اکسل"),
@@ -113,7 +113,7 @@ object ExcelHelper {
         )
     }
 
-    private fun saveXlsxToDownloadsAndShare(
+    private fun saveXlsxToArchiveAndShare(
         context: Context,
         workspaceName: String,
         relativeDirSegments: List<String>,
@@ -282,7 +282,7 @@ object ExcelHelper {
         }
         writeXlsxFile(file, sheets)
         if (silentOutputFile == null) {
-            saveXlsxToDownloadsAndShare(
+            saveXlsxToArchiveAndShare(
                 context = context,
                 workspaceName = workspaceName,
                 relativeDirSegments = listOf(FullArchiveExporter.DIR_REPORTS_DATA),
