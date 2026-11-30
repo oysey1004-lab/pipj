@@ -320,7 +320,7 @@ private fun MainWorkspaceShell(
 
     val clientsState by mainViewModel.clientsState.collectAsStateWithLifecycle()
     val staffState by mainViewModel.staffState.collectAsStateWithLifecycle()
-    val servicesState by mainViewModel.servicesState.collectAsStateWithLifecycle()
+    val servicesState by mainViewModel.effectiveServicesState.collectAsStateWithLifecycle()
     val equipmentState by mainViewModel.equipmentState.collectAsStateWithLifecycle()
     val casesState by mainViewModel.casesState.collectAsStateWithLifecycle()
     val coursesState by mainViewModel.coursesState.collectAsStateWithLifecycle()

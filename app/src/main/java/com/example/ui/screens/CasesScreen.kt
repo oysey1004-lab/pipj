@@ -39,6 +39,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,6 +58,7 @@ import com.example.model.Client
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
+import com.example.model.InspectionReportFilter
 import com.example.model.LineItem
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
@@ -273,10 +275,13 @@ private fun CreateCaseDialog(
     onQuickCreateClient: (String) -> Unit,
     onCreate: (Client, ServiceTemplate, String, String, List<LineItem>, Double, StaffMember?, String, String, String, String, String, String, String) -> Unit
 ) {
-    var selectedClient by remember(clients) { mutableStateOf(clients.firstOrNull()) }
+    var selectedClientId by remember { mutableStateOf(clients.firstOrNull()?.id.orEmpty()) }
+    val selectedClient = clients.firstOrNull { it.id == selectedClientId } ?: clients.firstOrNull()
     var quickClientName by remember { mutableStateOf("") }
-    var selectedService by remember(services) { mutableStateOf(services.firstOrNull()) }
-    var selectedExpert by remember(staff) { mutableStateOf(staff.firstOrNull()) }
+    var selectedServiceCode by remember { mutableStateOf(services.firstOrNull()?.code.orEmpty()) }
+    val selectedService = services.firstOrNull { it.code == selectedServiceCode } ?: services.firstOrNull()
+    var selectedExpertId by remember { mutableStateOf(staff.firstOrNull()?.id.orEmpty()) }
+    val selectedExpert = staff.firstOrNull { it.id == selectedExpertId } ?: staff.firstOrNull()
     var selectedEquip by remember { mutableStateOf<EquipmentItem?>(null) }
     var equipTypeFilter by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
@@ -363,7 +368,7 @@ private fun CreateCaseDialog(
                         )
                         ExposedDropdownMenu(expanded = expandClient, onDismissRequest = { expandClient = false }) {
                             clients.forEach { c ->
-                                DropdownMenuItem(text = { Text(c.name) }, onClick = { selectedClient = c; expandClient = false })
+                                DropdownMenuItem(text = { Text(c.name) }, onClick = { selectedClientId = c.id; expandClient = false })
                             }
                         }
                     }
@@ -383,7 +388,7 @@ private fun CreateCaseDialog(
                             DropdownMenuItem(
                                 text = { Text(s.name) },
                                 onClick = {
-                                    selectedService = s
+                                    selectedServiceCode = s.code
                                     equipTypeFilter = ""
                                     draftItems = listOf(
                                         DraftLineItem(
@@ -421,6 +426,35 @@ private fun CreateCaseDialog(
                         }
                     }
                 }
+                if (selectedService != null) {
+                    val activeTestsCount = selectedService.tests.count {
+                        InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, equipTypeFilter, false)
+                    }
+                    val activeSections = selectedService.sections.filter {
+                        InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, equipTypeFilter, false)
+                    }
+                    val activeChecksCount = activeSections.sumOf { it.items.size }
+                    val guideText = DefaultTemplates.usageGuidanceFor(selectedService.code, equipTypeFilter)
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                ShamsiCalendar.toPersianDigits(
+                                    "دامنه قالب انتخابی: ${selectedService.specFields.size} مشخصه فنی • $activeTestsCount آزمون • $activeChecksCount بند چک‌لیست (${activeSections.size} بخش)"
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            if (guideText.isNotBlank()) {
+                                Text(guideText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
 
                 ExposedDropdownMenuBox(expanded = expandExpert, onExpandedChange = { expandExpert = it }) {
                     OutlinedTextField(
@@ -433,7 +467,7 @@ private fun CreateCaseDialog(
                     )
                     ExposedDropdownMenu(expanded = expandExpert, onDismissRequest = { expandExpert = false }) {
                         staff.forEach { st ->
-                            DropdownMenuItem(text = { Text("${st.name} (${st.roleEnum().labelFa})") }, onClick = { selectedExpert = st; expandExpert = false })
+                            DropdownMenuItem(text = { Text("${st.name} (${st.roleEnum().labelFa})") }, onClick = { selectedExpertId = st.id; expandExpert = false })
                         }
                     }
                 }

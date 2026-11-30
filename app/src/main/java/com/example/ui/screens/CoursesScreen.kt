@@ -616,6 +616,7 @@ private fun CourseDetailDialog(
                                             useDigitalStamp = useDigitalStampOnExport,
                                             instructorSigBase64 = instructorSigBase64
                                         )
+                                        viewModel.archiveCourseBatchCertsNow(course)
                                     },
                                     enabled = issuedCount > 0,
                                     modifier = Modifier
@@ -637,6 +638,7 @@ private fun CourseDetailDialog(
                                         useDigitalStamp = useDigitalStampOnExport,
                                         instructorSigBase64 = instructorSigBase64
                                     )
+                                    viewModel.archiveCourseRosterNow(course)
                                 },
                                 enabled = course.attendees.isNotEmpty(),
                                 modifier = Modifier.fillMaxWidth()
@@ -710,6 +712,7 @@ private fun CourseDetailDialog(
                                     partyInvoice = inv,
                                     attendee = linkedAttendee
                                 )
+                                viewModel.archiveCoursePartyInvoiceNow(course, inv)
                             },
                             onOpenLayoutEditor = { showInvoiceLayoutEditor = true }
                         )
@@ -923,6 +926,7 @@ private fun CourseDetailDialog(
                                                 useDigitalStamp = useDigitalStampOnExport,
                                                 instructorSigBase64 = instructorSigBase64
                                             )
+                                            viewModel.archiveCourseCertNow(course, att)
                                         },
                                         modifier = Modifier.weight(1f)
                                     ) {

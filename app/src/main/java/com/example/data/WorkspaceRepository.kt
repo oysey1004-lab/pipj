@@ -583,8 +583,10 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
     }
 
     /**
-     * Upgrades ONLY the 8 safety inspection templates (never touching "training" courses
-     * or user-customized services when forceOverwrite == false).
+     * Upgrades ONLY the 8 safety inspection templates (never touching "training" courses).
+     * If an inspection service was previously saved with customDefined == true (e.g. tariff edited),
+     * it safely merges custom tariff/fields/tests/items with the expanded standard template instead
+     * of permanently blocking template updates.
      */
     suspend fun upgradeInspectionServicesOnly(
         workspace: Workspace,
@@ -599,43 +601,42 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             val inspectionCodes = DefaultTemplates.inspectionServiceCodes()
             val inspectionDefaults = DefaultTemplates.defaultServices(workspace.id, uid)
                 .filter { it.code in inspectionCodes }
-            val currentByCode = currentServices.associateBy { it.code }
+            val byCodeGrouped = currentServices.groupBy { it.code.trim() }
             var updatedCount = 0
 
             for (svc in inspectionDefaults) {
-                val existing = currentByCode[svc.code]
+                val candidates = byCodeGrouped[svc.code].orEmpty()
+                val existing = candidates.firstOrNull { it.id == "svc_${svc.code}" }
+                    ?: candidates.firstOrNull()
+
                 if (!forceOverwrite && existing != null) {
-                    if (existing.customDefined) continue
-                    val curCheckCount = existing.sections.sumOf { it.items.size }
-                    val stdCheckCount = svc.sections.sumOf { it.items.size }
-                    val curFilters = existing.sections.map { it.equipTypeFilter.trim() }.toSet()
-                    val stdFilters = svc.sections.map { it.equipTypeFilter.trim() }.toSet()
-                    val curTestFilters = existing.tests.map { it.equipTypeFilter.trim() }.toSet()
-                    val stdTestFilters = svc.tests.map { it.equipTypeFilter.trim() }.toSet()
-                    if (existing.tests.size >= svc.tests.size &&
-                        existing.specFields.size >= svc.specFields.size &&
-                        curCheckCount >= stdCheckCount &&
-                        curFilters.containsAll(stdFilters) &&
-                        curTestFilters.containsAll(stdTestFilters)
-                    ) {
+                    if (!DefaultTemplates.inspectionServiceIsOutdated(existing, svc)) {
                         continue
                     }
                 }
-                val docRef = wsRef.collection("services").document("svc_${svc.code}")
+
+                val payloadSvc = if (!forceOverwrite && existing != null && existing.customDefined) {
+                    DefaultTemplates.resolveEffectiveService(existing, svc.code, workspace.id, uid) ?: svc
+                } else {
+                    svc
+                }
+                val preserveCustomFlag = (!forceOverwrite && existing?.customDefined == true)
+                val targetDocId = existing?.id?.takeIf { it.isNotBlank() } ?: "svc_${svc.code}"
+                val docRef = wsRef.collection("services").document(targetDocId)
                 val snap = docRef.get().await()
                 if (snap.exists()) {
                     docRef.update(
                         mapOf(
                             "memberUids" to memberUids,
-                            "code" to svc.code,
-                            "name" to svc.name,
-                            "category" to svc.category,
-                            "reportTitle" to svc.reportTitle,
-                            "subItems" to svc.subItems.map { it.toMap() },
-                            "specFields" to svc.specFields.map { it.toMap() },
-                            "tests" to svc.tests.map { it.toMap() },
-                            "sections" to svc.sections.map { it.toMap() },
-                            "customDefined" to false,
+                            "code" to payloadSvc.code,
+                            "name" to payloadSvc.name,
+                            "category" to payloadSvc.category,
+                            "reportTitle" to payloadSvc.reportTitle,
+                            "subItems" to payloadSvc.subItems.map { it.toMap() },
+                            "specFields" to payloadSvc.specFields.map { it.toMap() },
+                            "tests" to payloadSvc.tests.map { it.toMap() },
+                            "sections" to payloadSvc.sections.map { it.toMap() },
+                            "customDefined" to preserveCustomFlag,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     ).await()
@@ -645,15 +646,15 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                             "workspaceId" to workspace.id,
                             "memberUids" to memberUids,
                             "createdByUid" to uid,
-                            "code" to svc.code,
-                            "name" to svc.name,
-                            "category" to svc.category,
-                            "reportTitle" to svc.reportTitle,
-                            "subItems" to svc.subItems.map { it.toMap() },
-                            "specFields" to svc.specFields.map { it.toMap() },
-                            "tests" to svc.tests.map { it.toMap() },
-                            "sections" to svc.sections.map { it.toMap() },
-                            "customDefined" to false,
+                            "code" to payloadSvc.code,
+                            "name" to payloadSvc.name,
+                            "category" to payloadSvc.category,
+                            "reportTitle" to payloadSvc.reportTitle,
+                            "subItems" to payloadSvc.subItems.map { it.toMap() },
+                            "specFields" to payloadSvc.specFields.map { it.toMap() },
+                            "tests" to payloadSvc.tests.map { it.toMap() },
+                            "sections" to payloadSvc.sections.map { it.toMap() },
+                            "customDefined" to preserveCustomFlag,
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )

@@ -522,7 +522,10 @@ private fun EquipmentTab(
                 }
                 if (filtered.isNotEmpty()) {
                     OutlinedButton(
-                        onClick = { PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, filtered) },
+                        onClick = {
+                            PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, filtered)
+                            viewModel.archiveEquipmentQrNow()
+                        },
                         modifier = Modifier.fillMaxWidth().testTag("export_equipment_qr_cards_button")
                     ) {
                         Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1495,7 +1498,7 @@ private fun ServicesBuilderTab(
                         Text(svc.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
                         Text(
                             ShamsiCalendar.toPersianDigits(
-                                "${svc.categoryEnum().labelFa} • ${svc.subItems.size} ردیف تعرفه • ${svc.tests.size} آزمون عددی • ${svc.sections.sumOf { it.items.size }} بند چک‌لیست"
+                                "${svc.categoryEnum().labelFa} • ${svc.subItems.size} تعرفه • ${svc.specFields.size} مشخصه فنی • ${svc.tests.size} آزمون • ${svc.sections.sumOf { it.items.size }} بند چک‌لیست"
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1552,10 +1555,8 @@ private fun ServiceBuilderDialog(
 
     val subItems = remember { mutableStateListOf<ServiceSubItem>().apply { addAll(initial.subItems) } }
     val tests = remember { mutableStateListOf<TestTemplateDef>().apply { addAll(initial.tests) } }
-    val checkItems = remember {
-        mutableStateListOf<ChecklistItemDef>().apply {
-            addAll(initial.sections.flatMap { it.items })
-        }
+    val checkSections = remember {
+        mutableStateListOf<ChecklistSectionDef>().apply { addAll(initial.sections) }
     }
 
     var newSubName by remember { mutableStateOf("") }
@@ -1587,8 +1588,9 @@ private fun ServiceBuilderDialog(
                     actions = {
                         Button(
                             onClick = {
-                                val sections = if (checkItems.isEmpty()) initial.sections
-                                else listOf(ChecklistSectionDef("چک‌لیست تخصصی $name", "", checkItems.toList()))
+                                val nonEmptySections = checkSections
+                                    .filter { it.items.isNotEmpty() }
+                                    .ifEmpty { initial.sections }
                                 onSave(
                                     initial.copy(
                                         code = code.trim(),
@@ -1596,8 +1598,9 @@ private fun ServiceBuilderDialog(
                                         reportTitle = reportTitle.ifBlank { "گزارش فنی $name" }.trim(),
                                         category = category.name,
                                         subItems = subItems.toList(),
+                                        specFields = initial.specFields,
                                         tests = tests.toList(),
-                                        sections = sections,
+                                        sections = nonEmptySections,
                                         customDefined = true
                                     )
                                 )
@@ -1691,20 +1694,52 @@ private fun ServiceBuilderDialog(
                 }
 
                 HorizontalDivider()
-                Text("بندهای چک‌لیست انطباق", fontWeight = FontWeight.Bold)
-                checkItems.forEachIndexed { idx, ci ->
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("${ci.code}: ${ci.text} (${ci.standardRef})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                        IconButton(onClick = { checkItems.removeAt(idx) }) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
+                val totalChecks = checkSections.sumOf { it.items.size }
+                Text(
+                    ShamsiCalendar.toPersianDigits("بندهای چک‌لیست انطباق ($totalChecks بند در ${checkSections.size} بخش)"),
+                    fontWeight = FontWeight.Bold
+                )
+                checkSections.forEachIndexed { secIdx, sec ->
+                    if (sec.title.isNotBlank()) {
+                        Text(
+                            text = if (sec.equipTypeFilter.isNotBlank()) "${sec.title} [فیلتر: ${sec.equipTypeFilter}]" else sec.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    sec.items.forEachIndexed { itemIdx, ci ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${ci.code}: ${ci.text} (${ci.standardRef})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                            IconButton(
+                                onClick = {
+                                    val updatedItems = sec.items.toMutableList().apply { removeAt(itemIdx) }
+                                    if (updatedItems.isEmpty()) {
+                                        checkSections.removeAt(secIdx)
+                                    } else {
+                                        checkSections[secIdx] = sec.copy(items = updatedItems)
+                                    }
+                                }
+                            ) { Icon(Icons.Default.Delete, contentDescription = "حذف") }
+                        }
                     }
                 }
-                OutlinedTextField(value = newCheckText, onValueChange = { newCheckText = it }, label = { Text("شرح بند چک‌لیست") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = newCheckText, onValueChange = { newCheckText = it }, label = { Text("شرح بند چک‌لیست جدید") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(value = newCheckStd, onValueChange = { newCheckStd = it }, label = { Text("مرجع استاندارد") }, modifier = Modifier.weight(1f))
                     OutlinedButton(
                         onClick = {
                             if (newCheckText.isNotBlank()) {
-                                checkItems.add(ChecklistItemDef("C-${checkItems.size + 1}", newCheckText.trim(), newCheckStd.ifBlank { "استاندارد ایمنی" }.trim()))
+                                val nextCode = "C-${checkSections.sumOf { it.items.size } + 1}"
+                                val newItem = ChecklistItemDef(nextCode, newCheckText.trim(), newCheckStd.ifBlank { "استاندارد ایمنی" }.trim())
+                                val customIdx = checkSections.indexOfFirst { it.title == "موارد تکمیلی سفارشی" }
+                                if (customIdx >= 0) {
+                                    val curSec = checkSections[customIdx]
+                                    checkSections[customIdx] = curSec.copy(items = curSec.items + newItem)
+                                } else {
+                                    checkSections.add(ChecklistSectionDef("موارد تکمیلی سفارشی", "", listOf(newItem)))
+                                }
                                 newCheckText = ""; newCheckStd = ""
                             }
                         },

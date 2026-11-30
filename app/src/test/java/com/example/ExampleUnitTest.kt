@@ -4,7 +4,10 @@ import com.example.data.DefaultTemplates
 import com.example.model.CasePhoto
 import com.example.model.CertElementKey
 import com.example.model.CertificateLayoutConfig
+import com.example.model.ChecklistItemDef
+import com.example.model.ChecklistSectionDef
 import com.example.model.Client
+import com.example.model.CostCenter
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
 import com.example.model.CoursePartyInvoice
@@ -13,7 +16,11 @@ import com.example.model.InspectionCase
 import com.example.model.InspectionReportFilter
 import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.LineItem
+import com.example.model.ServiceSubItem
+import com.example.model.ServiceTemplate
+import com.example.model.SpecFieldDef
 import com.example.model.TestResultItem
+import com.example.model.TestTemplateDef
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.model.computeInvoiceTotals
@@ -532,9 +539,14 @@ class ExampleUnitTest {
     for (code in inspectionCodes) {
       val svc = templates[code]
       assertNotNull("Service $code must exist", svc)
-      assertTrue("Service $code must define specFields", svc!!.specFields.isNotEmpty())
+      assertTrue("Service $code must define expanded specFields >= 9 (got ${svc!!.specFields.size})", svc.specFields.size >= 9)
+      assertTrue("Service $code subItems (${svc.subItems.size}) must fit Firestore limit <= 100", svc.subItems.size <= 100)
       assertTrue("Service $code tests (${svc.tests.size}) must fit Firestore limit <= 200", svc.tests.size <= 200)
       assertTrue("Service $code sections (${svc.sections.size}) must fit Firestore limit <= 100", svc.sections.size <= 100)
+      assertTrue(
+        "Service $code default guidance must be non-blank",
+        DefaultTemplates.usageGuidanceFor(code, "").isNotBlank()
+      )
 
       val allCodes = svc.sections.flatMap { s -> s.items.map { it.code } }
       val duplicates = allCodes.groupingBy { it }.eachCount().filter { it.value > 1 }.keys
@@ -545,6 +557,10 @@ class ExampleUnitTest {
 
       for ((usageKey, usageLabel) in opts) {
         totalUsageCount++
+        assertTrue(
+          "Service '$code' usage '$usageKey' ($usageLabel) must have non-blank standard guidance",
+          DefaultTemplates.usageGuidanceFor(code, usageKey).isNotBlank()
+        )
         val matchingTests = svc.tests.filter {
           InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, usageKey, showAll = false)
         }
@@ -573,6 +589,9 @@ class ExampleUnitTest {
     val earthingUsageKeys = DefaultTemplates.filterOptionsForService("earthing").map { it.first }.toSet()
     assertTrue(earthingUsageKeys.containsAll(listOf("temp", "term", "res", "mine", "hosp", "proc", "pwr")))
     assertEquals(26, earthing.specFields.size)
+    assertEquals(10, templates["boilerroom"]!!.specFields.size)
+    assertEquals(12, templates["electrical"]!!.specFields.size)
+    assertEquals(12, templates["workatheight"]!!.specFields.size)
 
     // Verify training service template was left completely untouched
     val training = templates["training"]
@@ -580,6 +599,81 @@ class ExampleUnitTest {
     assertEquals(2, training!!.tests.size)
     assertEquals(1, training.sections.size)
     assertEquals(3, training.sections.first().items.size)
+  }
+
+  @Test
+  fun `runtime template resolution recovers flattened customDefined and stale Firestore templates without losing custom tariffs or training`() {
+    val stdDefaults = DefaultTemplates.defaultServices("ws1", "u1").associateBy { it.code }
+    val stdElectrical = stdDefaults["electrical"]!!
+    assertFalse(DefaultTemplates.inspectionServiceIsOutdated(stdElectrical, stdElectrical))
+
+    // Simulate legacy Form-Builder edit on earthing: customDefined=true, tariff changed,
+    // all sections flattened into 1 unfiltered section + 1 custom item + 1 custom test + custom title
+    val customFlattenedEarthing = ServiceTemplate(
+      id = "legacy_random_doc_id",
+      workspaceId = "ws1",
+      code = "earthing",
+      name = "ارتینگ سفارشی شرکت",
+      subItems = listOf(ServiceSubItem("تعرفه اختصاصی ارتینگ", 32_000_000.0)),
+      specFields = listOf(SpecFieldDef("customSpec", "مشخصه سفارشی کارگاه", "text")),
+      tests = listOf(
+        TestTemplateDef("تست مقاومت سفارشی خط تولید", "Ω", "<=", "1.5", "")
+      ),
+      sections = listOf(
+        ChecklistSectionDef(
+          title = "چک‌لیست تخصصی ارتینگ",
+          equipTypeFilter = "",
+          items = listOf(
+            ChecklistItemDef("C-CUSTOM-1", "بررسی ارت ربات خطوط مونتاژ", "IEC 60204")
+          )
+        )
+      ),
+      customDefined = true
+    )
+
+    assertTrue(DefaultTemplates.inspectionServiceIsOutdated(customFlattenedEarthing, stdDefaults["earthing"]!!))
+
+    // Custom training template must remain untouched
+    val customTraining = ServiceTemplate(
+      id = "svc_training",
+      workspaceId = "ws1",
+      code = "training",
+      name = "دوره HSE ویژه",
+      category = CostCenter.TRAINING.name,
+      subItems = listOf(ServiceSubItem("شهریه مصوب", 40_000_000.0)),
+      tests = listOf(TestTemplateDef("نمره نهایی", "نمره", ">=", "80", "")),
+      sections = listOf(ChecklistSectionDef("بخش آموزش", "", listOf(ChecklistItemDef("tr_x", "حضور کامل", "HSE")))),
+      customDefined = true
+    )
+
+    val merged = DefaultTemplates.mergeWithInspectionDefaults(
+      services = listOf(customFlattenedEarthing, customTraining),
+      workspaceId = "ws1",
+      uid = "u1"
+    )
+
+    // All 9 default services are present (including missing fire/lifting/pressure/etc.)
+    assertEquals(9, merged.size)
+    val resolvedEarthing = merged.first { it.code == "earthing" }
+    assertEquals("legacy_random_doc_id", resolvedEarthing.id)
+    assertEquals("ارتینگ سفارشی شرکت", resolvedEarthing.name)
+    assertEquals(32_000_000.0, resolvedEarthing.subItems.first().price, 0.01)
+    // Expanded specFields + customSpec preserved
+    assertEquals(27, resolvedEarthing.specFields.size)
+    assertTrue(resolvedEarthing.specFields.any { it.key == "customSpec" })
+    // Standard filtered tests + custom test preserved
+    assertTrue(resolvedEarthing.tests.size > stdDefaults["earthing"]!!.tests.size)
+    assertTrue(resolvedEarthing.tests.any { it.label == "تست مقاومت سفارشی خط تولید" })
+    // Standard multi-section usage filters + custom item section preserved
+    assertTrue(resolvedEarthing.sections.any { it.equipTypeFilter.contains("hosp") })
+    assertTrue(resolvedEarthing.sections.flatMap { it.items }.any { it.code == "C-CUSTOM-1" })
+    assertFalse(DefaultTemplates.inspectionServiceIsOutdated(resolvedEarthing, stdDefaults["earthing"]!!))
+
+    // Training stayed completely custom as edited
+    val resolvedTraining = merged.first { it.code == "training" }
+    assertEquals("دوره HSE ویژه", resolvedTraining.name)
+    assertEquals(1, resolvedTraining.tests.size)
+    assertEquals("tr_x", resolvedTraining.sections.first().items.first().code)
   }
 
   @Test

@@ -164,6 +164,224 @@ object DefaultTemplates {
         "earthing", "fire", "lifting", "elevator", "pressure", "boilerroom", "electrical", "workatheight"
     )
 
+    fun usageGuidanceFor(serviceCode: String, usageKey: String): String {
+        val k = usageKey.trim()
+        if (k.isBlank()) {
+            return when (serviceCode) {
+                "earthing" -> "نمایش همه حوزه‌های ارتینگ (۱۳ کاربری استاندارد: درمانی، پتروشیمی، اسکله، صنعتی، نیروگاه، تجاری، مسکونی، دیتاسنتر، سوخت، استخر، کارگاهی، معدن، تک‌تجهیز)."
+                "fire" -> "نمایش کامل سامانه اعلام و اطفای حریق، راه‌های خروج، انبار، فوم و هود آشپزخانه (NFPA / مبحث ۳)."
+                "lifting" -> "نمایش کامل تجهیزات باربرداری، جرثقیل‌ها، لیفتراک، تاورکرین، تله‌هندلر و ادوات اسلینگ."
+                "elevator" -> "نمایش کامل آسانسورهای کششی، MRL، هیدرولیک، باربر، پله‌برقی و بالابر کوچک‌بر (EN 81 / ISIRI 6303)."
+                "pressure" -> "نمایش کامل ظروف تحت فشار، دیگ بخار، اتوکلاو، LPG/کرایوژنیک، مخازن ذخیره و مبدل حرارتی (ASME VIII / API)."
+                "boilerroom" -> "نمایش کامل موتورخانه: دیگ بخار، آبگرم، چیلر/برج خنک‌کن، قطار گاز و پمپ‌خانه."
+                "electrical" -> "نمایش کامل ایمنی برق: تابلو LV، پست MV، ژنراتور/UPS، ضدانفجار Ex، خورشیدی DC و MCC/VFD."
+                "workatheight" -> "نمایش کامل کار در ارتفاع: داربست، لایف‌لاین، کلایمر، راپل، نردبان و بالابر نفربر MEWP."
+                else -> ""
+            }
+        }
+        return when ("$serviceCode:$k") {
+            "earthing:hosp" -> "IEC 60364-7-710: الزام IT پزشکی (مانیتور عایق ≥ ۵۰kΩ)، هم‌بندی اضافی ≤ ۰.۲Ω و مقاومت ارت تمیز ≤ ۲Ω."
+            "earthing:proc" -> "IEC 60079 / NFPA 77: پایش هم‌بندی استاتیک ≤ ۱۰Ω، عایق حفاظت کاتدی، ارت ابزار دقیق IS و صاعقه‌گیر ≤ ۱۰Ω."
+            "earthing:term" -> "ISGOTT / NFPA 77: هم‌بندی بازوی بارگیری و تانکر ≤ ۱۰Ω، تست مرز عایقی فلنج اسکله و صاعقه‌گیر ≤ ۱۰Ω."
+            "earthing:ind" -> "IEEE 80 / IEC 60364: ارت اصلی ≤ ۵Ω، هم‌بندی اسکلت/ریل جرثقیل ≤ ۰.۱Ω، امپدانس حلقه خطا و تست RCD."
+            "earthing:pwr" -> "IEEE 80 / IEC 62271: مش ارت پست ≤ ۱Ω، سنجش ولتاژ گام و تماس، برق‌گیر ≤ ۱۰Ω و NER ترانس."
+            "earthing:com" -> "مبحث ۱۳ / IEC 60364: ارت تمیز ≤ ۲Ω، هم‌بندی لوله گاز ≤ ۰.۲Ω، تفاوت N-PE ≤ ۲V و تست RCD ≤ ۳۰mA."
+            "earthing:res" -> "مبحث ۱۳ / IEC 61851: ارت اصلی ≤ ۵Ω، هم‌بندی گاز/لوله آب و تست RCD نوع B برای شارژر خودروی برقی."
+            "earthing:datacenter" -> "TIA-942 / IEEE 1100: ارت تمیز و شبکه SRG کف کاذب ≤ ۰.۱Ω/۲Ω و پایش اعوجاج و جریان نول."
+            "earthing:fuel" -> "NFPA 30 / مبحث ۱۳: ارت مخازن و دیسپنسر ≤ ۱۰Ω، هم‌بندی تانکر سوخت‌گیری و RCD حفاظتی."
+            "earthing:pool" -> "IEC 60364-7-702: هم‌بندی نردبان و پمپ ≤ ۰.۰۵Ω، ولتاژ تماس مجاز ≤ ۱۲V و RCD فوق‌سریع."
+            "earthing:temp" -> "OSHA 1926.404 / مبحث ۱۳: ارت کارگاهی ≤ ۱۰Ω، هم‌بندی اسکلت/داربست/ژنراتور و تست ۱۰۰٪ RCD."
+            "earthing:mine" -> "IEEE 80 / IEC 60364: مش پست معدنی ≤ ۱Ω، پایش NER سیار، ولتاژ گام/تماس و هم‌بندی تجهیزات."
+            "earthing:single" -> "IEC 60364 / NFPA 77: ارت اختصاصی تجهیز ≤ ۱۰Ω، تداوم هم‌بندی بدنه ≤ ۰.۱Ω و تست عایقی ۵۰۰/۱۰۰۰V."
+
+            "fire:alarm" -> "NFPA 72 / BS 5839: تست دود/حرارت/شعله، ولتاژ باتری رزرو ≥ ۲۴V و آژیر حداقل ۷۵dB در فضای کار."
+            "fire:sprinkler" -> "NFPA 13 / NFPA 20 / مبحث ۳: فشار استندبای پمپ، عملکرد فلو/تمپرسوئیچ و فشار تست نازل انتهایی."
+            "fire:extinguisher" -> "NFPA 10 / ISIRI 869: پلمب، فشار گیج در ناحیه سبز، تاریخ شارژ/تست هیدرواستاتیک و دسترسی ≤ ۲۳متر."
+            "fire:gaseous" -> "NFPA 2001 / ISO 14520: تایمر تاخیر تخلیه، آب‌بندی اتاق (Door Fan)، آژیر تخلیه و فشار سیلندرها."
+            "fire:escape" -> "NFPA 101 / مبحث ۳: فشار مثبت پله فرار (۱۲-۵۰ Pa)، روشنایی اضطراری ≥ ۱۰ Lux و بازشدن روان آنتی‌پنیک."
+            "fire:warehouse" -> "NFPA 30 / 13: فاصله سر اسپرینکلر از پالت ≥ ۴۵cm، ایمنی قفسه‌بندی و کپسول متناسب با کلاس بار حریق."
+            "fire:foam" -> "NFPA 11 / 16: درصد اختلاط فوم (۳٪/۶٪)، فشار مانیتور تانک‌فارم و سلامت پمپ پروپورشنر."
+            "fire:kitchen_hood" -> "NFPA 17A / UL 300: نازل شیمیایی تر، کلید دستی تحریک خروج و قطع خودکار شیر گاز/برق هود."
+
+            "lifting:overhead" -> "CMAA 70 / ISIRI 11103: تست بار ۱۲۵٪، خیز تیر ≤ L/750، کلید حد بالا و ریل/بافر انتهایی."
+            "lifting:jib" -> "EN 13001 / ASME B30.11: استحکام انکر ستون، ترمز گردش، لیمیت سوئیچ و سلامت قلاب."
+            "lifting:mobile" -> "ASME B30.5 / EN 13000: تست LMI/کابین، صفحات زیرجک (Outriggers)، شیب‌سنج و لقی برینگ چرخش."
+            "lifting:tower" -> "EN 14439 / ASME B30.3: آنمومتر، شاغولی دکل، لیمیت بار/ممان و استحکام پایه‌بتنی/وزنه تعادل."
+            "lifting:forklift" -> "ANSI B56.1 / ISO 3691: فرسایش شاخک ≤ ۱۰٪ ضخامت، فلوچک نشتی جک، ترمز دستی شیب و کپسول."
+            "lifting:hoist" -> "EN 1495 / ASME B30.16: تست ترمز الکترومغناطیسی، قفل سقوط بار/سبد و اورلود مکانیکی."
+            "lifting:telehandler" -> "EN 1459 / ANSI B56.6: نمودار بار در اکستنشن بوم، لودممان اندیکاتور (LLMI) و تراز شاسی."
+            "lifting:slings" -> "EN 13414 / ASME B30.9: شمارش سیم‌های بریده (< ۱۰٪ در ۶d)، زنجیر بدون کشیدگی ≤ ۵٪ و زاویه ایمن شاخه‌ها."
+
+            "elevator:traction" -> "EN 81-20 / ISIRI 6303-1: پاراشوت، گاورنر، تعلیق سیم‌بکسل، هم‌ترازی طبقات ≤ ۱۰mm و قفل درب."
+            "elevator:mrl" -> "EN 81-20: دسترسی پانل نجات/ترمز اضطراری بیرون چاه، خنک‌کاری تابلو و ارت چاهک."
+            "elevator:hydraulic" -> "EN 81-2 / ISIRI 6303-2: شیر ترکیدن لوله (Rupture Valve)، سیستم نزول اضطراری، نشتی سیلندر و دمای روغن."
+            "elevator:cargo" -> "EN 81-20 / EN 12159: حفاظت بار/اورلود، حفاظ جانبی سبد، قفل هم‌پوشانی درب و کلید حد انتهایی."
+            "elevator:escalator" -> "EN 115-1: شانه ایمنی ورود/خروج پله، ترمز کمکی، دکمه توقف اضطراری دو سر و هم‌سرعتی هندریل."
+            "elevator:dumbwaiter" -> "EN 81-3: مسدودبودن ورود نفر، کلید اینترلاک درب طبقه، تابلو ظرفیت مجاز و حفاظت اضافه بار."
+
+            "pressure:air_vessel" -> "ASME VIII / API 510: ضخامت‌سنجی التراسونیک (NDT)، شیر اطمینان پلمب‌دار، تله آبگیر اتوماتیک و تست هیدرو/پنوماتیک."
+            "pressure:steam_boiler" -> "ASME I / ISIRI 7911: کنترلر کم‌آبی دوتایی (LWCO)، شیشه آب‌نما، سختی آب، PSV بخار و ایمنی مشعل."
+            "pressure:autoclave" -> "EN 285 / ASME VIII: اینترلاک قفل درب تحت فشار، کالیبراسیون سنسور دما/فشار و سوپاپ اطمینان بخار."
+            "pressure:lpg_cryo" -> "API 510 / NFPA 58: ارت هم‌بندی، دتکتور نشت گاز، شیر قطع اضطراری (ESV)، فاصله حریم و تست ژاکت/عایق."
+            "pressure:storage_tank" -> "API 650 / 653: ضخامت‌سنجی بدنه و سقف، دریچه تنفس (Breather Valve)، دایک مهار نشت و ارت مخزن."
+            "pressure:heat_exchanger" -> "TEMA / API 510: تست نشتی تیوب‌شیت، شیر اطمینان سمت سرد/گرم، گیج اختلاف فشار و عایق ایمنی."
+
+            "boilerroom:steam" -> "ASME I / ISIRI 7911: کنترل دوگانه LWCO، پلمب PSV بدون شیر زیرین، آنالیز دودکش و آب تغذیه."
+            "boilerroom:hot_water" -> "ASME IV / مبحث ۱۴: ترموستات حدی ≤ ۹۵°C، فشار منبع انبساط، Flow Switch و شیر اطمینان آبگرم."
+            "boilerroom:chiller" -> "ASHRAE 15 / 188: تست Flow Switch، کنترل لژیونلا برج خنک‌کن، خلأ جذبی یا نشت‌یاب مبرد."
+            "boilerroom:gas_train" -> "NFPA 85 / مبحث ۱۷: شیر برقی دوگانه، پرشرسوئیچ مین/ماکس گاز، دتکتور گاز ۲۰٪ LEL و فتوسل."
+            "boilerroom:pump_piping" -> "مبحث ۱۴ و ۱۶: حفاظ کوپلینگ پمپ، کدبندی کلکتور، عایق حرارتی کامل، گیج مکش/دهش و ارت شاسی."
+
+            "electrical:lv" -> "IEC 61439 / NFPA 70E: ترموگرافی شین و کلیدها (≤ ۷۰°C / ΔT ≤ ۱۵°C)، IP2X، کف‌پوش عایق و تست RCD."
+            "electrical:mv" -> "IEC 62271 / 60076: اینترلاک سلول MV، BDV روغن ترانس ≥ ۴۰kV، گاز SF6، تست رله ۵۰/۵۱ و تجهیزات ایمنی HV."
+            "electrical:gen" -> "NFPA 110 / 37: اینترلاک تابلو ATS، شاسی توقف اضطراری بیرون اتاق، سینی نشت سوخت و تهویه باتری."
+            "electrical:ex_elec" -> "IEC 60079-14/17: گواهی ATEX، گلندهای Ex، فاصله گپ شعله‌گیر Ex d ≤ ۰.۱۵mm و قفل‌گذاری LOTO."
+            "electrical:solar" -> "IEC 62446 / 62548: مقاومت عایقی استرینگ DC، ارت سازه/فریم، سوئیچ قطع اضطراری بام و حفاظت ضدجزیره‌ای."
+            "electrical:mcc_vfd" -> "IEC 61800 / 61439: اینترلاک درب کشو MCC، اتصال ۳۶۰° شیلد کابل VFD، دمای هیت‌سینک و مدار STO."
+
+            "workatheight:scaffold" -> "EN 12811 / OSHA 1926.451: نرده ۱۰۰cm، قرنیز ۱۵cm، مهار سازه ≤ ۴m، دیواره لوله ۳.۲mm و Scafftag."
+            "workatheight:lifeline" -> "EN 795 / ANSI Z359: مقاومت انکر ≥ ۲۲kN، محاسبه فضای آزاد سقوط ≥ ۴m و سلامت هارنس/لنیارد دوگانه."
+            "workatheight:cradle" -> "EN 1808: سیم‌بکسل ایمنی مستقل، ترمز ضدسقوط، تراز سبد ≤ ۳°، قفل وزنه تعادل بام و نزول دستی."
+            "workatheight:rope" -> "ISO 22846 / IRATA: سیستم دوطنابی مجزا، محافظ لبه تیز، ابزار فرود اتوماتیک، گواهی تکنسین و کیت نجات."
+            "workatheight:ladder" -> "EN 131 / OSHA 1926.1053: نسبت ۴:۱ (زاویه ۷۵°)، تداوم ۱ متر بالای سکو، سبد ایمنی و نردبان عایق برق."
+            "workatheight:mewp" -> "EN 280 / ANSI A92: تست Pothole Protection، سنسور شیب/اضافه‌بار، کنترل زمینی و هارنس کوتاه در سبد."
+            else -> ""
+        }
+    }
+
+    /**
+     * Checks whether a persisted Firestore inspection template is missing expanded
+     * specs, usage-type tests, or filtered checklist sections compared to built-in defaults.
+     */
+    fun inspectionServiceIsOutdated(existing: ServiceTemplate, standard: ServiceTemplate): Boolean {
+        if (existing.code !in inspectionServiceCodes()) return false
+
+        val existingSpecsByKey = existing.specFields.associateBy { it.key.trim() }
+        if (standard.specFields.any { stdField ->
+                val cur = existingSpecsByKey[stdField.key.trim()]
+                cur == null ||
+                    (stdField.options.isNotEmpty() && cur.options.size < stdField.options.size) ||
+                    (stdField.fieldType != "text" && cur.fieldType == "text")
+            }
+        ) return true
+
+        val existingTestsByLabel = existing.tests.associateBy { it.label.trim() }
+        if (standard.tests.any { stdTest ->
+                val cur = existingTestsByLabel[stdTest.label.trim()]
+                cur == null ||
+                    (stdTest.equipTypeFilter.isNotBlank() && cur.equipTypeFilter.isBlank()) ||
+                    (stdTest.equipTypeFilter.contains(",") && !cur.equipTypeFilter.contains(",") &&
+                        stdTest.equipTypeFilter != cur.equipTypeFilter)
+            }
+        ) return true
+
+        val existingFilters = existing.sections.map { it.equipTypeFilter.trim() }.toSet()
+        val stdFilters = standard.sections.map { it.equipTypeFilter.trim() }.toSet()
+        if (!existingFilters.containsAll(stdFilters)) return true
+
+        val existingItemCodes = existing.sections.flatMap { sec -> sec.items.map { it.code.trim() } }.toSet()
+        val stdItemCodes = standard.sections.flatMap { sec -> sec.items.map { it.code.trim() } }.toSet()
+        if (!existingItemCodes.containsAll(stdItemCodes)) return true
+
+        return false
+    }
+
+    /**
+     * Produces an always-complete runtime ServiceTemplate for standard inspection services
+     * while preserving workspace IDs, user-edited names/tariffs, and any custom fields,
+     * tests, or checklist items added in the Form Builder. Leaves "training" & custom codes untouched.
+     */
+    fun resolveEffectiveService(
+        existing: ServiceTemplate?,
+        serviceCode: String,
+        workspaceId: String = "",
+        uid: String = ""
+    ): ServiceTemplate? {
+        val code = serviceCode.trim()
+        if (code !in inspectionServiceCodes()) return existing
+        val resolvedWsId = existing?.workspaceId?.ifBlank { workspaceId } ?: workspaceId
+        val resolvedUid = existing?.createdByUid?.ifBlank { uid } ?: uid
+        val std = defaultServices(resolvedWsId, resolvedUid).firstOrNull { it.code == code }
+            ?: return existing
+        if (existing == null) return std
+
+        val stdSpecKeys = std.specFields.map { it.key.trim() }.toSet()
+        val extraCustomSpecs = existing.specFields.filter { it.key.trim() !in stdSpecKeys }
+        val mergedSpecFields = std.specFields + extraCustomSpecs
+
+        val stdTestLabels = std.tests.map { it.label.trim() }.toSet()
+        val extraCustomTests = existing.tests.filter { it.label.trim() !in stdTestLabels }
+        val mergedTests = std.tests + extraCustomTests
+
+        val stdItemCodes = std.sections.flatMap { sec -> sec.items.map { it.code.trim() } }.toSet()
+        val stdItemTexts = std.sections.flatMap { sec -> sec.items.map { it.text.trim() } }.toSet()
+        val customChecklistItems = existing.sections
+            .flatMap { it.items }
+            .filter { item ->
+                val c = item.code.trim()
+                val t = item.text.trim()
+                c.isNotBlank() && c !in stdItemCodes && t !in stdItemTexts
+            }
+            .distinctBy { it.code.trim() }
+
+        val mergedSections = if (customChecklistItems.isNotEmpty() && std.sections.size < 99) {
+            std.sections + ChecklistSectionDef(
+                title = "موارد تکمیلی سفارشی",
+                equipTypeFilter = "",
+                items = customChecklistItems
+            )
+        } else {
+            std.sections
+        }
+
+        return existing.copy(
+            id = existing.id.ifBlank { "svc_$code" },
+            workspaceId = resolvedWsId,
+            memberUids = existing.memberUids.ifEmpty { listOf(resolvedUid).filter { it.isNotBlank() } },
+            createdByUid = resolvedUid,
+            code = code,
+            name = existing.name.ifBlank { std.name },
+            category = existing.category.ifBlank { std.category },
+            reportTitle = existing.reportTitle.ifBlank { std.reportTitle },
+            subItems = existing.subItems.ifEmpty { std.subItems },
+            specFields = mergedSpecFields,
+            tests = mergedTests,
+            sections = mergedSections
+        )
+    }
+
+    /**
+     * Merges live workspace services with full built-in defaults for all 8 inspection services
+     * so old Firestore docs, offline caches, or Form-Builder-edited tariffs NEVER hide expanded
+     * specs, tests, usage types, or filtered checklists. Leaves "training" and custom services untouched.
+     */
+    fun mergeWithInspectionDefaults(
+        services: List<ServiceTemplate>,
+        workspaceId: String = "",
+        uid: String = ""
+    ): List<ServiceTemplate> {
+        val inspectionCodes = inspectionServiceCodes()
+        val defaults = defaultServices(workspaceId, uid)
+        val bestByCode = services
+            .groupBy { it.code.trim() }
+            .mapValues { (code, group) ->
+                group.firstOrNull { it.id == "svc_$code" }
+                    ?: group.maxByOrNull { it.sections.sumOf { s -> s.items.size } + it.tests.size + it.specFields.size }
+            }
+
+        val mergedStandard = defaults.map { std ->
+            val existing = bestByCode[std.code]
+            if (std.code in inspectionCodes) {
+                resolveEffectiveService(existing, std.code, workspaceId, uid) ?: std
+            } else {
+                existing ?: std
+            }
+        }
+        val standardCodes = defaults.map { it.code }.toSet()
+        val extraServices = services.filter { it.code.trim() !in standardCodes }
+        return mergedStandard + extraServices
+    }
+
     private const val EARTH_ALL = "hosp,proc,term,ind,pwr,com,res,datacenter,fuel,pool,temp,mine,single"
     private const val EARTH_BUILDING = "hosp,proc,term,ind,pwr,com,res,datacenter,fuel,pool,temp,mine"
     private const val FIRE_ALL = "alarm,sprinkler,extinguisher,gaseous,escape,warehouse,foam,kitchen_hood"
@@ -1345,12 +1563,16 @@ object DefaultTemplates {
                 ServiceSubItem("آنالیز احتراق، تست کنترلرها، شیر اطمینان و ایمنی گاز", 19_000_000.0)
             ),
             specFields = listOf(
-                SpecFieldDef("fuelType", "نوع سوخت اصلی", "sel", listOf("گاز طبیعی", "گازوئیل", "دوگانه‌سوز", "سایر")),
-                SpecFieldDef("boilerType", "نوع دیگ غالب", "sel", listOf("آبگرم", "بخار", "ترکیبی (بخار + آبگرم)")),
-                SpecFieldDef("boilerCount", "تعداد دیگ", "text"),
-                SpecFieldDef("totalCapacity", "ظرفیت کل تقریبی (kcal/h یا ton/h)", "text"),
-                SpecFieldDef("buildingUse", "کاربری ساختمان", "combo", listOf("اداری", "بیمارستانی", "صنعتی", "مسکونی", "تجاری", "هتل")),
-                SpecFieldDef("location", "محل موتورخانه", "text")
+                SpecFieldDef("fuelType", "نوع سوخت اصلی", "sel", listOf("گاز طبیعی", "گازوئیل", "دوگانه‌سوز", "مازوت", "سایر")),
+                SpecFieldDef("boilerType", "نوع تجهیز / دیگ غالب", "sel", listOf("دیگ بخار", "دیگ آبگرم", "ترکیبی (بخار + آبگرم)", "چیلر جذبی / تراکمی", "بوسترپمپ و کلکتور")),
+                SpecFieldDef("boilerCount", "تعداد دیگ / دستگاه", "text"),
+                SpecFieldDef("totalCapacity", "ظرفیت کل (kcal/h یا ton/h یا TR)", "text"),
+                SpecFieldDef("burnerModel", "نوع و مدل مشعل / مدولاسیون", "combo", listOf("گازی فن‌دار تک‌مرحله", "گازی دومرحله / مدولار", "دوگانه‌سوز صنعتی", "اتمسفریک", "ندارد (چیلر/پمپ)")),
+                SpecFieldDef("operatingPressure", "فشار و دمای کاری طراحی (bar / °C)", "text"),
+                SpecFieldDef("chimneyType", "جنس و نوع دودکش", "combo", listOf("گالوانیزه عایق‌دار دوجداره", "استیل نسوز", "فولادی با عایق پشم‌سنگ", "آجری / بتنی")),
+                SpecFieldDef("safetyDevice", "وضعیت شیرهای اطمینان (PSV) و LWCO", "combo", listOf("پلمب معتبر و کالیبره", "نیاز به کالیبراسیون / تعویض", "فاقد پلمب معتبر")),
+                SpecFieldDef("buildingUse", "کاربری ساختمان / واحد", "combo", listOf("اداری", "بیمارستانی", "صنعتی", "مسکونی", "تجاری", "هتل", "استخر و ورزشی")),
+                SpecFieldDef("location", "محل استقرار موتورخانه", "combo", listOf("زیرزمین اول/دوم", "همکف / اتاق مجزا", "بام (پشت‌بام)", "سوله صنعتی"))
             ),
             tests = listOf(
                 TestTemplateDef("غلظت گاز مونوکسید کربن (CO) در دودکش", "ppm", "<=", "200", "steam,hot_water,chiller,gas_train"),
@@ -1501,9 +1723,18 @@ object DefaultTemplates {
                 ServiceSubItem("بازرسی تابلوهای قدرت، ترموگرافی و تست حفاظت الکتریکی", 21_000_000.0)
             ),
             specFields = listOf(
-                SpecFieldDef("substationName", "نام پست / تابلو اصلی", "text"),
-                SpecFieldDef("panelVoltage", "سطح ولتاژ کاری", "combo", listOf("400V (فشار ضعیف)", "6.6kV", "20kV (فشار متوسط)", "DC Solar")),
-                SpecFieldDef("ipRating", "درجه حفاظت تابلو (IP)", "combo", listOf("IP41", "IP54", "IP65", "Ex d"))
+                SpecFieldDef("substationName", "نام پست / تابلو اصلی تحت بازرسی", "text"),
+                SpecFieldDef("panelVoltage", "سطح ولتاژ کاری", "combo", listOf("400V / 230V (فشار ضعیف)", "6.6kV", "11kV", "20kV (فشار متوسط)", "33kV", "DC Solar (تا 1500V)")),
+                SpecFieldDef("ratedCurrent", "جریان نامی کلید اصلی / شینه (A)", "combo", listOf("100A", "250A", "400A", "630A", "1000A", "1600A", "2500A", "3200A")),
+                SpecFieldDef("ipRating", "درجه حفاظت تابلو (IP / IK)", "combo", listOf("IP31", "IP41", "IP54", "IP65", "IP66", "Ex d / Ex e")),
+                SpecFieldDef("earthingScheme", "سیستم زمین و حفاظت شوک", "sel", listOf("TN-S", "TN-C-S", "TT", "IT")),
+                SpecFieldDef("panelForm", "نوع فرم‌بندی داخلی / نوع تابلو", "combo", listOf("Form 1", "Form 2b", "Form 3b", "Form 4b", "سلول MV (AIS/GIS)", "تابلو MCC کشویی / VFD")),
+                SpecFieldDef("exClass", "منطقه خطرناک ضدانفجار (Ex Zone)", "combo", listOf("ناحیه غیرخطرناک", "Zone 0 / 20", "Zone 1 / 21", "Zone 2 / 22")),
+                SpecFieldDef("arcFlashPpe", "سطح انرژی حادثه قوس / رده PPE", "combo", listOf("Cat 1 (≥4 cal/cm²)", "Cat 2 (≥8 cal/cm²)", "Cat 3 (≥25 cal/cm²)", "Cat 4 (≥40 cal/cm²)", "نیاز به مطالعه قوس")),
+                SpecFieldDef("backupPower", "منبع تغذیه اضطراری / پشتیبان", "combo", listOf("ندارد", "دیزل‌ژنراتور + ATS", "UPS + باتری", "دیزل‌ژنراتور + UPS", "نیروگاه خورشیدی / اینورتر")),
+                SpecFieldDef("thermographyCamera", "تجهیز ترموگرافی و کالیبراسیون", "combo", listOf("دوربین حرارتی کالیبره IR", "تست عایقی و RCD مولتی‌فانکشن", "هر دو (ترموگرافی + تست حفاظت)")),
+                SpecFieldDef("ambientLoad", "درصد بارگذاری و دمای محیط اتاق برق", "text"),
+                SpecFieldDef("location", "محل دقیق استقرار پست / تابلو", "text")
             ),
             tests = listOf(
                 TestTemplateDef("حداکثر دمای نقاط اتصال شین‌ها و کلیدها در ترموگرافی", "°C", "<=", "70", ELEC_ALL),
@@ -1676,9 +1907,18 @@ object DefaultTemplates {
                 ServiceSubItem("بازرسی فنی داربست (Scafftag)، لایف‌لاین و تجهیزات سقوط", 20_000_000.0)
             ),
             specFields = listOf(
+                SpecFieldDef("workType", "نوع عملیات و سیستم کار در ارتفاع", "combo", listOf("داربست فلزی ثابت/متحرک", "لایف‌لاین افقی/عمودی", "کلایمر و سبد معلق", "راپل صنعتی (Rope Access)", "نردبان و بازشوهای ارتفاع", "بالابر نفربر متحرک (MEWP)")),
                 SpecFieldDef("maxHeightM", "حداکثر ارتفاع کار (متر)", "text"),
-                SpecFieldDef("anchorType", "نوع نقطه اتصال (Anchor)", "combo", listOf("لایف‌لاین افقی دائمی", "تیرآهن سازه / اسلینگ", "داربست مستقل لوله و بست", "کارگاه راپل")),
-                SpecFieldDef("loadClass", "کلاس بارگذاری داربست", "combo", listOf("سبک (۱۵۰ kg/m²)", "متوسط (۲۰۰ kg/m²)", "سنگین (۳۰۰ kg/m²)"))
+                SpecFieldDef("anchorType", "نوع نقطه اتصال (Anchor Point)", "combo", listOf("لایف‌لاین افقی دائمی (EN 795-C)", "تیرآهن سازه / Beam Clamp", "انکر بولت شیمیایی/مکانیکی", "داربست مستقل لوله و بست", "کارگاه دوطنابی راپل")),
+                SpecFieldDef("loadClass", "کلاس بارگذاری داربست / ظرفیت سکو", "combo", listOf("کلاس ۱ (۷۵ kg/m²)", "کلاس ۲ سبک (۱۵۰ kg/m²)", "کلاس ۳ متوسط (۲۰۰ kg/m²)", "کلاس ۴ سنگین (۳۰۰ kg/m²)", "سبد نفر (۲۰۰-۳۲۰ kg)")),
+                SpecFieldDef("scaffoldFoundation", "نوع بستر و تکیه‌گاه زیر داربست/بالابر", "combo", listOf("بتن مسلح / کف صنعتی", "خاک کوبیده‌شده + الوار Sole Board", "سقف / دال سازه با جک زیرین", "نما / پاراپت بام")),
+                SpecFieldDef("fallProtection", "تجهیزات توقف سقوط و مهار نفرات", "combo", listOf("هارنس تمام‌تنه + لنیارد دوگانه جاذب شوک", "هارنس + قفل‌کن جمع‌شونده (SRL)", "کیت دوطنابی راپل + ASAP", "حفاظ جمعی (نرده استاندارد ۱۱۰cm)")),
+                SpecFieldDef("harnessTagStatus", "وضعیت گواهی و بازرسی ۶ماهه تجهیزات PPE", "sel", listOf("معتبر و دارای تگ ردیابی", "ناقص / بدون تاریخ بازرسی معتبر", "نیاز به تعویض / خارج از رده")),
+                SpecFieldDef("scafftagStatus", "وضعیت برچسب ایمنی داربست / تجهیز (Scafftag)", "sel", listOf("سبز — آماده بهره‌برداری", "زرد — محدودیت و الزام هارنس", "قرمز — ممنوعیت کار / غیرایمن", "فاقد برچسب")),
+                SpecFieldDef("clearanceHeight", "فضای آزاد سقوط (Fall Clearance) تا سطح زیرین (m)", "text"),
+                SpecFieldDef("windSpeedLimit", "سرعت باد محیط و شرایط جوی هنگام بازرسی", "combo", listOf("آرام (< ۲۰ km/h)", "ملایم (۲۰ تا ۳۵ km/h)", "شدید (> ۴۰ km/h — توقف کار)", "بارانی / لغزنده")),
+                SpecFieldDef("rescuePlan", "طرح نجات اضطراری و مجوز کار (PTW)", "sel", listOf("کیت نجات + تیم آموزش‌دیده آماده + PTW", "ناقص / بدون تمرین نجات", "ندارد")),
+                SpecFieldDef("workLocation", "محل دقیق استقرار / سوله / نمای کار", "text")
             ),
             tests = listOf(
                 TestTemplateDef("بار کششی نقطه اتصال (Anchor Point EN 795)", "kN", ">=", "22", "lifeline,rope,cradle"),

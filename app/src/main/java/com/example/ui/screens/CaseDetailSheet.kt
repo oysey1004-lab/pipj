@@ -83,6 +83,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -90,6 +91,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -172,28 +174,36 @@ fun CaseDetailSheet(
     var selectedEquipId by remember(caseItem.id) { mutableStateOf(caseItem.equipmentId) }
     val specsMap = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.specs) } }
     val selectedInstruments = remember(caseItem.id) { mutableStateMapOf<String, Boolean>().apply { caseItem.instrumentIds.forEach { put(it, true) } } }
-    val testList = remember(caseItem.id, service?.tests) {
-        val serviceFilterMap = service?.tests?.associate { it.label to it.equipTypeFilter }.orEmpty()
-        val existing = if (caseItem.testResults.isNotEmpty()) {
-            caseItem.testResults.map { tr ->
-                val synced = serviceFilterMap[tr.label].orEmpty()
-                if (synced.isNotBlank() && synced != tr.equipTypeFilter) {
-                    tr.copy(equipTypeFilter = synced)
-                } else {
-                    tr
-                }
+    val testList = remember(caseItem.id) {
+        mutableStateOf<List<TestResultItem>>(emptyList())
+    }
+    LaunchedEffect(caseItem.id, service?.tests) {
+        val currentSnapshot = testList.value
+        val sourceList = if (currentSnapshot.isNotEmpty()) currentSnapshot else caseItem.testResults
+        val byLabel = sourceList.associateBy { it.label.trim() }
+        val stdTests = service?.tests.orEmpty()
+        val stdOrdered = stdTests.map { st ->
+            val prev = byLabel[st.label.trim()]
+            if (prev != null) {
+                prev.copy(
+                    unit = st.unit.ifBlank { prev.unit },
+                    operator = st.operator.ifBlank { prev.operator },
+                    limit = prev.limit.ifBlank { st.defaultLimit },
+                    equipTypeFilter = st.equipTypeFilter
+                )
+            } else {
+                TestResultItem(
+                    label = st.label,
+                    unit = st.unit,
+                    operator = st.operator,
+                    limit = st.defaultLimit,
+                    equipTypeFilter = st.equipTypeFilter
+                )
             }
-        } else {
-            emptyList()
         }
-        val existingLabels = existing.map { it.label }.toSet()
-        val missingFromService = service?.tests
-            ?.filter { it.label !in existingLabels }
-            ?.map {
-                TestResultItem(it.label, it.unit, it.operator, it.defaultLimit, equipTypeFilter = it.equipTypeFilter)
-            }
-            .orEmpty()
-        mutableStateOf(existing + missingFromService)
+        val stdLabels = stdTests.map { it.label.trim() }.toSet()
+        val customExtras = sourceList.filter { it.label.trim() !in stdLabels }
+        testList.value = stdOrdered + customExtras
     }
     val checkAnswers = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.checklistAnswers) } }
     val checkNotes = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.checklistNotes) } }
@@ -604,6 +614,7 @@ fun CaseDetailSheet(
                                                     useDigitalStamp = useDigitalStampOnExport,
                                                     inspectorSigBase64 = expertDigitalSig
                                                 )
+                                                viewModel.archiveCaseInvoiceNow(caseItem)
                                             },
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
@@ -621,6 +632,7 @@ fun CaseDetailSheet(
                                                     useDigitalStamp = useDigitalStampOnExport,
                                                     inspectorSigBase64 = expertDigitalSig
                                                 )
+                                                viewModel.archiveCaseContractNow(caseItem)
                                             },
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
@@ -647,6 +659,7 @@ fun CaseDetailSheet(
                                                     useDigitalStamp = useDigitalStampOnExport,
                                                     inspectorSigBase64 = expertDigitalSig
                                                 )
+                                                viewModel.archiveCaseReportNow(caseItem)
                                             },
                                             modifier = Modifier.weight(1f).widthIn(min = 160.dp)
                                         ) {
@@ -847,6 +860,36 @@ fun CaseDetailSheet(
                                                 style = MaterialTheme.typography.bodyMedium
                                             )
                                         }
+                                        val activeKey = if (showAllFiltered) "" else equipTypeFilter
+                                        val activeLbl = filterOpts.firstOrNull { it.first == activeKey }?.second ?: "همه بخش‌ها"
+                                        val activeCheckTotal = visibleSections.sumOf { it.items.size }
+                                        val guideNote = DefaultTemplates.usageGuidanceFor(caseItem.serviceCode, activeKey)
+                                        Surface(
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                                            shape = MaterialTheme.shapes.small,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Text(
+                                                    ShamsiCalendar.toPersianDigits(
+                                                        "دامنه فعال ($activeLbl): ${visibleTests.size} آزمون • $activeCheckTotal بند چک‌لیست در ${visibleSections.size} بخش"
+                                                    ),
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                                if (guideNote.isNotBlank()) {
+                                                    Text(
+                                                        guideNote,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
                                     }
 
                                     val labInstruments = equipment.filter { it.kindEnum() == EquipmentKind.LAB_INSTRUMENT }
@@ -901,7 +944,7 @@ fun CaseDetailSheet(
                         if (service?.specFields?.isNotEmpty() == true) {
                             item {
                                 var specsExpanded by rememberSaveable(caseItem.id, service.code) {
-                                    mutableStateOf(service.specFields.size <= 8)
+                                    mutableStateOf(true)
                                 }
                                 val filledSpecCount = service.specFields.count { !specsMap[it.key].isNullOrBlank() }
                                 Card(shape = MaterialTheme.shapes.medium) {
@@ -1067,10 +1110,27 @@ fun CaseDetailSheet(
                                 Text("نتایج اندازه‌گیری و آزمون‌ها (${ShamsiCalendar.toPersianDigits(visibleTests.size.toString())} مورد)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             }
                             items(visibleTests, key = { "${it.first}_${it.second.label}" }) { (origIdx, test) ->
+                                val prevReading = previousEquipCase?.testResults
+                                    ?.firstOrNull { it.label.trim() == test.label.trim() }
+                                    ?.takeIf { it.measured.isNotBlank() || it.manualResult.isNotBlank() }
                                 Card(shape = MaterialTheme.shapes.small) {
                                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text(test.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Text(test.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                                if (prevReading != null) {
+                                                    val prevStr = if (prevReading.operator == "manual") {
+                                                        prevReading.manualResult
+                                                    } else {
+                                                        "${prevReading.measured} ${prevReading.unit}".trim()
+                                                    }
+                                                    Text(
+                                                        ShamsiCalendar.toPersianDigits("دوره قبل (${previousEquipCase?.dateShamsi.orEmpty()}): $prevStr"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
                                             ResultChip(test.evaluate())
                                         }
                                         if (test.operator == "manual") {
@@ -1156,8 +1216,34 @@ fun CaseDetailSheet(
 
                         // Dynamic Filtered Checklist Sections
                         visibleSections.forEach { sec ->
+                            val secAnswered = sec.items.count { !checkAnswers[it.code].isNullOrBlank() }
                             item {
-                                Text(sec.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            sec.title,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("$secAnswered از ${sec.items.size} بند تکمیل‌شده"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (secAnswered == sec.items.size) PassEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            sec.items.forEach { ci -> checkAnswers[ci.code] = "منطبق" }
+                                        }
+                                    ) {
+                                        Text("همه منطبق ✓", color = PassEmerald, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
                             }
                             items(sec.items, key = { it.code }) { itemDef ->
                                 val ans = checkAnswers[itemDef.code].orEmpty()

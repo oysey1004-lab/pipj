@@ -97,7 +97,7 @@ class MainAppViewModel(
 
     fun attachContext(context: Context) {
         attachedAppContext = context.applicationContext
-        FullArchiveExporter.refreshPinnedLabel(context.applicationContext)
+        FullArchiveExporter.refreshPinnedLabel(context.applicationContext, workspace.name)
     }
 
     fun syncWorkspace(latest: Workspace) {
@@ -256,7 +256,8 @@ class MainAppViewModel(
 
     private suspend fun archiveCaseReportPdf(ctx: Context, caseItem: InspectionCase): Result<String>? {
         val ws = workspace
-        val service = servicesState.value.items().firstOrNull { it.code == caseItem.serviceCode }
+        val service = effectiveServicesState.value.items().firstOrNull { it.code == caseItem.serviceCode }
+            ?: DefaultTemplates.resolveEffectiveService(null, caseItem.serviceCode, wsId, currentUserId)
         val photos = runCatching { opsRepo.fetchCasePhotosOnce(wsId, caseItem.id, currentUserId) }.getOrDefault(emptyList())
         val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
         val tmpFile = File(tmpDir, "rep_${caseItem.caseNo.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
@@ -540,6 +541,74 @@ class MainAppViewModel(
         }
     }
 
+    fun archiveCaseInvoiceNow(caseItem: InspectionCase) {
+        launchLiveArchive { ctx -> archiveCaseFinancialPdf(ctx, caseItem) }
+    }
+
+    fun archiveCaseContractNow(caseItem: InspectionCase) {
+        launchLiveArchive { ctx -> archiveCaseContractPdf(ctx, caseItem) }
+    }
+
+    fun archiveCaseReportNow(caseItem: InspectionCase) {
+        launchLiveArchive { ctx -> archiveCaseReportPdf(ctx, caseItem) }
+    }
+
+    fun archiveCourseCertNow(course: TrainingCourse, attendee: CourseAttendee) {
+        if (attendee.certNo.isBlank()) return
+        launchLiveArchive { ctx ->
+            val ws = workspace
+            val instSig = resolveInstructorSigForCourse(course)
+            val courseFolder = FullArchiveExporter.courseFolderName(course)
+            val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
+            val tmpCert = File(tmpDir, "ccert_manual_${System.currentTimeMillis()}.pdf")
+            try {
+                PdfGenerator.exportCourseCertificatePdf(
+                    context = ctx,
+                    workspace = ws,
+                    course = course,
+                    attendee = attendee,
+                    useDigitalStamp = ws.useDigitalStampOnPdf,
+                    instructorSigBase64 = instSig,
+                    silentOutputFile = tmpCert
+                )
+                if (tmpCert.exists() && tmpCert.length() > 0L) {
+                    FullArchiveExporter.saveLiveDocumentFile(
+                        context = ctx,
+                        workspaceName = ws.name,
+                        relativeDirSegments = listOf(
+                            FullArchiveExporter.DIR_TRAINING_COURSES,
+                            courseFolder,
+                            FullArchiveExporter.DIR_COURSE_CERTS
+                        ),
+                        fileName = FullArchiveExporter.courseCertFileName(attendee.certNo, attendee.name),
+                        mimeType = "application/pdf",
+                        sourceFile = tmpCert
+                    )
+                } else null
+            } finally {
+                runCatching { tmpCert.delete() }
+            }
+        }
+    }
+
+    fun archiveCourseBatchCertsNow(course: TrainingCourse) {
+        val issued = course.attendees.filter { it.certNo.isNotBlank() }
+        if (issued.isEmpty()) return
+        launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, course, issued) }
+    }
+
+    fun archiveCourseRosterNow(course: TrainingCourse) {
+        launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, course, emptyList()) }
+    }
+
+    fun archiveCoursePartyInvoiceNow(course: TrainingCourse, invoice: CoursePartyInvoice) {
+        launchLiveArchive { ctx -> archiveCourseInvoices(ctx, course, listOf(invoice)) }
+    }
+
+    fun archiveEquipmentQrNow() {
+        launchLiveArchive { ctx -> archiveEquipmentQrPdf(ctx) }
+    }
+
     private val _toastMessage = MutableStateFlow<String?>(null)
     val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
 
@@ -577,6 +646,18 @@ class MainAppViewModel(
 
     val servicesState: StateFlow<UiState<List<ServiceTemplate>>> =
         opsRepo.observeServices(wsId, currentUserId).asSafeState("services")
+
+    val effectiveServicesState: StateFlow<UiState<List<ServiceTemplate>>> =
+        servicesState
+            .map { st ->
+                val raw = (st as? UiState.Success)?.data ?: emptyList()
+                UiState.Success(DefaultTemplates.mergeWithInspectionDefaults(raw, wsId, currentUserId))
+            }
+            .stateIn(
+                viewModelScope,
+                SharingStarted.Eagerly,
+                UiState.Success(DefaultTemplates.defaultServices(wsId, currentUserId))
+            )
 
     val equipmentState: StateFlow<UiState<List<EquipmentItem>>> =
         opsRepo.observeEquipment(wsId, currentUserId).asSafeState("equipment")
@@ -665,8 +746,10 @@ class MainAppViewModel(
             viewModelScope.launch {
                 servicesState.collect { st ->
                     if (!inspectedTemplatesChecked && st is UiState.Success && st.data.isNotEmpty()) {
-                        inspectedTemplatesChecked = true
-                        workspaceRepo.upgradeInspectionServicesOnly(workspace, st.data, forceOverwrite = false)
+                        val res = workspaceRepo.upgradeInspectionServicesOnly(workspace, st.data, forceOverwrite = false)
+                        if (res.isSuccess) {
+                            inspectedTemplatesChecked = true
+                        }
                     }
                 }
             }
@@ -736,7 +819,8 @@ class MainAppViewModel(
             val year = ShamsiCalendar.currentShamsiYear()
             val seq = nextCaseSequence(casesState.value.items(), year)
             val caseNo = "P-$year-$seq"
-            val initialTests = service.tests.map { t ->
+            val resolvedService = DefaultTemplates.resolveEffectiveService(service, service.code, wsId, currentUserId) ?: service
+            val initialTests = resolvedService.tests.map { t ->
                 TestResultItem(
                     label = t.label,
                     unit = t.unit,
@@ -4081,7 +4165,7 @@ class MainAppViewModel(
         val allCourses = coursesState.value.items()
         val allClients = clientsState.value.items()
         val allStaff = staffState.value.items()
-        val allServices = servicesState.value.items()
+        val allServices = effectiveServicesState.value.items()
         val allEquipment = equipmentState.value.items()
         val allNcs = ncState.value.items()
         val allPettyCash = pettyCashState.value.items()
@@ -4186,7 +4270,7 @@ class MainAppViewModel(
         val allCourses = coursesState.value.items()
         val allClients = clientsState.value.items()
         val allStaff = staffState.value.items()
-        val allServices = servicesState.value.items()
+        val allServices = effectiveServicesState.value.items()
         val allEquipment = equipmentState.value.items()
         val allNcs = ncState.value.items()
         val allPettyCash = pettyCashState.value.items()
