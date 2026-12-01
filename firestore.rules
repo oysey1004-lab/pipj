@@ -78,6 +78,15 @@ service cloud.firestore {
       );
     }
 
+    function isWsInspectorData(d) {
+      return isSignedIn() && (
+        request.auth.uid == d.ownerUid ||
+        request.auth.uid in d.adminUids ||
+        ('inspectorUids' in d && d.inspectorUids is list && request.auth.uid in d.inspectorUids) ||
+        isSuperAdmin()
+      );
+    }
+
     function isWsInstructorData(d) {
       return isSignedIn() && (
         request.auth.uid == d.ownerUid ||
@@ -105,6 +114,10 @@ service cloud.firestore {
 
     function isWorkspaceFinance(wsId) {
       return isSignedIn() && wsExists(wsId) && isWsFinanceData(wsData(wsId));
+    }
+
+    function isWorkspaceInspector(wsId) {
+      return isSignedIn() && wsExists(wsId) && isWsInspectorData(wsData(wsId));
     }
 
     function isWorkspaceInstructor(wsId) {
@@ -222,16 +235,14 @@ service cloud.firestore {
               'fieldExpenseAmount', 'hoursWorked', 'inspectorSignature', 'clientSignature',
               'renewed', 'updatedAt'
             ])) ||
-          (isWsMemberOrAdminData(ws) && (
+          (isWsInspectorData(ws) &&
+            (inc.stage == ex.stage || (ex.stage < 3 && inc.stage == 3)) &&
             diffKeys.hasOnly([
-              'stage', 'projectAddress', 'visitDateShamsi', 'gpsCoords', 'kind', 'equipTypeFilter', 'equipmentId',
+              'stage', 'visitDateShamsi', 'gpsCoords', 'equipTypeFilter', 'equipmentId',
               'specs', 'instrumentIds', 'testResults', 'checklistAnswers', 'checklistNotes',
-              'inspectorNote', 'overallResult', 'trackingCode', 'issuedDateShamsi',
-              'validUntilShamsi', 'fieldExpenseAmount', 'hoursWorked', 'inspectorSignature',
-              'clientSignature', 'renewed', 'updatedAt'
-            ]) ||
-            (diffKeys.hasOnly(['memberUids', 'updatedAt']) && inc.memberUids == ws.memberUids)
-          ))
+              'inspectorNote', 'overallResult', 'hoursWorked', 'inspectorSignature',
+              'clientSignature', 'updatedAt'
+            ]))
         );
     }
 
@@ -256,13 +267,11 @@ service cloud.firestore {
               'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'courseInvoices',
               'updatedAt'
             ])) ||
-          ((isWsInstructorData(ws) || ('instructorUid' in ex && ex.instructorUid == request.auth.uid)) &&
-            diffKeys.hasOnly([
-              'sessionDates', 'attendees', 'status', 'templateStyle', 'certLayoutJson', 'examDurationMinutes', 'examQuestions', 'sharedExamToken', 'instructorSignatureBase64', 'updatedAt'
-            ])) ||
-          (isWsMemberOrAdminData(ws) &&
-            diffKeys.hasOnly(['memberUids', 'updatedAt']) &&
-            inc.memberUids == ws.memberUids)
+          (isWsInstructorData(ws) &&
+            ('attendees' in ex) && ex.attendees is list &&
+            ('attendees' in inc) && inc.attendees is list &&
+            inc.attendees.size() == ex.attendees.size() &&
+            diffKeys.hasOnly(['attendees', 'updatedAt']))
         );
     }
 
@@ -667,7 +676,7 @@ service cloud.firestore {
           'scoreOrResult', 'durationOrRef', 'revoked', 'createdAt', 'updatedAt'
         ]) &&
         isValidPublicCertificate(incoming()) &&
-        isWorkspaceMember(incoming().workspaceId);
+        isWorkspaceFinance(incoming().workspaceId);
 
       allow update: if isSignedIn() &&
         isValidId(certCode) &&
@@ -675,7 +684,7 @@ service cloud.firestore {
         incoming().workspaceId == existing().workspaceId &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
-        isWorkspaceMember(existing().workspaceId) &&
+        isWorkspaceFinance(existing().workspaceId) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'certCode', 'certType', 'workspaceName', 'holderName', 'clientName', 'title',
           'issuedDateShamsi', 'validUntilShamsi', 'scoreOrResult', 'durationOrRef', 'revoked', 'updatedAt'
@@ -714,7 +723,7 @@ service cloud.firestore {
           'createdAt', 'updatedAt'
         ]) &&
         isValidPublicExam(incoming()) &&
-        (isWorkspaceFinance(incoming().workspaceId) || isWorkspaceInstructor(incoming().workspaceId));
+        isWorkspaceFinance(incoming().workspaceId);
 
       allow update: if isValidId(examToken) &&
         isValidPublicExam(incoming()) &&
@@ -736,17 +745,12 @@ service cloud.firestore {
             incoming().answers.size() == existing().questions.size() &&
             isValidTs(incoming().submittedAt) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['submitted', 'status', 'answers', 'submittedAt', 'updatedAt'])) ||
-          // Authenticated instructor/finance grading, revoking, or updating shared exam questions/config
-          ((isWorkspaceFinance(existing().workspaceId) || isWorkspaceInstructor(existing().workspaceId)) &&
+          // Authenticated finance/admin grading, revoking, or updating shared exam questions/config
+          (isWorkspaceFinance(existing().workspaceId) &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'status', 'score', 'correctCount', 'totalQuestions', 'gradedByUid',
               'questions', 'durationMinutes', 'minPassingScore', 'memberUids', 'updatedAt'
-            ])) ||
-          // Workspace member membership list sync
-          (isWorkspaceMember(existing().workspaceId) &&
-            incoming().questions == existing().questions &&
-            incoming().memberUids == wsData(existing().workspaceId).memberUids &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+            ]))
         );
 
       allow delete: if isSignedIn() && isValidId(examToken) && isWorkspaceAdmin(existing().workspaceId);
@@ -782,7 +786,7 @@ service cloud.firestore {
           isValidPublicExamParticipant(incoming()) &&
           exists(/databases/$(database)/documents/publicExams/$(examToken)) &&
           get(/databases/$(database)/documents/publicExams/$(examToken)).data.workspaceId == incoming().workspaceId &&
-          (isWorkspaceFinance(incoming().workspaceId) || isWorkspaceInstructor(incoming().workspaceId));
+          isWorkspaceFinance(incoming().workspaceId);
 
         allow update: if isValidId(examToken) &&
           isValidId(nationalId) &&
@@ -806,21 +810,17 @@ service cloud.firestore {
               incoming().answers.size() == get(/databases/$(database)/documents/publicExams/$(examToken)).data.questions.size() &&
               isValidTs(incoming().submittedAt) &&
               incoming().diff(existing()).affectedKeys().hasOnly(['submitted', 'status', 'answers', 'submittedAt', 'updatedAt'])) ||
-            // Instructor/finance grading, name sync, or resetting participant for retake
-            ((isWorkspaceFinance(existing().workspaceId) || isWorkspaceInstructor(existing().workspaceId)) &&
+            // Finance/Admin grading, name sync, or resetting participant for retake
+            (isWorkspaceFinance(existing().workspaceId) &&
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'attendeeName', 'attemptNumber', 'status', 'submitted', 'answers',
                 'score', 'correctCount', 'totalQuestions', 'gradedByUid', 'submittedAt',
                 'memberUids', 'updatedAt'
-              ])) ||
-            // Workspace member membership list sync
-            (isWorkspaceMember(existing().workspaceId) &&
-              incoming().memberUids == wsData(existing().workspaceId).memberUids &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+              ]))
           );
 
         allow delete: if isSignedIn() && isValidId(examToken) && isValidId(nationalId) &&
-          (isWorkspaceAdmin(existing().workspaceId) || isWorkspaceInstructor(existing().workspaceId));
+          isWorkspaceFinance(existing().workspaceId);
       }
     }
 
@@ -871,7 +871,7 @@ service cloud.firestore {
         isValidTs(incoming().updatedAt);
 
       allow update: if isSignedIn() && isValidId(workspaceId) &&
-        isWsMemberData(existing()) &&
+        isWsFinanceData(existing()) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['certNextSeq', 'updatedAt']) &&
         incoming().certNextSeq is int &&
         incoming().certNextSeq >= existing().certNextSeq &&
@@ -898,14 +898,14 @@ service cloud.firestore {
           incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'name', 'createdAt', 'updatedAt']) &&
           incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'contact', 'createdAt', 'updatedAt']) &&
           isValidClient(incoming()) &&
-          isWorkspaceMember(workspaceId);
+          isWorkspaceFinance(workspaceId);
 
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(clientId) &&
           isValidClient(incoming()) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().createdByUid == existing().createdByUid &&
           incoming().createdAt == existing().createdAt &&
-          isWorkspaceMember(workspaceId) &&
+          isWorkspaceFinance(workspaceId) &&
           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'contact', 'updatedAt']);
 
         allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(clientId) && isWorkspaceAdmin(workspaceId);
@@ -973,15 +973,18 @@ service cloud.firestore {
           incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'qrCode', 'name', 'equipmentKind', 'createdAt', 'updatedAt']) &&
           incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'qrCode', 'name', 'modelSerial', 'equipmentKind', 'serviceCode', 'clientId', 'clientName', 'locationTag', 'calibrationExpiryShamsi', 'lastInspectionDate', 'lastInspectionResult', 'createdAt', 'updatedAt']) &&
           isValidEquipmentItem(incoming()) &&
-          isWorkspaceMember(workspaceId);
+          isWorkspaceFinance(workspaceId);
 
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(equipmentId) &&
           isValidEquipmentItem(incoming()) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().createdByUid == existing().createdByUid &&
-          incoming().createdAt == existing().createdAt &&
-          isWorkspaceMember(workspaceId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'qrCode', 'name', 'modelSerial', 'equipmentKind', 'serviceCode', 'clientId', 'clientName', 'locationTag', 'calibrationExpiryShamsi', 'lastInspectionDate', 'lastInspectionResult', 'updatedAt']);
+          incoming().createdAt == existing().createdAt && (
+            (isWorkspaceFinance(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'qrCode', 'name', 'modelSerial', 'equipmentKind', 'serviceCode', 'clientId', 'clientName', 'locationTag', 'calibrationExpiryShamsi', 'lastInspectionDate', 'lastInspectionResult', 'updatedAt'])) ||
+            (isWorkspaceInspector(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['lastInspectionDate', 'lastInspectionResult', 'updatedAt']))
+          );
 
         allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(equipmentId) && isWorkspaceAdmin(workspaceId);
       }
@@ -1009,7 +1012,7 @@ service cloud.firestore {
             'renewed', 'createdAt', 'updatedAt'
           ]) &&
           isValidInspectionCase(incoming()) &&
-          isWorkspaceMember(workspaceId);
+          isWorkspaceFinance(workspaceId);
 
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && canUpdateCase(workspaceId);
 
@@ -1028,7 +1031,7 @@ service cloud.firestore {
             incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'caseId', 'itemKey', 'capturedAtShamsi', 'createdAt', 'updatedAt']) &&
             incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'caseId', 'itemKey', 'caption', 'gpsCoords', 'capturedAtShamsi', 'localFilePath', 'thumbnailBase64', 'createdAt', 'updatedAt']) &&
             isValidCasePhoto(incoming()) &&
-            isWorkspaceMember(workspaceId);
+            (isWorkspaceFinance(workspaceId) || isWorkspaceInspector(workspaceId));
 
           allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(photoId) &&
             isValidCasePhoto(incoming()) &&
@@ -1036,11 +1039,11 @@ service cloud.firestore {
             incoming().caseId == existing().caseId &&
             incoming().createdByUid == existing().createdByUid &&
             incoming().createdAt == existing().createdAt &&
-            isWorkspaceMember(workspaceId) &&
+            (isWorkspaceFinance(workspaceId) || isWorkspaceInspector(workspaceId)) &&
             incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'caption', 'localFilePath', 'updatedAt']);
 
           allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(photoId) &&
-            (isWorkspaceAdmin(workspaceId) || existing().createdByUid == request.auth.uid);
+            (isWorkspaceAdmin(workspaceId) || (isWorkspaceInspector(workspaceId) && existing().createdByUid == request.auth.uid));
         }
       }
 
@@ -1066,7 +1069,7 @@ service cloud.firestore {
             'createdAt', 'updatedAt'
           ]) &&
           isValidTrainingCourse(incoming()) &&
-          (isWorkspaceFinance(workspaceId) || isWorkspaceInstructor(workspaceId));
+          isWorkspaceFinance(workspaceId);
 
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(courseId) && canUpdateCourse(workspaceId);
 
@@ -1089,14 +1092,14 @@ service cloud.firestore {
             'fixNote', 'fixPhotoThumb', 'logs', 'createdAt', 'updatedAt'
           ]) &&
           isValidNonConformity(incoming()) &&
-          isWorkspaceMember(workspaceId);
+          (isWorkspaceFinance(workspaceId) || isWorkspaceInspector(workspaceId));
 
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(ncId) &&
           isValidNonConformity(incoming()) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().createdByUid == existing().createdByUid &&
           incoming().createdAt == existing().createdAt &&
-          isWorkspaceMember(workspaceId) &&
+          (isWorkspaceFinance(workspaceId) || isWorkspaceInspector(workspaceId)) &&
           incoming().diff(existing()).affectedKeys().hasOnly([
             'memberUids', 'dueDateShamsi', 'status', 'note', 'fixNote', 'fixPhotoThumb', 'logs', 'updatedAt'
           ]);
@@ -1115,24 +1118,18 @@ service cloud.firestore {
           request.auth.uid in incoming().memberUids &&
           incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'staffId', 'staffName', 'txType', 'amount', 'dateShamsi', 'approved', 'createdAt', 'updatedAt']) &&
           incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'staffId', 'staffUid', 'staffName', 'caseId', 'courseId', 'txType', 'amount', 'description', 'dateShamsi', 'approved', 'createdAt', 'updatedAt']) &&
-          isValidPettyCashTx(incoming()) && (
-            isWorkspaceFinance(workspaceId) ||
-            (isWorkspaceMember(workspaceId) && incoming().txType == 'EXPENSE' && incoming().approved == false)
-          );
+          isValidPettyCashTx(incoming()) &&
+          isWorkspaceFinance(workspaceId);
 
         allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(txId) &&
           isValidPettyCashTx(incoming()) &&
           incoming().workspaceId == existing().workspaceId &&
           incoming().createdByUid == existing().createdByUid &&
-          incoming().createdAt == existing().createdAt && (
-            (isWorkspaceFinance(workspaceId) &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'approved', 'amount', 'description', 'dateShamsi', 'updatedAt'])) ||
-            (isWorkspaceMember(workspaceId) && existing().createdByUid == request.auth.uid && existing().approved == false && incoming().approved == false &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['amount', 'description', 'dateShamsi', 'updatedAt']))
-          );
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceFinance(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'approved', 'amount', 'description', 'dateShamsi', 'updatedAt']);
 
-        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(txId) &&
-          (isWorkspaceAdmin(workspaceId) || (existing().createdByUid == request.auth.uid && existing().approved == false));
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(txId) && isWorkspaceFinance(workspaceId);
       }
 
       // ==================== FINANCE-ONLY SUBCOLLECTIONS ====================

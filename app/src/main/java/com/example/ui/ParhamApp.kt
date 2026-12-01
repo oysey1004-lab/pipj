@@ -30,17 +30,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,10 +55,12 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -103,6 +112,7 @@ import com.example.ui.screens.FinanceScreen
 import com.example.ui.screens.ManageScreen
 import com.example.ui.screens.WorkspaceSetupScreen
 import com.example.ui.theme.AmberSecondary
+import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.ParhamTheme
 import com.example.util.NotificationHelper
 import com.example.util.ShamsiCalendar
@@ -355,10 +365,40 @@ private fun MainWorkspaceShell(
     val suppliers = (suppliersState as? UiState.Success)?.data ?: emptyList()
     val purchases = (purchasesState as? UiState.Success)?.data ?: emptyList()
 
-    var selectedNavTab by rememberSaveable { mutableIntStateOf(0) }
+    val navItems = remember(
+        mainViewModel.isFinanceUser,
+        mainViewModel.canEditCaseFieldInspection,
+        mainViewModel.canEditCourseAttendanceAndScores
+    ) {
+        buildList {
+            if (mainViewModel.isFinanceUser) {
+                add(NavTabItem(0, "داشبورد", Icons.Default.Dashboard, "nav_dashboard"))
+            }
+            if (mainViewModel.canEditCaseFieldInspection) {
+                add(NavTabItem(1, "پرونده‌ها", Icons.Default.Assignment, "nav_cases"))
+            }
+            if (mainViewModel.canEditCourseAttendanceAndScores) {
+                add(NavTabItem(2, "آموزش", Icons.Default.School, "nav_courses"))
+            }
+            if (mainViewModel.isFinanceUser) {
+                add(NavTabItem(3, "مالی", Icons.Default.AccountBalance, "nav_finance"))
+                add(NavTabItem(4, "مدیریت", Icons.Default.Settings, "nav_manage"))
+            }
+        }
+    }
+    val defaultNavTab = navItems.firstOrNull()?.index ?: -1
+
+    var selectedNavTab by rememberSaveable { mutableIntStateOf(defaultNavTab) }
+    LaunchedEffect(navItems) {
+        val validIndices = navItems.map { it.index }
+        if (validIndices.isNotEmpty() && selectedNavTab !in validIndices) {
+            selectedNavTab = validIndices.first()
+        }
+    }
     var extraSnackbar by remember { mutableStateOf<String?>(null) }
     var showGlobalDatePicker by remember { mutableStateOf(false) }
     var showCertVerifyDialog by remember { mutableStateOf(false) }
+    var showAccountMenuDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(toastMessage, feedbackMessage, extraSnackbar) {
@@ -371,7 +411,7 @@ private fun MainWorkspaceShell(
         }
     }
 
-    // Notification summary alert when alerts exist
+    // Notification summary alert when alerts exist (Finance/Admin only)
     var hasNotifPerm by remember {
         mutableStateOf(
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -386,26 +426,29 @@ private fun MainWorkspaceShell(
     var notifiedOnce by remember { mutableStateOf(false) }
 
     val today = remember { ShamsiCalendar.todayShamsi() }
-    val alertCount = remember(cases, nonConformities, equipment, cheques) {
-        val ncCount = nonConformities.count { it.statusEnum() == NcStatus.OPEN && it.dueDateShamsi <= today }
-        val calCount = equipment.count {
-            it.kindEnum() == EquipmentKind.LAB_INSTRUMENT &&
-                it.calibrationExpiryShamsi.isNotBlank() &&
-                ShamsiCalendar.daysBetweenShamsi(today, it.calibrationExpiryShamsi) <= 30
+    val alertCount = remember(mainViewModel.isFinanceUser, cases, nonConformities, equipment, cheques) {
+        if (!mainViewModel.isFinanceUser) 0
+        else {
+            val ncCount = nonConformities.count { it.statusEnum() == NcStatus.OPEN && it.dueDateShamsi <= today }
+            val calCount = equipment.count {
+                it.kindEnum() == EquipmentKind.LAB_INSTRUMENT &&
+                    it.calibrationExpiryShamsi.isNotBlank() &&
+                    ShamsiCalendar.daysBetweenShamsi(today, it.calibrationExpiryShamsi) <= 30
+            }
+            val chqCount = cheques.count {
+                it.statusEnum() == ChequeStatus.PENDING &&
+                    ShamsiCalendar.daysBetweenShamsi(today, it.dueDateShamsi) <= 7
+            }
+            val certCount = cases.count {
+                it.stage == 4 && !it.renewed && it.validUntilShamsi.isNotBlank() &&
+                    ShamsiCalendar.daysBetweenShamsi(today, it.validUntilShamsi) <= 30
+            }
+            ncCount + calCount + chqCount + certCount
         }
-        val chqCount = cheques.count {
-            it.statusEnum() == ChequeStatus.PENDING &&
-                ShamsiCalendar.daysBetweenShamsi(today, it.dueDateShamsi) <= 7
-        }
-        val certCount = cases.count {
-            it.stage == 4 && !it.renewed && it.validUntilShamsi.isNotBlank() &&
-                ShamsiCalendar.daysBetweenShamsi(today, it.validUntilShamsi) <= 30
-        }
-        ncCount + calCount + chqCount + certCount
     }
 
-    LaunchedEffect(alertCount, hasNotifPerm) {
-        if (!notifiedOnce && alertCount > 0 && hasNotifPerm) {
+    LaunchedEffect(mainViewModel.isFinanceUser, alertCount, hasNotifPerm) {
+        if (mainViewModel.isFinanceUser && !notifiedOnce && alertCount > 0 && hasNotifPerm) {
             notifiedOnce = true
             NotificationHelper.postSummaryAlertIfPermitted(
                 context = context,
@@ -415,23 +458,8 @@ private fun MainWorkspaceShell(
         }
     }
 
-    if (selectedNavTab != 0) {
-        BackHandler { selectedNavTab = 0 }
-    }
-
-    val navItems = remember(mainViewModel.isFinanceUser) {
-        listOf(
-            NavTabItem(0, "داشبورد", Icons.Default.Dashboard, "nav_dashboard"),
-            NavTabItem(1, "پرونده‌ها", Icons.Default.Assignment, "nav_cases"),
-            NavTabItem(2, "آموزش", Icons.Default.School, "nav_courses"),
-            NavTabItem(
-                3,
-                if (mainViewModel.isFinanceUser) "مالی" else "تنخواه",
-                Icons.Default.AccountBalance,
-                "nav_finance"
-            ),
-            NavTabItem(4, "مدیریت", Icons.Default.Settings, "nav_manage")
-        )
+    if (defaultNavTab >= 0 && selectedNavTab != defaultNavTab) {
+        BackHandler { selectedNavTab = defaultNavTab }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -464,33 +492,46 @@ private fun MainWorkspaceShell(
                         }
                     },
                     actions = {
-                        IconButton(
-                            onClick = { showCertVerifyDialog = true },
-                            modifier = Modifier.testTag("topbar_verify_cert_button")
-                        ) {
-                            Icon(
-                                Icons.Default.VerifiedUser,
-                                contentDescription = "استعلام آنلاین اصالت گواهینامه",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        IconButton(onClick = { showGlobalDatePicker = true }) {
-                            Icon(
-                                Icons.Default.CalendarMonth,
-                                contentDescription = "تنظیم تاریخ ثبت دلخواه (عطف به ماسبق)",
-                                tint = if (customDateOverride != null) AmberSecondary else MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
-                            IconButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-                                Icon(Icons.Default.Notifications, contentDescription = "فعال‌سازی یادآورها")
+                        if (mainViewModel.isFinanceUser) {
+                            IconButton(
+                                onClick = { showCertVerifyDialog = true },
+                                modifier = Modifier.testTag("topbar_verify_cert_button")
+                            ) {
+                                Icon(
+                                    Icons.Default.VerifiedUser,
+                                    contentDescription = "استعلام آنلاین اصالت گواهینامه",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(onClick = { showGlobalDatePicker = true }) {
+                                Icon(
+                                    Icons.Default.CalendarMonth,
+                                    contentDescription = "تنظیم تاریخ ثبت دلخواه (عطف به ماسبق)",
+                                    tint = if (customDateOverride != null) AmberSecondary else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
+                                IconButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                                    Icon(Icons.Default.Notifications, contentDescription = "فعال‌سازی یادآورها")
+                                }
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { showAccountMenuDialog = true },
+                                modifier = Modifier.testTag("topbar_account_menu_button")
+                            ) {
+                                Icon(
+                                    Icons.Default.AccountCircle,
+                                    contentDescription = "حساب کاربری و خروج",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
                     }
                 )
             },
             bottomBar = {
-                if (!isWideScreen) {
+                if (!isWideScreen && navItems.size > 1) {
                     NavigationBar(
                         windowInsets = WindowInsets.navigationBars.union(
                             WindowInsets.displayCutout.only(WindowInsetsSides.Bottom)
@@ -523,7 +564,7 @@ private fun MainWorkspaceShell(
                     .padding(innerPadding)
                     .consumeWindowInsets(innerPadding)
             ) {
-                if (isWideScreen) {
+                if (isWideScreen && navItems.size > 1) {
                     NavigationRail {
                         navItems.forEach { item ->
                             NavigationRailItem(
@@ -545,7 +586,7 @@ private fun MainWorkspaceShell(
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxSize().imePadding()) {
-                    if (customDateOverride != null) {
+                    if (mainViewModel.isFinanceUser && customDateOverride != null) {
                         Surface(
                             color = AmberSecondary.copy(alpha = 0.16f),
                             modifier = Modifier.fillMaxWidth()
@@ -571,8 +612,8 @@ private fun MainWorkspaceShell(
                     }
 
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
-                        when (selectedNavTab) {
-                            0 -> DashboardScreen(
+                        when {
+                            selectedNavTab == 0 && mainViewModel.isFinanceUser -> DashboardScreen(
                                 db = db,
                                 workspace = workspace,
                                 userRole = mainViewModel.userRole,
@@ -587,7 +628,7 @@ private fun MainWorkspaceShell(
                                 onNavigateCases = { selectedNavTab = 1 },
                                 onNavigateCourses = { selectedNavTab = 2 }
                             )
-                            1 -> CasesScreen(
+                            selectedNavTab == 1 && mainViewModel.canEditCaseFieldInspection -> CasesScreen(
                                 viewModel = mainViewModel,
                                 workspace = workspace,
                                 cases = cases,
@@ -596,7 +637,7 @@ private fun MainWorkspaceShell(
                                 staff = staff,
                                 equipment = equipment
                             )
-                            2 -> CoursesScreen(
+                            selectedNavTab == 2 && mainViewModel.canEditCourseAttendanceAndScores -> CoursesScreen(
                                 viewModel = mainViewModel,
                                 workspace = workspace,
                                 courses = courses,
@@ -604,7 +645,7 @@ private fun MainWorkspaceShell(
                                 clients = clients,
                                 staff = staff
                             )
-                            3 -> FinanceScreen(
+                            selectedNavTab == 3 && mainViewModel.isFinanceUser -> FinanceScreen(
                                 viewModel = mainViewModel,
                                 workspace = workspace,
                                 cases = cases,
@@ -616,7 +657,7 @@ private fun MainWorkspaceShell(
                                 suppliers = suppliers,
                                 purchases = purchases
                             )
-                            4 -> ManageScreen(
+                            selectedNavTab == 4 && mainViewModel.isFinanceUser -> ManageScreen(
                                 viewModel = mainViewModel,
                                 sessionViewModel = sessionViewModel,
                                 workspace = workspace,
@@ -640,6 +681,15 @@ private fun MainWorkspaceShell(
                                 onShowMessage = { extraSnackbar = it },
                                 onSignOut = onSignOut
                             )
+                            else -> Box(
+                                modifier = Modifier.fillMaxSize().padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "نقش فعالی برای نمایش این بخش در حساب شما تعریف نشده است. با مدیر شرکت تماس بگیرید.",
+                                    style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
                         }
                     }
                 }
@@ -647,7 +697,7 @@ private fun MainWorkspaceShell(
         }
     }
 
-    if (showGlobalDatePicker) {
+    if (showGlobalDatePicker && mainViewModel.isFinanceUser) {
         ShamsiDatePickerDialog(
             initialDate = customDateOverride ?: ShamsiCalendar.todayShamsi(),
             title = "تنظیم تاریخ ثبت دلخواه (عطف به ماسبق)",
@@ -660,13 +710,98 @@ private fun MainWorkspaceShell(
         )
     }
 
-    if (showCertVerifyDialog) {
+    if (showCertVerifyDialog && mainViewModel.isFinanceUser) {
         CertificateVerifyDialog(
             db = db,
             localCases = cases,
             localCourses = courses,
             workspaceName = workspace.name,
             onDismiss = { showCertVerifyDialog = false }
+        )
+    }
+
+    if (showAccountMenuDialog) {
+        AlertDialog(
+            onDismissRequest = { showAccountMenuDialog = false },
+            title = { Text("حساب کاربری", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        workspace.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "نقش‌های فعال: ${mainViewModel.userRolesLabel}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (!user.email.isNullOrBlank()) {
+                        Text(
+                            user.email.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    HorizontalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.DarkMode, contentDescription = null)
+                            Text("حالت تاریک (Dark Mode)")
+                        }
+                        Switch(
+                            checked = darkTheme,
+                            onCheckedChange = onToggleDarkTheme
+                        )
+                    }
+                    if (allWorkspaces.size > 1) {
+                        HorizontalDivider()
+                        Text(
+                            "تغییر شرکت / فضای کاری:",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        allWorkspaces.forEach { ws ->
+                            val isSelectedWs = ws.id == workspace.id
+                            OutlinedButton(
+                                onClick = {
+                                    sessionViewModel.selectWorkspace(ws.id)
+                                    showAccountMenuDialog = false
+                                },
+                                enabled = !isSelectedWs,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Business, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(if (isSelectedWs) "${ws.name} (فعال)" else ws.name)
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                    Button(
+                        onClick = {
+                            showAccountMenuDialog = false
+                            onSignOut()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                        modifier = Modifier.fillMaxWidth().testTag("restricted_account_signout_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("خروج از حساب گوگل")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAccountMenuDialog = false }) { Text("بستن") }
+            }
         )
     }
 }

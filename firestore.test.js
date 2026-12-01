@@ -343,11 +343,10 @@ test("4. InspectionCase field execution vs finance isolation and CasePhoto + NC"
     outsiderDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").get()
   );
 
-  // Inspector updates field execution & signature
+  // Inspector updates field execution & signature (stage capped at 3)
   await assertSucceeds(
     inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
       stage: 3,
-      projectAddress: "بندر ماهشهر، سایت ۳، واحد الفین",
       visitDateShamsi: "1404/09/03",
       gpsCoords: "30.4321,49.0876",
       overallResult: "PASS",
@@ -356,7 +355,7 @@ test("4. InspectionCase field execution vs finance isolation and CasePhoto + NC"
     })
   );
 
-  // Inspector CANNOT tamper with case financials (paidAmount / netAmount / commissionAmount)
+  // Inspector CANNOT alter financials, stage=4 certificate fields, projectAddress, or fieldExpenseAmount
   await assertFails(
     inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
       paidAmount: 55000000,
@@ -364,12 +363,27 @@ test("4. InspectionCase field execution vs finance isolation and CasePhoto + NC"
       updatedAt: pastTs(900),
     })
   );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
+      stage: 4,
+      trackingCode: "PIP-1404-9999",
+      updatedAt: pastTs(900),
+    })
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
+      projectAddress: "نشانی تغییریافته توسط بازرس",
+      fieldExpenseAmount: 500000,
+      updatedAt: pastTs(900),
+    })
+  );
 
-  // Accountant CAN record payment and commission
+  // Accountant CAN record payment, commission, projectAddress, and issue stage 4 certificate
   await assertSucceeds(
     acctDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
       paidAmount: 55000000,
       commissionAmount: 12500000,
+      projectAddress: "بندر ماهشهر، سایت ۳، واحد الفین",
       updatedAt: pastTs(800),
     })
   );
@@ -434,24 +448,42 @@ test("5. Training course RBAC & PettyCash approval separation", async () => {
       minPassingScore: 70,
       maxAbsences: 1,
       requirePaymentForCert: true,
+      attendees: [
+        { attendeeId: "att_1", name: "علی محمدی", attendanceBySession: {}, theoryScore: 0, practicalScore: 0, feePaid: false }
+      ],
       status: "ONGOING",
       createdAt: ts,
       updatedAt: ts,
     })
   );
 
-  // Instructor can update attendance/grades/status/certLayoutJson/instructorSignatureBase64
+  // Instructor CAN update attendance & scores on existing attendees (same list length)
   await assertSucceeds(
     instDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_1").update({
-      attendees: [{ name: "علی محمدی", theoryScore: 85, practicalScore: 90, feePaid: false }],
-      instructorSignatureBase64: "b64_inst_sig",
-      certLayoutJson: "{\"elements\":[]}",
-      status: "COMPLETED",
+      attendees: [
+        { attendeeId: "att_1", name: "علی محمدی", attendanceBySession: { s1: true }, theoryScore: 85, practicalScore: 90, feePaid: false }
+      ],
       updatedAt: pastTs(1000),
     })
   );
 
-  // Instructor cannot alter instructorFee or courseExpenses
+  // Instructor CANNOT add/delete attendees or alter status, layout, exam config, signature, or fees
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_1").update({
+      attendees: [
+        { attendeeId: "att_1", name: "علی محمدی", attendanceBySession: { s1: true }, theoryScore: 85, practicalScore: 90, feePaid: false },
+        { attendeeId: "att_2", name: "فراگیر جدید غیرمجاز", attendanceBySession: {}, theoryScore: 0, practicalScore: 0, feePaid: false }
+      ],
+      updatedAt: pastTs(950),
+    })
+  );
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_1").update({
+      status: "COMPLETED",
+      certLayoutJson: "{\"elements\":[]}",
+      updatedAt: pastTs(920),
+    })
+  );
   await assertFails(
     instDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_1").update({
       instructorFee: 999999999,
@@ -459,8 +491,8 @@ test("5. Training course RBAC & PettyCash approval separation", async () => {
     })
   );
 
-  // Inspector can submit unapproved petty cash expense claim
-  await assertSucceeds(
+  // Inspector & Instructor CANNOT submit petty cash directly; Finance handles petty cash
+  await assertFails(
     inspDb.collection("workspaces").doc(WS_ID).collection("pettyCash").doc("pc_1").set({
       workspaceId: WS_ID,
       memberUids,
@@ -478,7 +510,24 @@ test("5. Training course RBAC & PettyCash approval separation", async () => {
     })
   );
 
-  // Inspector CANNOT self-approve petty cash
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("pettyCash").doc("pc_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ACCOUNTANT_UID,
+      staffId: "st_insp_1",
+      staffUid: INSPECTOR_UID,
+      staffName: "مهندس رضایی",
+      txType: "EXPENSE",
+      amount: 1200000,
+      description: "کرایه رفت و برگشت سایت ماهشهر",
+      dateShamsi: "1404/09/03",
+      approved: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
   await assertFails(
     inspDb.collection("workspaces").doc(WS_ID).collection("pettyCash").doc("pc_1").update({
       approved: true,
@@ -486,7 +535,6 @@ test("5. Training course RBAC & PettyCash approval separation", async () => {
     })
   );
 
-  // Accountant approves petty cash
   await assertSucceeds(
     acctDb.collection("workspaces").doc(WS_ID).collection("pettyCash").doc("pc_1").update({
       approved: true,
@@ -566,20 +614,55 @@ test("6. Strict finance isolation: JournalEntries, Cheques, Suppliers, Purchases
   );
 });
 
-test("7. PublicCertificates allow single-doc exact lookup, block listing, and enforce workspace write ownership", async () => {
+test("7. PublicCertificates allow single-doc exact lookup, block listing, and restrict write ownership to Finance/Admin", async () => {
   await seedWorkspaceWithTeam();
   const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
   const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
   const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
   const ts = pastTs(5000);
 
-  await assertSucceeds(
+  // Inspector & Instructor CANNOT publish public certificates
+  await assertFails(
     inspDb.collection("publicCertificates").doc("PIP-1405-1001").set({
+      certCode: "PIP-1405-1001",
+      certType: "INSPECTION",
+      workspaceId: WS_ID,
+      workspaceName: "پرهام ایمن پرداز جنوب",
+      createdByUid: INSPECTOR_UID,
+      holderName: "پتروشیمی مارون",
+      title: "ارتینگ",
+      issuedDateShamsi: "1405/01/15",
+      revoked: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    instDb.collection("publicCertificates").doc("PIP-1405-1002").set({
+      certCode: "PIP-1405-1002",
+      certType: "TRAINING",
+      workspaceId: WS_ID,
+      workspaceName: "پرهام ایمن پرداز جنوب",
+      createdByUid: INSTRUCTOR_UID,
+      holderName: "علی محمدی",
+      title: "کار در ارتفاع",
+      issuedDateShamsi: "1405/01/15",
+      revoked: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Accountant/Admin CAN publish public certificates
+  await assertSucceeds(
+    acctDb.collection("publicCertificates").doc("PIP-1405-1001").set({
       certCode: "PIP-1405-1001",
       certType: "TRAINING",
       workspaceId: WS_ID,
       workspaceName: "پرهام ایمن پرداز جنوب",
-      createdByUid: INSPECTOR_UID,
+      createdByUid: ACCOUNTANT_UID,
       holderName: "علی محمدی",
       clientName: "پتروشیمی مارون",
       title: "کار در ارتفاع",
@@ -625,19 +708,53 @@ test("7. PublicCertificates allow single-doc exact lookup, block listing, and en
 test("8. PublicExams allow single-token lookup, single-use student submission, and block tampering/scraping", async () => {
   await seedWorkspaceWithTeam();
   const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
   const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
   const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
   const ts = pastTs(8000);
   const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
   const token = "EXM-ABC123DEF456";
 
-  await assertSucceeds(
+  // Pure Instructor cannot issue online exam links
+  await assertFails(
     instDb.collection("publicExams").doc(token).set({
       examToken: token,
       workspaceId: WS_ID,
       workspaceName: "پرهام ایمن پرداز جنوب",
       memberUids,
       createdByUid: INSTRUCTOR_UID,
+      courseId: "crs_1",
+      courseCode: "TRN-1404-01",
+      courseTitle: "کار در ارتفاع",
+      attendeeId: "att_1",
+      attendeeName: "علی محمدی",
+      attendeeNationalId: "1234567890",
+      attemptNumber: 1,
+      durationMinutes: 30,
+      minPassingScore: 70,
+      questions: [
+        { id: "q1", prompt: "حداکثر وزن مجاز؟", options: ["۱۰۰", "۱۲۰", "۱۵۰", "۲۰۰"], points: 10 },
+        { id: "q2", prompt: "ارتفاع الزامی؟", options: ["۱.۲", "۱.۸", "۲.۵", "۳"], points: 10 },
+      ],
+      status: "OPEN",
+      submitted: false,
+      answers: [],
+      score: 0,
+      correctCount: 0,
+      totalQuestions: 2,
+      createdAtShamsi: "1405/01/15",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    acctDb.collection("publicExams").doc(token).set({
+      examToken: token,
+      workspaceId: WS_ID,
+      workspaceName: "پرهام ایمن پرداز جنوب",
+      memberUids,
+      createdByUid: ACCOUNTANT_UID,
       courseId: "crs_1",
       courseCode: "TRN-1404-01",
       courseTitle: "کار در ارتفاع",
@@ -702,14 +819,24 @@ test("8. PublicExams allow single-token lookup, single-use student submission, a
     })
   );
 
-  // Instructor grades the submitted exam
-  await assertSucceeds(
+  // Finance/Admin grades the submitted exam (pure Instructor blocked from altering publicExams)
+  await assertFails(
     instDb.collection("publicExams").doc(token).update({
       status: "GRADED",
       score: 50,
       correctCount: 1,
       totalQuestions: 2,
       gradedByUid: INSTRUCTOR_UID,
+      updatedAt: pastTs(600),
+    })
+  );
+  await assertSucceeds(
+    acctDb.collection("publicExams").doc(token).update({
+      status: "GRADED",
+      score: 50,
+      correctCount: 1,
+      totalQuestions: 2,
+      gradedByUid: ACCOUNTANT_UID,
       updatedAt: pastTs(500),
     })
   );
@@ -718,6 +845,7 @@ test("8. PublicExams allow single-token lookup, single-use student submission, a
 test("9. Shared course exam with National ID participants enforces single-doc lookup, single submit, and retake reset", async () => {
   await seedWorkspaceWithTeam();
   const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
   const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
   const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
   const ts = pastTs(9000);
@@ -726,13 +854,13 @@ test("9. Shared course exam with National ID participants enforces single-doc lo
   const nid = "0012345678";
 
   await assertSucceeds(
-    instDb.collection("publicExams").doc(sharedToken).set({
+    acctDb.collection("publicExams").doc(sharedToken).set({
       examToken: sharedToken,
       sessionMode: "SHARED",
       workspaceId: WS_ID,
       workspaceName: "پرهام ایمن پرداز جنوب",
       memberUids,
-      createdByUid: INSTRUCTOR_UID,
+      createdByUid: ACCOUNTANT_UID,
       courseId: "crs_1",
       courseCode: "TRN-1404-01",
       courseTitle: "کار در ارتفاع",
@@ -759,12 +887,12 @@ test("9. Shared course exam with National ID participants enforces single-doc lo
   );
 
   await assertSucceeds(
-    instDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).set({
+    acctDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).set({
       examToken: sharedToken,
       nationalId: nid,
       workspaceId: WS_ID,
       memberUids,
-      createdByUid: INSTRUCTOR_UID,
+      createdByUid: ACCOUNTANT_UID,
       courseId: "crs_1",
       attendeeId: "att_1",
       attendeeName: "علی محمدی",
@@ -831,20 +959,31 @@ test("9. Shared course exam with National ID participants enforces single-doc lo
     })
   );
 
-  // Instructor grades and then resets participant for retake attempt #2
-  await assertSucceeds(
+  // Pure Instructor CANNOT alter/reset publicExam participants; Finance/Admin grades and resets retake
+  await assertFails(
     instDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).update({
       status: "GRADED",
       score: 100,
       correctCount: 2,
       totalQuestions: 2,
       gradedByUid: INSTRUCTOR_UID,
+      updatedAt: pastTs(1100),
+    })
+  );
+
+  await assertSucceeds(
+    acctDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).update({
+      status: "GRADED",
+      score: 100,
+      correctCount: 2,
+      totalQuestions: 2,
+      gradedByUid: ACCOUNTANT_UID,
       updatedAt: pastTs(1000),
     })
   );
 
   await assertSucceeds(
-    instDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).update({
+    acctDb.collection("publicExams").doc(sharedToken).collection("participants").doc(nid).update({
       attemptNumber: 2,
       status: "OPEN",
       submitted: false,
@@ -856,7 +995,7 @@ test("9. Shared course exam with National ID participants enforces single-doc lo
     })
   );
 
-  // Instructor query aligned with OperationsRepository
+  // Member query aligned with OperationsRepository
   await assertSucceeds(
     instDb.collection("publicExams").doc(sharedToken).collection("participants")
       .where("memberUids", "array-contains", INSTRUCTOR_UID).get()
@@ -1213,6 +1352,267 @@ test("12. Second-device invite join across all roles, non-existent staff probe, 
       active: true,
       updatedAt: pastTs(50),
     })
+  );
+});
+
+test("13. Pure Inspector vs Pure Instructor cross-domain isolation and equipment lastInspection guard", async () => {
+  await seedWorkspaceWithTeam();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
+  const ts = pastTs(10000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("clients").doc("cli_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      name: "پالایشگاه آبادان",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("equipment").doc("eq_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      qrCode: "EQ-1001",
+      name: "تجهیز بالابر",
+      equipmentKind: "CLIENT_ASSET",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_iso").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      caseNo: "P-1405-201",
+      clientId: "cli_1",
+      clientName: "پالایشگاه آبادان",
+      serviceCode: "lifting",
+      costCenter: "INSPECTION",
+      stage: 2,
+      dateShamsi: "1405/03/01",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_iso").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      courseCode: "TRN-1405-201",
+      title: "جرثقیل ایمن",
+      attendees: [{ attendeeId: "att_1", name: "سارا کرمی", attendanceBySession: {}, theoryScore: 0, practicalScore: 0, feePaid: false }],
+      status: "ONGOING",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Inspector CAN update lastInspectionDate/lastInspectionResult on equipment, CANNOT rename equipment or create equipment/clients/cases/courses
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("equipment").doc("eq_1").update({
+      lastInspectionDate: "1405/03/05",
+      lastInspectionResult: "تأیید و منطبق با استاندارد",
+      updatedAt: pastTs(500),
+    })
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("equipment").doc("eq_1").update({
+      name: "تغییر نام غیرمجاز",
+      updatedAt: pastTs(450),
+    })
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("clients").doc("cli_new").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSPECTOR_UID,
+      name: "کارفرمای جدید",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_new").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSPECTOR_UID,
+      caseNo: "P-1405-999",
+      clientId: "cli_1",
+      clientName: "پالایشگاه آبادان",
+      serviceCode: "lifting",
+      costCenter: "INSPECTION",
+      stage: 0,
+      dateShamsi: "1405/03/01",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_iso").update({
+      attendees: [{ attendeeId: "att_1", name: "سارا کرمی", attendanceBySession: { s1: true }, theoryScore: 95, practicalScore: 95, feePaid: false }],
+      updatedAt: pastTs(400),
+    })
+  );
+
+  // Instructor CANNOT create courses or touch cases, photos, NCs, equipment, clients, or certNextSeq
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_new").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSTRUCTOR_UID,
+      courseCode: "TRN-1405-999",
+      title: "دوره غیرمجاز",
+      attendees: [],
+      status: "PLANNED",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_iso").update({
+      stage: 3,
+      inspectorNote: "یادداشت مدرس",
+      updatedAt: pastTs(350),
+    })
+  );
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_iso").collection("photos").doc("ph_x").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSTRUCTOR_UID,
+      caseId: "case_iso",
+      itemKey: "e1",
+      capturedAtShamsi: "1405/03/05 12:00",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("equipment").doc("eq_1").update({
+      lastInspectionDate: "1405/03/05",
+      lastInspectionResult: "تأیید",
+      updatedAt: pastTs(300),
+    })
+  );
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).update({
+      certNextSeq: 1002,
+      updatedAt: pastTs(250),
+    })
+  );
+});
+
+test("14. Dual-role Inspector + Instructor composes both permissions without granting Finance/Admin rights", async () => {
+  const DUAL_UID = "dual_insp_inst_uid";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const ts = pastTs(20000);
+    await db.collection("workspaces").doc(WS_ID).set({
+      name: "پرهام ایمن پرداز جنوب",
+      ownerUid: ADMIN_UID,
+      memberUids: [ADMIN_UID, DUAL_UID],
+      adminUids: [ADMIN_UID],
+      accountantUids: [],
+      inspectorUids: [DUAL_UID],
+      instructorUids: [DUAL_UID],
+      vatPercent: 10,
+      defaultCommPercent: 25,
+      certPrefix: "PIP",
+      certNextSeq: 1001,
+      certIncludeYear: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const dualDb = testEnv.authenticatedContext(DUAL_UID).firestore();
+  const ts = pastTs(10000);
+  const memberUids = [ADMIN_UID, DUAL_UID];
+
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_dual").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      caseNo: "P-1405-301",
+      clientId: "cli_1",
+      clientName: "پتروشیمی رازی",
+      serviceCode: "earthing",
+      costCenter: "INSPECTION",
+      stage: 2,
+      dateShamsi: "1405/04/01",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_dual").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      courseCode: "TRN-1405-301",
+      title: "ایمنی برق",
+      attendees: [{ attendeeId: "att_1", name: "رضا نوری", attendanceBySession: {}, theoryScore: 0, practicalScore: 0, feePaid: false }],
+      status: "ONGOING",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Allowed: Field inspection & photo + attendance & attendee grades
+  await assertSucceeds(
+    dualDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_dual").update({
+      stage: 3,
+      inspectorNote: "بازرسی انجام شد",
+      inspectorSignature: "sig_dual",
+      updatedAt: pastTs(500),
+    })
+  );
+  await assertSucceeds(
+    dualDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_dual").collection("photos").doc("ph_dual").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: DUAL_UID,
+      caseId: "case_dual",
+      itemKey: "e1",
+      capturedAtShamsi: "1405/04/02 09:00",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    dualDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_dual").update({
+      attendees: [{ attendeeId: "att_1", name: "رضا نوری", attendanceBySession: { s1: true }, theoryScore: 92, practicalScore: 88, feePaid: false }],
+      updatedAt: pastTs(450),
+    })
+  );
+
+  // Denied: Still blocked from Admin/Finance privileges
+  await assertFails(
+    dualDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_dual").update({
+      stage: 4,
+      trackingCode: "PIP-1405-1001",
+      updatedAt: pastTs(400),
+    })
+  );
+  await assertFails(
+    dualDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_dual").update({
+      status: "COMPLETED",
+      instructorFee: 5000000,
+      updatedAt: pastTs(350),
+    })
+  );
+  await assertFails(
+    dualDb.collection("workspaces").doc(WS_ID).collection("journalEntries").doc("je_dual").get()
   );
 });
 

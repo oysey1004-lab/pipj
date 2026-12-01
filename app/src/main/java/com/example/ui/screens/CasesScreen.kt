@@ -101,11 +101,13 @@ fun CasesScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { showCreateDialog = true },
-                modifier = Modifier.testTag("new_case_fab")
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "ایجاد پرونده جدید")
+            if (viewModel.isFinanceUser) {
+                FloatingActionButton(
+                    onClick = { showCreateDialog = true },
+                    modifier = Modifier.testTag("new_case_fab")
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "ایجاد پرونده جدید")
+                }
             }
         }
     ) { padding ->
@@ -146,7 +148,11 @@ fun CasesScreen(
                 EmptyStateCard(
                     icon = Icons.Default.Assignment,
                     title = "پرونده‌ای یافت نشد",
-                    subtitle = "برای شروع، از دکمه + پرونده بازرسی جدید بسازید."
+                    subtitle = if (viewModel.isFinanceUser) {
+                        "برای شروع، از دکمه + پرونده بازرسی جدید بسازید."
+                    } else {
+                        "پرونده‌ای برای ثبت بازرسی میدانی یافت نشد."
+                    }
                 )
             } else {
                 LazyColumn(
@@ -213,7 +219,7 @@ fun CasesScreen(
         }
     }
 
-    if (showCreateDialog) {
+    if (showCreateDialog && viewModel.isFinanceUser) {
         CreateCaseDialog(
             workspace = workspace,
             clients = clients,

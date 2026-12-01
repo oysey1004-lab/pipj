@@ -373,6 +373,31 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    suspend fun updateEquipmentLastInspection(
+        wsId: String,
+        equipmentId: String,
+        lastInspectionDate: String,
+        lastInspectionResult: String
+    ): Result<Unit> {
+        val path = "workspaces/$wsId/equipment/$equipmentId"
+        return try {
+            requireUserId()
+            wsRef(wsId).collection("equipment").document(equipmentId).update(
+                mapOf(
+                    "lastInspectionDate" to lastInspectionDate.take(20),
+                    "lastInspectionResult" to lastInspectionResult.take(60),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun createCase(wsId: String, memberUids: List<String>, c: InspectionCase): Result<String> {
         val id = newDocId("case")
         val path = "workspaces/$wsId/cases/$id"

@@ -164,7 +164,9 @@ fun CaseDetailSheet(
 ) {
     BackHandler(onBack = onDismiss)
     val context = LocalContext.current
-    var selectedTab by remember { mutableIntStateOf(if (caseItem.stage >= 2) 1 else 0) }
+    var selectedTab by remember(caseItem.id, viewModel.isFinanceUser) {
+        mutableIntStateOf(if (!viewModel.isFinanceUser || caseItem.stage >= 2) 1 else 0)
+    }
     val photos by remember(caseItem.id) { viewModel.observeCasePhotos(caseItem.id) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
 
@@ -384,12 +386,14 @@ fun CaseDetailSheet(
                     .padding(padding)
                     .consumeWindowInsets(padding)
             ) {
-                TabRow(selectedTabIndex = selectedTab) {
-                    Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("مالی، قرارداد و PDF") })
-                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("بازرسی میدانی، عکس و امضاء") })
+                if (viewModel.isFinanceUser) {
+                    TabRow(selectedTabIndex = selectedTab) {
+                        Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("مالی، قرارداد و PDF") })
+                        Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("بازرسی میدانی، عکس و امضاء") })
+                    }
                 }
 
-                if (selectedTab == 0) {
+                if (selectedTab == 0 && viewModel.isFinanceUser) {
                     LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1388,13 +1392,15 @@ fun CaseDetailSheet(
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                             modifier = Modifier.weight(1f)
                                         )
-                                        OutlinedTextField(
-                                            value = fieldExpenseStr,
-                                            onValueChange = { fieldExpenseStr = it },
-                                            label = { Text("هزینه میدانی (ریال)") },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            modifier = Modifier.weight(1f)
-                                        )
+                                        if (viewModel.isFinanceUser) {
+                                            OutlinedTextField(
+                                                value = fieldExpenseStr,
+                                                onValueChange = { fieldExpenseStr = it },
+                                                label = { Text("هزینه میدانی (ریال)") },
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
                                     }
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1419,81 +1425,110 @@ fun CaseDetailSheet(
                                         }
                                     }
 
-                                    OutlinedTextField(
-                                        value = projectAddress,
-                                        onValueChange = { projectAddress = it },
-                                        label = { Text("نشانی محل پروژه / محل بازرسی (درج در گواهینامه)") },
-                                        modifier = Modifier.fillMaxWidth().testTag("case_project_address_input")
-                                    )
-                                    if (!client?.addr.isNullOrBlank()) {
-                                        TextButton(
-                                            onClick = { projectAddress = client?.addr.orEmpty() }
-                                        ) {
-                                            Text("کپی از نشانی کارفرما (${client?.name.orEmpty()})")
+                                    if (viewModel.isFinanceUser) {
+                                        OutlinedTextField(
+                                            value = projectAddress,
+                                            onValueChange = { projectAddress = it },
+                                            label = { Text("نشانی محل پروژه / محل بازرسی (درج در گواهینامه)") },
+                                            modifier = Modifier.fillMaxWidth().testTag("case_project_address_input")
+                                        )
+                                        if (!client?.addr.isNullOrBlank()) {
+                                            TextButton(
+                                                onClick = { projectAddress = client?.addr.orEmpty() }
+                                            ) {
+                                                Text("کپی از نشانی کارفرما (${client?.name.orEmpty()})")
+                                            }
                                         }
-                                    }
 
-                                    ShamsiDateField(
-                                        value = validUntilShamsi,
-                                        label = "تاریخ انقضای گواهینامه (شمسی)",
-                                        onDateSelected = { validUntilShamsi = it },
-                                        modifier = Modifier.fillMaxWidth().testTag("case_valid_until_input")
-                                    )
+                                        ShamsiDateField(
+                                            value = validUntilShamsi,
+                                            label = "تاریخ انقضای گواهینامه (شمسی)",
+                                            onDateSelected = { validUntilShamsi = it },
+                                            modifier = Modifier.fillMaxWidth().testTag("case_valid_until_input")
+                                        )
+                                    }
 
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                viewModel.saveFieldInspection(
-                                                    caseItem = caseItem,
-                                                    gpsCoords = gpsCoords,
-                                                    equipTypeFilter = equipTypeFilter,
-                                                    equipmentId = selectedEquipId,
-                                                    specs = specsMap.filterValues { it.isNotBlank() }.toMap(),
-                                                    instrumentIds = selectedInstruments.filterValues { it }.keys.toList(),
-                                                    testResults = testList.value,
-                                                    checklistAnswers = checkAnswers.toMap(),
-                                                    checklistNotes = checkNotes.toMap(),
-                                                    inspectorNote = inspectorNote,
-                                                    hoursWorked = ShamsiCalendar.parseDoubleOrNull(hoursWorkedStr) ?: 0.0,
-                                                    fieldExpense = ShamsiCalendar.parseAmount(fieldExpenseStr),
-                                                    inspectorSig = inspectorSig,
-                                                    clientSig = clientSig,
-                                                    issueCertificate = false,
-                                                    validUntilShamsi = validUntilShamsi,
-                                                    projectAddress = projectAddress
-                                                )
-                                            },
-                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
-                                        ) { Text("ذخیره موقت") }
+                                        if (viewModel.isFinanceUser) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    viewModel.saveFieldInspection(
+                                                        caseItem = caseItem,
+                                                        gpsCoords = gpsCoords,
+                                                        equipTypeFilter = equipTypeFilter,
+                                                        equipmentId = selectedEquipId,
+                                                        specs = specsMap.filterValues { it.isNotBlank() }.toMap(),
+                                                        instrumentIds = selectedInstruments.filterValues { it }.keys.toList(),
+                                                        testResults = testList.value,
+                                                        checklistAnswers = checkAnswers.toMap(),
+                                                        checklistNotes = checkNotes.toMap(),
+                                                        inspectorNote = inspectorNote,
+                                                        hoursWorked = ShamsiCalendar.parseDoubleOrNull(hoursWorkedStr) ?: 0.0,
+                                                        fieldExpense = ShamsiCalendar.parseAmount(fieldExpenseStr),
+                                                        inspectorSig = inspectorSig,
+                                                        clientSig = clientSig,
+                                                        issueCertificate = false,
+                                                        validUntilShamsi = validUntilShamsi,
+                                                        projectAddress = projectAddress
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f).widthIn(min = 135.dp)
+                                            ) { Text("ذخیره موقت") }
 
-                                        Button(
-                                            onClick = {
-                                                viewModel.saveFieldInspection(
-                                                    caseItem = caseItem,
-                                                    gpsCoords = gpsCoords,
-                                                    equipTypeFilter = equipTypeFilter,
-                                                    equipmentId = selectedEquipId,
-                                                    specs = specsMap.filterValues { it.isNotBlank() }.toMap(),
-                                                    instrumentIds = selectedInstruments.filterValues { it }.keys.toList(),
-                                                    testResults = testList.value,
-                                                    checklistAnswers = checkAnswers.toMap(),
-                                                    checklistNotes = checkNotes.toMap(),
-                                                    inspectorNote = inspectorNote,
-                                                    hoursWorked = ShamsiCalendar.parseDoubleOrNull(hoursWorkedStr) ?: 0.0,
-                                                    fieldExpense = ShamsiCalendar.parseAmount(fieldExpenseStr),
-                                                    inspectorSig = inspectorSig,
-                                                    clientSig = clientSig,
-                                                    issueCertificate = true,
-                                                    validUntilShamsi = validUntilShamsi,
-                                                    projectAddress = projectAddress
-                                                )
-                                            },
-                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("issue_certificate_button")
-                                        ) { Text("تأیید و صدور گواهی") }
+                                            Button(
+                                                onClick = {
+                                                    viewModel.saveFieldInspection(
+                                                        caseItem = caseItem,
+                                                        gpsCoords = gpsCoords,
+                                                        equipTypeFilter = equipTypeFilter,
+                                                        equipmentId = selectedEquipId,
+                                                        specs = specsMap.filterValues { it.isNotBlank() }.toMap(),
+                                                        instrumentIds = selectedInstruments.filterValues { it }.keys.toList(),
+                                                        testResults = testList.value,
+                                                        checklistAnswers = checkAnswers.toMap(),
+                                                        checklistNotes = checkNotes.toMap(),
+                                                        inspectorNote = inspectorNote,
+                                                        hoursWorked = ShamsiCalendar.parseDoubleOrNull(hoursWorkedStr) ?: 0.0,
+                                                        fieldExpense = ShamsiCalendar.parseAmount(fieldExpenseStr),
+                                                        inspectorSig = inspectorSig,
+                                                        clientSig = clientSig,
+                                                        issueCertificate = true,
+                                                        validUntilShamsi = validUntilShamsi,
+                                                        projectAddress = projectAddress
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("issue_certificate_button")
+                                            ) { Text("تأیید و صدور گواهی") }
+                                        } else {
+                                            Button(
+                                                onClick = {
+                                                    viewModel.saveFieldInspection(
+                                                        caseItem = caseItem,
+                                                        gpsCoords = gpsCoords,
+                                                        equipTypeFilter = equipTypeFilter,
+                                                        equipmentId = selectedEquipId,
+                                                        specs = specsMap.filterValues { it.isNotBlank() }.toMap(),
+                                                        instrumentIds = selectedInstruments.filterValues { it }.keys.toList(),
+                                                        testResults = testList.value,
+                                                        checklistAnswers = checkAnswers.toMap(),
+                                                        checklistNotes = checkNotes.toMap(),
+                                                        inspectorNote = inspectorNote,
+                                                        hoursWorked = ShamsiCalendar.parseDoubleOrNull(hoursWorkedStr) ?: 0.0,
+                                                        fieldExpense = 0.0,
+                                                        inspectorSig = inspectorSig,
+                                                        clientSig = clientSig,
+                                                        issueCertificate = false,
+                                                        validUntilShamsi = caseItem.validUntilShamsi,
+                                                        projectAddress = caseItem.projectAddress
+                                                    )
+                                                },
+                                                modifier = Modifier.fillMaxWidth().testTag("save_field_inspection_button")
+                                            ) { Text("ذخیره گزارش بازرسی میدانی") }
+                                        }
                                     }
                                 }
                             }
@@ -1504,7 +1539,7 @@ fun CaseDetailSheet(
         }
     }
 
-    if (showPaymentDialog) {
+    if (showPaymentDialog && viewModel.isFinanceUser) {
         var amtStr by remember { mutableStateOf(caseItem.balanceDue().toLong().toString()) }
         var method by remember { mutableStateOf("واریز بانکی") }
         var ref by remember { mutableStateOf("") }
@@ -1531,7 +1566,7 @@ fun CaseDetailSheet(
         )
     }
 
-    if (showDispatchDialog) {
+    if (showDispatchDialog && viewModel.isFinanceUser) {
         val inspectorOptions = remember(staff, caseItem.expertId) {
             StaffSelector.inspectorsForCases(staff, preserveSelectedId = caseItem.expertId)
         }
@@ -1611,7 +1646,7 @@ fun CaseDetailSheet(
         )
     }
 
-    if (showQrModal) {
+    if (showQrModal && viewModel.isFinanceUser) {
         QrDisplayDialog(
             title = "کد رهگیری و اصالت گواهینامه",
             qrPayload = QrHelper.buildCertificateVerifyPayload(caseItem.trackingCode, caseItem.caseNo),
@@ -1679,7 +1714,7 @@ fun CaseDetailSheet(
         )
     }
 
-    if (showEditFinancialsDialog) {
+    if (showEditFinancialsDialog && viewModel.isFinanceUser) {
         EditCaseFinancialsDialog(
             workspace = workspace,
             caseItem = caseItem,
@@ -1702,7 +1737,7 @@ fun CaseDetailSheet(
         )
     }
 
-    if (showInvoiceLayoutEditor) {
+    if (showInvoiceLayoutEditor && viewModel.isFinanceUser) {
         InvoiceLayoutEditorDialog(
             workspace = workspace,
             isProforma = caseItem.stage == 0,

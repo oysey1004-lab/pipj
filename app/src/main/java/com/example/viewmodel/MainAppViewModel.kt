@@ -97,7 +97,10 @@ class MainAppViewModel(
     val isFinanceUser: Boolean = isAdmin || isAccountant
     val isInspector: Boolean = UserRole.INSPECTOR in userRoles
     val isInstructor: Boolean = UserRole.INSTRUCTOR in userRoles
-    val canManageCourses: Boolean = isFinanceUser || isInstructor
+    val canCreateOrManageCourses: Boolean = isFinanceUser
+    val canEditCourseAttendanceAndScores: Boolean = isFinanceUser || isInstructor
+    val canEditCaseFieldInspection: Boolean = isFinanceUser || isInspector
+    val canManageCourses: Boolean = canCreateOrManageCourses
 
     private var attachedAppContext: Context? = null
 
@@ -141,6 +144,7 @@ class MainAppViewModel(
     }
 
     private fun launchLiveArchive(block: suspend (Context) -> Result<String>?) {
+        if (!isFinanceUser) return
         val ctx = attachedAppContext
         if (ctx == null) {
             Log.w("MainAppViewModel", "launchLiveArchive skipped: attachedAppContext is null")
@@ -622,6 +626,7 @@ class MainAppViewModel(
     val customDateOverride: StateFlow<String?> = _customDateOverride.asStateFlow()
 
     fun setCustomDateOverride(shamsiDate: String?) {
+        if (!isFinanceUser) return
         _customDateOverride.value = shamsiDate?.takeIf { it.isNotBlank() }
     }
 
@@ -812,6 +817,10 @@ class MainAppViewModel(
         financialNote: String = "",
         projectAddress: String = ""
     ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ایجاد پرونده جدید فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val cleanItems = lineItems.map {
                 it.copy(
@@ -1181,6 +1190,10 @@ class MainAppViewModel(
     }
 
     fun assignInspectorAndDispatch(caseItem: InspectionCase, expert: StaffMember?, visitDate: String) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "اعزام یا تغییر کارشناس فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val fields = mutableMapOf<String, Any?>(
                 "stage" to maxOf(caseItem.stage, 2),
@@ -1216,18 +1229,32 @@ class MainAppViewModel(
         validUntilShamsi: String = caseItem.validUntilShamsi,
         projectAddress: String = caseItem.projectAddress
     ) {
+        if (!canEditCaseFieldInspection) {
+            _toastMessage.value = "دسترسی ثبت گزارش بازرسی میدانی فقط برای کارشناس، مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
+            val canIssueCert = issueCertificate && isFinanceUser
             val hasTestFail = testResults.any { it.evaluate() == "مردود" }
             val hasCheckFail = checklistAnswers.values.any { it == "نامنطبق" }
             val resultStr = if (hasTestFail || hasCheckFail) "عدم انطباق / نیازمند اصلاح" else "تأیید و منطبق با استاندارد"
             val today = effectiveDateShamsi()
             var trackingCode = caseItem.trackingCode
-            var validUntil = validUntilShamsi.trim().ifBlank { caseItem.validUntilShamsi }
+            var validUntil = if (isFinanceUser) {
+                validUntilShamsi.trim().ifBlank { caseItem.validUntilShamsi }
+            } else {
+                caseItem.validUntilShamsi
+            }
             var issuedDate = caseItem.issuedDateShamsi
-            var targetStage = maxOf(caseItem.stage, 3)
-            val cleanProjectAddress = projectAddress.trim().take(500)
+            var targetStage = if (caseItem.stage >= 4) 4 else maxOf(caseItem.stage, 3)
+            val cleanProjectAddress = if (isFinanceUser) {
+                projectAddress.trim().take(500)
+            } else {
+                caseItem.projectAddress
+            }
+            val effectiveFieldExpense = if (isFinanceUser) fieldExpense else caseItem.fieldExpenseAmount
 
-            if (issueCertificate) {
+            if (canIssueCert) {
                 targetStage = 4
                 issuedDate = caseItem.issuedDateShamsi.ifBlank { today }
                 if (validUntil.isBlank()) validUntil = ShamsiCalendar.addMonthsShamsi(issuedDate, 12)
@@ -1251,25 +1278,24 @@ class MainAppViewModel(
                 "inspectorNote" to inspectorNote,
                 "overallResult" to resultStr,
                 "hoursWorked" to hoursWorked,
-                "fieldExpenseAmount" to fieldExpense,
                 "inspectorSignature" to inspectorSig,
-                "clientSignature" to clientSig,
-                "trackingCode" to trackingCode,
-                "issuedDateShamsi" to issuedDate,
-                "validUntilShamsi" to validUntil,
-                "projectAddress" to cleanProjectAddress
+                "clientSignature" to clientSig
             )
 
-            // Auto-commission calculation (saved if finance user)
             val expert = staffState.value.items().firstOrNull { it.id == caseItem.expertId }
             val comm = DefaultTemplates.computeCommission(
                 staff = expert,
                 netAmount = caseItem.netAmount,
-                fieldExpenses = fieldExpense,
+                fieldExpenses = effectiveFieldExpense,
                 hoursWorked = hoursWorked,
                 defaultCommPercent = workspace.defaultCommPercent
             )
             if (isFinanceUser) {
+                updates["fieldExpenseAmount"] = effectiveFieldExpense
+                updates["trackingCode"] = trackingCode
+                updates["issuedDateShamsi"] = issuedDate
+                updates["validUntilShamsi"] = validUntil
+                updates["projectAddress"] = cleanProjectAddress
                 updates["commissionAmount"] = comm
             }
 
@@ -1277,14 +1303,12 @@ class MainAppViewModel(
             if (res.isSuccess) {
                 // Update client equipment history if linked
                 if (equipmentId.isNotBlank()) {
-                    val eq = equipmentState.value.items().firstOrNull { it.id == equipmentId }
-                    if (eq != null) {
-                        opsRepo.saveEquipment(
-                            wsId,
-                            workspace.memberUids,
-                            eq.copy(lastInspectionDate = today, lastInspectionResult = resultStr)
-                        )
-                    }
+                    opsRepo.updateEquipmentLastInspection(
+                        wsId = wsId,
+                        equipmentId = equipmentId,
+                        lastInspectionDate = today,
+                        lastInspectionResult = resultStr
+                    )
                 }
 
                 // Bidirectional NC sync: create new NCs, reopen previously closed NCs that fail again,
@@ -1402,7 +1426,7 @@ class MainAppViewModel(
                 }
 
                 // Post commission accrual when certificate issued & finance user
-                if (issueCertificate && isFinanceUser && comm > 0 && caseItem.commissionAmount == 0.0) {
+                if (canIssueCert && isFinanceUser && comm > 0 && caseItem.commissionAmount == 0.0) {
                     acctRepo.postJournalEntry(
                         wsId = wsId,
                         financeUids = workspace.financeUids(),
@@ -1420,8 +1444,8 @@ class MainAppViewModel(
                     )
                 }
 
-                // Publish to public certificate registry for online verification
-                if ((issueCertificate || targetStage >= 4) && trackingCode.isNotBlank()) {
+                // Publish to public certificate registry for online verification (Finance/Admin only)
+                if ((canIssueCert || targetStage >= 4) && isFinanceUser && trackingCode.isNotBlank()) {
                     opsRepo.publishPublicCertificate(
                         PublicCertificate(
                             certCode = trackingCode,
@@ -1440,7 +1464,7 @@ class MainAppViewModel(
                     )
                 }
 
-                if (issueCertificate || targetStage >= 3 ||
+                if (canIssueCert || targetStage >= 3 ||
                     testResults.any { it.hasEnteredValue() } ||
                     checklistAnswers.isNotEmpty()
                 ) {
@@ -1458,7 +1482,7 @@ class MainAppViewModel(
                         inspectorNote = inspectorNote,
                         overallResult = resultStr,
                         hoursWorked = hoursWorked,
-                        fieldExpenseAmount = fieldExpense,
+                        fieldExpenseAmount = effectiveFieldExpense,
                         inspectorSignature = inspectorSig,
                         clientSignature = clientSig,
                         trackingCode = trackingCode,
@@ -1469,10 +1493,10 @@ class MainAppViewModel(
                     launchLiveArchive { ctx -> archiveCaseReportPdf(ctx, updatedCase) }
                 }
 
-                _toastMessage.value = if (issueCertificate) {
+                _toastMessage.value = if (canIssueCert) {
                     "گزارش نهایی و مدرک ($trackingCode) صادر، در بایگانی ذخیره و در استعلام آنلاین ثبت شد."
                 } else {
-                    "داده‌های میدانی ذخیره شد."
+                    "گزارش بازرسی میدانی ذخیره شد."
                 }
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -1485,6 +1509,10 @@ class MainAppViewModel(
         newValidUntilShamsi: String,
         newProjectAddress: String? = null
     ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ویرایش مشخصات اعتبار گواهینامه فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         val cleanValidUntil = newValidUntilShamsi.trim()
         if (cleanValidUntil.isBlank()) {
             _toastMessage.value = "تاریخ انقضای گواهینامه را انتخاب کنید."
@@ -1531,6 +1559,10 @@ class MainAppViewModel(
     }
 
     fun renewInspectionCase(oldCase: InspectionCase) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تمدید دوره‌ای پرونده فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         if (oldCase.renewed) {
             _toastMessage.value = "این پرونده قبلاً تمدید سالانه شده است."
             return
@@ -1579,6 +1611,10 @@ class MainAppViewModel(
     }
 
     fun addCasePhoto(caseId: String, itemKey: String, caption: String, gpsCoords: String, localPath: String, thumbBase64: String, capturedAt: String) {
+        if (!canEditCaseFieldInspection) {
+            _toastMessage.value = "ثبت تصویر بازرسی فقط برای کارشناس، مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val photo = CasePhoto(
                 caseId = caseId,
@@ -1615,7 +1651,11 @@ class MainAppViewModel(
                         )
                     }
                 }
-                _toastMessage.value = "تصویر مستند با واترمارک تاریخ و GPS در بایگانی ذخیره شد."
+                _toastMessage.value = if (isFinanceUser) {
+                    "تصویر مستند با واترمارک تاریخ و GPS در بایگانی ذخیره شد."
+                } else {
+                    "تصویر مستند با واترمارک تاریخ و GPS ثبت شد."
+                }
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
@@ -1624,6 +1664,10 @@ class MainAppViewModel(
     // ==================== TRAINING COURSES ====================
 
     fun saveCourse(course: TrainingCourse) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تعریف یا ویرایش ساختار دوره فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val res = opsRepo.saveCourse(wsId, workspace.memberUids, course)
             res.onSuccess {
@@ -1675,6 +1719,10 @@ class MainAppViewModel(
         updatedAttendees: List<CourseAttendee>,
         issueForAttendeeId: String? = null
     ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "مدیریت فهرست فراگیران و صدور گواهینامه فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
             val finalList = liveCourse.syncAttendeesWithInvoices(sourceAttendees = updatedAttendees).toMutableList()
@@ -1764,6 +1812,10 @@ class MainAppViewModel(
         importedAttendees: List<CourseAttendee>,
         companyLabel: String
     ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "بارگذاری فهرست فراگیران فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         if (importedAttendees.isEmpty()) {
             _toastMessage.value = "ردیف معتبری در فایل اکسل یا CSV یافت نشد."
             return
@@ -1821,6 +1873,10 @@ class MainAppViewModel(
     }
 
     fun issueAllEligibleCertificates(course: TrainingCourse) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "صدور گروهی گواهینامه‌ها فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
             val today = effectiveDateShamsi()
@@ -1892,14 +1948,19 @@ class MainAppViewModel(
     }
 
     fun markAllAttendeesPresentForSession(course: TrainingCourse, sessionNumber: Int) {
+        if (!canEditCourseAttendanceAndScores) {
+            _toastMessage.value = "ثبت حضور و غیاب فقط برای مدرس، مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
+            val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
             val key = "s$sessionNumber"
-            val updatedList = course.attendees.map { att ->
+            val updatedList = liveCourse.attendees.map { att ->
                 att.copy(attendanceBySession = att.attendanceBySession + (key to true))
             }
-            val res = opsRepo.updateCourseFields(wsId, course.id, mapOf("attendees" to updatedList.map { it.toMap() }))
+            val res = opsRepo.updateCourseFields(wsId, liveCourse.id, mapOf("attendees" to updatedList.map { it.toMap() }))
             res.onSuccess {
-                val updatedCourse = course.copy(attendees = updatedList)
+                val updatedCourse = liveCourse.copy(attendees = updatedList)
                 launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, emptyList()) }
                 _toastMessage.value = "حضور همه فراگیران در جلسه $sessionNumber ثبت شد."
             }
@@ -1907,7 +1968,74 @@ class MainAppViewModel(
         }
     }
 
+    fun toggleAttendeeSessionAttendance(
+        course: TrainingCourse,
+        attendeeId: String,
+        sessionNumber: Int
+    ) {
+        if (!canEditCourseAttendanceAndScores) {
+            _toastMessage.value = "ثبت حضور و غیاب فقط برای مدرس، مدیر یا حسابدار مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
+            val key = "s$sessionNumber"
+            val updatedList = liveCourse.attendees.map { att ->
+                if (att.attendeeId == attendeeId) {
+                    val cur = att.attendanceBySession[key] == true
+                    att.copy(attendanceBySession = att.attendanceBySession + (key to !cur))
+                } else att
+            }
+            val res = opsRepo.updateCourseFields(wsId, liveCourse.id, mapOf("attendees" to updatedList.map { it.toMap() }))
+            res.onSuccess {
+                val updatedCourse = liveCourse.copy(attendees = updatedList)
+                launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, emptyList()) }
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun updateAttendeeScoresOnly(
+        course: TrainingCourse,
+        attendeeId: String,
+        theoryScore: Double,
+        practicalScore: Double
+    ) {
+        if (!canEditCourseAttendanceAndScores) {
+            _toastMessage.value = "ویرایش نمره فراگیر فقط برای مدرس، مدیر یا حسابدار مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
+            val target = liveCourse.attendees.firstOrNull { it.attendeeId == attendeeId } ?: return@launch
+            val cleanTheory = theoryScore.coerceIn(0.0, 100.0)
+            val cleanPractical = practicalScore.coerceIn(0.0, 100.0)
+            val theoryChanged = kotlin.math.abs(cleanTheory - target.theoryScore) > 0.001
+            val updatedList = liveCourse.attendees.map { att ->
+                if (att.attendeeId == attendeeId) {
+                    att.copy(
+                        theoryScore = cleanTheory,
+                        practicalScore = cleanPractical,
+                        examScoreEditedManually = att.examScoreEditedManually || theoryChanged
+                    )
+                } else att
+            }
+            val res = opsRepo.updateCourseFields(wsId, liveCourse.id, mapOf("attendees" to updatedList.map { it.toMap() }))
+            res.onSuccess {
+                val updatedCourse = liveCourse.copy(attendees = updatedList)
+                val certAtts = updatedList.filter { it.attendeeId == attendeeId && it.certNo.isNotBlank() }
+                launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, certAtts) }
+                _toastMessage.value = "نمرات ${target.name} ذخیره شد."
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
     fun syncAllCertificatesOnline() {
+        if (!isFinanceUser) {
+            _toastMessage.value = "همگام‌سازی گواهینامه‌ها فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val certs = mutableListOf<PublicCertificate>()
             coursesState.value.items().forEach { crs ->
@@ -1955,6 +2083,10 @@ class MainAppViewModel(
     }
 
     fun updateCourseTemplateStyle(course: TrainingCourse, style: String) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تغییر قالب گواهینامه فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val res = opsRepo.updateCourseFields(wsId, course.id, mapOf("templateStyle" to style))
             res.onSuccess {
@@ -1975,6 +2107,10 @@ class MainAppViewModel(
         certLayoutJson: String,
         instructorSignatureBase64: String? = null
     ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تغییر چیدمان گواهینامه فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val fields = mutableMapOf<String, Any?>(
                 "templateStyle" to templateStyle,
@@ -2280,7 +2416,7 @@ class MainAppViewModel(
         questions: List<ExamQuestion>
     ) {
         if (!canManageCourses) {
-            _toastMessage.value = "ویرایش سوالات آزمون فقط برای مدیر یا مدرس مجاز است."
+            _toastMessage.value = "ویرایش سوالات آزمون فقط برای مدیر یا حسابدار مجاز است."
             return
         }
         viewModelScope.launch {
@@ -2327,7 +2463,7 @@ class MainAppViewModel(
         onTokenReady: (String) -> Unit = {}
     ) {
         if (!canManageCourses) {
-            _toastMessage.value = "ساخت لینک آزمون فقط برای مدیر، حسابدار یا مدرس مجاز است."
+            _toastMessage.value = "ساخت لینک آزمون فقط برای مدیر یا حسابدار مجاز است."
             return
         }
         val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
@@ -2382,7 +2518,7 @@ class MainAppViewModel(
         onTokenCreated: (String) -> Unit = {}
     ) {
         if (!canManageCourses) {
-            _toastMessage.value = "ساخت لینک آزمون فقط برای مدیر، حسابدار یا مدرس مجاز است."
+            _toastMessage.value = "ساخت لینک آزمون فقط برای مدیر یا حسابدار مجاز است."
             return
         }
         val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
@@ -2552,6 +2688,10 @@ class MainAppViewModel(
         attendeeId: String,
         newNationalId: String
     ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ویرایش کد ملی فراگیر فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
             val target = liveCourse.attendees.firstOrNull { it.attendeeId == attendeeId } ?: return@launch
@@ -2589,6 +2729,10 @@ class MainAppViewModel(
         attendeeId: String,
         newPhone: String
     ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ویرایش شماره تماس فراگیر فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
             val target = liveCourse.attendees.firstOrNull { it.attendeeId == attendeeId } ?: return@launch
@@ -2618,6 +2762,10 @@ class MainAppViewModel(
         feePaid: Boolean,
         phone: String? = null
     ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ویرایش کامل مشخصات مالی و تماس فراگیر فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
             val target = liveCourse.attendees.firstOrNull { it.attendeeId == attendeeId } ?: return@launch
@@ -2664,6 +2812,10 @@ class MainAppViewModel(
         practicalScore: Double,
         feePaid: Boolean
     ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ویرایش مشخصات هویتی و مالی فراگیر فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
             val target = liveCourse.attendees.firstOrNull { it.attendeeId == attendeeId } ?: return@launch
@@ -3459,6 +3611,10 @@ class MainAppViewModel(
     // ==================== NON-CONFORMITIES, EQUIPMENT, CLIENTS, STAFF, SERVICES ====================
 
     fun updateNcStatus(nc: NonConformity, newStatus: NcStatus, fixNote: String, fixThumb: String = nc.fixPhotoThumb) {
+        if (!canEditCaseFieldInspection) {
+            _toastMessage.value = "تغییر وضعیت عدم انطباق فقط برای کارشناس، مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val today = effectiveDateShamsi()
             val newLogs = nc.logs + NcLogItem(today, "کاربر سیستم", "تغییر وضعیت به ${newStatus.labelFa}: $fixNote")
@@ -3530,6 +3686,10 @@ class MainAppViewModel(
     }
 
     fun saveClient(client: Client) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ثبت یا ویرایش کارفرما فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val res = opsRepo.saveClient(wsId, workspace.memberUids, client)
             res.onSuccess { _toastMessage.value = "اطلاعات کارفرما ذخیره شد." }
@@ -3538,6 +3698,10 @@ class MainAppViewModel(
     }
 
     fun saveStaff(staff: StaffMember) {
+        if (!isAdmin && !isFinanceUser) {
+            _toastMessage.value = "مدیریت پرسنل فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val normalized = staff.withRoles(staff.roleEnums())
             val res = opsRepo.saveStaff(wsId, workspace.memberUids, normalized, isAdmin = isAdmin)
@@ -3611,6 +3775,10 @@ class MainAppViewModel(
     }
 
     fun saveServiceTemplate(svc: ServiceTemplate) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ویرایش خدمات و چک‌لیست‌ها فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val res = opsRepo.saveServiceTemplate(wsId, workspace.memberUids, svc)
             res.onSuccess { _toastMessage.value = "خدمت و فرم چک‌لیست ذخیره شد." }
@@ -3619,6 +3787,10 @@ class MainAppViewModel(
     }
 
     fun saveEquipment(item: EquipmentItem) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ثبت یا ویرایش تجهیزات فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         viewModelScope.launch {
             val res = opsRepo.saveEquipment(wsId, workspace.memberUids, item)
             res.onSuccess {
@@ -3632,6 +3804,10 @@ class MainAppViewModel(
     // ==================== PETTY CASH & ACCOUNTING ====================
 
     fun submitPettyCash(staff: StaffMember, txType: PettyCashType, amount: Double, description: String) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ثبت تراکنش تنخواه فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
         if (amount <= 0.0) {
             _toastMessage.value = "مبلغ تنخواه باید بیشتر از صفر باشد."
             return
@@ -4040,6 +4216,7 @@ class MainAppViewModel(
     }
 
     fun reverseOrDeletePettyCash(tx: PettyCashTx) {
+        if (!isFinanceUser) return
         viewModelScope.launch {
             if (!tx.approved) {
                 val res = opsRepo.deletePettyCashTx(wsId, tx.id)
@@ -4208,6 +4385,10 @@ class MainAppViewModel(
     }
 
     fun importBackupPayload(payload: com.example.util.BackupRestorePayload) {
+        if (!isAdmin) {
+            _toastMessage.value = "بازیابی فایل پشتیبان فقط برای مدیر مجاز است."
+            return
+        }
         viewModelScope.launch {
             val existingClients = clientsState.value.items().map { it.name.trim() }.toSet()
             val existingEq = equipmentState.value.items().map { it.qrCode.trim() }.toSet()
@@ -4250,6 +4431,7 @@ class MainAppViewModel(
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
         includeTimeSuffix: Boolean = false
     ) {
+        if (!isFinanceUser) return
         if (_archiveExportState.value is ArchiveExportUiState.Running) return
         val appContext = context.applicationContext
         val allCases = casesState.value.items()
@@ -4355,6 +4537,7 @@ class MainAppViewModel(
         context: Context,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf
     ) {
+        if (!isFinanceUser) return
         if (_archiveExportState.value is ArchiveExportUiState.Running) return
         val appContext = context.applicationContext
         val allCases = casesState.value.items()
