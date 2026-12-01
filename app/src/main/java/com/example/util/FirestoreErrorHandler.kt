@@ -60,14 +60,42 @@ fun handleFirestoreError(
 }
 
 fun Throwable.toPersianFirestoreMessage(): String {
+    val fsErr = generateSequence(this) { it.cause }
+        .filterIsInstance<FirebaseFirestoreException>()
+        .firstOrNull()
     val msg = this.message.orEmpty()
-    return when {
-        msg.contains("PERMISSION_DENIED", ignoreCase = true) ->
+    return when (fsErr?.code) {
+        FirebaseFirestoreException.Code.PERMISSION_DENIED ->
             "دسترسی مجاز نیست یا اطلاعات واردشده با قوانین امنیتی مطابقت ندارد."
-        msg.contains("Quota exceeded", ignoreCase = true) ->
+        FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED ->
             "سهمیه روزانه پایگاه‌داده تکمیل شده است."
-        msg.contains("UNAVAILABLE", ignoreCase = true) || msg.contains("network", ignoreCase = true) ->
-            "اتصال اینترنت برقرار نیست؛ تغییرات پس از اتصال همگام‌سازی می‌شوند."
-        else -> msg.ifBlank { "خطا در انجام عملیات." }
+        FirebaseFirestoreException.Code.UNAVAILABLE ->
+            "اتصال اینترنت یا سرور ابری برقرار نیست؛ لطفاً اتصال شبکه را بررسی و دوباره تلاش کنید."
+        FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+            "زمان پاسخ سرور به پایان رسید؛ لطفاً اتصال اینترنت را بررسی و مجدداً تلاش کنید."
+        FirebaseFirestoreException.Code.NOT_FOUND ->
+            "رکورد یا کد دعوت موردنظر روی سرور یافت نشد."
+        FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+            "نشست حساب گوگل معتبر نیست؛ لطفاً یک بار خارج شده و دوباره وارد شوید."
+        FirebaseFirestoreException.Code.ALREADY_EXISTS ->
+            "این مورد قبلاً در سامانه ثبت شده است."
+        FirebaseFirestoreException.Code.FAILED_PRECONDITION,
+        FirebaseFirestoreException.Code.ABORTED ->
+            "عملیات به دلیل تداخل هم‌زمان کامل نشد؛ لطفاً دوباره تلاش کنید."
+        else -> when {
+            msg.contains("PERMISSION_DENIED", ignoreCase = true) ->
+                "دسترسی مجاز نیست یا اطلاعات واردشده با قوانین امنیتی مطابقت ندارد."
+            msg.contains("Quota exceeded", ignoreCase = true) ->
+                "سهمیه روزانه پایگاه‌داده تکمیل شده است."
+            msg.contains("UNAVAILABLE", ignoreCase = true) || msg.contains("network", ignoreCase = true) ->
+                "اتصال اینترنت برقرار نیست؛ لطفاً اتصال شبکه را بررسی و دوباره تلاش کنید."
+            msg.contains("DEADLINE_EXCEEDED", ignoreCase = true) ->
+                "زمان پاسخ سرور به پایان رسید؛ لطفاً دوباره تلاش کنید."
+            msg.contains("NOT_FOUND", ignoreCase = true) ->
+                "رکورد یا کد دعوت موردنظر روی سرور یافت نشد."
+            msg.contains("UNAUTHENTICATED", ignoreCase = true) ->
+                "نشست حساب گوگل معتبر نیست؛ لطفاً دوباره وارد شوید."
+            else -> msg.ifBlank { "خطا در انجام عملیات." }
+        }
     }
 }

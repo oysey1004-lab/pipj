@@ -1015,3 +1015,205 @@ test("11. Multi-role StaffMember CRUD, validation, and admin deletion", async ()
   );
 });
 
+test("12. Second-device invite join across all roles, non-existent staff probe, post-join observers, and remove-rejoin", async () => {
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const ts = pastTs(20000);
+
+  // Full production-like workspace with optional fields populated
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await db.collection("workspaces").doc(WS_ID).set({
+      name: "پرهام ایمن پرداز جنوب",
+      ownerUid: ADMIN_UID,
+      memberUids: [ADMIN_UID],
+      adminUids: [ADMIN_UID],
+      accountantUids: [],
+      inspectorUids: [],
+      instructorUids: [],
+      vatPercent: 10,
+      defaultCommPercent: 25,
+      certPrefix: "PIP",
+      certNextSeq: 1001,
+      certIncludeYear: true,
+      useDigitalStampOnPdf: true,
+      terms: "شرایط و ضوابط استاندارد گواهینامه ایمنی",
+      directorName: "مدیرعامل",
+      directorSignatureBase64: "sig_dir_abc",
+      techDirectorName: "مدیر فنی",
+      techDirectorSignatureBase64: "sig_tech_abc",
+      stampImageBase64: "stamp_abc",
+      defaultCertLayoutJson: "{\"orientation\":\"PORTRAIT\"}",
+      invoiceLayoutJson: "{\"showLogo\":true}",
+      examPortalBaseUrl: "https://oysey1004-lab.github.io/pipj/",
+      createdAt: ts,
+      updatedAt: ts,
+    });
+    await db.collection("appConfig").doc("adminLock").set({
+      locked: true,
+      adminUid: ADMIN_UID,
+      workspaceId: WS_ID,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  // Admin creates invites for INSTRUCTOR, ACCOUNTANT, INSPECTOR, ADMIN
+  const invites = [
+    ["PIP-INST01", "INSTRUCTOR", INSTRUCTOR_UID],
+    ["PIP-ACCT01", "ACCOUNTANT", ACCOUNTANT_UID],
+    ["PIP-INSP01", "INSPECTOR", INSPECTOR_UID],
+    ["PIP-ADMN01", "ADMIN", "second_admin_uid"],
+  ];
+  for (const [code, role] of invites) {
+    await assertSucceeds(
+      adminDb.collection("workspaceInvites").doc(code).set({
+        workspaceId: WS_ID,
+        workspaceName: "پرهام ایمن پرداز جنوب",
+        role,
+        createdByUid: ADMIN_UID,
+        active: true,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+  }
+
+  let currentMembers = [ADMIN_UID];
+  for (const [code, role, uid] of invites) {
+    const devDb = testEnv.authenticatedContext(uid).firestore();
+    // 1. Check adminLock & invite lookup
+    await assertSucceeds(devDb.collection("appConfig").doc("adminLock").get());
+    await assertSucceeds(devDb.collection("workspaceInvites").doc(code).get());
+    // 2. Ensure user profile works even with short fallback displayName
+    await assertSucceeds(
+      devDb.collection("users").doc(uid).set({
+        userId: uid,
+        displayName: "کاربر پرهام",
+        email: "",
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+    // 3. Pre-join workspace read is denied
+    await assertFails(devDb.collection("workspaces").doc(WS_ID).get());
+
+    // 4. Join workspace with invite
+    currentMembers = [...currentMembers, uid];
+    const roleField =
+      role === "ADMIN"
+        ? "adminUids"
+        : role === "ACCOUNTANT"
+          ? "accountantUids"
+          : role === "INSPECTOR"
+            ? "inspectorUids"
+            : "instructorUids";
+    const joinPayload = {
+      lastInviteId: code,
+      memberUids: currentMembers,
+      [roleField]: role === "ADMIN" ? [ADMIN_UID, uid] : [uid],
+      updatedAt: pastTs(500),
+    };
+    await assertSucceeds(devDb.collection("workspaces").doc(WS_ID).update(joinPayload));
+
+    // 5. Post-join workspace get + non-existent staff/st_{uid} probe get + staff create with roles array
+    await assertSucceeds(devDb.collection("workspaces").doc(WS_ID).get());
+    await assertSucceeds(
+      devDb.collection("workspaces").doc(WS_ID).collection("staff").doc(`st_${uid}`).get()
+    );
+    await assertSucceeds(
+      devDb.collection("workspaces").doc(WS_ID).collection("staff").doc(`st_${uid}`).set({
+        workspaceId: WS_ID,
+        memberUids: currentMembers,
+        createdByUid: uid,
+        uid,
+        name: "همکار جدید",
+        email: "",
+        role,
+        roles: [role],
+        commissionMode: "PERCENT_GROSS",
+        commissionRate: 0,
+        partnerSharePercent: 0,
+        pettyCashBalance: 0,
+        active: true,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+    );
+
+    // 6. Sync activeWorkspaceId
+    await assertSucceeds(
+      devDb.collection("users").doc(uid).update({
+        activeWorkspaceId: WS_ID,
+        updatedAt: pastTs(300),
+      })
+    );
+
+    // 7. Immediate MainAppViewModel list observers succeed without PERMISSION_DENIED
+    for (const col of ["clients", "staff", "services", "equipment", "cases", "courses", "nonConformities", "pettyCash"]) {
+      await assertSucceeds(
+        devDb.collection("workspaces").doc(WS_ID).collection(col).where("memberUids", "array-contains", uid).get()
+      );
+    }
+    await assertSucceeds(
+      devDb.collection("publicExams").where("memberUids", "array-contains", uid).get()
+    );
+    if (role === "ADMIN" || role === "ACCOUNTANT") {
+      for (const fcol of ["journalEntries", "cheques", "suppliers", "purchases"]) {
+        await assertSucceeds(
+          devDb.collection("workspaces").doc(WS_ID).collection(fcol).where("financeUids", "array-contains", uid).get()
+        );
+      }
+    }
+  }
+
+  // 8. Admin revokes INSPECTOR access, then INSPECTOR rejoins using a fresh invite and reactivates st_{uid}
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const remainingMembers = currentMembers.filter((u) => u !== INSPECTOR_UID);
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).update({
+      memberUids: remainingMembers,
+      inspectorUids: [],
+      updatedAt: pastTs(200),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("staff").doc(`st_${INSPECTOR_UID}`).update({
+      memberUids: remainingMembers,
+      active: false,
+      updatedAt: pastTs(200),
+    })
+  );
+  // Re-join workspace
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).update({
+      lastInviteId: "PIP-INSP01",
+      memberUids: currentMembers,
+      inspectorUids: [INSPECTOR_UID],
+      updatedAt: pastTs(100),
+    })
+  );
+  // Self-escalation to ADMIN in staff doc must fail
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("staff").doc(`st_${INSPECTOR_UID}`).update({
+      memberUids: currentMembers,
+      role: "ADMIN",
+      roles: ["ADMIN"],
+      active: true,
+      updatedAt: pastTs(50),
+    })
+  );
+  // Valid self-reactivation with workspace-granted role succeeds
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("staff").doc(`st_${INSPECTOR_UID}`).update({
+      memberUids: currentMembers,
+      name: "همکار بازرس",
+      email: "insp@example.com",
+      role: "INSPECTOR",
+      roles: ["INSPECTOR"],
+      active: true,
+      updatedAt: pastTs(50),
+    })
+  );
+});
+
+

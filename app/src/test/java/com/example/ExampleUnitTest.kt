@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.DefaultTemplates
+import com.example.data.WorkspaceRepository
 import com.example.model.CasePhoto
 import com.example.model.CertElementKey
 import com.example.model.CertificateLayoutConfig
@@ -900,5 +901,18 @@ class ExampleUnitTest {
     assertEquals(2_500_000.0, s.inspectionCommission, 0.01)
     assertEquals(3_000_000.0, s.instructorFee, 0.01)
     assertEquals(3_500_000.0, s.pettyCashRemaining, 0.01)
+  }
+
+  @Test
+  fun `invite code normalization handles persian digits invisible marks dashes and pasted message`() {
+    assertEquals("PIP-A1B2C3", WorkspaceRepository.normalizeInviteCode("  pip-a1b2c3  "))
+    assertEquals("PIP-123456", WorkspaceRepository.normalizeInviteCode("PIP-۱۲۳۴۵۶"))
+    assertEquals("PIP-123ABC", WorkspaceRepository.normalizeInviteCode("pip\u200c\u2013١٢٣abc"))
+    assertEquals(
+      "PIP-9F8A2C",
+      WorkspaceRepository.normalizeInviteCode("کد دعوت جدید ساخته شد: pip-9f8a2c")
+    )
+    assertEquals("PIP-AB12CD", WorkspaceRepository.normalizeInviteCode("PIP — AB 12 CD"))
+    assertEquals("", WorkspaceRepository.normalizeInviteCode("   \u200c  "))
   }
 }

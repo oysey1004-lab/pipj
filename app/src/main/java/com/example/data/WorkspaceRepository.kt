@@ -93,16 +93,62 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         )
     }
 
+    companion object {
+        private val PERSIAN_DIGITS = charArrayOf('۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹')
+        private val ARABIC_DIGITS = charArrayOf('٠', '١', '٢', '٣', '٤', '٥', '٦', '٧', '٨', '٩')
+        private val INV_TOKEN_REGEX = Regex("(?:PIP|INV)[_-][A-Za-z0-9_-]{4,64}", RegexOption.IGNORE_CASE)
+
+        fun normalizeInviteCode(raw: String): String {
+            if (raw.isBlank()) return ""
+            val sb = StringBuilder(raw.length)
+            for (ch in raw) {
+                when (ch) {
+                    in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                    in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                    '\u200B', '\u200C', '\u200D', '\u200E', '\u200F',
+                    '\u202A', '\u202B', '\u202C', '\u202D', '\u202E',
+                    '\u2066', '\u2067', '\u2068', '\u2069', '\uFEFF' -> Unit
+                    '\u2010', '\u2011', '\u2012', '\u2013', '\u2014', '\u2015', '\u2212', 'ـ' -> sb.append('-')
+                    else -> sb.append(ch)
+                }
+            }
+            val cleaned = sb.toString()
+                .replace(Regex("\\s*-\\s*"), "-")
+                .trim()
+            val embedded = INV_TOKEN_REGEX.find(cleaned)?.value
+            val candidate = (embedded ?: cleaned.replace(Regex("\\s+"), ""))
+            return candidate.uppercase()
+        }
+
+        fun safeUserDisplayName(user: FirebaseUser, explicitName: String = ""): String {
+            val candidate = explicitName.trim().takeIf { it.isNotBlank() }
+                ?: user.displayName?.trim()?.takeIf { it.isNotBlank() }
+                ?: user.email?.substringBefore("@")?.trim()?.takeIf { it.isNotBlank() }
+                ?: "کاربر پرهام"
+            return candidate.take(120)
+        }
+
+        fun safeUserEmail(user: FirebaseUser, explicitEmail: String = ""): String {
+            return explicitEmail.trim().ifBlank { user.email.orEmpty().trim() }.take(200)
+        }
+    }
+
     suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> {
         val path = "users/${user.uid}"
         return try {
             val docRef = db.collection("users").document(user.uid)
-            val snap = docRef.get().await()
+            val snap = try {
+                docRef.get(Source.SERVER).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                docRef.get().await()
+            }
             if (!snap.exists()) {
                 val payload = mapOf(
                     "userId" to user.uid,
-                    "displayName" to (user.displayName?.takeIf { it.isNotBlank() } ?: user.email?.substringBefore("@") ?: "کاربر پرهام"),
-                    "email" to (user.email ?: ""),
+                    "displayName" to safeUserDisplayName(user),
+                    "email" to safeUserEmail(user),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -117,16 +163,56 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         }
     }
 
+    private suspend fun upsertUserActiveWorkspace(
+        user: FirebaseUser,
+        workspaceId: String,
+        explicitDisplayName: String = "",
+        explicitEmail: String = ""
+    ) {
+        val docRef = db.collection("users").document(user.uid)
+        val snap = try {
+            docRef.get(Source.SERVER).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            runCatching { docRef.get().await() }.getOrNull()
+        }
+        if (snap != null && snap.exists()) {
+            try {
+                docRef.update(
+                    mapOf(
+                        "activeWorkspaceId" to workspaceId,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+                return
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val fsErr = generateSequence<Throwable>(e) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsErr?.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
+            }
+        }
+        docRef.set(
+            mapOf(
+                "userId" to user.uid,
+                "displayName" to safeUserDisplayName(user, explicitDisplayName),
+                "email" to safeUserEmail(user, explicitEmail),
+                "activeWorkspaceId" to workspaceId,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+    }
+
     suspend fun setActiveWorkspace(uid: String, workspaceId: String): Result<Unit> {
         val path = "users/$uid"
         return try {
-            require(uid == requireUserId())
-            db.collection("users").document(uid).update(
-                mapOf(
-                    "activeWorkspaceId" to workspaceId,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-            ).await()
+            val user = auth.currentUser ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
+            require(uid == user.uid)
+            upsertUserActiveWorkspace(user, workspaceId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -212,7 +298,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                     IllegalStateException("مدیر سیستم قبلاً ثبت و قفل شده است. در این دستگاه فقط با کد دعوت می‌توانید وارد شوید.")
                 )
             }
-            ensureUserProfile(user)
+            ensureUserProfile(user).getOrThrow()
 
             val cleanName = companyName.trim().ifBlank { "پرهام ایمن پرداز جنوب" }.take(160)
             val wsRef = db.collection("workspaces").document(wsId)
@@ -272,6 +358,8 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                     )
                 )
             }
+            val safeOwnerName = displayName.trim().ifBlank { "مدیرعامل" }.take(160)
+            val safeOwnerEmail = safeUserEmail(user, email)
             val staffRef = wsRef.collection("staff").document("st_$uid")
             batch.set(
                 staffRef,
@@ -280,8 +368,8 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                     "memberUids" to listOf(uid),
                     "createdByUid" to uid,
                     "uid" to uid,
-                    "name" to displayName.ifBlank { "مدیرعامل" },
-                    "email" to email,
+                    "name" to safeOwnerName,
+                    "email" to safeOwnerEmail,
                     "role" to UserRole.ADMIN.name,
                     "roles" to listOf(UserRole.ADMIN.name),
                     "commissionMode" to CommissionMode.PERCENT_GROSS.name,
@@ -293,11 +381,8 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
-            batch.update(
-                db.collection("users").document(uid),
-                mapOf("activeWorkspaceId" to wsId, "updatedAt" to FieldValue.serverTimestamp())
-            )
             batch.commit().await()
+            upsertUserActiveWorkspace(user, wsId, safeOwnerName, safeOwnerEmail)
             Result.success(wsId)
         } catch (e: CancellationException) {
             throw e
@@ -353,19 +438,25 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         displayName: String,
         email: String
     ): Result<String> {
-        val cleanCode = inviteCode.trim().uppercase()
+        val cleanCode = normalizeInviteCode(inviteCode)
         val invPath = "workspaceInvites/$cleanCode"
         return try {
             val user = auth.currentUser ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
             val uid = user.uid
-            require(cleanCode.isNotBlank() && cleanCode.matches(Regex("^[a-zA-Z0-9_\\-]+$"))) {
+            require(
+                cleanCode.isNotBlank() &&
+                    cleanCode.length <= 128 &&
+                    cleanCode.matches(Regex("^[a-zA-Z0-9_\\-]+$"))
+            ) {
                 "کد دعوت معتبر نیست."
             }
-            ensureUserProfile(user)
+
             val invSnap = db.collection("workspaceInvites").document(cleanCode).get(Source.SERVER).await()
             val invite = invSnap.toObject(WorkspaceInvite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: error("کد دعوت یافت نشد.")
             check(invite.active) { "این کد دعوت غیرفعال شده است." }
+
+            ensureUserProfile(user).getOrThrow()
 
             val wsRef = db.collection("workspaces").document(invite.workspaceId)
 
@@ -403,7 +494,16 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             val ws = wsSnap.toObject(Workspace::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: error("شرکت مقصد یافت نشد.")
 
-            // Register self in staff directory if not already registered
+            val safeStaffName = safeUserDisplayName(user, displayName).ifBlank { "همکار جدید" }.take(160)
+            val safeStaffEmail = safeUserEmail(user, email)
+            val invitedRole = invite.roleEnum()
+            val effectiveRoles = ws.rolesForUid(uid)
+                .ifEmpty { setOf(invitedRole) }
+                .sortedBy { it.ordinal }
+                .map { it.name }
+            val primaryRole = effectiveRoles.firstOrNull() ?: invitedRole.name
+
+            // Register or reactivate self in staff directory
             val staffRef = wsRef.collection("staff").document("st_$uid")
             val staffSnap = staffRef.get(Source.SERVER).await()
             if (!staffSnap.exists()) {
@@ -413,10 +513,10 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                         "memberUids" to ws.memberUids.ifEmpty { listOf(uid) },
                         "createdByUid" to uid,
                         "uid" to uid,
-                        "name" to displayName.ifBlank { "همکار جدید" },
-                        "email" to email,
-                        "role" to invite.role,
-                        "roles" to listOf(invite.roleEnum().name),
+                        "name" to safeStaffName,
+                        "email" to safeStaffEmail,
+                        "role" to primaryRole,
+                        "roles" to effectiveRoles,
                         "commissionMode" to CommissionMode.PERCENT_GROSS.name,
                         "commissionRate" to 0.0,
                         "partnerSharePercent" to 0.0,
@@ -426,12 +526,23 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 ).await()
+            } else {
+                val existingName = staffSnap.getString("name")?.trim().orEmpty()
+                staffRef.update(
+                    mapOf(
+                        "memberUids" to ws.memberUids.ifEmpty { listOf(uid) },
+                        "name" to existingName.ifBlank { safeStaffName }.take(160),
+                        "email" to safeStaffEmail,
+                        "role" to primaryRole,
+                        "roles" to effectiveRoles,
+                        "active" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
             }
 
-            // Sync activeWorkspaceId
-            db.collection("users").document(uid).update(
-                mapOf("activeWorkspaceId" to ws.id, "updatedAt" to FieldValue.serverTimestamp())
-            ).await()
+            // Upsert activeWorkspaceId safely
+            upsertUserActiveWorkspace(user, ws.id, safeStaffName, safeStaffEmail)
 
             Result.success(ws.id)
         } catch (e: CancellationException) {

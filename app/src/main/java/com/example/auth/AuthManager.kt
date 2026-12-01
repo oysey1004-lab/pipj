@@ -8,6 +8,9 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -127,6 +130,15 @@ object AuthManager {
             } catch (e: GetCredentialCancellationException) {
                 Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
                 onAuthCancelled()
+            } catch (e: NoCredentialException) {
+                Log.w(TAG, "No Google account available on device: ${e.message}", e)
+                onAuthError("هیچ حساب گوگل فعالی روی این دستگاه یافت نشد. ابتدا در تنظیمات گوشی حساب گوگل اضافه کنید.")
+            } catch (e: GetCredentialProviderConfigurationException) {
+                Log.e(TAG, "Credential provider unavailable", e)
+                onAuthError("سرویس ورود گوگل (Google Play Services) روی این دستگاه آماده نیست یا نیاز به به‌روزرسانی دارد.")
+            } catch (e: GetCredentialUnsupportedException) {
+                Log.e(TAG, "Credential Manager unsupported", e)
+                onAuthError("سرویس ورود گوگل روی این دستگاه پشتیبانی نمی‌شود.")
             } catch (e: Exception) {
                 Log.e(TAG, "Google Sign-In failed", e)
                 onAuthError(e.localizedMessage ?: "خطا در ورود با حساب گوگل")

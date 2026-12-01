@@ -106,6 +106,7 @@ class SessionViewModel(
 
     fun createWorkspace(companyName: String) {
         viewModelScope.launch {
+            _feedbackMessage.value = null
             _busyMessage.value = "در حال ایجاد فضای کاری شرکت..."
             val res = workspaceRepo.createWorkspace(
                 companyName = companyName,
@@ -123,10 +124,11 @@ class SessionViewModel(
 
     fun joinWorkspaceByInvite(inviteCode: String) {
         viewModelScope.launch {
+            _feedbackMessage.value = null
             _busyMessage.value = "در حال بررسی کد دعوت و عضویت..."
             val res = workspaceRepo.joinWorkspaceByInvite(
                 inviteCode = inviteCode,
-                displayName = currentUser.displayName ?: "همکار",
+                displayName = currentUser.displayName ?: "",
                 email = currentUser.email ?: ""
             )
             _busyMessage.value = null
