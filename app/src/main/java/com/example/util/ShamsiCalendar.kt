@@ -81,6 +81,20 @@ object ShamsiCalendar {
         return String.format(Locale.US, "%02d:%02d", cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
     }
 
+    fun epochToTimeStr(epochMs: Long): String {
+        if (epochMs <= 0L) return ""
+        val cal = Calendar.getInstance().apply { timeInMillis = epochMs }
+        return toPersianDigits(
+            String.format(
+                Locale.US,
+                "%02d:%02d:%02d",
+                cal.get(Calendar.HOUR_OF_DAY),
+                cal.get(Calendar.MINUTE),
+                cal.get(Calendar.SECOND)
+            )
+        )
+    }
+
     fun currentShamsiYear(): Int = todayShamsi().take(4).toIntOrNull() ?: 1404
 
     fun isLeapJalali(jy: Int): Boolean {

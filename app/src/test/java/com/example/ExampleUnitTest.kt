@@ -34,11 +34,19 @@ import com.example.model.distributeAmountExact
 import com.example.model.nextCaseSequence
 import com.example.model.nextCourseSequence
 import com.example.util.CertificateFontManager
+import com.example.util.CloudProbeResult
+import com.example.util.CloudSyncHelper
+import com.example.util.CloudSyncKind
+import com.example.util.CloudSyncTracker
+import com.example.util.CollectionSyncSnapshot
 import com.example.util.ExcelHelper
 import com.example.util.ExamMessagingHelper
 import com.example.util.FullArchiveExporter
 import com.example.util.InvoiceSealRenderer
+import com.example.util.NetworkTransportStatus
 import com.example.util.ShamsiCalendar
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -914,5 +922,128 @@ class ExampleUnitTest {
     )
     assertEquals("PIP-AB12CD", WorkspaceRepository.normalizeInviteCode("PIP — AB 12 CD"))
     assertEquals("", WorkspaceRepository.normalizeInviteCode("   \u200c  "))
+  }
+
+  @Test
+  fun `cloud sync retry backoff scales exponentially and caps at 30 seconds`() {
+    assertEquals(2_000L, CloudSyncHelper.computeSyncRetryDelayMs(0L))
+    assertEquals(4_000L, CloudSyncHelper.computeSyncRetryDelayMs(1L))
+    assertEquals(8_000L, CloudSyncHelper.computeSyncRetryDelayMs(2L))
+    assertEquals(16_000L, CloudSyncHelper.computeSyncRetryDelayMs(3L))
+    assertEquals(30_000L, CloudSyncHelper.computeSyncRetryDelayMs(4L))
+    assertEquals(30_000L, CloudSyncHelper.computeSyncRetryDelayMs(25L))
+    assertEquals(2_000L, CloudSyncHelper.computeSyncRetryDelayMs(-3L))
+  }
+
+  @Test
+  fun `summarizeCloudSyncStatus prioritizes checking, errors, pending writes, cache, and synced states`() {
+    val onlineNet = NetworkTransportStatus(hasInternet = true, isValidated = true, isVpnActive = true)
+
+    val initialChecking = CloudSyncHelper.summarizeCloudSyncStatus(
+      snapshots = emptyMap(),
+      queuedOfflineWrite = false,
+      isCheckingServer = false,
+      lastProbeLatencyMs = null,
+      explicitProbeError = null,
+      networkStatus = onlineNet
+    )
+    assertEquals(CloudSyncKind.CHECKING, initialChecking.kind)
+
+    val synced = CloudSyncHelper.summarizeCloudSyncStatus(
+      snapshots = mapOf(
+        "cases" to CollectionSyncSnapshot("cases", isFromCache = false, hasPendingWrites = false, lastServerSyncEpochMs = 1_700_000_000_000L)
+      ),
+      queuedOfflineWrite = false,
+      isCheckingServer = false,
+      lastProbeLatencyMs = 120L,
+      explicitProbeError = null,
+      networkStatus = onlineNet
+    )
+    assertEquals(CloudSyncKind.SYNCED, synced.kind)
+    assertFalse(synced.hasPendingWrites)
+    assertFalse(synced.isFromCache)
+    assertEquals(120L, synced.lastProbeLatencyMs)
+    assertTrue(synced.lastServerSyncTimeStr.isNotBlank())
+
+    val pendingFromQueue = CloudSyncHelper.summarizeCloudSyncStatus(
+      snapshots = mapOf(
+        "cases" to CollectionSyncSnapshot("cases", isFromCache = false, hasPendingWrites = false)
+      ),
+      queuedOfflineWrite = true,
+      isCheckingServer = false,
+      lastProbeLatencyMs = null,
+      explicitProbeError = null,
+      networkStatus = onlineNet
+    )
+    assertEquals(CloudSyncKind.PENDING_UPLOAD, pendingFromQueue.kind)
+    assertTrue(pendingFromQueue.hasPendingWrites)
+
+    val cacheOnly = CloudSyncHelper.summarizeCloudSyncStatus(
+      snapshots = mapOf(
+        "cases" to CollectionSyncSnapshot("cases", isFromCache = true, hasPendingWrites = false)
+      ),
+      queuedOfflineWrite = false,
+      isCheckingServer = false,
+      lastProbeLatencyMs = null,
+      explicitProbeError = null,
+      networkStatus = onlineNet
+    )
+    assertEquals(CloudSyncKind.CACHE_ONLY, cacheOnly.kind)
+    assertTrue(cacheOnly.isFromCache)
+
+    val streamError = CloudSyncHelper.summarizeCloudSyncStatus(
+      snapshots = mapOf(
+        "cases" to CollectionSyncSnapshot("cases", isFromCache = true, lastError = "ارتباط برقرار نشد", lastErrorCode = "UNAVAILABLE")
+      ),
+      queuedOfflineWrite = true,
+      isCheckingServer = false,
+      lastProbeLatencyMs = null,
+      explicitProbeError = null,
+      networkStatus = onlineNet
+    )
+    assertEquals(CloudSyncKind.SYNC_ERROR, streamError.kind)
+    assertEquals("UNAVAILABLE", streamError.lastErrorCode)
+    assertEquals(1, streamError.affectedStreamsCount)
+
+    val forcedCheck = CloudSyncHelper.summarizeCloudSyncStatus(
+      snapshots = mapOf("cases" to CollectionSyncSnapshot("cases", lastError = "خطا")),
+      queuedOfflineWrite = true,
+      isCheckingServer = true,
+      lastProbeLatencyMs = null,
+      explicitProbeError = null,
+      networkStatus = onlineNet
+    )
+    assertEquals(CloudSyncKind.CHECKING, forcedCheck.kind)
+  }
+
+  @Test
+  fun `cloudSyncTracker transitions cleanly across snapshot, offline write, stream error, and probe recovery`() {
+    val tracker = CloudSyncTracker()
+    assertEquals(CloudSyncKind.CHECKING, tracker.status.value.kind)
+
+    tracker.reportSnapshot("cases", isFromCache = false, hasPendingWrites = false)
+    assertEquals(CloudSyncKind.SYNCED, tracker.status.value.kind)
+
+    tracker.reportQueuedOfflineWrite()
+    assertEquals(CloudSyncKind.PENDING_UPLOAD, tracker.status.value.kind)
+    assertTrue(tracker.status.value.hasPendingWrites)
+
+    val unavailableErr = IllegalStateException("UNAVAILABLE: network unreachable")
+    assertTrue(CloudSyncHelper.isRetryableFirestoreError(unavailableErr))
+    assertFalse(CloudSyncHelper.isRetryableFirestoreError(CancellationException("cancelled")))
+
+    tracker.reportStreamError("cases", unavailableErr)
+    assertEquals(CloudSyncKind.SYNC_ERROR, tracker.status.value.kind)
+    assertEquals("UNAVAILABLE", tracker.status.value.lastErrorCode)
+
+    tracker.reportProbeResult(CloudProbeResult.NetworkOrVpnBlocked("VPN مسدود است"))
+    assertEquals(CloudSyncKind.SYNC_ERROR, tracker.status.value.kind)
+    assertEquals("VPN مسدود است", tracker.status.value.lastErrorMessage)
+
+    tracker.reportProbeResult(CloudProbeResult.Synced(latencyMs = 85L, pendingFlushed = true))
+    assertEquals(CloudSyncKind.SYNCED, tracker.status.value.kind)
+    assertFalse(tracker.status.value.hasPendingWrites)
+    assertNull(tracker.status.value.lastErrorMessage)
+    assertEquals(85L, tracker.status.value.lastProbeLatencyMs)
   }
 }

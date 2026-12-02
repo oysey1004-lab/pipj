@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalance
@@ -36,11 +38,16 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Assignment
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -111,9 +118,15 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FinanceScreen
 import com.example.ui.screens.ManageScreen
 import com.example.ui.screens.WorkspaceSetupScreen
+import com.example.ui.theme.AmberContainer
+import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
+import com.example.ui.theme.FailCrimsonContainer
 import com.example.ui.theme.ParhamTheme
+import com.example.ui.theme.PassEmerald
+import com.example.util.CloudSyncKind
+import com.example.util.CloudSyncTracker
 import com.example.util.NotificationHelper
 import com.example.util.ShamsiCalendar
 import com.example.viewmodel.MainAppViewModel
@@ -161,9 +174,10 @@ fun ParhamApp() {
             }
         }
     }
-    val workspaceRepo = remember(db) { WorkspaceRepository(db) }
-    val opsRepo = remember(db) { OperationsRepository(db) }
-    val acctRepo = remember(db) { AccountingRepository(db) }
+    val syncTracker = remember { CloudSyncTracker() }
+    val workspaceRepo = remember(db, syncTracker) { WorkspaceRepository(db, syncTracker) }
+    val opsRepo = remember(db, syncTracker) { OperationsRepository(db, syncTracker) }
+    val acctRepo = remember(db, syncTracker) { AccountingRepository(db, syncTracker) }
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val onToggleDark: (Boolean) -> Unit = { enabled ->
@@ -181,6 +195,7 @@ fun ParhamApp() {
                 AuthenticatedRoot(
                     user = user,
                     db = db,
+                    syncTracker = syncTracker,
                     workspaceRepo = workspaceRepo,
                     opsRepo = opsRepo,
                     acctRepo = acctRepo,
@@ -199,6 +214,7 @@ fun ParhamApp() {
 private fun AuthenticatedRoot(
     user: FirebaseUser,
     db: FirebaseFirestore,
+    syncTracker: CloudSyncTracker,
     workspaceRepo: WorkspaceRepository,
     opsRepo: OperationsRepository,
     acctRepo: AccountingRepository,
@@ -211,7 +227,7 @@ private fun AuthenticatedRoot(
         factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return SessionViewModel(workspaceRepo, user) as T
+                return SessionViewModel(workspaceRepo, user, syncTracker) as T
             }
         }
     )
@@ -241,7 +257,15 @@ private fun AuthenticatedRoot(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(state.message, color = MaterialTheme.colorScheme.error)
-                    Button(onClick = onSignOut) { Text("خروج و تلاش مجدد") }
+                    Button(
+                        onClick = { sessionViewModel.retrySessionSync() },
+                        modifier = Modifier.testTag("session_retry_sync_button")
+                    ) {
+                        Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("تلاش مجدد اتصال ابری")
+                    }
+                    OutlinedButton(onClick = onSignOut) { Text("خروج و ورود مجدد") }
                 }
             }
         }
@@ -264,6 +288,7 @@ private fun AuthenticatedRoot(
                     MainWorkspaceShell(
                         user = user,
                         db = db,
+                        syncTracker = syncTracker,
                         workspace = activeWs,
                         allWorkspaces = state.data.workspaces,
                         myInvites = myInvites,
@@ -287,6 +312,7 @@ private fun AuthenticatedRoot(
 private fun MainWorkspaceShell(
     user: FirebaseUser,
     db: FirebaseFirestore,
+    syncTracker: CloudSyncTracker,
     workspace: Workspace,
     allWorkspaces: List<Workspace>,
     myInvites: List<WorkspaceInvite>,
@@ -306,7 +332,7 @@ private fun MainWorkspaceShell(
         factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return MainAppViewModel(workspaceRepo, opsRepo, acctRepo, user.uid, workspace) as T
+                return MainAppViewModel(workspaceRepo, opsRepo, acctRepo, user.uid, workspace, syncTracker) as T
             }
         }
     )
@@ -350,6 +376,11 @@ private fun MainWorkspaceShell(
     val purchasesState by mainViewModel.purchasesState.collectAsStateWithLifecycle()
     val toastMessage by mainViewModel.toastMessage.collectAsStateWithLifecycle()
     val customDateOverride by mainViewModel.customDateOverride.collectAsStateWithLifecycle()
+    val cloudSyncStatus by mainViewModel.cloudSyncStatus.collectAsStateWithLifecycle()
+
+    val streamErrorMsg = listOf(
+        casesState, coursesState, clientsState, staffState, equipmentState, ncState, journalsState
+    ).filterIsInstance<UiState.Error>().firstOrNull()?.message
 
     val clients = (clientsState as? UiState.Success)?.data ?: emptyList()
     val staff = (staffState as? UiState.Success)?.data ?: emptyList()
@@ -399,6 +430,7 @@ private fun MainWorkspaceShell(
     var showGlobalDatePicker by remember { mutableStateOf(false) }
     var showCertVerifyDialog by remember { mutableStateOf(false) }
     var showAccountMenuDialog by remember { mutableStateOf(false) }
+    var showSyncDiagnosticsDialog by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(toastMessage, feedbackMessage, extraSnackbar) {
@@ -492,6 +524,39 @@ private fun MainWorkspaceShell(
                         }
                     },
                     actions = {
+                        IconButton(
+                            onClick = { showSyncDiagnosticsDialog = true },
+                            modifier = Modifier.testTag("topbar_sync_status_button")
+                        ) {
+                            if (cloudSyncStatus.isCheckingServer || cloudSyncStatus.kind == CloudSyncKind.CHECKING) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                val syncIcon = when {
+                                    streamErrorMsg != null || cloudSyncStatus.kind == CloudSyncKind.SYNC_ERROR ->
+                                        Icons.Default.CloudOff
+                                    cloudSyncStatus.kind == CloudSyncKind.PENDING_UPLOAD ->
+                                        Icons.Default.CloudUpload
+                                    cloudSyncStatus.kind == CloudSyncKind.CACHE_ONLY ->
+                                        Icons.Default.CloudQueue
+                                    else -> Icons.Default.CloudDone
+                                }
+                                val syncTint = when {
+                                    streamErrorMsg != null || cloudSyncStatus.kind == CloudSyncKind.SYNC_ERROR ->
+                                        FailCrimson
+                                    cloudSyncStatus.kind == CloudSyncKind.PENDING_UPLOAD ||
+                                        cloudSyncStatus.kind == CloudSyncKind.CACHE_ONLY -> AmberSecondary
+                                    else -> PassEmerald
+                                }
+                                Icon(
+                                    imageVector = syncIcon,
+                                    contentDescription = "وضعیت همگام‌سازی ابری",
+                                    tint = syncTint
+                                )
+                            }
+                        }
                         if (mainViewModel.isFinanceUser) {
                             IconButton(
                                 onClick = { showCertVerifyDialog = true },
@@ -586,6 +651,58 @@ private fun MainWorkspaceShell(
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxSize().imePadding()) {
+                    val showSyncWarningBanner = streamErrorMsg != null ||
+                        cloudSyncStatus.kind == CloudSyncKind.SYNC_ERROR ||
+                        cloudSyncStatus.kind == CloudSyncKind.PENDING_UPLOAD ||
+                        (cloudSyncStatus.kind == CloudSyncKind.CACHE_ONLY &&
+                            (!cloudSyncStatus.networkStatus.hasInternet || !cloudSyncStatus.networkStatus.isValidated))
+                    if (showSyncWarningBanner && !cloudSyncStatus.isCheckingServer) {
+                        val isErrorBanner = streamErrorMsg != null || cloudSyncStatus.kind == CloudSyncKind.SYNC_ERROR
+                        val bannerBg = if (isErrorBanner) FailCrimsonContainer else AmberContainer
+                        val bannerFg = if (isErrorBanner) FailCrimson else AmberOnContainer
+                        val bannerText = when {
+                            streamErrorMsg != null -> "اختلال در همگام‌سازی ابری: $streamErrorMsg"
+                            cloudSyncStatus.kind == CloudSyncKind.SYNC_ERROR ->
+                                cloudSyncStatus.lastErrorMessage ?: "همگام‌سازی ابری متوقف شده — اینترنت و VPN را بررسی کنید."
+                            cloudSyncStatus.kind == CloudSyncKind.PENDING_UPLOAD ->
+                                "تغییرات جدید روی این دستگاه ثبت شده ولی هنوز به سرور ارسال نشده است."
+                            else -> "نمایش از حافظه محلی دستگاه — اتصال اینترنت / VPN تایید نشد."
+                        }
+                        Surface(
+                            color = bannerBg,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = bannerText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = bannerFg,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    TextButton(onClick = { showSyncDiagnosticsDialog = true }) {
+                                        Text("جزئیات", style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    TextButton(
+                                        onClick = { mainViewModel.forceResyncWithCloud(silent = false) },
+                                        modifier = Modifier.testTag("retry_cloud_sync_button")
+                                    ) {
+                                        Text("همگام‌سازی", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (mainViewModel.isFinanceUser && customDateOverride != null) {
                         Surface(
                             color = AmberSecondary.copy(alpha = 0.16f),
@@ -801,6 +918,136 @@ private fun MainWorkspaceShell(
             },
             confirmButton = {
                 TextButton(onClick = { showAccountMenuDialog = false }) { Text("بستن") }
+            }
+        )
+    }
+
+    if (showSyncDiagnosticsDialog) {
+        val effectiveError = streamErrorMsg ?: cloudSyncStatus.lastErrorMessage
+        val statusHeadline = when {
+            cloudSyncStatus.isCheckingServer -> "در حال بررسی اتصال مستقیم به سرور فایربیس..."
+            effectiveError != null || cloudSyncStatus.kind == CloudSyncKind.SYNC_ERROR ->
+                "همگام‌سازی با خطا یا محدودیت شبکه متوقف شده است"
+            cloudSyncStatus.kind == CloudSyncKind.PENDING_UPLOAD ->
+                "تغییرات در صف ارسال به سرور است (فقط روی این دستگاه ذخیره شده)"
+            cloudSyncStatus.kind == CloudSyncKind.CACHE_ONLY ->
+                "اطلاعات فعلی از حافظه آفلاین نمایش داده می‌شود"
+            cloudSyncStatus.kind == CloudSyncKind.CHECKING ->
+                "در حال برقراری اتصال ابری..."
+            else -> "همگام‌سازی کامل با سرور برقرار است"
+        }
+        val statusTint = when {
+            effectiveError != null || cloudSyncStatus.kind == CloudSyncKind.SYNC_ERROR -> FailCrimson
+            cloudSyncStatus.kind == CloudSyncKind.PENDING_UPLOAD ||
+                cloudSyncStatus.kind == CloudSyncKind.CACHE_ONLY -> AmberSecondary
+            else -> PassEmerald
+        }
+        AlertDialog(
+            onDismissRequest = { showSyncDiagnosticsDialog = false },
+            title = { Text("وضعیت همگام‌سازی ابری و شبکه", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = statusHeadline,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = statusTint
+                    )
+                    HorizontalDivider()
+                    Text(
+                        text = "وضعیت شبکه: ${cloudSyncStatus.networkStatus.summaryFa()}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (cloudSyncStatus.lastServerSyncTimeStr.isNotBlank()) {
+                        Text(
+                            text = "آخرین تایید سرور: ساعت ${cloudSyncStatus.lastServerSyncTimeStr}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    cloudSyncStatus.lastProbeLatencyMs?.let { ms ->
+                        Text(
+                            text = ShamsiCalendar.toPersianDigits("پینگ آخرین تست سرور: $ms میلی‌ثانیه"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    Text(
+                        text = if (cloudSyncStatus.hasPendingWrites) {
+                            "صف ارسال: بله — تغییرات جدید هنوز به سرور نرسیده‌اند و در دستگاه دوم دیده نمی‌شوند."
+                        } else {
+                            "صف ارسال: خالی — همه تغییرات ثبت‌شده به سرور ارسال شده‌اند."
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    HorizontalDivider()
+                    Text(
+                        text = "فضای کاری: ${workspace.name}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        text = "شناسه شرکت (هر دو دستگاه باید یکسان باشند): ${workspace.id}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (!user.email.isNullOrBlank()) {
+                        Text(
+                            text = "حساب کاربری فعال: ${user.email}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (!effectiveError.isNullOrBlank()) {
+                        Surface(
+                            color = FailCrimsonContainer,
+                            shape = MaterialTheme.shapes.small,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "آخرین خطا: $effectiveError",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = FailCrimson,
+                                modifier = Modifier.padding(8.dp)
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                    Text(
+                        text = "راهنمای رفع عدم همگام‌سازی بین دو دستگاه:\n" +
+                            "۱. ارتباط با Google Cloud Firestore در ایران بدون VPN پایدار یا روی برخی سرورهای VPN مسدود/کند می‌شود؛ یکبار VPN را تغییر دهید یا تست اتصال را بزنید.\n" +
+                            "۲. بررسی کنید هیچ‌کدام از دو دستگاه در حالت «صف ارسال» نمانده باشند.\n" +
+                            "۳. مطمئن شوید روی هر دو دستگاه آخرین نسخه برنامه نصب و «شناسه شرکت» بالا یکسان باشد.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { mainViewModel.forceResyncWithCloud(silent = false) },
+                    enabled = !cloudSyncStatus.isCheckingServer,
+                    modifier = Modifier.testTag("dialog_force_resync_button")
+                ) {
+                    if (cloudSyncStatus.isCheckingServer) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("در حال تست...")
+                    } else {
+                        Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("تست اتصال و همگام‌سازی فوری")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSyncDiagnosticsDialog = false }) {
+                    Text("بستن")
+                }
             }
         )
     }

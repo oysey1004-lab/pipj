@@ -1,13 +1,19 @@
 package com.example.data
 
+import android.os.SystemClock
 import com.example.model.CommissionMode
 import com.example.model.ServiceTemplate
 import com.example.model.UserProfile
 import com.example.model.UserRole
 import com.example.model.Workspace
 import com.example.model.WorkspaceInvite
+import com.example.util.CloudProbeResult
+import com.example.util.CloudSyncHelper
+import com.example.util.CloudSyncTracker
 import com.example.util.OperationType
 import com.example.util.handleFirestoreError
+import com.example.util.toPersianFirestoreMessage
+import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -15,6 +21,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -24,6 +31,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 sealed interface RegistrationLockState {
@@ -33,23 +41,106 @@ sealed interface RegistrationLockState {
     data class OfflineRequired(val message: String) : RegistrationLockState
 }
 
-class WorkspaceRepository(private val db: FirebaseFirestore) {
+class WorkspaceRepository(
+    private val db: FirebaseFirestore,
+    private val syncTracker: CloudSyncTracker? = null
+) {
 
     private val auth = Firebase.auth
 
     private fun requireUserId(): String =
         auth.currentUser?.uid ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
 
+    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 5_000L) =
+        CloudSyncHelper.awaitFirestoreWrite(
+            task = task,
+            timeoutMs = timeoutMs,
+            onQueuedOffline = { syncTracker?.reportQueuedOfflineWrite() },
+            onSynced = { syncTracker?.reportServerWriteConfirmed() }
+        )
+
+    suspend fun refreshAuthToken(): Boolean {
+        val user = auth.currentUser ?: return false
+        return withTimeoutOrNull(10_000L) {
+            runCatching {
+                user.getIdToken(true).await()
+                true
+            }.getOrDefault(false)
+        } ?: false
+    }
+
+    suspend fun forceReconnectAndProbe(wsId: String): CloudProbeResult {
+        syncTracker?.setCheckingServer(true)
+        val startedAt = SystemClock.elapsedRealtime()
+        return try {
+            val user = auth.currentUser
+                ?: return CloudProbeResult.AuthExpired("نشست حساب گوگل یافت نشد؛ لطفاً دوباره وارد شوید.").also {
+                    syncTracker?.reportProbeResult(it)
+                }
+            val tokenOk = refreshAuthToken()
+            if (!tokenOk) {
+                val res = CloudProbeResult.NetworkOrVpnBlocked(
+                    "تاییدیه ورود گوگل (Auth Token) دریافت نشد. اتصال اینترنت یا VPN را بررسی کنید."
+                )
+                syncTracker?.reportProbeResult(res)
+                return res
+            }
+            runCatching { withTimeoutOrNull(3_000L) { db.disableNetwork().await() } }
+            runCatching { withTimeoutOrNull(3_000L) { db.enableNetwork().await() } }
+
+            val flushed = withTimeoutOrNull(8_000L) {
+                db.waitForPendingWrites().await()
+                true
+            } ?: false
+
+            val wsSnap = withTimeoutOrNull(12_000L) {
+                db.collection("workspaces").document(wsId).get(Source.SERVER).await()
+            }
+            if (wsSnap == null) {
+                val res = CloudProbeResult.NetworkOrVpnBlocked(
+                    "پاسخی از سرور فایربیس دریافت نشد (احتمالاً اینترنت یا VPN به سرورهای گوگل متصل نیست)."
+                )
+                syncTracker?.reportProbeResult(res)
+                return res
+            }
+            val latency = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(1L)
+            val res = CloudProbeResult.Synced(latencyMs = latency, pendingFlushed = flushed)
+            syncTracker?.reportProbeResult(res)
+            res
+        } catch (e: CancellationException) {
+            syncTracker?.setCheckingServer(false)
+            throw e
+        } catch (e: Exception) {
+            val fsErr = generateSequence<Throwable>(e) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            val res = when (fsErr?.code) {
+                FirebaseFirestoreException.Code.UNAUTHENTICATED ->
+                    CloudProbeResult.AuthExpired("نشست ورود گوگل منقضی شده است؛ یک‌بار خارج شده و مجدداً وارد شوید.")
+                FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                    CloudProbeResult.PermissionDenied("دسترسی به این فضای کاری یا سند رد شد. از هم‌نسخه بودن برنامه روی هر دو دستگاه مطمئن شوید.")
+                else ->
+                    CloudProbeResult.NetworkOrVpnBlocked(e.toPersianFirestoreMessage())
+            }
+            syncTracker?.reportProbeResult(res)
+            res
+        }
+    }
+
     fun observeUserProfile(uid: String): Flow<UserProfile?> = flow {
         val path = "users/$uid"
         emitAll(
             db.collection("users").document(uid)
-                .snapshots()
-                .map { snap -> snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .snapshots(MetadataChanges.INCLUDE)
+                .map { snap ->
+                    syncTracker?.reportSnapshot("userProfile", snap.metadata.isFromCache, snap.metadata.hasPendingWrites())
+                    snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
                     if (auth.currentUser?.uid == uid) {
+                        syncTracker?.reportStreamError("userProfile", fsErr ?: error)
                         handleFirestoreError(fsErr ?: error, OperationType.GET, path)
                     }
                     throw error
@@ -62,12 +153,16 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         emitAll(
             db.collection("workspaces")
                 .whereArrayContains("memberUids", uid)
-                .snapshots()
-                .map { snap -> snap.toObjects(Workspace::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .snapshots(MetadataChanges.INCLUDE)
+                .map { snap ->
+                    syncTracker?.reportSnapshot("workspaces", snap.metadata.isFromCache, snap.metadata.hasPendingWrites())
+                    snap.toObjects(Workspace::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
                     if (auth.currentUser?.uid == uid) {
+                        syncTracker?.reportStreamError("workspaces", fsErr ?: error)
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     throw error
@@ -80,12 +175,16 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         emitAll(
             db.collection("workspaceInvites")
                 .whereEqualTo("createdByUid", uid)
-                .snapshots()
-                .map { snap -> snap.toObjects(WorkspaceInvite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .snapshots(MetadataChanges.INCLUDE)
+                .map { snap ->
+                    syncTracker?.reportSnapshot("myInvites", snap.metadata.isFromCache, snap.metadata.hasPendingWrites())
+                    snap.toObjects(WorkspaceInvite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
                     if (auth.currentUser?.uid == uid) {
+                        syncTracker?.reportStreamError("myInvites", fsErr ?: error)
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     throw error
@@ -138,7 +237,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         return try {
             val docRef = db.collection("users").document(user.uid)
             val snap = try {
-                docRef.get(Source.SERVER).await()
+                CloudSyncHelper.awaitServerRead(docRef.get(Source.SERVER), timeoutMs = 8_000L)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -152,7 +251,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                docRef.set(payload).await()
+                awaitWrite(docRef.set(payload))
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -171,7 +270,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
     ) {
         val docRef = db.collection("users").document(user.uid)
         val snap = try {
-            docRef.get(Source.SERVER).await()
+            CloudSyncHelper.awaitServerRead(docRef.get(Source.SERVER), timeoutMs = 8_000L)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -179,12 +278,14 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         }
         if (snap != null && snap.exists()) {
             try {
-                docRef.update(
-                    mapOf(
-                        "activeWorkspaceId" to workspaceId,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    docRef.update(
+                        mapOf(
+                            "activeWorkspaceId" to workspaceId,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
                 return
             } catch (e: CancellationException) {
                 throw e
@@ -195,16 +296,18 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 if (fsErr?.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
             }
         }
-        docRef.set(
-            mapOf(
-                "userId" to user.uid,
-                "displayName" to safeUserDisplayName(user, explicitDisplayName),
-                "email" to safeUserEmail(user, explicitEmail),
-                "activeWorkspaceId" to workspaceId,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
+        awaitWrite(
+            docRef.set(
+                mapOf(
+                    "userId" to user.uid,
+                    "displayName" to safeUserDisplayName(user, explicitDisplayName),
+                    "email" to safeUserEmail(user, explicitEmail),
+                    "activeWorkspaceId" to workspaceId,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
             )
-        ).await()
+        )
     }
 
     suspend fun setActiveWorkspace(uid: String, workspaceId: String): Result<Unit> {
@@ -224,17 +327,20 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
 
     suspend fun checkServerRegistrationLock(uid: String): RegistrationLockState {
         return try {
-            val lockSnap = db.collection("appConfig").document("adminLock")
-                .get(Source.SERVER)
-                .await()
+            val lockSnap = CloudSyncHelper.awaitServerRead(
+                db.collection("appConfig").document("adminLock").get(Source.SERVER),
+                timeoutMs = 12_000L
+            )
             if (lockSnap.exists()) {
                 RegistrationLockState.LockedByAdmin
             } else {
-                val ownWsSnap = db.collection("workspaces")
-                    .whereArrayContains("memberUids", uid)
-                    .limit(1)
-                    .get(Source.SERVER)
-                    .await()
+                val ownWsSnap = CloudSyncHelper.awaitServerRead(
+                    db.collection("workspaces")
+                        .whereArrayContains("memberUids", uid)
+                        .limit(1)
+                        .get(Source.SERVER),
+                    timeoutMs = 12_000L
+                )
                 if (!ownWsSnap.isEmpty) {
                     RegistrationLockState.LockedByAdmin
                 } else {
@@ -292,7 +398,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             val user = auth.currentUser ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
             val uid = user.uid
             val lockRef = db.collection("appConfig").document("adminLock")
-            val existingLock = lockRef.get(Source.SERVER).await()
+            val existingLock = CloudSyncHelper.awaitServerRead(lockRef.get(Source.SERVER), timeoutMs = 12_000L)
             if (existingLock.exists()) {
                 return Result.failure(
                     IllegalStateException("مدیر سیستم قبلاً ثبت و قفل شده است. در این دستگاه فقط با کد دعوت می‌توانید وارد شوید.")
@@ -397,17 +503,19 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         val path = "workspaceInvites/$code"
         return try {
             val uid = requireUserId()
-            db.collection("workspaceInvites").document(code).set(
-                mapOf(
-                    "workspaceId" to workspace.id,
-                    "workspaceName" to workspace.name,
-                    "role" to role.name,
-                    "createdByUid" to uid,
-                    "active" to true,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                db.collection("workspaceInvites").document(code).set(
+                    mapOf(
+                        "workspaceId" to workspace.id,
+                        "workspaceName" to workspace.name,
+                        "role" to role.name,
+                        "createdByUid" to uid,
+                        "active" to true,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(code)
         } catch (e: CancellationException) {
             throw e
@@ -421,9 +529,11 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         val path = "workspaceInvites/$inviteId"
         return try {
             requireUserId()
-            db.collection("workspaceInvites").document(inviteId).update(
-                mapOf("active" to false, "updatedAt" to FieldValue.serverTimestamp())
-            ).await()
+            awaitWrite(
+                db.collection("workspaceInvites").document(inviteId).update(
+                    mapOf("active" to false, "updatedAt" to FieldValue.serverTimestamp())
+                )
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -451,7 +561,10 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 "کد دعوت معتبر نیست."
             }
 
-            val invSnap = db.collection("workspaceInvites").document(cleanCode).get(Source.SERVER).await()
+            val invSnap = CloudSyncHelper.awaitServerRead(
+                db.collection("workspaceInvites").document(cleanCode).get(Source.SERVER),
+                timeoutMs = 12_000L
+            )
             val invite = invSnap.toObject(WorkspaceInvite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: error("کد دعوت یافت نشد.")
             check(invite.active) { "این کد دعوت غیرفعال شده است." }
@@ -463,7 +576,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             // Non-members cannot read the workspace document before joining (zero-trust rule).
             // Probe membership first; if denied, join atomically with FieldValue.arrayUnion and then read.
             val preJoinSnap = try {
-                wsRef.get(Source.SERVER).await()
+                CloudSyncHelper.awaitServerRead(wsRef.get(Source.SERVER), timeoutMs = 12_000L)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -486,11 +599,11 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                     UserRole.INSPECTOR -> updates["inspectorUids"] = FieldValue.arrayUnion(uid)
                     UserRole.INSTRUCTOR -> updates["instructorUids"] = FieldValue.arrayUnion(uid)
                 }
-                wsRef.update(updates).await()
+                CloudSyncHelper.awaitServerRead(wsRef.update(updates), timeoutMs = 12_000L)
             }
 
             // Now uid is in memberUids, so reading workspace succeeds
-            val wsSnap = wsRef.get(Source.SERVER).await()
+            val wsSnap = CloudSyncHelper.awaitServerRead(wsRef.get(Source.SERVER), timeoutMs = 12_000L)
             val ws = wsSnap.toObject(Workspace::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: error("شرکت مقصد یافت نشد.")
 
@@ -557,47 +670,65 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             val wsRef = db.collection("workspaces").document(wsId)
-            val targetMembers = memberUids.distinct()
+            val targetMembers = memberUids.filter { it.isNotBlank() }.distinct()
+            val targetMemberSet = targetMembers.toSet()
+
             val memberCols = listOf("clients", "staff", "services", "equipment", "cases", "courses", "nonConformities", "pettyCash")
             for (col in memberCols) {
                 val docs = wsRef.collection(col)
                     .whereArrayContains("memberUids", uid)
                     .get()
                     .await()
-                if (!docs.isEmpty) {
+                val staleDocs = docs.documents.filter { doc ->
+                    val current = (doc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                    current.toSet() != targetMemberSet
+                }
+                for (chunk in staleDocs.chunked(400)) {
                     val batch = db.batch()
-                    var count = 0
-                    for (doc in docs.documents) {
-                        val current = (doc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                        if (current.toSet() != targetMembers.toSet()) {
-                            batch.update(doc.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
-                            count++
-                            if (count >= 400) break
+                    chunk.forEach { doc ->
+                        batch.update(doc.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
+                    }
+                    awaitWrite(batch.commit())
+                }
+                if (col == "cases") {
+                    for (caseDoc in docs.documents) {
+                        val photosSnap = caseDoc.reference.collection("photos")
+                            .whereArrayContains("memberUids", uid)
+                            .get()
+                            .await()
+                        val stalePhotos = photosSnap.documents.filter { photoDoc ->
+                            val current = (photoDoc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                            current.toSet() != targetMemberSet
+                        }
+                        for (chunk in stalePhotos.chunked(400)) {
+                            val batch = db.batch()
+                            chunk.forEach { photoDoc ->
+                                batch.update(photoDoc.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
+                            }
+                            awaitWrite(batch.commit())
                         }
                     }
-                    if (count > 0) batch.commit().await()
                 }
             }
             if (financeUids != null) {
-                val targetFinance = financeUids.distinct()
+                val targetFinance = financeUids.filter { it.isNotBlank() }.distinct()
+                val targetFinanceSet = targetFinance.toSet()
                 val finCols = listOf("journalEntries", "cheques", "suppliers", "purchases")
                 for (col in finCols) {
                     val docs = wsRef.collection(col)
                         .whereArrayContains("financeUids", uid)
                         .get()
                         .await()
-                    if (!docs.isEmpty) {
+                    val staleDocs = docs.documents.filter { doc ->
+                        val current = (doc.get("financeUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                        current.toSet() != targetFinanceSet
+                    }
+                    for (chunk in staleDocs.chunked(400)) {
                         val batch = db.batch()
-                        var count = 0
-                        for (doc in docs.documents) {
-                            val current = (doc.get("financeUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                            if (current.toSet() != targetFinance.toSet()) {
-                                batch.update(doc.reference, mapOf("financeUids" to targetFinance, "updatedAt" to FieldValue.serverTimestamp()))
-                                count++
-                                if (count >= 400) break
-                            }
+                        chunk.forEach { doc ->
+                            batch.update(doc.reference, mapOf("financeUids" to targetFinance, "updatedAt" to FieldValue.serverTimestamp()))
                         }
-                        if (count > 0) batch.commit().await()
+                        awaitWrite(batch.commit())
                     }
                 }
             }
@@ -605,20 +736,35 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 .whereArrayContains("memberUids", uid)
                 .get()
                 .await()
-            if (!examDocs.isEmpty) {
+                .documents
+                .filter { it.getString("workspaceId") == wsId }
+            val staleExams = examDocs.filter { doc ->
+                val current = (doc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                current.toSet() != targetMemberSet
+            }
+            for (chunk in staleExams.chunked(400)) {
                 val batch = db.batch()
-                var count = 0
-                for (doc in examDocs.documents) {
-                    if (doc.getString("workspaceId") == wsId) {
-                        val current = (doc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                        if (current.toSet() != targetMembers.toSet()) {
-                            batch.update(doc.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
-                            count++
-                            if (count >= 400) break
-                        }
-                    }
+                chunk.forEach { doc ->
+                    batch.update(doc.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
                 }
-                if (count > 0) batch.commit().await()
+                awaitWrite(batch.commit())
+            }
+            for (examDoc in examDocs) {
+                val partSnap = examDoc.reference.collection("participants")
+                    .whereArrayContains("memberUids", uid)
+                    .get()
+                    .await()
+                val staleParts = partSnap.documents.filter { partDoc ->
+                    val current = (partDoc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                    current.toSet() != targetMemberSet
+                }
+                for (chunk in staleParts.chunked(400)) {
+                    val batch = db.batch()
+                    chunk.forEach { partDoc ->
+                        batch.update(partDoc.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
+                    }
+                    awaitWrite(batch.commit())
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -635,7 +781,7 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
             requireUserId()
             val clean = fields.filterValues { it != null }.toMutableMap()
             clean["updatedAt"] = FieldValue.serverTimestamp()
-            db.collection("workspaces").document(wsId).update(clean).await()
+            awaitWrite(db.collection("workspaces").document(wsId).update(clean))
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -678,16 +824,18 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 inspectorUids = newInspectors,
                 instructorUids = newInstructors
             )
-            db.collection("workspaces").document(workspace.id).update(
-                mapOf(
-                    "memberUids" to newMembers,
-                    "adminUids" to newAdmins,
-                    "accountantUids" to newAccountants,
-                    "inspectorUids" to newInspectors,
-                    "instructorUids" to newInstructors,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                db.collection("workspaces").document(workspace.id).update(
+                    mapOf(
+                        "memberUids" to newMembers,
+                        "adminUids" to newAdmins,
+                        "accountantUids" to newAccountants,
+                        "inspectorUids" to newInspectors,
+                        "instructorUids" to newInstructors,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             if (workspace.financeUids().toSet() != updatedWs.financeUids().toSet() ||
                 workspace.memberUids.toSet() != updatedWs.memberUids.toSet()
             ) {
@@ -728,16 +876,18 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 inspectorUids = newInspectors,
                 instructorUids = newInstructors
             )
-            db.collection("workspaces").document(workspace.id).update(
-                mapOf(
-                    "memberUids" to newMembers,
-                    "adminUids" to newAdmins,
-                    "accountantUids" to newAccountants,
-                    "inspectorUids" to newInspectors,
-                    "instructorUids" to newInstructors,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                db.collection("workspaces").document(workspace.id).update(
+                    mapOf(
+                        "memberUids" to newMembers,
+                        "adminUids" to newAdmins,
+                        "accountantUids" to newAccountants,
+                        "inspectorUids" to newInspectors,
+                        "instructorUids" to newInstructors,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             syncMembershipToSubcollections(
                 wsId = workspace.id,
                 memberUids = updatedWs.memberUids,
@@ -763,18 +913,21 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
         return try {
             requireUserId()
             val wsRef = db.collection("workspaces").document(workspace.id)
-            val startSeq = db.runTransaction { tx ->
-                val snap = tx.get(wsRef)
-                val currentSeq = snap.getLong("certNextSeq")?.toInt() ?: workspace.certNextSeq
-                tx.update(
-                    wsRef,
-                    mapOf(
-                        "certNextSeq" to (currentSeq + safeCount),
-                        "updatedAt" to FieldValue.serverTimestamp()
+            val startSeq = CloudSyncHelper.awaitServerRead(
+                db.runTransaction { tx ->
+                    val snap = tx.get(wsRef)
+                    val currentSeq = snap.getLong("certNextSeq")?.toInt() ?: workspace.certNextSeq
+                    tx.update(
+                        wsRef,
+                        mapOf(
+                            "certNextSeq" to (currentSeq + safeCount),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                )
-                currentSeq
-            }.await()
+                    currentSeq
+                },
+                timeoutMs = 12_000L
+            )
             val yr = if (workspace.certIncludeYear) "-${com.example.util.ShamsiCalendar.currentShamsiYear()}" else ""
             val codes = (0 until safeCount).map { offset ->
                 "${workspace.certPrefix}$yr-${startSeq + offset}"
@@ -849,40 +1002,44 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 val safeTests = payloadSvc.tests.take(200).map { it.toMap() }
                 val safeSections = payloadSvc.sections.take(100).map { it.toMap() }
                 if (snap.exists()) {
-                    docRef.update(
-                        mapOf(
-                            "memberUids" to memberUids,
-                            "code" to payloadSvc.code,
-                            "name" to payloadSvc.name,
-                            "category" to payloadSvc.category,
-                            "reportTitle" to payloadSvc.reportTitle,
-                            "subItems" to safeSubItems,
-                            "specFields" to safeSpecFields,
-                            "tests" to safeTests,
-                            "sections" to safeSections,
-                            "customDefined" to preserveCustomFlag,
-                            "updatedAt" to FieldValue.serverTimestamp()
+                    awaitWrite(
+                        docRef.update(
+                            mapOf(
+                                "memberUids" to memberUids,
+                                "code" to payloadSvc.code,
+                                "name" to payloadSvc.name,
+                                "category" to payloadSvc.category,
+                                "reportTitle" to payloadSvc.reportTitle,
+                                "subItems" to safeSubItems,
+                                "specFields" to safeSpecFields,
+                                "tests" to safeTests,
+                                "sections" to safeSections,
+                                "customDefined" to preserveCustomFlag,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
                         )
-                    ).await()
+                    )
                 } else {
-                    docRef.set(
-                        mapOf(
-                            "workspaceId" to workspace.id,
-                            "memberUids" to memberUids,
-                            "createdByUid" to uid,
-                            "code" to payloadSvc.code,
-                            "name" to payloadSvc.name,
-                            "category" to payloadSvc.category,
-                            "reportTitle" to payloadSvc.reportTitle,
-                            "subItems" to safeSubItems,
-                            "specFields" to safeSpecFields,
-                            "tests" to safeTests,
-                            "sections" to safeSections,
-                            "customDefined" to preserveCustomFlag,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
+                    awaitWrite(
+                        docRef.set(
+                            mapOf(
+                                "workspaceId" to workspace.id,
+                                "memberUids" to memberUids,
+                                "createdByUid" to uid,
+                                "code" to payloadSvc.code,
+                                "name" to payloadSvc.name,
+                                "category" to payloadSvc.category,
+                                "reportTitle" to payloadSvc.reportTitle,
+                                "subItems" to safeSubItems,
+                                "specFields" to safeSpecFields,
+                                "tests" to safeTests,
+                                "sections" to safeSections,
+                                "customDefined" to preserveCustomFlag,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
                         )
-                    ).await()
+                    )
                 }
                 updatedCount++
             }
@@ -906,40 +1063,44 @@ class WorkspaceRepository(private val db: FirebaseFirestore) {
                 val docRef = wsRef.collection("services").document("svc_${svc.code}")
                 val existing = docRef.get().await()
                 if (existing.exists()) {
-                    docRef.update(
-                        mapOf(
-                            "memberUids" to memberUids,
-                            "code" to svc.code,
-                            "name" to svc.name,
-                            "category" to svc.category,
-                            "reportTitle" to svc.reportTitle,
-                            "subItems" to svc.subItems.map { it.toMap() },
-                            "specFields" to svc.specFields.map { it.toMap() },
-                            "tests" to svc.tests.map { it.toMap() },
-                            "sections" to svc.sections.map { it.toMap() },
-                            "customDefined" to false,
-                            "updatedAt" to FieldValue.serverTimestamp()
+                    awaitWrite(
+                        docRef.update(
+                            mapOf(
+                                "memberUids" to memberUids,
+                                "code" to svc.code,
+                                "name" to svc.name,
+                                "category" to svc.category,
+                                "reportTitle" to svc.reportTitle,
+                                "subItems" to svc.subItems.map { it.toMap() },
+                                "specFields" to svc.specFields.map { it.toMap() },
+                                "tests" to svc.tests.map { it.toMap() },
+                                "sections" to svc.sections.map { it.toMap() },
+                                "customDefined" to false,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
                         )
-                    ).await()
+                    )
                 } else {
-                    docRef.set(
-                        mapOf(
-                            "workspaceId" to workspace.id,
-                            "memberUids" to memberUids,
-                            "createdByUid" to uid,
-                            "code" to svc.code,
-                            "name" to svc.name,
-                            "category" to svc.category,
-                            "reportTitle" to svc.reportTitle,
-                            "subItems" to svc.subItems.map { it.toMap() },
-                            "specFields" to svc.specFields.map { it.toMap() },
-                            "tests" to svc.tests.map { it.toMap() },
-                            "sections" to svc.sections.map { it.toMap() },
-                            "customDefined" to false,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
+                    awaitWrite(
+                        docRef.set(
+                            mapOf(
+                                "workspaceId" to workspace.id,
+                                "memberUids" to memberUids,
+                                "createdByUid" to uid,
+                                "code" to svc.code,
+                                "name" to svc.name,
+                                "category" to svc.category,
+                                "reportTitle" to svc.reportTitle,
+                                "subItems" to svc.subItems.map { it.toMap() },
+                                "specFields" to svc.specFields.map { it.toMap() },
+                                "tests" to svc.tests.map { it.toMap() },
+                                "sections" to svc.sections.map { it.toMap() },
+                                "customDefined" to false,
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
                         )
-                    ).await()
+                    )
                 }
             }
             Result.success(Unit)

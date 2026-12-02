@@ -7,15 +7,19 @@ import com.example.model.JournalEntry
 import com.example.model.JournalLine
 import com.example.model.PurchaseInvoice
 import com.example.model.Supplier
+import com.example.util.CloudSyncHelper
+import com.example.util.CloudSyncTracker
 import com.example.util.OperationType
 import com.example.util.ShamsiCalendar
 import com.example.util.handleFirestoreError
+import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -59,7 +63,10 @@ data class FinancialSummary(
     val totalEquity: Double
 )
 
-class AccountingRepository(private val db: FirebaseFirestore) {
+class AccountingRepository(
+    private val db: FirebaseFirestore,
+    private val syncTracker: CloudSyncTracker? = null
+) {
 
     private val auth = Firebase.auth
 
@@ -67,6 +74,14 @@ class AccountingRepository(private val db: FirebaseFirestore) {
         auth.currentUser?.uid ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
 
     private fun wsRef(wsId: String) = db.collection("workspaces").document(wsId)
+
+    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 5_000L) =
+        CloudSyncHelper.awaitFirestoreWrite(
+            task = task,
+            timeoutMs = timeoutMs,
+            onQueuedOffline = { syncTracker?.reportQueuedOfflineWrite() },
+            onSynced = { syncTracker?.reportServerWriteConfirmed() }
+        )
 
     private inline fun <reified T> observeFinanceCollection(
         wsId: String,
@@ -77,12 +92,16 @@ class AccountingRepository(private val db: FirebaseFirestore) {
         emitAll(
             wsRef(wsId).collection(subCollection)
                 .whereArrayContains("financeUids", uid)
-                .snapshots()
-                .map { snap -> snap.toObjects(T::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .snapshots(MetadataChanges.INCLUDE)
+                .map { snap ->
+                    syncTracker?.reportSnapshot(subCollection, snap.metadata.isFromCache, snap.metadata.hasPendingWrites())
+                    snap.toObjects(T::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
                     if (auth.currentUser?.uid == uid) {
+                        syncTracker?.reportStreamError(subCollection, fsErr ?: error)
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     throw error
@@ -153,7 +172,7 @@ class AccountingRepository(private val db: FirebaseFirestore) {
                 "updatedAt" to FieldValue.serverTimestamp()
             )
             if (reversalOfId.isNotBlank()) payload["reversalOfId"] = reversalOfId
-            wsRef(wsId).collection("journalEntries").document(id).set(payload).await()
+            awaitWrite(wsRef(wsId).collection("journalEntries").document(id).set(payload))
             Result.success(id)
         } catch (e: CancellationException) {
             throw e
@@ -195,9 +214,11 @@ class AccountingRepository(private val db: FirebaseFirestore) {
                 reversalOfId = original.id
             )
             if (revRes.isFailure) return revRes
-            wsRef(wsId).collection("journalEntries").document(original.id).update(
-                mapOf("voided" to true, "updatedAt" to FieldValue.serverTimestamp())
-            ).await()
+            awaitWrite(
+                wsRef(wsId).collection("journalEntries").document(original.id).update(
+                    mapOf("voided" to true, "updatedAt" to FieldValue.serverTimestamp())
+                )
+            )
             revRes
         } catch (e: CancellationException) {
             throw e
@@ -215,23 +236,25 @@ class AccountingRepository(private val db: FirebaseFirestore) {
             require(chq.chequeNo.isNotBlank() && chq.partyName.isNotBlank() && chq.amount > 0) {
                 "شماره چک، طرف حساب و مبلغ معتبر الزامی است."
             }
-            wsRef(wsId).collection("cheques").document(id).set(
-                mapOf(
-                    "workspaceId" to wsId,
-                    "financeUids" to financeUids.ifEmpty { listOf(uid) },
-                    "createdByUid" to uid,
-                    "direction" to chq.direction,
-                    "chequeNo" to chq.chequeNo.trim().take(60),
-                    "partyName" to chq.partyName.trim().take(200),
-                    "amount" to chq.amount,
-                    "dueDateShamsi" to chq.dueDateShamsi,
-                    "status" to chq.status,
-                    "caseId" to chq.caseId,
-                    "endorsedTo" to chq.endorsedTo,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                wsRef(wsId).collection("cheques").document(id).set(
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "financeUids" to financeUids.ifEmpty { listOf(uid) },
+                        "createdByUid" to uid,
+                        "direction" to chq.direction,
+                        "chequeNo" to chq.chequeNo.trim().take(60),
+                        "partyName" to chq.partyName.trim().take(200),
+                        "amount" to chq.amount,
+                        "dueDateShamsi" to chq.dueDateShamsi,
+                        "status" to chq.status,
+                        "caseId" to chq.caseId,
+                        "endorsedTo" to chq.endorsedTo,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(id)
         } catch (e: CancellationException) {
             throw e
@@ -250,13 +273,15 @@ class AccountingRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/cheques/$chequeId"
         return try {
             requireUserId()
-            wsRef(wsId).collection("cheques").document(chequeId).update(
-                mapOf(
-                    "status" to status.name,
-                    "endorsedTo" to endorsedTo.take(200),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                wsRef(wsId).collection("cheques").document(chequeId).update(
+                    mapOf(
+                        "status" to status.name,
+                        "endorsedTo" to endorsedTo.take(200),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -274,25 +299,29 @@ class AccountingRepository(private val db: FirebaseFirestore) {
             require(supplier.name.isNotBlank()) { "نام تأمین‌کننده الزامی است." }
             val ref = wsRef(wsId).collection("suppliers").document(id)
             if (supplier.id.isBlank()) {
-                ref.set(
-                    mapOf(
-                        "workspaceId" to wsId,
-                        "financeUids" to financeUids.ifEmpty { listOf(uid) },
-                        "createdByUid" to uid,
-                        "name" to supplier.name.trim().take(200),
-                        "phone" to supplier.phone.take(60),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.set(
+                        mapOf(
+                            "workspaceId" to wsId,
+                            "financeUids" to financeUids.ifEmpty { listOf(uid) },
+                            "createdByUid" to uid,
+                            "name" to supplier.name.trim().take(200),
+                            "phone" to supplier.phone.take(60),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             } else {
-                ref.update(
-                    mapOf(
-                        "name" to supplier.name.trim().take(200),
-                        "phone" to supplier.phone.take(60),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "name" to supplier.name.trim().take(200),
+                            "phone" to supplier.phone.take(60),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
             Result.success(id)
         } catch (e: CancellationException) {
@@ -309,24 +338,26 @@ class AccountingRepository(private val db: FirebaseFirestore) {
         return try {
             val uid = requireUserId()
             require(p.supplierId.isNotBlank() && p.amount > 0) { "تأمین‌کننده و مبلغ معتبر الزامی است." }
-            wsRef(wsId).collection("purchases").document(id).set(
-                mapOf(
-                    "workspaceId" to wsId,
-                    "financeUids" to financeUids.ifEmpty { listOf(uid) },
-                    "createdByUid" to uid,
-                    "dateShamsi" to p.dateShamsi,
-                    "supplierId" to p.supplierId,
-                    "supplierName" to p.supplierName.take(200),
-                    "invoiceNo" to p.invoiceNo.take(60),
-                    "accountCode" to p.accountCode,
-                    "costCenter" to p.costCenter,
-                    "amount" to p.amount,
-                    "vatAmount" to p.vatAmount,
-                    "paidAmount" to p.paidAmount,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                wsRef(wsId).collection("purchases").document(id).set(
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "financeUids" to financeUids.ifEmpty { listOf(uid) },
+                        "createdByUid" to uid,
+                        "dateShamsi" to p.dateShamsi,
+                        "supplierId" to p.supplierId,
+                        "supplierName" to p.supplierName.take(200),
+                        "invoiceNo" to p.invoiceNo.take(60),
+                        "accountCode" to p.accountCode,
+                        "costCenter" to p.costCenter,
+                        "amount" to p.amount,
+                        "vatAmount" to p.vatAmount,
+                        "paidAmount" to p.paidAmount,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(id)
         } catch (e: CancellationException) {
             throw e
@@ -340,9 +371,11 @@ class AccountingRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/purchases/$purchaseId"
         return try {
             requireUserId()
-            wsRef(wsId).collection("purchases").document(purchaseId).update(
-                mapOf("paidAmount" to newPaidAmount, "updatedAt" to FieldValue.serverTimestamp())
-            ).await()
+            awaitWrite(
+                wsRef(wsId).collection("purchases").document(purchaseId).update(
+                    mapOf("paidAmount" to newPaidAmount, "updatedAt" to FieldValue.serverTimestamp())
+                )
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -371,7 +404,7 @@ class AccountingRepository(private val db: FirebaseFirestore) {
                     )
                     count++
                 }
-                batch.commit().await()
+                awaitWrite(batch.commit())
             }
             Result.success(count)
         } catch (e: CancellationException) {
@@ -386,7 +419,7 @@ class AccountingRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/cheques/$chequeId"
         return try {
             requireUserId()
-            wsRef(wsId).collection("cheques").document(chequeId).delete().await()
+            awaitWrite(wsRef(wsId).collection("cheques").document(chequeId).delete())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -400,7 +433,7 @@ class AccountingRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/purchases/$purchaseId"
         return try {
             requireUserId()
-            wsRef(wsId).collection("purchases").document(purchaseId).delete().await()
+            awaitWrite(wsRef(wsId).collection("purchases").document(purchaseId).delete())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -425,7 +458,7 @@ class AccountingRepository(private val db: FirebaseFirestore) {
                     batch.delete(it.reference)
                     count++
                 }
-                batch.commit().await()
+                awaitWrite(batch.commit())
             }
             Result.success(count)
         } catch (e: CancellationException) {

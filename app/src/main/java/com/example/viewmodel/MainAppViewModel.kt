@@ -47,6 +47,11 @@ import com.example.model.UserRole
 import com.example.model.Workspace
 import com.example.model.nextCaseSequence
 import com.example.model.safeEnumOf
+import com.example.util.CloudProbeResult
+import com.example.util.CloudSyncHelper
+import com.example.util.CloudSyncKind
+import com.example.util.CloudSyncStatus
+import com.example.util.CloudSyncTracker
 import com.example.util.ExamMessagingHelper
 import com.example.util.FullArchiveExporter
 import com.example.util.FullArchiveProgress
@@ -59,6 +64,8 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -70,6 +77,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.io.File
@@ -81,13 +89,21 @@ class MainAppViewModel(
     private val opsRepo: OperationsRepository,
     private val acctRepo: AccountingRepository,
     private val currentUserId: String,
-    initialWorkspace: Workspace
+    initialWorkspace: Workspace,
+    private val syncTracker: CloudSyncTracker? = null
 ) : ViewModel() {
 
     private val wsId = initialWorkspace.id
     private val _workspace = MutableStateFlow(initialWorkspace)
     val workspace: Workspace
         get() = _workspace.value
+
+    private val activeSyncTracker = syncTracker ?: CloudSyncTracker()
+    val cloudSyncStatus: StateFlow<CloudSyncStatus> = activeSyncTracker.status
+
+    private val syncRestartTrigger = MutableStateFlow(0)
+    private var networkObserverJob: Job? = null
+    private var autoResyncInFlight = false
 
     val userRoles: Set<UserRole> = initialWorkspace.rolesForUid(currentUserId)
     val userRole: UserRole = initialWorkspace.roleForUid(currentUserId)
@@ -105,8 +121,76 @@ class MainAppViewModel(
     private var attachedAppContext: Context? = null
 
     fun attachContext(context: Context) {
-        attachedAppContext = context.applicationContext
-        FullArchiveExporter.refreshPinnedLabel(context.applicationContext, workspace.name)
+        val appCtx = context.applicationContext
+        attachedAppContext = appCtx
+        FullArchiveExporter.refreshPinnedLabel(appCtx, workspace.name)
+        activeSyncTracker.updateNetworkStatus(CloudSyncHelper.inspectNetworkStatus(appCtx))
+        if (networkObserverJob == null) {
+            networkObserverJob = viewModelScope.launch {
+                var initialized = false
+                var wasOnline = false
+                var prevVpn = false
+                CloudSyncHelper.observeNetworkEvents(appCtx).collect { net ->
+                    activeSyncTracker.updateNetworkStatus(net)
+                    val isOnlineNow = net.hasInternet && net.isValidated
+                    if (!initialized) {
+                        initialized = true
+                        wasOnline = isOnlineNow
+                        prevVpn = net.isVpnActive
+                    } else {
+                        val recoveredConnectivity = !wasOnline && isOnlineNow
+                        val vpnChangedWhileDegraded = (net.isVpnActive != prevVpn) &&
+                            cloudSyncStatus.value.kind != CloudSyncKind.SYNCED
+                        wasOnline = isOnlineNow
+                        prevVpn = net.isVpnActive
+                        if ((recoveredConnectivity || vpnChangedWhileDegraded) && !autoResyncInFlight) {
+                            autoResyncInFlight = true
+                            try {
+                                forceResyncWithCloudInternal(silent = true)
+                            } finally {
+                                autoResyncInFlight = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun forceResyncWithCloud(silent: Boolean = false) {
+        viewModelScope.launch {
+            forceResyncWithCloudInternal(silent = silent)
+        }
+    }
+
+    private suspend fun forceResyncWithCloudInternal(silent: Boolean) {
+        attachedAppContext?.let { ctx ->
+            activeSyncTracker.updateNetworkStatus(CloudSyncHelper.inspectNetworkStatus(ctx))
+        }
+        val probe = workspaceRepo.forceReconnectAndProbe(wsId)
+        syncRestartTrigger.value += 1
+        if (probe is CloudProbeResult.Synced && isFinanceUser) {
+            workspaceRepo.syncMembershipToSubcollections(
+                wsId = wsId,
+                memberUids = workspace.memberUids,
+                financeUids = workspace.financeUids()
+            )
+        }
+        if (!silent) {
+            _toastMessage.value = when (probe) {
+                is CloudProbeResult.Synced -> {
+                    val msStr = ShamsiCalendar.toPersianDigits(probe.latencyMs.toString())
+                    if (probe.pendingFlushed) {
+                        "همگام‌سازی ابری با موفقیت انجام شد (تاخیر سرور: $msStr میلی‌ثانیه)."
+                    } else {
+                        "اتصال به سرور برقرار شد ($msStr میلی‌ثانیه)؛ تغییرات در حال همگام‌سازی است."
+                    }
+                }
+                is CloudProbeResult.AuthExpired -> probe.message
+                is CloudProbeResult.PermissionDenied -> probe.message
+                is CloudProbeResult.NetworkOrVpnBlocked -> probe.message
+            }
+        }
     }
 
     fun syncWorkspace(latest: Workspace) {
@@ -636,18 +720,42 @@ class MainAppViewModel(
         _toastMessage.value = null
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun <T> Flow<List<T>>.asSafeState(label: String): StateFlow<UiState<List<T>>> =
-        this.map<List<T>, UiState<List<T>>> { UiState.Success(it) }
-            .catch { error ->
-                val fsErr = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (fsErr == null && error is CancellationException) throw error
-                val root = fsErr ?: error
-                Log.w("MainAppVM", "Error observing $label", root)
-                emit(UiState.Error(root.toPersianFirestoreMessage()))
-            }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
+        syncRestartTrigger.flatMapLatest {
+            this@asSafeState
+                .map<List<T>, UiState<List<T>>> { UiState.Success(it) }
+                .retryWhen { error, attempt ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) return@retryWhen false
+                    val isPermission = fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED || (isPermission && attempt == 0L)) {
+                        workspaceRepo.refreshAuthToken()
+                    }
+                    val shouldRetry = if (isPermission) {
+                        attempt < 2L
+                    } else {
+                        CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 60L
+                    }
+                    if (shouldRetry) {
+                        delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    val root = fsErr ?: error
+                    Log.w("MainAppVM", "Error observing $label", root)
+                    emit(UiState.Error(root.toPersianFirestoreMessage()))
+                }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UiState.Loading)
 
     val clientsState: StateFlow<UiState<List<Client>>> =
         opsRepo.observeClients(wsId, currentUserId).asSafeState("clients")
@@ -684,15 +792,18 @@ class MainAppViewModel(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val sharedExamParticipantsState: StateFlow<Map<String, List<PublicExamParticipant>>> =
-        coursesState
-            .map { st ->
-                (st as? UiState.Success)?.data
-                    ?.mapNotNull { it.sharedExamToken.takeIf { tok -> tok.isNotBlank() } }
-                    ?.distinct()
-                    ?.sorted()
-                    .orEmpty()
-            }
-            .distinctUntilChanged()
+        combine(
+            coursesState
+                .map { st ->
+                    (st as? UiState.Success)?.data
+                        ?.mapNotNull { it.sharedExamToken.takeIf { tok -> tok.isNotBlank() } }
+                        ?.distinct()
+                        ?.sorted()
+                        .orEmpty()
+                }
+                .distinctUntilChanged(),
+            syncRestartTrigger
+        ) { tokens, _ -> tokens }
             .flatMapLatest { tokens ->
                 if (tokens.isEmpty()) {
                     flowOf(emptyMap())
@@ -700,6 +811,21 @@ class MainAppViewModel(
                     combine(
                         tokens.map { tok ->
                             opsRepo.observeSharedExamParticipants(tok, currentUserId)
+                                .retryWhen { error, attempt ->
+                                    val fsErr = generateSequence(error) { it.cause }
+                                        .filterIsInstance<FirebaseFirestoreException>()
+                                        .firstOrNull()
+                                    if (fsErr == null && error is CancellationException) return@retryWhen false
+                                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && attempt >= 1L) {
+                                        return@retryWhen false
+                                    }
+                                    if (CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 30L) {
+                                        delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
                                 .catch { emit(emptyList()) }
                                 .map { tok to it }
                         }
@@ -789,15 +915,33 @@ class MainAppViewModel(
     private fun nextJournalNo(): Int =
         (journalsState.value.items().maxOfOrNull { it.entryNo } ?: 0) + 1
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun observeCasePhotos(caseId: String): Flow<List<CasePhoto>> =
-        opsRepo.observeCasePhotos(wsId, caseId, currentUserId)
-            .catch { error ->
-                val fsErr = generateSequence(error) { it.cause }
-                    .filterIsInstance<FirebaseFirestoreException>()
-                    .firstOrNull()
-                if (fsErr == null && error is CancellationException) throw error
-                emit(emptyList())
-            }
+        syncRestartTrigger.flatMapLatest {
+            opsRepo.observeCasePhotos(wsId, caseId, currentUserId)
+                .retryWhen { error, attempt ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) return@retryWhen false
+                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && attempt >= 1L) {
+                        return@retryWhen false
+                    }
+                    if (CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 30L) {
+                        delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
 
     // ==================== CASES WORKFLOW ====================
 

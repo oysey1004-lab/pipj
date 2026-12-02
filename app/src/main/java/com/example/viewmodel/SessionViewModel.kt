@@ -9,17 +9,23 @@ import com.example.model.UserProfile
 import com.example.model.UserRole
 import com.example.model.Workspace
 import com.example.model.WorkspaceInvite
+import com.example.util.CloudSyncHelper
+import com.example.util.CloudSyncStatus
+import com.example.util.CloudSyncTracker
 import com.example.util.toPersianFirestoreMessage
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -31,10 +37,16 @@ data class SessionData(
 
 class SessionViewModel(
     private val workspaceRepo: WorkspaceRepository,
-    private val currentUser: FirebaseUser
+    private val currentUser: FirebaseUser,
+    private val syncTracker: CloudSyncTracker? = null
 ) : ViewModel() {
 
     private val uid = currentUser.uid
+
+    val cloudSyncStatus: StateFlow<CloudSyncStatus> =
+        (syncTracker ?: CloudSyncTracker()).status
+
+    private val sessionRestartTrigger = MutableStateFlow(0)
 
     private val _busyMessage = MutableStateFlow<String?>(null)
     val busyMessage: StateFlow<String?> = _busyMessage.asStateFlow()
@@ -61,6 +73,14 @@ class SessionViewModel(
         }
     }
 
+    fun retrySessionSync() {
+        viewModelScope.launch {
+            workspaceRepo.refreshAuthToken()
+            sessionRestartTrigger.value += 1
+        }
+        refreshRegistrationLock()
+    }
+
     fun ensureAdminLockOnActiveWorkspace(workspace: Workspace) {
         if (lockEnsuredForWorkspaceId == workspace.id) return
         lockEnsuredForWorkspaceId = workspace.id
@@ -69,36 +89,78 @@ class SessionViewModel(
         }
     }
 
-    val sessionState: StateFlow<UiState<SessionData>> = combine(
-        workspaceRepo.observeUserProfile(uid),
-        workspaceRepo.observeWorkspaces(uid)
-    ) { profile, workspaces ->
-        val active = workspaces.firstOrNull { it.id == profile?.activeWorkspaceId }
-            ?: workspaces.firstOrNull()
-        UiState.Success(SessionData(profile, workspaces, active)) as UiState<SessionData>
-    }.catch { error ->
-        val fsErr = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (fsErr == null && error is CancellationException) throw error
-        val root = fsErr ?: error
-        Log.w("SessionVM", "Error observing session", root)
-        emit(UiState.Error(root.toPersianFirestoreMessage()))
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val sessionState: StateFlow<UiState<SessionData>> = sessionRestartTrigger.flatMapLatest {
+        combine(
+            workspaceRepo.observeUserProfile(uid),
+            workspaceRepo.observeWorkspaces(uid)
+        ) { profile, workspaces ->
+            val active = workspaces.firstOrNull { it.id == profile?.activeWorkspaceId }
+                ?: workspaces.firstOrNull()
+            UiState.Success(SessionData(profile, workspaces, active)) as UiState<SessionData>
+        }.retryWhen { error, attempt ->
+            val fsErr = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsErr == null && error is CancellationException) return@retryWhen false
+            val isPermission = fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+            if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED || (isPermission && attempt == 0L)) {
+                workspaceRepo.refreshAuthToken()
+            }
+            val shouldRetry = if (isPermission) {
+                attempt < 1L
+            } else {
+                CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 50L
+            }
+            if (shouldRetry) {
+                delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
+                true
+            } else {
+                false
+            }
+        }.catch { error ->
+            val fsErr = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsErr == null && error is CancellationException) throw error
+            val root = fsErr ?: error
+            Log.w("SessionVM", "Error observing session", root)
+            emit(UiState.Error(root.toPersianFirestoreMessage()))
+        }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000L),
         initialValue = UiState.Loading
     )
 
-    val myInvites: StateFlow<List<WorkspaceInvite>> = workspaceRepo.observeMyInvites(uid)
-        .catch { error ->
-            val fsErr = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (fsErr == null && error is CancellationException) throw error
-            emit(emptyList())
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val myInvites: StateFlow<List<WorkspaceInvite>> = sessionRestartTrigger.flatMapLatest {
+        workspaceRepo.observeMyInvites(uid)
+            .retryWhen { error, attempt ->
+                val fsErr = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsErr == null && error is CancellationException) return@retryWhen false
+                if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED) {
+                    workspaceRepo.refreshAuthToken()
+                }
+                val isPermission = fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                val shouldRetry = if (isPermission) false else CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 30L
+                if (shouldRetry) {
+                    delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
+                    true
+                } else {
+                    false
+                }
+            }
+            .catch { error ->
+                val fsErr = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsErr == null && error is CancellationException) throw error
+                emit(emptyList())
+            }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
 
     fun clearFeedback() {
         _feedbackMessage.value = null
@@ -167,11 +229,18 @@ class SessionViewModel(
 
     fun syncTeamAccessSilently(workspace: Workspace) {
         viewModelScope.launch {
-            workspaceRepo.syncMembershipToSubcollections(
-                wsId = workspace.id,
-                memberUids = workspace.memberUids,
-                financeUids = workspace.financeUids()
-            )
+            val delays = listOf(0L, 2_000L, 5_000L)
+            for (waitMs in delays) {
+                if (waitMs > 0L) delay(waitMs)
+                val res = workspaceRepo.syncMembershipToSubcollections(
+                    wsId = workspace.id,
+                    memberUids = workspace.memberUids,
+                    financeUids = workspace.financeUids()
+                )
+                if (res.isSuccess) break
+                val err = res.exceptionOrNull() ?: break
+                if (!CloudSyncHelper.isRetryableFirestoreError(err)) break
+            }
         }
     }
 

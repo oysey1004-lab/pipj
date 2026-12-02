@@ -14,16 +14,20 @@ import com.example.model.PublicExamQuestion
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
 import com.example.model.TrainingCourse
+import com.example.util.CloudSyncHelper
+import com.example.util.CloudSyncTracker
 import com.example.util.ExamMessagingHelper
 import com.example.util.OperationType
 import com.example.util.QrHelper
 import com.example.util.handleFirestoreError
+import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
@@ -36,12 +40,23 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
-class OperationsRepository(private val db: FirebaseFirestore) {
+class OperationsRepository(
+    private val db: FirebaseFirestore,
+    private val syncTracker: CloudSyncTracker? = null
+) {
 
     private val auth = Firebase.auth
 
     private fun requireUserId(): String =
         auth.currentUser?.uid ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
+
+    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 5_000L) =
+        CloudSyncHelper.awaitFirestoreWrite(
+            task = task,
+            timeoutMs = timeoutMs,
+            onQueuedOffline = { syncTracker?.reportQueuedOfflineWrite() },
+            onSynced = { syncTracker?.reportServerWriteConfirmed() }
+        )
 
     private fun safeMemberUids(memberUids: List<String>, uid: String): List<String> =
         (memberUids + uid).filter { it.isNotBlank() }.distinct().take(100)
@@ -63,12 +78,16 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         emitAll(
             wsRef(wsId).collection(subCollection)
                 .whereArrayContains("memberUids", uid)
-                .snapshots()
-                .map { snap -> snap.toObjects(T::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .snapshots(MetadataChanges.INCLUDE)
+                .map { snap ->
+                    syncTracker?.reportSnapshot(subCollection, snap.metadata.isFromCache, snap.metadata.hasPendingWrites())
+                    snap.toObjects(T::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
                     if (auth.currentUser?.uid == uid) {
+                        syncTracker?.reportStreamError(subCollection, fsErr ?: error)
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     throw error
@@ -102,15 +121,20 @@ class OperationsRepository(private val db: FirebaseFirestore) {
 
     fun observeCasePhotos(wsId: String, caseId: String, uid: String): Flow<List<CasePhoto>> = flow {
         val path = "workspaces/$wsId/cases/$caseId/photos"
+        val streamKey = "casePhotos:$caseId"
         emitAll(
             wsRef(wsId).collection("cases").document(caseId).collection("photos")
                 .whereArrayContains("memberUids", uid)
-                .snapshots()
-                .map { snap -> snap.toObjects(CasePhoto::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) }
+                .snapshots(MetadataChanges.INCLUDE)
+                .map { snap ->
+                    syncTracker?.reportSnapshot(streamKey, snap.metadata.isFromCache, snap.metadata.hasPendingWrites())
+                    snap.toObjects(CasePhoto::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
                 .catch { error ->
                     val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
                     if (auth.currentUser?.uid == uid) {
+                        syncTracker?.reportStreamError(streamKey, fsErr ?: error)
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     throw error
@@ -158,21 +182,23 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                ref.set(payload).await()
+                awaitWrite(ref.set(payload))
             } else {
-                ref.update(
-                    mapOf(
-                        "name" to client.name.trim().take(200),
-                        "nid" to client.nid.take(40),
-                        "eco" to client.eco.take(40),
-                        "reg" to client.reg.take(40),
-                        "phone" to client.phone.take(60),
-                        "post" to client.post.take(40),
-                        "addr" to client.addr.take(400),
-                        "contact" to client.contact.take(160),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "name" to client.name.trim().take(200),
+                            "nid" to client.nid.take(40),
+                            "eco" to client.eco.take(40),
+                            "reg" to client.reg.take(40),
+                            "phone" to client.phone.take(60),
+                            "post" to client.post.take(40),
+                            "addr" to client.addr.take(400),
+                            "contact" to client.contact.take(160),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
             Result.success(id)
         } catch (e: CancellationException) {
@@ -221,37 +247,41 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 if (normalized.uid.isNotBlank()) payload["uid"] = normalized.uid
-                ref.set(payload).await()
+                awaitWrite(ref.set(payload))
             } else if (isAdmin) {
                 require(normalized.name.isNotBlank()) { "نام همکار الزامی است." }
-                ref.update(
-                    mapOf(
-                        "name" to normalized.name.trim().take(160),
-                        "email" to normalized.email.take(200),
-                        "nid" to normalized.nid.take(40),
-                        "phone" to normalized.phone.take(60),
-                        "bankAccount" to normalized.bankAccount.take(120),
-                        "role" to primaryRole,
-                        "roles" to orderedRoles,
-                        "commissionMode" to normalized.commissionMode,
-                        "commissionRate" to normalized.commissionRate.coerceAtLeast(0.0),
-                        "partnerSharePercent" to normalized.partnerSharePercent.coerceIn(0.0, 100.0),
-                        "signatureImageBase64" to normalized.signatureImageBase64.take(180000),
-                        "active" to normalized.active,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "name" to normalized.name.trim().take(160),
+                            "email" to normalized.email.take(200),
+                            "nid" to normalized.nid.take(40),
+                            "phone" to normalized.phone.take(60),
+                            "bankAccount" to normalized.bankAccount.take(120),
+                            "role" to primaryRole,
+                            "roles" to orderedRoles,
+                            "commissionMode" to normalized.commissionMode,
+                            "commissionRate" to normalized.commissionRate.coerceAtLeast(0.0),
+                            "partnerSharePercent" to normalized.partnerSharePercent.coerceIn(0.0, 100.0),
+                            "signatureImageBase64" to normalized.signatureImageBase64.take(180000),
+                            "active" to normalized.active,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             } else {
                 // Non-admin finance users may only update bank/commission/signature fields per Firestore rules
-                ref.update(
-                    mapOf(
-                        "bankAccount" to normalized.bankAccount.take(120),
-                        "commissionMode" to normalized.commissionMode,
-                        "commissionRate" to normalized.commissionRate.coerceAtLeast(0.0),
-                        "signatureImageBase64" to normalized.signatureImageBase64.take(180000),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "bankAccount" to normalized.bankAccount.take(120),
+                            "commissionMode" to normalized.commissionMode,
+                            "commissionRate" to normalized.commissionRate.coerceAtLeast(0.0),
+                            "signatureImageBase64" to normalized.signatureImageBase64.take(180000),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
             Result.success(id)
         } catch (e: CancellationException) {
@@ -275,39 +305,43 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             val safeTests = svc.tests.take(200).map { it.toMap() }
             val safeSections = svc.sections.take(100).map { it.toMap() }
             if (svc.id.isBlank()) {
-                ref.set(
-                    mapOf(
-                        "workspaceId" to wsId,
-                        "memberUids" to safeMemberUids(memberUids, uid),
-                        "createdByUid" to uid,
-                        "code" to svc.code.trim().take(64),
-                        "name" to svc.name.trim().take(160),
-                        "category" to safeCategory,
-                        "reportTitle" to svc.reportTitle.take(200),
-                        "subItems" to safeSubItems,
-                        "specFields" to safeSpecs,
-                        "tests" to safeTests,
-                        "sections" to safeSections,
-                        "customDefined" to svc.customDefined,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.set(
+                        mapOf(
+                            "workspaceId" to wsId,
+                            "memberUids" to safeMemberUids(memberUids, uid),
+                            "createdByUid" to uid,
+                            "code" to svc.code.trim().take(64),
+                            "name" to svc.name.trim().take(160),
+                            "category" to safeCategory,
+                            "reportTitle" to svc.reportTitle.take(200),
+                            "subItems" to safeSubItems,
+                            "specFields" to safeSpecs,
+                            "tests" to safeTests,
+                            "sections" to safeSections,
+                            "customDefined" to svc.customDefined,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             } else {
-                ref.update(
-                    mapOf(
-                        "code" to svc.code.trim().take(64),
-                        "name" to svc.name.trim().take(160),
-                        "category" to safeCategory,
-                        "reportTitle" to svc.reportTitle.take(200),
-                        "subItems" to safeSubItems,
-                        "specFields" to safeSpecs,
-                        "tests" to safeTests,
-                        "sections" to safeSections,
-                        "customDefined" to svc.customDefined,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "code" to svc.code.trim().take(64),
+                            "name" to svc.name.trim().take(160),
+                            "category" to safeCategory,
+                            "reportTitle" to svc.reportTitle.take(200),
+                            "subItems" to safeSubItems,
+                            "specFields" to safeSpecs,
+                            "tests" to safeTests,
+                            "sections" to safeSections,
+                            "customDefined" to svc.customDefined,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
             Result.success(id)
         } catch (e: CancellationException) {
@@ -326,43 +360,47 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             require(item.name.isNotBlank() && item.qrCode.isNotBlank()) { "نام و کد QR تجهیز الزامی است." }
             val ref = wsRef(wsId).collection("equipment").document(id)
             if (item.id.isBlank()) {
-                ref.set(
-                    mapOf(
-                        "workspaceId" to wsId,
-                        "memberUids" to safeMemberUids(memberUids, uid),
-                        "createdByUid" to uid,
-                        "qrCode" to item.qrCode.trim().take(120),
-                        "name" to item.name.trim().take(200),
-                        "modelSerial" to item.modelSerial.take(160),
-                        "equipmentKind" to item.equipmentKind,
-                        "serviceCode" to item.serviceCode.take(64),
-                        "clientId" to item.clientId.take(128),
-                        "clientName" to item.clientName.take(200),
-                        "locationTag" to item.locationTag.take(200),
-                        "calibrationExpiryShamsi" to item.calibrationExpiryShamsi.take(20),
-                        "lastInspectionDate" to item.lastInspectionDate.take(20),
-                        "lastInspectionResult" to item.lastInspectionResult.take(60),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.set(
+                        mapOf(
+                            "workspaceId" to wsId,
+                            "memberUids" to safeMemberUids(memberUids, uid),
+                            "createdByUid" to uid,
+                            "qrCode" to item.qrCode.trim().take(120),
+                            "name" to item.name.trim().take(200),
+                            "modelSerial" to item.modelSerial.take(160),
+                            "equipmentKind" to item.equipmentKind,
+                            "serviceCode" to item.serviceCode.take(64),
+                            "clientId" to item.clientId.take(128),
+                            "clientName" to item.clientName.take(200),
+                            "locationTag" to item.locationTag.take(200),
+                            "calibrationExpiryShamsi" to item.calibrationExpiryShamsi.take(20),
+                            "lastInspectionDate" to item.lastInspectionDate.take(20),
+                            "lastInspectionResult" to item.lastInspectionResult.take(60),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             } else {
-                ref.update(
-                    mapOf(
-                        "qrCode" to item.qrCode.trim().take(120),
-                        "name" to item.name.trim().take(200),
-                        "modelSerial" to item.modelSerial.take(160),
-                        "equipmentKind" to item.equipmentKind,
-                        "serviceCode" to item.serviceCode.take(64),
-                        "clientId" to item.clientId.take(128),
-                        "clientName" to item.clientName.take(200),
-                        "locationTag" to item.locationTag.take(200),
-                        "calibrationExpiryShamsi" to item.calibrationExpiryShamsi.take(20),
-                        "lastInspectionDate" to item.lastInspectionDate.take(20),
-                        "lastInspectionResult" to item.lastInspectionResult.take(60),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "qrCode" to item.qrCode.trim().take(120),
+                            "name" to item.name.trim().take(200),
+                            "modelSerial" to item.modelSerial.take(160),
+                            "equipmentKind" to item.equipmentKind,
+                            "serviceCode" to item.serviceCode.take(64),
+                            "clientId" to item.clientId.take(128),
+                            "clientName" to item.clientName.take(200),
+                            "locationTag" to item.locationTag.take(200),
+                            "calibrationExpiryShamsi" to item.calibrationExpiryShamsi.take(20),
+                            "lastInspectionDate" to item.lastInspectionDate.take(20),
+                            "lastInspectionResult" to item.lastInspectionResult.take(60),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
             Result.success(id)
         } catch (e: CancellationException) {
@@ -382,13 +420,15 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/equipment/$equipmentId"
         return try {
             requireUserId()
-            wsRef(wsId).collection("equipment").document(equipmentId).update(
-                mapOf(
-                    "lastInspectionDate" to lastInspectionDate.take(20),
-                    "lastInspectionResult" to lastInspectionResult.take(60),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                wsRef(wsId).collection("equipment").document(equipmentId).update(
+                    mapOf(
+                        "lastInspectionDate" to lastInspectionDate.take(20),
+                        "lastInspectionResult" to lastInspectionResult.take(60),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -451,7 +491,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             if (cleanProjectAddress.isNotEmpty()) {
                 payload["projectAddress"] = cleanProjectAddress
             }
-            wsRef(wsId).collection("cases").document(id).set(payload).await()
+            awaitWrite(wsRef(wsId).collection("cases").document(id).set(payload))
             Result.success(id)
         } catch (e: CancellationException) {
             throw e
@@ -482,7 +522,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                 (clean[numKey] as? Double)?.let { clean[numKey] = safeNonNegative(it) }
             }
             clean["updatedAt"] = FieldValue.serverTimestamp()
-            wsRef(wsId).collection("cases").document(caseId).update(clean).await()
+            awaitWrite(wsRef(wsId).collection("cases").document(caseId).update(clean))
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -497,23 +537,25 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/cases/${photo.caseId}/photos/$id"
         return try {
             val uid = requireUserId()
-            wsRef(wsId).collection("cases").document(photo.caseId)
-                .collection("photos").document(id).set(
-                    mapOf(
-                        "workspaceId" to wsId,
-                        "memberUids" to safeMemberUids(memberUids, uid),
-                        "createdByUid" to uid,
-                        "caseId" to photo.caseId,
-                        "itemKey" to photo.itemKey,
-                        "caption" to photo.caption.take(400),
-                        "gpsCoords" to photo.gpsCoords.take(80),
-                        "capturedAtShamsi" to photo.capturedAtShamsi.take(40),
-                        "localFilePath" to photo.localFilePath.take(400),
-                        "thumbnailBase64" to photo.thumbnailBase64.take(250000),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                wsRef(wsId).collection("cases").document(photo.caseId)
+                    .collection("photos").document(id).set(
+                        mapOf(
+                            "workspaceId" to wsId,
+                            "memberUids" to safeMemberUids(memberUids, uid),
+                            "createdByUid" to uid,
+                            "caseId" to photo.caseId,
+                            "itemKey" to photo.itemKey,
+                            "caption" to photo.caption.take(400),
+                            "gpsCoords" to photo.gpsCoords.take(80),
+                            "capturedAtShamsi" to photo.capturedAtShamsi.take(40),
+                            "localFilePath" to photo.localFilePath.take(400),
+                            "thumbnailBase64" to photo.thumbnailBase64.take(250000),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+            )
             Result.success(id)
         } catch (e: CancellationException) {
             throw e
@@ -530,105 +572,109 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             val uid = requireUserId()
             val ref = wsRef(wsId).collection("courses").document(id)
             if (course.id.isBlank()) {
-                ref.set(
-                    mapOf(
-                        "workspaceId" to wsId,
-                        "memberUids" to safeMemberUids(memberUids, uid),
-                        "createdByUid" to uid,
-                        "courseCode" to course.courseCode,
-                        "title" to course.title,
-                        "durationHours" to course.durationHours,
-                        "periodShamsi" to course.periodShamsi,
-                        "location" to course.location,
-                        "instructorId" to course.instructorId,
-                        "instructorUid" to course.instructorUid,
-                        "instructorName" to course.instructorName,
-                        "instructorSignatureBase64" to course.instructorSignatureBase64,
-                        "minPassingScore" to course.minPassingScore,
-                        "maxAbsences" to course.maxAbsences,
-                        "validMonths" to course.validMonths,
-                        "requirePaymentForCert" to course.requirePaymentForCert,
-                        "totalSessions" to course.totalSessions,
-                        "sessionDates" to course.sessionDates,
-                        "attendees" to course.attendees.map { it.toMap() },
-                        "courseExpenses" to course.courseExpenses.map { it.toMap() },
-                        "instructorFee" to course.instructorFee,
-                        "templateStyle" to course.templateStyle,
-                        "certLayoutJson" to course.certLayoutJson,
-                        "examDurationMinutes" to course.examDurationMinutes,
-                        "examQuestions" to course.examQuestions.map { it.toMap() },
-                        "sharedExamToken" to course.sharedExamToken,
-                        "status" to course.status,
-                        "clientId" to course.clientId,
-                        "clientName" to course.clientName,
-                        "invoiceNo" to course.invoiceNo.take(80),
-                        "invoiceStage" to course.invoiceStage,
-                        "pfUntilShamsi" to course.pfUntilShamsi,
-                        "invoiceDateShamsi" to course.invoiceDateShamsi,
-                        "invoiceDueShamsi" to course.invoiceDueShamsi,
-                        "poNumber" to course.poNumber.take(120),
-                        "paymentTerms" to course.paymentTerms.take(300),
-                        "financialNote" to course.financialNote.take(1000),
-                        "lineItems" to course.lineItems.map { it.toMap() },
-                        "discount" to course.discount,
-                        "subTotal" to course.subTotal,
-                        "netAmount" to course.netAmount,
-                        "vatAmount" to course.vatAmount,
-                        "paidAmount" to course.paidAmount,
-                        "payments" to course.payments.map { it.toMap() },
-                        "courseInvoices" to course.courseInvoices.map { it.toMap() },
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.set(
+                        mapOf(
+                            "workspaceId" to wsId,
+                            "memberUids" to safeMemberUids(memberUids, uid),
+                            "createdByUid" to uid,
+                            "courseCode" to course.courseCode,
+                            "title" to course.title,
+                            "durationHours" to course.durationHours,
+                            "periodShamsi" to course.periodShamsi,
+                            "location" to course.location,
+                            "instructorId" to course.instructorId,
+                            "instructorUid" to course.instructorUid,
+                            "instructorName" to course.instructorName,
+                            "instructorSignatureBase64" to course.instructorSignatureBase64,
+                            "minPassingScore" to course.minPassingScore,
+                            "maxAbsences" to course.maxAbsences,
+                            "validMonths" to course.validMonths,
+                            "requirePaymentForCert" to course.requirePaymentForCert,
+                            "totalSessions" to course.totalSessions,
+                            "sessionDates" to course.sessionDates,
+                            "attendees" to course.attendees.map { it.toMap() },
+                            "courseExpenses" to course.courseExpenses.map { it.toMap() },
+                            "instructorFee" to course.instructorFee,
+                            "templateStyle" to course.templateStyle,
+                            "certLayoutJson" to course.certLayoutJson,
+                            "examDurationMinutes" to course.examDurationMinutes,
+                            "examQuestions" to course.examQuestions.map { it.toMap() },
+                            "sharedExamToken" to course.sharedExamToken,
+                            "status" to course.status,
+                            "clientId" to course.clientId,
+                            "clientName" to course.clientName,
+                            "invoiceNo" to course.invoiceNo.take(80),
+                            "invoiceStage" to course.invoiceStage,
+                            "pfUntilShamsi" to course.pfUntilShamsi,
+                            "invoiceDateShamsi" to course.invoiceDateShamsi,
+                            "invoiceDueShamsi" to course.invoiceDueShamsi,
+                            "poNumber" to course.poNumber.take(120),
+                            "paymentTerms" to course.paymentTerms.take(300),
+                            "financialNote" to course.financialNote.take(1000),
+                            "lineItems" to course.lineItems.map { it.toMap() },
+                            "discount" to course.discount,
+                            "subTotal" to course.subTotal,
+                            "netAmount" to course.netAmount,
+                            "vatAmount" to course.vatAmount,
+                            "paidAmount" to course.paidAmount,
+                            "payments" to course.payments.map { it.toMap() },
+                            "courseInvoices" to course.courseInvoices.map { it.toMap() },
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             } else {
-                ref.update(
-                    mapOf(
-                        "courseCode" to course.courseCode,
-                        "title" to course.title,
-                        "durationHours" to course.durationHours,
-                        "periodShamsi" to course.periodShamsi,
-                        "location" to course.location,
-                        "instructorId" to course.instructorId,
-                        "instructorUid" to course.instructorUid,
-                        "instructorName" to course.instructorName,
-                        "instructorSignatureBase64" to course.instructorSignatureBase64,
-                        "minPassingScore" to course.minPassingScore,
-                        "maxAbsences" to course.maxAbsences,
-                        "validMonths" to course.validMonths,
-                        "requirePaymentForCert" to course.requirePaymentForCert,
-                        "totalSessions" to course.totalSessions,
-                        "sessionDates" to course.sessionDates,
-                        "attendees" to course.attendees.map { it.toMap() },
-                        "courseExpenses" to course.courseExpenses.map { it.toMap() },
-                        "instructorFee" to course.instructorFee,
-                        "templateStyle" to course.templateStyle,
-                        "certLayoutJson" to course.certLayoutJson,
-                        "examDurationMinutes" to course.examDurationMinutes,
-                        "examQuestions" to course.examQuestions.map { it.toMap() },
-                        "sharedExamToken" to course.sharedExamToken,
-                        "status" to course.status,
-                        "clientId" to course.clientId,
-                        "clientName" to course.clientName,
-                        "invoiceNo" to course.invoiceNo.take(80),
-                        "invoiceStage" to course.invoiceStage,
-                        "pfUntilShamsi" to course.pfUntilShamsi,
-                        "invoiceDateShamsi" to course.invoiceDateShamsi,
-                        "invoiceDueShamsi" to course.invoiceDueShamsi,
-                        "poNumber" to course.poNumber.take(120),
-                        "paymentTerms" to course.paymentTerms.take(300),
-                        "financialNote" to course.financialNote.take(1000),
-                        "lineItems" to course.lineItems.map { it.toMap() },
-                        "discount" to course.discount,
-                        "subTotal" to course.subTotal,
-                        "netAmount" to course.netAmount,
-                        "vatAmount" to course.vatAmount,
-                        "paidAmount" to course.paidAmount,
-                        "payments" to course.payments.map { it.toMap() },
-                        "courseInvoices" to course.courseInvoices.map { it.toMap() },
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "courseCode" to course.courseCode,
+                            "title" to course.title,
+                            "durationHours" to course.durationHours,
+                            "periodShamsi" to course.periodShamsi,
+                            "location" to course.location,
+                            "instructorId" to course.instructorId,
+                            "instructorUid" to course.instructorUid,
+                            "instructorName" to course.instructorName,
+                            "instructorSignatureBase64" to course.instructorSignatureBase64,
+                            "minPassingScore" to course.minPassingScore,
+                            "maxAbsences" to course.maxAbsences,
+                            "validMonths" to course.validMonths,
+                            "requirePaymentForCert" to course.requirePaymentForCert,
+                            "totalSessions" to course.totalSessions,
+                            "sessionDates" to course.sessionDates,
+                            "attendees" to course.attendees.map { it.toMap() },
+                            "courseExpenses" to course.courseExpenses.map { it.toMap() },
+                            "instructorFee" to course.instructorFee,
+                            "templateStyle" to course.templateStyle,
+                            "certLayoutJson" to course.certLayoutJson,
+                            "examDurationMinutes" to course.examDurationMinutes,
+                            "examQuestions" to course.examQuestions.map { it.toMap() },
+                            "sharedExamToken" to course.sharedExamToken,
+                            "status" to course.status,
+                            "clientId" to course.clientId,
+                            "clientName" to course.clientName,
+                            "invoiceNo" to course.invoiceNo.take(80),
+                            "invoiceStage" to course.invoiceStage,
+                            "pfUntilShamsi" to course.pfUntilShamsi,
+                            "invoiceDateShamsi" to course.invoiceDateShamsi,
+                            "invoiceDueShamsi" to course.invoiceDueShamsi,
+                            "poNumber" to course.poNumber.take(120),
+                            "paymentTerms" to course.paymentTerms.take(300),
+                            "financialNote" to course.financialNote.take(1000),
+                            "lineItems" to course.lineItems.map { it.toMap() },
+                            "discount" to course.discount,
+                            "subTotal" to course.subTotal,
+                            "netAmount" to course.netAmount,
+                            "vatAmount" to course.vatAmount,
+                            "paidAmount" to course.paidAmount,
+                            "payments" to course.payments.map { it.toMap() },
+                            "courseInvoices" to course.courseInvoices.map { it.toMap() },
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
             Result.success(id)
         } catch (e: CancellationException) {
@@ -645,7 +691,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             requireUserId()
             val clean = fields.filterValues { it != null }.toMutableMap()
             clean["updatedAt"] = FieldValue.serverTimestamp()
-            wsRef(wsId).collection("courses").document(courseId).update(clean).await()
+            awaitWrite(wsRef(wsId).collection("courses").document(courseId).update(clean))
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -660,25 +706,27 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/nonConformities/$id"
         return try {
             val uid = requireUserId()
-            wsRef(wsId).collection("nonConformities").document(id).set(
-                mapOf(
-                    "workspaceId" to wsId,
-                    "memberUids" to safeMemberUids(memberUids, uid),
-                    "createdByUid" to uid,
-                    "caseId" to nc.caseId,
-                    "caseNo" to nc.caseNo,
-                    "clientName" to nc.clientName,
-                    "equipmentId" to nc.equipmentId,
-                    "source" to nc.source.take(160),
-                    "description" to nc.description.take(1000),
-                    "note" to nc.note.take(1000),
-                    "dueDateShamsi" to nc.dueDateShamsi,
-                    "status" to nc.status,
-                    "logs" to nc.logs.map { it.toMap() },
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                wsRef(wsId).collection("nonConformities").document(id).set(
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "memberUids" to safeMemberUids(memberUids, uid),
+                        "createdByUid" to uid,
+                        "caseId" to nc.caseId,
+                        "caseNo" to nc.caseNo,
+                        "clientName" to nc.clientName,
+                        "equipmentId" to nc.equipmentId,
+                        "source" to nc.source.take(160),
+                        "description" to nc.description.take(1000),
+                        "note" to nc.note.take(1000),
+                        "dueDateShamsi" to nc.dueDateShamsi,
+                        "status" to nc.status,
+                        "logs" to nc.logs.map { it.toMap() },
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(id)
         } catch (e: CancellationException) {
             throw e
@@ -694,7 +742,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             requireUserId()
             val clean = fields.filterValues { it != null }.toMutableMap()
             clean["updatedAt"] = FieldValue.serverTimestamp()
-            wsRef(wsId).collection("nonConformities").document(ncId).update(clean).await()
+            awaitWrite(wsRef(wsId).collection("nonConformities").document(ncId).update(clean))
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -709,25 +757,27 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/pettyCash/$id"
         return try {
             val uid = requireUserId()
-            wsRef(wsId).collection("pettyCash").document(id).set(
-                mapOf(
-                    "workspaceId" to wsId,
-                    "memberUids" to safeMemberUids(memberUids, uid),
-                    "createdByUid" to uid,
-                    "staffId" to tx.staffId,
-                    "staffUid" to tx.staffUid,
-                    "staffName" to tx.staffName,
-                    "caseId" to tx.caseId,
-                    "courseId" to tx.courseId,
-                    "txType" to tx.txType,
-                    "amount" to tx.amount.coerceAtLeast(0.0),
-                    "description" to tx.description.take(400),
-                    "dateShamsi" to tx.dateShamsi,
-                    "approved" to tx.approved,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                wsRef(wsId).collection("pettyCash").document(id).set(
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "memberUids" to safeMemberUids(memberUids, uid),
+                        "createdByUid" to uid,
+                        "staffId" to tx.staffId,
+                        "staffUid" to tx.staffUid,
+                        "staffName" to tx.staffName,
+                        "caseId" to tx.caseId,
+                        "courseId" to tx.courseId,
+                        "txType" to tx.txType,
+                        "amount" to tx.amount.coerceAtLeast(0.0),
+                        "description" to tx.description.take(400),
+                        "dateShamsi" to tx.dateShamsi,
+                        "approved" to tx.approved,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(id)
         } catch (e: CancellationException) {
             throw e
@@ -741,9 +791,11 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/pettyCash/$txId"
         return try {
             requireUserId()
-            wsRef(wsId).collection("pettyCash").document(txId).update(
-                mapOf("approved" to approved, "updatedAt" to FieldValue.serverTimestamp())
-            ).await()
+            awaitWrite(
+                wsRef(wsId).collection("pettyCash").document(txId).update(
+                    mapOf("approved" to approved, "updatedAt" to FieldValue.serverTimestamp())
+                )
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -765,9 +817,9 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             for (chunk in photosSnap.documents.chunked(400)) {
                 val batch = db.batch()
                 chunk.forEach { batch.delete(it.reference) }
-                batch.commit().await()
+                awaitWrite(batch.commit())
             }
-            caseRef.delete().await()
+            awaitWrite(caseRef.delete())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -799,7 +851,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "workspaces/$wsId/$subCollection/$docId"
         return try {
             requireUserId()
-            wsRef(wsId).collection(subCollection).document(docId).delete().await()
+            awaitWrite(wsRef(wsId).collection(subCollection).document(docId).delete())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -826,7 +878,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                     for (pChunk in photosSnap.documents.chunked(400)) {
                         val b = db.batch()
                         pChunk.forEach { b.delete(it.reference) }
-                        b.commit().await()
+                        awaitWrite(b.commit())
                     }
                 }
             }
@@ -837,7 +889,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                     batch.delete(it.reference)
                     count++
                 }
-                batch.commit().await()
+                awaitWrite(batch.commit())
             }
             Result.success(count)
         } catch (e: CancellationException) {
@@ -865,42 +917,46 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             val ref = db.collection("publicCertificates").document(docId)
             val existing = ref.get().await()
             if (existing.exists()) {
-                ref.update(
-                    mapOf(
-                        "certCode" to cert.certCode.take(128),
-                        "certType" to cert.certType.take(24),
-                        "workspaceName" to cert.workspaceName.take(200),
-                        "holderName" to cert.holderName.take(200),
-                        "clientName" to cert.clientName.take(200),
-                        "title" to cert.title.take(240),
-                        "issuedDateShamsi" to cert.issuedDateShamsi.take(30),
-                        "validUntilShamsi" to cert.validUntilShamsi.take(30),
-                        "scoreOrResult" to cert.scoreOrResult.take(120),
-                        "durationOrRef" to cert.durationOrRef.take(120),
-                        "revoked" to cert.revoked,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "certCode" to cert.certCode.take(128),
+                            "certType" to cert.certType.take(24),
+                            "workspaceName" to cert.workspaceName.take(200),
+                            "holderName" to cert.holderName.take(200),
+                            "clientName" to cert.clientName.take(200),
+                            "title" to cert.title.take(240),
+                            "issuedDateShamsi" to cert.issuedDateShamsi.take(30),
+                            "validUntilShamsi" to cert.validUntilShamsi.take(30),
+                            "scoreOrResult" to cert.scoreOrResult.take(120),
+                            "durationOrRef" to cert.durationOrRef.take(120),
+                            "revoked" to cert.revoked,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             } else {
-                ref.set(
-                    mapOf(
-                        "certCode" to cert.certCode.take(128),
-                        "certType" to cert.certType.take(24),
-                        "workspaceId" to cert.workspaceId,
-                        "workspaceName" to cert.workspaceName.take(200),
-                        "holderName" to cert.holderName.take(200),
-                        "clientName" to cert.clientName.take(200),
-                        "title" to cert.title.take(240),
-                        "issuedDateShamsi" to cert.issuedDateShamsi.take(30),
-                        "validUntilShamsi" to cert.validUntilShamsi.take(30),
-                        "scoreOrResult" to cert.scoreOrResult.take(120),
-                        "durationOrRef" to cert.durationOrRef.take(120),
-                        "revoked" to cert.revoked,
-                        "createdByUid" to uid,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    ref.set(
+                        mapOf(
+                            "certCode" to cert.certCode.take(128),
+                            "certType" to cert.certType.take(24),
+                            "workspaceId" to cert.workspaceId,
+                            "workspaceName" to cert.workspaceName.take(200),
+                            "holderName" to cert.holderName.take(200),
+                            "clientName" to cert.clientName.take(200),
+                            "title" to cert.title.take(240),
+                            "issuedDateShamsi" to cert.issuedDateShamsi.take(30),
+                            "validUntilShamsi" to cert.validUntilShamsi.take(30),
+                            "scoreOrResult" to cert.scoreOrResult.take(120),
+                            "durationOrRef" to cert.durationOrRef.take(120),
+                            "revoked" to cert.revoked,
+                            "createdByUid" to uid,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -929,7 +985,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         }
         val ref = db.collection("publicCertificates").document(docId)
         return try {
-            val serverSnap = ref.get(Source.SERVER).await()
+            val serverSnap = CloudSyncHelper.awaitServerRead(ref.get(Source.SERVER), timeoutMs = 12_000L)
             val cert = serverSnap.toObject(PublicCertificate::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             if (cert != null && serverSnap.exists()) {
                 PublicCertificateLookupResult.Found(cert, fromServer = true)
@@ -964,8 +1020,9 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         emitAll(
             db.collection("publicExams")
                 .whereArrayContains("memberUids", uid)
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snap ->
+                    syncTracker?.reportSnapshot("publicExams", snap.metadata.isFromCache, snap.metadata.hasPendingWrites())
                     snap.toObjects(PublicExam::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                         .filter { it.workspaceId == wsId }
                 }
@@ -975,6 +1032,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
                     if (auth.currentUser?.uid == uid) {
+                        syncTracker?.reportStreamError("publicExams", fsErr ?: error)
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     throw error
@@ -1004,35 +1062,37 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                     points = q.points
                 ).toMap()
             }
-            db.collection("publicExams").document(token).set(
-                mapOf(
-                    "examToken" to token,
-                    "sessionMode" to "INDIVIDUAL",
-                    "workspaceId" to wsId,
-                    "workspaceName" to workspaceName.ifBlank { "پرهام ایمن پرداز جنوب" }.take(160),
-                    "memberUids" to memberUids.ifEmpty { listOf(uid) }.distinct(),
-                    "createdByUid" to uid,
-                    "courseId" to course.id,
-                    "courseCode" to course.courseCode.take(60),
-                    "courseTitle" to course.title.take(200),
-                    "attendeeId" to attendee.attendeeId,
-                    "attendeeName" to attendee.name.ifBlank { "فراگیر" }.take(200),
-                    "attendeeNationalId" to attendee.nationalId.take(40),
-                    "attemptNumber" to attemptNumber.coerceIn(1, 100),
-                    "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
-                    "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
-                    "questions" to publicQuestions,
-                    "status" to "OPEN",
-                    "submitted" to false,
-                    "answers" to emptyList<Int>(),
-                    "score" to 0.0,
-                    "correctCount" to 0,
-                    "totalQuestions" to course.examQuestions.size,
-                    "createdAtShamsi" to createdAtShamsi.take(40),
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                db.collection("publicExams").document(token).set(
+                    mapOf(
+                        "examToken" to token,
+                        "sessionMode" to "INDIVIDUAL",
+                        "workspaceId" to wsId,
+                        "workspaceName" to workspaceName.ifBlank { "پرهام ایمن پرداز جنوب" }.take(160),
+                        "memberUids" to memberUids.ifEmpty { listOf(uid) }.distinct(),
+                        "createdByUid" to uid,
+                        "courseId" to course.id,
+                        "courseCode" to course.courseCode.take(60),
+                        "courseTitle" to course.title.take(200),
+                        "attendeeId" to attendee.attendeeId,
+                        "attendeeName" to attendee.name.ifBlank { "فراگیر" }.take(200),
+                        "attendeeNationalId" to attendee.nationalId.take(40),
+                        "attemptNumber" to attemptNumber.coerceIn(1, 100),
+                        "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
+                        "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
+                        "questions" to publicQuestions,
+                        "status" to "OPEN",
+                        "submitted" to false,
+                        "answers" to emptyList<Int>(),
+                        "score" to 0.0,
+                        "correctCount" to 0,
+                        "totalQuestions" to course.examQuestions.size,
+                        "createdAtShamsi" to createdAtShamsi.take(40),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(token)
         } catch (e: CancellationException) {
             throw e
@@ -1077,47 +1137,51 @@ class OperationsRepository(private val db: FirebaseFirestore) {
             val parentRef = db.collection("publicExams").document(token)
             val existingParent = if (forceNewToken) null else runCatching { parentRef.get().await() }.getOrNull()
             if (existingParent != null && existingParent.exists()) {
-                parentRef.update(
-                    mapOf(
-                        "memberUids" to cleanMembers,
-                        "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
-                        "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
-                        "questions" to publicQuestions,
-                        "totalQuestions" to course.examQuestions.size,
-                        "status" to "OPEN",
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    parentRef.update(
+                        mapOf(
+                            "memberUids" to cleanMembers,
+                            "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
+                            "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
+                            "questions" to publicQuestions,
+                            "totalQuestions" to course.examQuestions.size,
+                            "status" to "OPEN",
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             } else {
-                parentRef.set(
-                    mapOf(
-                        "examToken" to token,
-                        "sessionMode" to "SHARED",
-                        "workspaceId" to wsId,
-                        "workspaceName" to workspaceName.ifBlank { "پرهام ایمن پرداز جنوب" }.take(160),
-                        "memberUids" to cleanMembers,
-                        "createdByUid" to uid,
-                        "courseId" to course.id,
-                        "courseCode" to course.courseCode.ifBlank { "CRS" }.take(60),
-                        "courseTitle" to course.title.ifBlank { "دوره آموزشی" }.take(200),
-                        "attendeeId" to "SHARED",
-                        "attendeeName" to "همه فراگیران دوره",
-                        "attendeeNationalId" to "",
-                        "attemptNumber" to 1,
-                        "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
-                        "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
-                        "questions" to publicQuestions,
-                        "status" to "OPEN",
-                        "submitted" to false,
-                        "answers" to emptyList<Int>(),
-                        "score" to 0.0,
-                        "correctCount" to 0,
-                        "totalQuestions" to course.examQuestions.size,
-                        "createdAtShamsi" to createdAtShamsi.take(40),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    parentRef.set(
+                        mapOf(
+                            "examToken" to token,
+                            "sessionMode" to "SHARED",
+                            "workspaceId" to wsId,
+                            "workspaceName" to workspaceName.ifBlank { "پرهام ایمن پرداز جنوب" }.take(160),
+                            "memberUids" to cleanMembers,
+                            "createdByUid" to uid,
+                            "courseId" to course.id,
+                            "courseCode" to course.courseCode.ifBlank { "CRS" }.take(60),
+                            "courseTitle" to course.title.ifBlank { "دوره آموزشی" }.take(200),
+                            "attendeeId" to "SHARED",
+                            "attendeeName" to "همه فراگیران دوره",
+                            "attendeeNationalId" to "",
+                            "attemptNumber" to 1,
+                            "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
+                            "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
+                            "questions" to publicQuestions,
+                            "status" to "OPEN",
+                            "submitted" to false,
+                            "answers" to emptyList<Int>(),
+                            "score" to 0.0,
+                            "correctCount" to 0,
+                            "totalQuestions" to course.examQuestions.size,
+                            "createdAtShamsi" to createdAtShamsi.take(40),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
 
             // Sync registered attendees to /publicExams/{token}/participants/{normalizedNationalId}
@@ -1146,41 +1210,45 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                     val prevName = existingDoc.getString("attendeeName").orEmpty()
                     val prevMembers = (existingDoc.get("memberUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
                     if (prevName != safeName || prevMembers.toSet() != cleanMembers.toSet()) {
-                        partRef.update(
-                            mapOf(
-                                "attendeeName" to safeName,
-                                "memberUids" to cleanMembers,
-                                "updatedAt" to FieldValue.serverTimestamp()
+                        awaitWrite(
+                            partRef.update(
+                                mapOf(
+                                    "attendeeName" to safeName,
+                                    "memberUids" to cleanMembers,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
                             )
-                        ).await()
+                        )
                     }
                 } else {
                     if (existingDoc != null && existingDoc.exists()) {
-                        partRef.delete().await()
+                        awaitWrite(partRef.delete())
                     }
                     val initialAttempt = ((att.examAttempts.maxOfOrNull { it.attemptNumber } ?: 0) + 1).coerceIn(1, 100)
-                    partRef.set(
-                        mapOf(
-                            "examToken" to token,
-                            "nationalId" to normNid,
-                            "workspaceId" to wsId,
-                            "memberUids" to cleanMembers,
-                            "createdByUid" to uid,
-                            "courseId" to course.id,
-                            "attendeeId" to safeAttId,
-                            "attendeeName" to safeName,
-                            "attemptNumber" to initialAttempt,
-                            "status" to "OPEN",
-                            "submitted" to false,
-                            "answers" to emptyList<Int>(),
-                            "score" to 0.0,
-                            "correctCount" to 0,
-                            "totalQuestions" to course.examQuestions.size.coerceIn(0, 200),
-                            "createdAtShamsi" to createdAtShamsi.take(40),
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
+                    awaitWrite(
+                        partRef.set(
+                            mapOf(
+                                "examToken" to token,
+                                "nationalId" to normNid,
+                                "workspaceId" to wsId,
+                                "memberUids" to cleanMembers,
+                                "createdByUid" to uid,
+                                "courseId" to course.id,
+                                "attendeeId" to safeAttId,
+                                "attendeeName" to safeName,
+                                "attemptNumber" to initialAttempt,
+                                "status" to "OPEN",
+                                "submitted" to false,
+                                "answers" to emptyList<Int>(),
+                                "score" to 0.0,
+                                "correctCount" to 0,
+                                "totalQuestions" to course.examQuestions.size.coerceIn(0, 200),
+                                "createdAtShamsi" to createdAtShamsi.take(40),
+                                "createdAt" to FieldValue.serverTimestamp(),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
                         )
-                    ).await()
+                    )
                 }
                 syncedCount++
             }
@@ -1210,15 +1278,17 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                     points = q.points
                 ).toMap()
             }
-            db.collection("publicExams").document(examToken).update(
-                mapOf(
-                    "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
-                    "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
-                    "questions" to publicQuestions,
-                    "totalQuestions" to course.examQuestions.size.coerceIn(0, 200),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                db.collection("publicExams").document(examToken).update(
+                    mapOf(
+                        "durationMinutes" to course.examDurationMinutes.coerceIn(1, 600),
+                        "minPassingScore" to course.minPassingScore.coerceIn(0.0, 100.0),
+                        "questions" to publicQuestions,
+                        "totalQuestions" to course.examQuestions.size.coerceIn(0, 200),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1253,48 +1323,52 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                 .collection("participants").document(normNid)
             val existing = runCatching { partRef.get().await() }.getOrNull()
             if (existing != null && existing.exists() && existing.getString("attendeeId") == safeAttId) {
-                partRef.update(
-                    mapOf(
-                        "attendeeName" to safeName,
-                        "attemptNumber" to attempt,
-                        "status" to "OPEN",
-                        "submitted" to false,
-                        "answers" to emptyList<Int>(),
-                        "score" to 0.0,
-                        "correctCount" to 0,
-                        "totalQuestions" to totalQuestions.coerceIn(0, 200),
-                        "gradedByUid" to "",
-                        "submittedAt" to null,
-                        "memberUids" to cleanMembers,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    partRef.update(
+                        mapOf(
+                            "attendeeName" to safeName,
+                            "attemptNumber" to attempt,
+                            "status" to "OPEN",
+                            "submitted" to false,
+                            "answers" to emptyList<Int>(),
+                            "score" to 0.0,
+                            "correctCount" to 0,
+                            "totalQuestions" to totalQuestions.coerceIn(0, 200),
+                            "gradedByUid" to "",
+                            "submittedAt" to null,
+                            "memberUids" to cleanMembers,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             } else {
                 if (existing != null && existing.exists()) {
-                    partRef.delete().await()
+                    awaitWrite(partRef.delete())
                 }
-                partRef.set(
-                    mapOf(
-                        "examToken" to examToken,
-                        "nationalId" to normNid,
-                        "workspaceId" to wsId,
-                        "memberUids" to cleanMembers,
-                        "createdByUid" to uid,
-                        "courseId" to courseId,
-                        "attendeeId" to safeAttId,
-                        "attendeeName" to safeName,
-                        "attemptNumber" to attempt,
-                        "status" to "OPEN",
-                        "submitted" to false,
-                        "answers" to emptyList<Int>(),
-                        "score" to 0.0,
-                        "correctCount" to 0,
-                        "totalQuestions" to totalQuestions.coerceIn(0, 200),
-                        "createdAtShamsi" to createdAtShamsi.take(40),
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    partRef.set(
+                        mapOf(
+                            "examToken" to examToken,
+                            "nationalId" to normNid,
+                            "workspaceId" to wsId,
+                            "memberUids" to cleanMembers,
+                            "createdByUid" to uid,
+                            "courseId" to courseId,
+                            "attendeeId" to safeAttId,
+                            "attendeeName" to safeName,
+                            "attemptNumber" to attempt,
+                            "status" to "OPEN",
+                            "submitted" to false,
+                            "answers" to emptyList<Int>(),
+                            "score" to 0.0,
+                            "correctCount" to 0,
+                            "totalQuestions" to totalQuestions.coerceIn(0, 200),
+                            "createdAtShamsi" to createdAtShamsi.take(40),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
             Result.success(normNid)
         } catch (e: CancellationException) {
@@ -1317,18 +1391,20 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "publicExams/$examToken/participants/$normNid"
         return try {
             val uid = requireUserId()
-            db.collection("publicExams").document(examToken)
-                .collection("participants").document(normNid)
-                .update(
-                    mapOf(
-                        "status" to "GRADED",
-                        "score" to score.coerceIn(0.0, 100.0),
-                        "correctCount" to correctCount.coerceIn(0, 200),
-                        "totalQuestions" to totalQuestions.coerceIn(0, 200),
-                        "gradedByUid" to uid,
-                        "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                db.collection("publicExams").document(examToken)
+                    .collection("participants").document(normNid)
+                    .update(
+                        mapOf(
+                            "status" to "GRADED",
+                            "score" to score.coerceIn(0.0, 100.0),
+                            "correctCount" to correctCount.coerceIn(0, 200),
+                            "totalQuestions" to totalQuestions.coerceIn(0, 200),
+                            "gradedByUid" to uid,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1340,12 +1416,14 @@ class OperationsRepository(private val db: FirebaseFirestore) {
 
     fun observeSharedExamParticipants(examToken: String, uid: String): Flow<List<PublicExamParticipant>> = flow {
         val path = "publicExams/$examToken/participants"
+        val streamKey = "examParticipants:$examToken"
         emitAll(
             db.collection("publicExams").document(examToken)
                 .collection("participants")
                 .whereArrayContains("memberUids", uid)
-                .snapshots()
+                .snapshots(MetadataChanges.INCLUDE)
                 .map { snap ->
+                    syncTracker?.reportSnapshot(streamKey, snap.metadata.isFromCache, snap.metadata.hasPendingWrites())
                     snap.toObjects(PublicExamParticipant::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 .catch { error ->
@@ -1354,6 +1432,7 @@ class OperationsRepository(private val db: FirebaseFirestore) {
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
                     if (auth.currentUser?.uid == uid) {
+                        syncTracker?.reportStreamError(streamKey, fsErr ?: error)
                         handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
                     }
                     throw error
@@ -1366,11 +1445,13 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "publicExams/$examToken/participants"
         return try {
             val uid = requireUserId()
-            val snap = db.collection("publicExams").document(examToken)
-                .collection("participants")
-                .whereArrayContains("memberUids", uid)
-                .get(Source.SERVER)
-                .await()
+            val snap = CloudSyncHelper.awaitServerRead(
+                db.collection("publicExams").document(examToken)
+                    .collection("participants")
+                    .whereArrayContains("memberUids", uid)
+                    .get(Source.SERVER),
+                timeoutMs = 12_000L
+            )
             val list = snap.toObjects(PublicExamParticipant::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             Result.success(list)
         } catch (e: CancellationException) {
@@ -1386,12 +1467,14 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "publicExams/$examToken"
         return try {
             requireUserId()
-            db.collection("publicExams").document(examToken).update(
-                mapOf(
-                    "status" to "REVOKED",
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                db.collection("publicExams").document(examToken).update(
+                    mapOf(
+                        "status" to "REVOKED",
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1410,16 +1493,18 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "publicExams/$examToken"
         return try {
             val uid = requireUserId()
-            db.collection("publicExams").document(examToken).update(
-                mapOf(
-                    "status" to "GRADED",
-                    "score" to score.coerceIn(0.0, 100.0),
-                    "correctCount" to correctCount.coerceAtLeast(0),
-                    "totalQuestions" to totalQuestions.coerceAtLeast(0),
-                    "gradedByUid" to uid,
-                    "updatedAt" to FieldValue.serverTimestamp()
+            awaitWrite(
+                db.collection("publicExams").document(examToken).update(
+                    mapOf(
+                        "status" to "GRADED",
+                        "score" to score.coerceIn(0.0, 100.0),
+                        "correctCount" to correctCount.coerceAtLeast(0),
+                        "totalQuestions" to totalQuestions.coerceAtLeast(0),
+                        "gradedByUid" to uid,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
                 )
-            ).await()
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1433,10 +1518,12 @@ class OperationsRepository(private val db: FirebaseFirestore) {
         val path = "publicExams"
         return try {
             val uid = requireUserId()
-            val snap = db.collection("publicExams")
-                .whereArrayContains("memberUids", uid)
-                .get(Source.SERVER)
-                .await()
+            val snap = CloudSyncHelper.awaitServerRead(
+                db.collection("publicExams")
+                    .whereArrayContains("memberUids", uid)
+                    .get(Source.SERVER),
+                timeoutMs = 12_000L
+            )
             val list = snap.toObjects(PublicExam::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 .filter { it.workspaceId == wsId && it.courseId == courseId }
             Result.success(list)
