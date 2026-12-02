@@ -937,7 +937,12 @@ class ExampleUnitTest {
 
   @Test
   fun `summarizeCloudSyncStatus prioritizes checking, errors, pending writes, cache, and synced states`() {
-    val onlineNet = NetworkTransportStatus(hasInternet = true, isValidated = true, isVpnActive = true)
+    val unvalidatedVpnNet = NetworkTransportStatus(hasInternet = true, isValidated = false, isVpnActive = true)
+    assertTrue(unvalidatedVpnNet.isOnline)
+    assertFalse(unvalidatedVpnNet.summaryFa().contains("تایید نشد"))
+
+    val offlineNet = NetworkTransportStatus(hasInternet = false, isValidated = false, isVpnActive = false)
+    assertFalse(offlineNet.isOnline)
 
     val initialChecking = CloudSyncHelper.summarizeCloudSyncStatus(
       snapshots = emptyMap(),
@@ -945,7 +950,7 @@ class ExampleUnitTest {
       isCheckingServer = false,
       lastProbeLatencyMs = null,
       explicitProbeError = null,
-      networkStatus = onlineNet
+      networkStatus = unvalidatedVpnNet
     )
     assertEquals(CloudSyncKind.CHECKING, initialChecking.kind)
 
@@ -957,7 +962,7 @@ class ExampleUnitTest {
       isCheckingServer = false,
       lastProbeLatencyMs = 120L,
       explicitProbeError = null,
-      networkStatus = onlineNet
+      networkStatus = unvalidatedVpnNet
     )
     assertEquals(CloudSyncKind.SYNCED, synced.kind)
     assertFalse(synced.hasPendingWrites)
@@ -973,7 +978,7 @@ class ExampleUnitTest {
       isCheckingServer = false,
       lastProbeLatencyMs = null,
       explicitProbeError = null,
-      networkStatus = onlineNet
+      networkStatus = unvalidatedVpnNet
     )
     assertEquals(CloudSyncKind.PENDING_UPLOAD, pendingFromQueue.kind)
     assertTrue(pendingFromQueue.hasPendingWrites)
@@ -986,12 +991,13 @@ class ExampleUnitTest {
       isCheckingServer = false,
       lastProbeLatencyMs = null,
       explicitProbeError = null,
-      networkStatus = onlineNet
+      networkStatus = unvalidatedVpnNet
     )
     assertEquals(CloudSyncKind.CACHE_ONLY, cacheOnly.kind)
     assertTrue(cacheOnly.isFromCache)
 
-    val streamError = CloudSyncHelper.summarizeCloudSyncStatus(
+    // Transient UNAVAILABLE blip on a stream stays non-alarming (PENDING_UPLOAD / CACHE_ONLY)
+    val transientUnavailable = CloudSyncHelper.summarizeCloudSyncStatus(
       snapshots = mapOf(
         "cases" to CollectionSyncSnapshot("cases", isFromCache = true, lastError = "ارتباط برقرار نشد", lastErrorCode = "UNAVAILABLE")
       ),
@@ -999,25 +1005,39 @@ class ExampleUnitTest {
       isCheckingServer = false,
       lastProbeLatencyMs = null,
       explicitProbeError = null,
-      networkStatus = onlineNet
+      networkStatus = unvalidatedVpnNet
     )
-    assertEquals(CloudSyncKind.SYNC_ERROR, streamError.kind)
-    assertEquals("UNAVAILABLE", streamError.lastErrorCode)
-    assertEquals(1, streamError.affectedStreamsCount)
+    assertEquals(CloudSyncKind.PENDING_UPLOAD, transientUnavailable.kind)
+    assertEquals("UNAVAILABLE", transientUnavailable.lastErrorCode)
+    assertEquals(1, transientUnavailable.affectedStreamsCount)
+
+    // Fatal permission error triggers SYNC_ERROR
+    val fatalPermError = CloudSyncHelper.summarizeCloudSyncStatus(
+      snapshots = mapOf(
+        "cases" to CollectionSyncSnapshot("cases", isFromCache = true, lastError = "دسترسی رد شد", lastErrorCode = "PERMISSION_DENIED")
+      ),
+      queuedOfflineWrite = false,
+      isCheckingServer = false,
+      lastProbeLatencyMs = null,
+      explicitProbeError = null,
+      networkStatus = unvalidatedVpnNet
+    )
+    assertEquals(CloudSyncKind.SYNC_ERROR, fatalPermError.kind)
+    assertEquals("PERMISSION_DENIED", fatalPermError.lastErrorCode)
 
     val forcedCheck = CloudSyncHelper.summarizeCloudSyncStatus(
-      snapshots = mapOf("cases" to CollectionSyncSnapshot("cases", lastError = "خطا")),
+      snapshots = mapOf("cases" to CollectionSyncSnapshot("cases", lastError = "خطا", lastErrorCode = "PERMISSION_DENIED")),
       queuedOfflineWrite = true,
       isCheckingServer = true,
       lastProbeLatencyMs = null,
       explicitProbeError = null,
-      networkStatus = onlineNet
+      networkStatus = unvalidatedVpnNet
     )
     assertEquals(CloudSyncKind.CHECKING, forcedCheck.kind)
   }
 
   @Test
-  fun `cloudSyncTracker transitions cleanly across snapshot, offline write, stream error, and probe recovery`() {
+  fun `cloudSyncTracker transitions cleanly across snapshot, offline write, transient error, explicit probe, and recovery`() {
     val tracker = CloudSyncTracker()
     assertEquals(CloudSyncKind.CHECKING, tracker.status.value.kind)
 
@@ -1032,13 +1052,15 @@ class ExampleUnitTest {
     assertTrue(CloudSyncHelper.isRetryableFirestoreError(unavailableErr))
     assertFalse(CloudSyncHelper.isRetryableFirestoreError(CancellationException("cancelled")))
 
+    // Transient stream error keeps PENDING_UPLOAD without triggering an alarming SYNC_ERROR banner
     tracker.reportStreamError("cases", unavailableErr)
-    assertEquals(CloudSyncKind.SYNC_ERROR, tracker.status.value.kind)
+    assertEquals(CloudSyncKind.PENDING_UPLOAD, tracker.status.value.kind)
     assertEquals("UNAVAILABLE", tracker.status.value.lastErrorCode)
 
-    tracker.reportProbeResult(CloudProbeResult.NetworkOrVpnBlocked("VPN مسدود است"))
+    // Explicit manual probe failure reports SYNC_ERROR; successful probe clears it
+    tracker.reportProbeResult(CloudProbeResult.NetworkOrVpnBlocked("پاسخی از سرور فایربیس دریافت نشد"))
     assertEquals(CloudSyncKind.SYNC_ERROR, tracker.status.value.kind)
-    assertEquals("VPN مسدود است", tracker.status.value.lastErrorMessage)
+    assertEquals("پاسخی از سرور فایربیس دریافت نشد", tracker.status.value.lastErrorMessage)
 
     tracker.reportProbeResult(CloudProbeResult.Synced(latencyMs = 85L, pendingFlushed = true))
     assertEquals(CloudSyncKind.SYNCED, tracker.status.value.kind)

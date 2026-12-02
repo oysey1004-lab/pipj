@@ -8,13 +8,20 @@ import com.google.android.gms.tasks.Task
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 
 enum class CloudSyncKind {
     SYNCED,
@@ -29,12 +36,13 @@ data class NetworkTransportStatus(
     val isValidated: Boolean = false,
     val isVpnActive: Boolean = false
 ) {
+    val isOnline: Boolean
+        get() = hasInternet || isVpnActive
+
     fun summaryFa(): String = when {
-        !hasInternet -> "اینترنت دستگاه قطع است (Wi-Fi یا دیتای موبایل را بررسی کنید)"
-        isVpnActive && isValidated -> "اتصال اینترنت برقرار است • VPN فعال"
-        isVpnActive -> "VPN فعال است اما پایداری اتصال به سرور تایید نشد"
-        isValidated -> "اینترنت برقرار است • VPN غیرفعال"
-        else -> "اتصال شبکه متصل است ولی دسترسی اینترنت محدود/ناپایدار به نظر می‌رسد"
+        !hasInternet && !isVpnActive -> "اینترنت دستگاه قطع است (Wi-Fi یا دیتای موبایل را بررسی کنید)"
+        isVpnActive -> "اتصال برقرار است • VPN فعال"
+        else -> "اتصال اینترنت برقرار است"
     }
 }
 
@@ -74,6 +82,14 @@ sealed interface CloudProbeResult {
     data class NetworkOrVpnBlocked(val message: String) : CloudProbeResult
 }
 
+sealed interface RestDocCheckResult {
+    data object Exists : RestDocCheckResult
+    data object NotFound : RestDocCheckResult
+    data object PermissionDenied : RestDocCheckResult
+    data object Unauthenticated : RestDocCheckResult
+    data class Failed(val message: String) : RestDocCheckResult
+}
+
 object CloudSyncHelper {
 
     fun computeSyncRetryDelayMs(attempt: Long): Long {
@@ -85,28 +101,19 @@ object CloudSyncHelper {
         return try {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
                 ?: return NetworkTransportStatus()
-            val active = cm.activeNetwork ?: return NetworkTransportStatus(
-                hasInternet = false,
-                isValidated = false,
-                isVpnActive = false
-            )
-            val caps = cm.getNetworkCapabilities(active) ?: return NetworkTransportStatus(
-                hasInternet = false,
-                isValidated = false,
-                isVpnActive = false
-            )
-            val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            val isValidated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-            var vpnActive = caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-            if (!vpnActive) {
-                @Suppress("DEPRECATION")
-                vpnActive = cm.allNetworks.any { net ->
-                    val c = cm.getNetworkCapabilities(net) ?: return@any false
-                    c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
-                }
+            val active = cm.activeNetwork
+            val caps = active?.let { cm.getNetworkCapabilities(it) }
+            var hasInternet = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+            val isValidated = caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            var vpnActive = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+            @Suppress("DEPRECATION")
+            for (net in cm.allNetworks) {
+                val c = cm.getNetworkCapabilities(net) ?: continue
+                if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) vpnActive = true
+                if (c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) hasInternet = true
             }
             NetworkTransportStatus(
-                hasInternet = hasInternet,
+                hasInternet = hasInternet || vpnActive,
                 isValidated = isValidated,
                 isVpnActive = vpnActive
             )
@@ -148,7 +155,7 @@ object CloudSyncHelper {
 
     suspend fun <T> awaitFirestoreWrite(
         task: Task<T>,
-        timeoutMs: Long = 5_000L,
+        timeoutMs: Long = 12_000L,
         onQueuedOffline: () -> Unit = {},
         onSynced: () -> Unit = {}
     ): FirestoreWriteOutcome {
@@ -167,14 +174,132 @@ object CloudSyncHelper {
 
     suspend fun <T> awaitServerRead(
         task: Task<T>,
-        timeoutMs: Long = 12_000L
+        timeoutMs: Long = 25_000L
     ): T {
         return withTimeoutOrNull(timeoutMs) {
             task.await()
         } ?: throw FirebaseFirestoreException(
-            "زمان پاسخ سرور به پایان رسید؛ لطفاً اتصال اینترنت و VPN را بررسی کنید.",
+            "زمان پاسخ سرور به پایان رسید؛ لطفاً اتصال اینترنت را بررسی کنید.",
             FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
         )
+    }
+
+    suspend fun probeFirestoreDocumentViaRest(
+        projectId: String,
+        databaseId: String,
+        documentPath: String,
+        idToken: String?,
+        timeoutMs: Int = 15_000
+    ): RestDocCheckResult = withContext(Dispatchers.IO) {
+        if (projectId.isBlank() || databaseId.isBlank()) {
+            return@withContext RestDocCheckResult.Failed("تنظیمات پروژه یافت نشد.")
+        }
+        var conn: HttpURLConnection? = null
+        try {
+            val encProj = URLEncoder.encode(projectId, "UTF-8")
+            val encDb = URLEncoder.encode(databaseId, "UTF-8")
+            val cleanDoc = documentPath.trimStart('/')
+            val url = URL("https://firestore.googleapis.com/v1/projects/$encProj/databases/$encDb/documents/$cleanDoc")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                setRequestProperty("Accept", "application/json")
+                if (!idToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $idToken")
+                }
+            }
+            val code = conn.responseCode
+            when (code) {
+                in 200..299 -> RestDocCheckResult.Exists
+                404 -> RestDocCheckResult.NotFound
+                403 -> RestDocCheckResult.PermissionDenied
+                401 -> RestDocCheckResult.Unauthenticated
+                else -> RestDocCheckResult.Failed("HTTP $code")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            RestDocCheckResult.Failed(t.localizedMessage ?: "خطای شبکه")
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
+    }
+
+    suspend fun probeWorkspaceMembershipViaRest(
+        projectId: String,
+        databaseId: String,
+        uid: String,
+        idToken: String?,
+        timeoutMs: Int = 15_000
+    ): RestDocCheckResult = withContext(Dispatchers.IO) {
+        if (projectId.isBlank() || databaseId.isBlank() || uid.isBlank()) {
+            return@withContext RestDocCheckResult.Failed("پارامتر نامعتبر")
+        }
+        var conn: HttpURLConnection? = null
+        try {
+            val encProj = URLEncoder.encode(projectId, "UTF-8")
+            val encDb = URLEncoder.encode(databaseId, "UTF-8")
+            val url = URL("https://firestore.googleapis.com/v1/projects/$encProj/databases/$encDb/documents:runQuery")
+            val bodyJson = JSONObject().apply {
+                put(
+                    "structuredQuery",
+                    JSONObject().apply {
+                        put("from", JSONArray().put(JSONObject().put("collectionId", "workspaces")))
+                        put(
+                            "where",
+                            JSONObject().put(
+                                "fieldFilter",
+                                JSONObject().apply {
+                                    put("field", JSONObject().put("fieldPath", "memberUids"))
+                                    put("op", "ARRAY_CONTAINS")
+                                    put("value", JSONObject().put("stringValue", uid))
+                                }
+                            )
+                        )
+                        put("limit", 1)
+                    }
+                )
+            }.toString()
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Accept", "application/json")
+                if (!idToken.isNullOrBlank()) {
+                    setRequestProperty("Authorization", "Bearer $idToken")
+                }
+            }
+            conn.outputStream.use { os ->
+                os.write(bodyJson.toByteArray(Charsets.UTF_8))
+            }
+            val code = conn.responseCode
+            when (code) {
+                in 200..299 -> {
+                    val text = conn.inputStream.bufferedReader().use { it.readText() }
+                    val arr = JSONArray(text)
+                    var hasDoc = false
+                    for (i in 0 until arr.length()) {
+                        if (arr.optJSONObject(i)?.has("document") == true) {
+                            hasDoc = true
+                            break
+                        }
+                    }
+                    if (hasDoc) RestDocCheckResult.Exists else RestDocCheckResult.NotFound
+                }
+                403 -> RestDocCheckResult.PermissionDenied
+                401 -> RestDocCheckResult.Unauthenticated
+                else -> RestDocCheckResult.Failed("HTTP $code")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            RestDocCheckResult.Failed(t.localizedMessage ?: "خطای شبکه")
+        } finally {
+            runCatching { conn?.disconnect() }
+        }
     }
 
     fun summarizeCloudSyncStatus(
@@ -189,9 +314,11 @@ object CloudSyncHelper {
         val anyPending = queuedOfflineWrite || entries.any { it.hasPendingWrites }
         val anyFromCache = entries.any { it.isFromCache }
         val latestEpoch = entries.maxOfOrNull { it.lastServerSyncEpochMs } ?: 0L
-        val errSnap = entries.firstOrNull { !it.lastError.isNullOrBlank() }
-        val errorMessage = explicitProbeError?.first ?: errSnap?.lastError
-        val errorCode = explicitProbeError?.second ?: errSnap?.lastErrorCode
+        val fatalCodes = setOf("PERMISSION_DENIED", "UNAUTHENTICATED")
+        val fatalErrSnap = entries.firstOrNull { !it.lastError.isNullOrBlank() && it.lastErrorCode in fatalCodes }
+        val anyErrSnap = entries.firstOrNull { !it.lastError.isNullOrBlank() }
+        val errorMessage = explicitProbeError?.first ?: fatalErrSnap?.lastError
+        val errorCode = explicitProbeError?.second ?: fatalErrSnap?.lastErrorCode ?: anyErrSnap?.lastErrorCode
         val errorStreams = entries.count { !it.lastError.isNullOrBlank() }
         val timeStr = if (latestEpoch > 0L) ShamsiCalendar.epochToTimeStr(latestEpoch) else ""
 
@@ -211,7 +338,7 @@ object CloudSyncHelper {
             pendingWriteQueuedLocally = queuedOfflineWrite,
             lastServerSyncTimeStr = timeStr,
             lastServerSyncEpochMs = latestEpoch,
-            lastErrorMessage = errorMessage,
+            lastErrorMessage = errorMessage ?: anyErrSnap?.lastError,
             lastErrorCode = errorCode,
             lastProbeLatencyMs = lastProbeLatencyMs,
             isCheckingServer = isCheckingServer,

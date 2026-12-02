@@ -50,7 +50,7 @@ class OperationsRepository(
     private fun requireUserId(): String =
         auth.currentUser?.uid ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
 
-    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 5_000L) =
+    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 12_000L) =
         CloudSyncHelper.awaitFirestoreWrite(
             task = task,
             timeoutMs = timeoutMs,
@@ -985,7 +985,7 @@ class OperationsRepository(
         }
         val ref = db.collection("publicCertificates").document(docId)
         return try {
-            val serverSnap = CloudSyncHelper.awaitServerRead(ref.get(Source.SERVER), timeoutMs = 12_000L)
+            val serverSnap = CloudSyncHelper.awaitServerRead(ref.get(Source.SERVER), timeoutMs = 25_000L)
             val cert = serverSnap.toObject(PublicCertificate::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             if (cert != null && serverSnap.exists()) {
                 PublicCertificateLookupResult.Found(cert, fromServer = true)
@@ -1450,7 +1450,7 @@ class OperationsRepository(
                     .collection("participants")
                     .whereArrayContains("memberUids", uid)
                     .get(Source.SERVER),
-                timeoutMs = 12_000L
+                timeoutMs = 25_000L
             )
             val list = snap.toObjects(PublicExamParticipant::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             Result.success(list)
@@ -1522,7 +1522,7 @@ class OperationsRepository(
                 db.collection("publicExams")
                     .whereArrayContains("memberUids", uid)
                     .get(Source.SERVER),
-                timeoutMs = 12_000L
+                timeoutMs = 25_000L
             )
             val list = snap.toObjects(PublicExam::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 .filter { it.workspaceId == wsId && it.courseId == courseId }

@@ -72,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -95,8 +96,11 @@ import androidx.credentials.CredentialManager
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.preferencesDataStore
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
@@ -118,8 +122,6 @@ import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FinanceScreen
 import com.example.ui.screens.ManageScreen
 import com.example.ui.screens.WorkspaceSetupScreen
-import com.example.ui.theme.AmberContainer
-import com.example.ui.theme.AmberOnContainer
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.FailCrimsonContainer
@@ -138,6 +140,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
@@ -240,13 +243,28 @@ private fun AuthenticatedRoot(
 
     when (val state = sessionState) {
         is UiState.Loading -> {
+            var showSlowRetry by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                delay(6_000L)
+                showSlowRetry = true
+            }
             Box(
                 modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     CircularProgressIndicator()
-                    Text("در حال همگام‌سازی فضای کاری ابری...", style = MaterialTheme.typography.bodyMedium)
+                    Text("در حال بارگذاری فضای کاری...", style = MaterialTheme.typography.bodyMedium)
+                    if (showSlowRetry) {
+                        TextButton(
+                            onClick = { sessionViewModel.retrySessionSync() },
+                            modifier = Modifier.testTag("loading_retry_sync_button")
+                        ) {
+                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("تلاش مجدد اتصال ابری")
+                        }
+                    }
                 }
             }
         }
@@ -338,6 +356,17 @@ private fun MainWorkspaceShell(
     )
     LaunchedEffect(context, mainViewModel) {
         mainViewModel.attachContext(context)
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, mainViewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                mainViewModel.onAppResumed()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     SideEffect {
@@ -651,25 +680,9 @@ private fun MainWorkspaceShell(
                 }
 
                 Column(modifier = Modifier.weight(1f).fillMaxSize().imePadding()) {
-                    val showSyncWarningBanner = streamErrorMsg != null ||
-                        cloudSyncStatus.kind == CloudSyncKind.SYNC_ERROR ||
-                        cloudSyncStatus.kind == CloudSyncKind.PENDING_UPLOAD ||
-                        (cloudSyncStatus.kind == CloudSyncKind.CACHE_ONLY &&
-                            (!cloudSyncStatus.networkStatus.hasInternet || !cloudSyncStatus.networkStatus.isValidated))
-                    if (showSyncWarningBanner && !cloudSyncStatus.isCheckingServer) {
-                        val isErrorBanner = streamErrorMsg != null || cloudSyncStatus.kind == CloudSyncKind.SYNC_ERROR
-                        val bannerBg = if (isErrorBanner) FailCrimsonContainer else AmberContainer
-                        val bannerFg = if (isErrorBanner) FailCrimson else AmberOnContainer
-                        val bannerText = when {
-                            streamErrorMsg != null -> "اختلال در همگام‌سازی ابری: $streamErrorMsg"
-                            cloudSyncStatus.kind == CloudSyncKind.SYNC_ERROR ->
-                                cloudSyncStatus.lastErrorMessage ?: "همگام‌سازی ابری متوقف شده — اینترنت و VPN را بررسی کنید."
-                            cloudSyncStatus.kind == CloudSyncKind.PENDING_UPLOAD ->
-                                "تغییرات جدید روی این دستگاه ثبت شده ولی هنوز به سرور ارسال نشده است."
-                            else -> "نمایش از حافظه محلی دستگاه — اتصال اینترنت / VPN تایید نشد."
-                        }
+                    if (streamErrorMsg != null && !cloudSyncStatus.isCheckingServer) {
                         Surface(
-                            color = bannerBg,
+                            color = FailCrimsonContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -680,10 +693,10 @@ private fun MainWorkspaceShell(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = bannerText,
+                                    text = "اختلال در همگام‌سازی ابری: $streamErrorMsg",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Medium,
-                                    color = bannerFg,
+                                    color = FailCrimson,
                                     modifier = Modifier.weight(1f),
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -1015,9 +1028,9 @@ private fun MainWorkspaceShell(
                     }
                     HorizontalDivider()
                     Text(
-                        text = "راهنمای رفع عدم همگام‌سازی بین دو دستگاه:\n" +
-                            "۱. ارتباط با Google Cloud Firestore در ایران بدون VPN پایدار یا روی برخی سرورهای VPN مسدود/کند می‌شود؛ یکبار VPN را تغییر دهید یا تست اتصال را بزنید.\n" +
-                            "۲. بررسی کنید هیچ‌کدام از دو دستگاه در حالت «صف ارسال» نمانده باشند.\n" +
+                        text = "نکات همگام‌سازی بین دو دستگاه:\n" +
+                            "۱. همگام‌سازی به‌صورت خودکار در پس‌زمینه انجام می‌شود و تغییرات پس از برقراری ارتباط با سرور روی هر دو دستگاه به‌روز می‌شوند.\n" +
+                            "۲. در صورت نیاز به همگام‌سازی دستی فوری، دکمه «تست اتصال و همگام‌سازی فوری» را بزنید.\n" +
                             "۳. مطمئن شوید روی هر دو دستگاه آخرین نسخه برنامه نصب و «شناسه شرکت» بالا یکسان باشد.",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

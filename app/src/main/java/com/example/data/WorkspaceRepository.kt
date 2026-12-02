@@ -1,6 +1,7 @@
 package com.example.data
 
 import android.os.SystemClock
+import com.example.R
 import com.example.model.CommissionMode
 import com.example.model.ServiceTemplate
 import com.example.model.UserProfile
@@ -11,6 +12,7 @@ import com.example.util.CloudProbeResult
 import com.example.util.CloudSyncHelper
 import com.example.util.CloudSyncTracker
 import com.example.util.OperationType
+import com.example.util.RestDocCheckResult
 import com.example.util.handleFirestoreError
 import com.example.util.toPersianFirestoreMessage
 import com.google.android.gms.tasks.Task
@@ -51,7 +53,7 @@ class WorkspaceRepository(
     private fun requireUserId(): String =
         auth.currentUser?.uid ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
 
-    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 5_000L) =
+    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 12_000L) =
         CloudSyncHelper.awaitFirestoreWrite(
             task = task,
             timeoutMs = timeoutMs,
@@ -59,9 +61,28 @@ class WorkspaceRepository(
             onSynced = { syncTracker?.reportServerWriteConfirmed() }
         )
 
+    suspend fun nudgeNetworkEnable() {
+        withTimeoutOrNull(4_000L) {
+            runCatching { db.enableNetwork().await() }
+        }
+    }
+
+    private suspend fun getCachedOrFreshToken(forceRefresh: Boolean): String? {
+        val user = auth.currentUser ?: return null
+        if (forceRefresh) {
+            val refreshed = withTimeoutOrNull(15_000L) {
+                runCatching { user.getIdToken(true).await()?.token }.getOrNull()
+            }
+            if (!refreshed.isNullOrBlank()) return refreshed
+        }
+        return withTimeoutOrNull(6_000L) {
+            runCatching { user.getIdToken(false).await()?.token }.getOrNull()
+        }
+    }
+
     suspend fun refreshAuthToken(): Boolean {
         val user = auth.currentUser ?: return false
-        return withTimeoutOrNull(10_000L) {
+        return withTimeoutOrNull(15_000L) {
             runCatching {
                 user.getIdToken(true).await()
                 true
@@ -77,34 +98,74 @@ class WorkspaceRepository(
                 ?: return CloudProbeResult.AuthExpired("نشست حساب گوگل یافت نشد؛ لطفاً دوباره وارد شوید.").also {
                     syncTracker?.reportProbeResult(it)
                 }
-            val tokenOk = refreshAuthToken()
-            if (!tokenOk) {
-                val res = CloudProbeResult.NetworkOrVpnBlocked(
-                    "تاییدیه ورود گوگل (Auth Token) دریافت نشد. اتصال اینترنت یا VPN را بررسی کنید."
-                )
-                syncTracker?.reportProbeResult(res)
-                return res
-            }
-            runCatching { withTimeoutOrNull(3_000L) { db.disableNetwork().await() } }
-            runCatching { withTimeoutOrNull(3_000L) { db.enableNetwork().await() } }
 
-            val flushed = withTimeoutOrNull(8_000L) {
+            nudgeNetworkEnable()
+            val token = getCachedOrFreshToken(forceRefresh = false)
+
+            val flushed = withTimeoutOrNull(12_000L) {
                 db.waitForPendingWrites().await()
                 true
             } ?: false
 
-            val wsSnap = withTimeoutOrNull(12_000L) {
+            val wsSnap = withTimeoutOrNull(18_000L) {
                 db.collection("workspaces").document(wsId).get(Source.SERVER).await()
             }
-            if (wsSnap == null) {
-                val res = CloudProbeResult.NetworkOrVpnBlocked(
-                    "پاسخی از سرور فایربیس دریافت نشد (احتمالاً اینترنت یا VPN به سرورهای گوگل متصل نیست)."
-                )
+            if (wsSnap != null) {
+                val latency = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(1L)
+                val res = CloudProbeResult.Synced(latencyMs = latency, pendingFlushed = flushed)
                 syncTracker?.reportProbeResult(res)
                 return res
             }
-            val latency = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(1L)
-            val res = CloudProbeResult.Synced(latencyMs = latency, pendingFlushed = flushed)
+
+            // Fallback: verify Firestore connectivity over standard HTTPS REST (handles VPN/proxy setups where gRPC stalls)
+            val projectId = db.app.options.projectId.orEmpty()
+            val databaseId = runCatching {
+                db.app.applicationContext.getString(R.string.firestore_database_id)
+            }.getOrDefault("")
+            val res = when (
+                val rest = CloudSyncHelper.probeFirestoreDocumentViaRest(
+                    projectId = projectId,
+                    databaseId = databaseId,
+                    documentPath = "workspaces/$wsId",
+                    idToken = token
+                )
+            ) {
+                RestDocCheckResult.Exists, RestDocCheckResult.NotFound -> {
+                    runCatching { withTimeoutOrNull(3_000L) { db.disableNetwork().await() } }
+                    runCatching { withTimeoutOrNull(4_000L) { db.enableNetwork().await() } }
+                    val flushedAfterBounce = withTimeoutOrNull(6_000L) {
+                        db.waitForPendingWrites().await()
+                        true
+                    } ?: flushed
+                    val latency = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(1L)
+                    CloudProbeResult.Synced(latencyMs = latency, pendingFlushed = flushedAfterBounce)
+                }
+                RestDocCheckResult.Unauthenticated -> {
+                    val freshToken = getCachedOrFreshToken(forceRefresh = true)
+                    val retryRest = if (freshToken != null) {
+                        CloudSyncHelper.probeFirestoreDocumentViaRest(
+                            projectId = projectId,
+                            databaseId = databaseId,
+                            documentPath = "workspaces/$wsId",
+                            idToken = freshToken
+                        )
+                    } else {
+                        RestDocCheckResult.Unauthenticated
+                    }
+                    if (retryRest is RestDocCheckResult.Exists || retryRest is RestDocCheckResult.NotFound) {
+                        val latency = (SystemClock.elapsedRealtime() - startedAt).coerceAtLeast(1L)
+                        CloudProbeResult.Synced(latencyMs = latency, pendingFlushed = flushed)
+                    } else {
+                        CloudProbeResult.AuthExpired("نشست ورود گوگل منقضی شده است؛ یک‌بار خارج شده و مجدداً وارد شوید.")
+                    }
+                }
+                RestDocCheckResult.PermissionDenied ->
+                    CloudProbeResult.PermissionDenied("دسترسی به این فضای کاری یا سند رد شد. از هم‌نسخه بودن برنامه روی هر دو دستگاه مطمئن شوید.")
+                is RestDocCheckResult.Failed ->
+                    CloudProbeResult.NetworkOrVpnBlocked(
+                        "پاسخی از سرور فایربیس دریافت نشد (${rest.message})."
+                    )
+            }
             syncTracker?.reportProbeResult(res)
             res
         } catch (e: CancellationException) {
@@ -237,7 +298,7 @@ class WorkspaceRepository(
         return try {
             val docRef = db.collection("users").document(user.uid)
             val snap = try {
-                CloudSyncHelper.awaitServerRead(docRef.get(Source.SERVER), timeoutMs = 8_000L)
+                CloudSyncHelper.awaitServerRead(docRef.get(Source.SERVER), timeoutMs = 15_000L)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -270,7 +331,7 @@ class WorkspaceRepository(
     ) {
         val docRef = db.collection("users").document(user.uid)
         val snap = try {
-            CloudSyncHelper.awaitServerRead(docRef.get(Source.SERVER), timeoutMs = 8_000L)
+            CloudSyncHelper.awaitServerRead(docRef.get(Source.SERVER), timeoutMs = 15_000L)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -326,10 +387,22 @@ class WorkspaceRepository(
     }
 
     suspend fun checkServerRegistrationLock(uid: String): RegistrationLockState {
+        // Fast local cache check so returning members never get blocked by network startup
+        val cachedWs = runCatching {
+            db.collection("workspaces")
+                .whereArrayContains("memberUids", uid)
+                .limit(1)
+                .get(Source.CACHE)
+                .await()
+        }.getOrNull()
+        if (cachedWs != null && !cachedWs.isEmpty) {
+            return RegistrationLockState.LockedByAdmin
+        }
+
         return try {
             val lockSnap = CloudSyncHelper.awaitServerRead(
                 db.collection("appConfig").document("adminLock").get(Source.SERVER),
-                timeoutMs = 12_000L
+                timeoutMs = 15_000L
             )
             if (lockSnap.exists()) {
                 RegistrationLockState.LockedByAdmin
@@ -339,7 +412,7 @@ class WorkspaceRepository(
                         .whereArrayContains("memberUids", uid)
                         .limit(1)
                         .get(Source.SERVER),
-                    timeoutMs = 12_000L
+                    timeoutMs = 15_000L
                 )
                 if (!ownWsSnap.isEmpty) {
                     RegistrationLockState.LockedByAdmin
@@ -354,9 +427,41 @@ class WorkspaceRepository(
                 .filterIsInstance<FirebaseFirestoreException>()
                 .firstOrNull()
             if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) {
-                RegistrationLockState.LockedByAdmin
-            } else {
-                RegistrationLockState.OfflineRequired(
+                return RegistrationLockState.LockedByAdmin
+            }
+            // Fallback over standard HTTPS REST in case gRPC stalls on the active VPN/proxy
+            val projectId = db.app.options.projectId.orEmpty()
+            val databaseId = runCatching {
+                db.app.applicationContext.getString(R.string.firestore_database_id)
+            }.getOrDefault("")
+            val token = getCachedOrFreshToken(forceRefresh = false)
+            val lockRest = CloudSyncHelper.probeFirestoreDocumentViaRest(
+                projectId = projectId,
+                databaseId = databaseId,
+                documentPath = "appConfig/adminLock",
+                idToken = token
+            )
+            when (lockRest) {
+                RestDocCheckResult.Exists, RestDocCheckResult.PermissionDenied ->
+                    RegistrationLockState.LockedByAdmin
+                RestDocCheckResult.NotFound -> {
+                    val memberRest = CloudSyncHelper.probeWorkspaceMembershipViaRest(
+                        projectId = projectId,
+                        databaseId = databaseId,
+                        uid = uid,
+                        idToken = token
+                    )
+                    when (memberRest) {
+                        RestDocCheckResult.Exists, RestDocCheckResult.PermissionDenied ->
+                            RegistrationLockState.LockedByAdmin
+                        RestDocCheckResult.NotFound ->
+                            RegistrationLockState.AvailableUnclaimed
+                        else -> RegistrationLockState.OfflineRequired(
+                            "برای اولین ورود و استعلام آنلاین قفل مدیر سیستم، اتصال اینترنت لازم است. پس از ورود اول، نرم‌افزار بدون اینترنت نیز کار می‌کند."
+                        )
+                    }
+                }
+                else -> RegistrationLockState.OfflineRequired(
                     "برای اولین ورود و استعلام آنلاین قفل مدیر سیستم، اتصال اینترنت لازم است. پس از ورود اول، نرم‌افزار بدون اینترنت نیز کار می‌کند."
                 )
             }
@@ -398,7 +503,7 @@ class WorkspaceRepository(
             val user = auth.currentUser ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
             val uid = user.uid
             val lockRef = db.collection("appConfig").document("adminLock")
-            val existingLock = CloudSyncHelper.awaitServerRead(lockRef.get(Source.SERVER), timeoutMs = 12_000L)
+            val existingLock = CloudSyncHelper.awaitServerRead(lockRef.get(Source.SERVER), timeoutMs = 25_000L)
             if (existingLock.exists()) {
                 return Result.failure(
                     IllegalStateException("مدیر سیستم قبلاً ثبت و قفل شده است. در این دستگاه فقط با کد دعوت می‌توانید وارد شوید.")
@@ -563,7 +668,7 @@ class WorkspaceRepository(
 
             val invSnap = CloudSyncHelper.awaitServerRead(
                 db.collection("workspaceInvites").document(cleanCode).get(Source.SERVER),
-                timeoutMs = 12_000L
+                timeoutMs = 25_000L
             )
             val invite = invSnap.toObject(WorkspaceInvite::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: error("کد دعوت یافت نشد.")
@@ -576,7 +681,7 @@ class WorkspaceRepository(
             // Non-members cannot read the workspace document before joining (zero-trust rule).
             // Probe membership first; if denied, join atomically with FieldValue.arrayUnion and then read.
             val preJoinSnap = try {
-                CloudSyncHelper.awaitServerRead(wsRef.get(Source.SERVER), timeoutMs = 12_000L)
+                CloudSyncHelper.awaitServerRead(wsRef.get(Source.SERVER), timeoutMs = 25_000L)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -599,11 +704,11 @@ class WorkspaceRepository(
                     UserRole.INSPECTOR -> updates["inspectorUids"] = FieldValue.arrayUnion(uid)
                     UserRole.INSTRUCTOR -> updates["instructorUids"] = FieldValue.arrayUnion(uid)
                 }
-                CloudSyncHelper.awaitServerRead(wsRef.update(updates), timeoutMs = 12_000L)
+                CloudSyncHelper.awaitServerRead(wsRef.update(updates), timeoutMs = 25_000L)
             }
 
             // Now uid is in memberUids, so reading workspace succeeds
-            val wsSnap = CloudSyncHelper.awaitServerRead(wsRef.get(Source.SERVER), timeoutMs = 12_000L)
+            val wsSnap = CloudSyncHelper.awaitServerRead(wsRef.get(Source.SERVER), timeoutMs = 25_000L)
             val ws = wsSnap.toObject(Workspace::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 ?: error("شرکت مقصد یافت نشد.")
 
@@ -618,40 +723,46 @@ class WorkspaceRepository(
 
             // Register or reactivate self in staff directory
             val staffRef = wsRef.collection("staff").document("st_$uid")
-            val staffSnap = staffRef.get(Source.SERVER).await()
+            val staffSnap = withTimeoutOrNull(18_000L) {
+                runCatching { staffRef.get(Source.SERVER).await() }.getOrNull()
+            } ?: staffRef.get().await()
             if (!staffSnap.exists()) {
-                staffRef.set(
-                    mapOf(
-                        "workspaceId" to ws.id,
-                        "memberUids" to ws.memberUids.ifEmpty { listOf(uid) },
-                        "createdByUid" to uid,
-                        "uid" to uid,
-                        "name" to safeStaffName,
-                        "email" to safeStaffEmail,
-                        "role" to primaryRole,
-                        "roles" to effectiveRoles,
-                        "commissionMode" to CommissionMode.PERCENT_GROSS.name,
-                        "commissionRate" to 0.0,
-                        "partnerSharePercent" to 0.0,
-                        "pettyCashBalance" to 0.0,
-                        "active" to true,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    staffRef.set(
+                        mapOf(
+                            "workspaceId" to ws.id,
+                            "memberUids" to ws.memberUids.ifEmpty { listOf(uid) },
+                            "createdByUid" to uid,
+                            "uid" to uid,
+                            "name" to safeStaffName,
+                            "email" to safeStaffEmail,
+                            "role" to primaryRole,
+                            "roles" to effectiveRoles,
+                            "commissionMode" to CommissionMode.PERCENT_GROSS.name,
+                            "commissionRate" to 0.0,
+                            "partnerSharePercent" to 0.0,
+                            "pettyCashBalance" to 0.0,
+                            "active" to true,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             } else {
                 val existingName = staffSnap.getString("name")?.trim().orEmpty()
-                staffRef.update(
-                    mapOf(
-                        "memberUids" to ws.memberUids.ifEmpty { listOf(uid) },
-                        "name" to existingName.ifBlank { safeStaffName }.take(160),
-                        "email" to safeStaffEmail,
-                        "role" to primaryRole,
-                        "roles" to effectiveRoles,
-                        "active" to true,
-                        "updatedAt" to FieldValue.serverTimestamp()
+                awaitWrite(
+                    staffRef.update(
+                        mapOf(
+                            "memberUids" to ws.memberUids.ifEmpty { listOf(uid) },
+                            "name" to existingName.ifBlank { safeStaffName }.take(160),
+                            "email" to safeStaffEmail,
+                            "role" to primaryRole,
+                            "roles" to effectiveRoles,
+                            "active" to true,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
                     )
-                ).await()
+                )
             }
 
             // Upsert activeWorkspaceId safely
@@ -926,7 +1037,7 @@ class WorkspaceRepository(
                     )
                     currentSeq
                 },
-                timeoutMs = 12_000L
+                timeoutMs = 25_000L
             )
             val yr = if (workspace.certIncludeYear) "-${com.example.util.ShamsiCalendar.currentShamsiYear()}" else ""
             val codes = (0 until safeCount).map { offset ->

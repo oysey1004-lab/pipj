@@ -75,7 +75,7 @@ class SessionViewModel(
 
     fun retrySessionSync() {
         viewModelScope.launch {
-            workspaceRepo.refreshAuthToken()
+            workspaceRepo.nudgeNetworkEnable()
             sessionRestartTrigger.value += 1
         }
         refreshRegistrationLock()
@@ -92,7 +92,13 @@ class SessionViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val sessionState: StateFlow<UiState<SessionData>> = sessionRestartTrigger.flatMapLatest {
         combine(
-            workspaceRepo.observeUserProfile(uid),
+            workspaceRepo.observeUserProfile(uid).catch { error ->
+                val fsErr = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsErr == null && error is CancellationException) throw error
+                emit(null)
+            },
             workspaceRepo.observeWorkspaces(uid)
         ) { profile, workspaces ->
             val active = workspaces.firstOrNull { it.id == profile?.activeWorkspaceId }
@@ -104,13 +110,13 @@ class SessionViewModel(
                 .firstOrNull()
             if (fsErr == null && error is CancellationException) return@retryWhen false
             val isPermission = fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-            if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED || (isPermission && attempt == 0L)) {
+            if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED) {
                 workspaceRepo.refreshAuthToken()
             }
             val shouldRetry = if (isPermission) {
-                attempt < 1L
+                attempt < 2L
             } else {
-                CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 50L
+                CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 500L
             }
             if (shouldRetry) {
                 delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
@@ -145,7 +151,7 @@ class SessionViewModel(
                     workspaceRepo.refreshAuthToken()
                 }
                 val isPermission = fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-                val shouldRetry = if (isPermission) false else CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 30L
+                val shouldRetry = if (isPermission) false else CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 500L
                 if (shouldRetry) {
                     delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
                     true

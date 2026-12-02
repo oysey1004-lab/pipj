@@ -103,7 +103,6 @@ class MainAppViewModel(
 
     private val syncRestartTrigger = MutableStateFlow(0)
     private var networkObserverJob: Job? = null
-    private var autoResyncInFlight = false
 
     val userRoles: Set<UserRole> = initialWorkspace.rolesForUid(currentUserId)
     val userRole: UserRole = initialWorkspace.roleForUid(currentUserId)
@@ -132,28 +131,31 @@ class MainAppViewModel(
                 var prevVpn = false
                 CloudSyncHelper.observeNetworkEvents(appCtx).collect { net ->
                     activeSyncTracker.updateNetworkStatus(net)
-                    val isOnlineNow = net.hasInternet && net.isValidated
+                    val isOnlineNow = net.isOnline
                     if (!initialized) {
                         initialized = true
                         wasOnline = isOnlineNow
                         prevVpn = net.isVpnActive
                     } else {
                         val recoveredConnectivity = !wasOnline && isOnlineNow
-                        val vpnChangedWhileDegraded = (net.isVpnActive != prevVpn) &&
-                            cloudSyncStatus.value.kind != CloudSyncKind.SYNCED
+                        val vpnSwitched = net.isVpnActive != prevVpn
                         wasOnline = isOnlineNow
                         prevVpn = net.isVpnActive
-                        if ((recoveredConnectivity || vpnChangedWhileDegraded) && !autoResyncInFlight) {
-                            autoResyncInFlight = true
-                            try {
-                                forceResyncWithCloudInternal(silent = true)
-                            } finally {
-                                autoResyncInFlight = false
-                            }
+                        if (recoveredConnectivity || vpnSwitched) {
+                            workspaceRepo.nudgeNetworkEnable()
                         }
                     }
                 }
             }
+        }
+    }
+
+    fun onAppResumed() {
+        attachedAppContext?.let { ctx ->
+            activeSyncTracker.updateNetworkStatus(CloudSyncHelper.inspectNetworkStatus(ctx))
+        }
+        viewModelScope.launch {
+            workspaceRepo.nudgeNetworkEnable()
         }
     }
 
@@ -731,13 +733,13 @@ class MainAppViewModel(
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) return@retryWhen false
                     val isPermission = fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-                    if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED || (isPermission && attempt == 0L)) {
+                    if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED) {
                         workspaceRepo.refreshAuthToken()
                     }
                     val shouldRetry = if (isPermission) {
                         attempt < 2L
                     } else {
-                        CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 60L
+                        CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 500L
                     }
                     if (shouldRetry) {
                         delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
@@ -816,10 +818,13 @@ class MainAppViewModel(
                                         .filterIsInstance<FirebaseFirestoreException>()
                                         .firstOrNull()
                                     if (fsErr == null && error is CancellationException) return@retryWhen false
+                                    if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED) {
+                                        workspaceRepo.refreshAuthToken()
+                                    }
                                     if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && attempt >= 1L) {
                                         return@retryWhen false
                                     }
-                                    if (CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 30L) {
+                                    if (CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 500L) {
                                         delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
                                         true
                                     } else {
@@ -924,10 +929,13 @@ class MainAppViewModel(
                         .filterIsInstance<FirebaseFirestoreException>()
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) return@retryWhen false
+                    if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED) {
+                        workspaceRepo.refreshAuthToken()
+                    }
                     if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && attempt >= 1L) {
                         return@retryWhen false
                     }
-                    if (CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 30L) {
+                    if (CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 500L) {
                         delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
                         true
                     } else {
