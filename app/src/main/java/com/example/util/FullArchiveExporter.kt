@@ -14,15 +14,26 @@ import androidx.annotation.RequiresApi
 import com.example.model.CasePhoto
 import com.example.model.ChequeItem
 import com.example.model.Client
+import com.example.model.ContractProject
+import com.example.model.DailySiteLog
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
 import com.example.model.JournalEntry
+import com.example.model.LeaveMissionRequest
+import com.example.model.MeetingMinutes
 import com.example.model.NonConformity
+import com.example.model.OfficeLetter
+import com.example.model.OfficeTask
+import com.example.model.PayrollRun
+import com.example.model.PayrollSlip
 import com.example.model.PettyCashTx
+import com.example.model.ProgressStatement
 import com.example.model.PurchaseInvoice
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
+import com.example.model.SubcontractAgreement
+import com.example.model.SubcontractStatement
 import com.example.model.Supplier
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
@@ -58,7 +69,10 @@ data class FullArchiveResult(
     val trainingCertCount: Int,
     val invoiceDocCount: Int,
     val photoCount: Int,
-    val sealCount: Int
+    val sealCount: Int,
+    val contractCount: Int = 0,
+    val letterCount: Int = 0,
+    val payrollRunCount: Int = 0
 )
 
 private interface ArchiveSink {
@@ -342,6 +356,15 @@ object FullArchiveExporter {
     const val DIR_REPORTS_DATA = "۰۴_گزارش‌های_اکسل_و_بایگانی_داده‌ها"
     const val DIR_SEALS_SIGNATURES = "۰۵_مهر_و_امضاهای_دیجیتال"
 
+    const val DIR_CONTRACTING = "۰۶_پروژه‌ها_و_پیمانکاری"
+    const val DIR_CONTRACT_STATEMENTS = "صورت‌وضعیت‌ها"
+    const val DIR_CONTRACT_DAILY_LOGS = "گزارش‌های_روزانه_و_عکس‌ها"
+
+    const val DIR_ADMIN_OFFICE = "۰۷_امور_اداری_و_دبیرخانه"
+    const val DIR_ADMIN_LETTERS = "نامه‌ها"
+    const val DIR_ADMIN_PAYROLL = "حقوق_و_دستمزد"
+    const val DIR_ADMIN_MINUTES = "صورتجلسات"
+
     private val invalidFsCharsRegex = Regex("[\\\\/:*?\"<>|\\u0000-\\u001F]+")
     private val multiSpaceOrUnderscoreRegex = Regex("[\\s_]+")
 
@@ -456,7 +479,9 @@ object FullArchiveExporter {
             DIR_TRAINING_COURSES,
             DIR_EQUIPMENT_QR,
             DIR_REPORTS_DATA,
-            DIR_SEALS_SIGNATURES
+            DIR_SEALS_SIGNATURES,
+            DIR_CONTRACTING,
+            DIR_ADMIN_OFFICE
         )
         var hasArchiveSubDirs = false
         try {
@@ -825,6 +850,41 @@ object FullArchiveExporter {
         return "فهرست_عدم_انطباق‌های_$code.txt"
     }
 
+    fun contractFolderName(contract: ContractProject): String {
+        val code = sanitizeSegment(contract.contractCode.replace("/", "-"), fallback = "پیمان", maxLen = 24)
+        val title = sanitizeSegment(contract.title, fallback = "پروژه", maxLen = 36)
+        return "${code}_-_$title"
+    }
+
+    fun statementFileName(statement: ProgressStatement): String {
+        val code = sanitizeSegment(statement.statementCode.replace("/", "-"), fallback = "PS", maxLen = 24)
+        val kind = if (statement.isFinal) "قطعی" else "موقت"
+        return "صورت_وضعیت_${kind}_$code.pdf"
+    }
+
+    fun officeLetterFileName(letter: OfficeLetter): String {
+        val code = sanitizeSegment(letter.letterNo.replace("/", "-"), fallback = "LTR", maxLen = 24)
+        val subj = sanitizeSegment(letter.subject, fallback = "نامه", maxLen = 28)
+        return "${code}_-_$subj.pdf"
+    }
+
+    fun payrollRunFileName(run: PayrollRun): String {
+        val p = sanitizeSegment(run.periodLabel.replace("/", "-"), fallback = "1405-01", maxLen = 16)
+        return "لیست_کامل_حقوق_$p.pdf"
+    }
+
+    fun payrollSlipFileName(run: PayrollRun, slip: PayrollSlip): String {
+        val p = sanitizeSegment(run.periodLabel.replace("/", "-"), fallback = "1405-01", maxLen = 16)
+        val name = sanitizeSegment(slip.staffName, fallback = "همکار", maxLen = 28)
+        return "فیش_حقوق_${p}_-_$name.pdf"
+    }
+
+    fun meetingMinutesFileName(minutes: MeetingMinutes): String {
+        val code = sanitizeSegment(minutes.minuteNo.replace("/", "-"), fallback = "MTG", maxLen = 24)
+        val title = sanitizeSegment(minutes.title, fallback = "صورتجلسه", maxLen = 28)
+        return "${code}_-_$title.pdf"
+    }
+
     fun ensureUniqueFileName(usedNamesInFolder: MutableSet<String>, desiredFileName: String): String {
         val key = desiredFileName.lowercase()
         if (usedNamesInFolder.add(key)) return desiredFileName
@@ -857,6 +917,16 @@ object FullArchiveExporter {
         casePhotosMap: Map<String, List<CasePhoto>>,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
         includeTimeSuffix: Boolean = true,
+        contracts: List<ContractProject> = emptyList(),
+        contractStatementsMap: Map<String, List<ProgressStatement>> = emptyMap(),
+        subcontractsMap: Map<String, List<SubcontractAgreement>> = emptyMap(),
+        subcontractStatementsMap: Map<String, List<SubcontractStatement>> = emptyMap(),
+        dailyLogsMap: Map<String, List<DailySiteLog>> = emptyMap(),
+        officeLetters: List<OfficeLetter> = emptyList(),
+        leaveRequests: List<LeaveMissionRequest> = emptyList(),
+        payrollRuns: List<PayrollRun> = emptyList(),
+        meetingMinutes: List<MeetingMinutes> = emptyList(),
+        officeTasks: List<OfficeTask> = emptyList(),
         onProgress: (FullArchiveProgress) -> Unit = {}
     ): Result<FullArchiveResult> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -885,6 +955,16 @@ object FullArchiveExporter {
             purchases = purchases,
             casePhotosMap = casePhotosMap,
             useDigitalStamp = useDigitalStamp,
+            contracts = contracts,
+            contractStatementsMap = contractStatementsMap,
+            subcontractsMap = subcontractsMap,
+            subcontractStatementsMap = subcontractStatementsMap,
+            dailyLogsMap = dailyLogsMap,
+            officeLetters = officeLetters,
+            leaveRequests = leaveRequests,
+            payrollRuns = payrollRuns,
+            meetingMinutes = meetingMinutes,
+            officeTasks = officeTasks,
             onProgress = onProgress
         )
         result.onSuccess {
@@ -926,6 +1006,16 @@ object FullArchiveExporter {
         casePhotosMap: Map<String, List<CasePhoto>>,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
         includeTimeSuffix: Boolean = false,
+        contracts: List<ContractProject> = emptyList(),
+        contractStatementsMap: Map<String, List<ProgressStatement>> = emptyMap(),
+        subcontractsMap: Map<String, List<SubcontractAgreement>> = emptyMap(),
+        subcontractStatementsMap: Map<String, List<SubcontractStatement>> = emptyMap(),
+        dailyLogsMap: Map<String, List<DailySiteLog>> = emptyMap(),
+        officeLetters: List<OfficeLetter> = emptyList(),
+        leaveRequests: List<LeaveMissionRequest> = emptyList(),
+        payrollRuns: List<PayrollRun> = emptyList(),
+        meetingMinutes: List<MeetingMinutes> = emptyList(),
+        officeTasks: List<OfficeTask> = emptyList(),
         onProgress: (FullArchiveProgress) -> Unit = {}
     ): Result<FullArchiveResult> {
         val (isDirectExisting, detectedName) = detectExistingMotherFolder(context, treeUri)
@@ -958,6 +1048,16 @@ object FullArchiveExporter {
             purchases = purchases,
             casePhotosMap = casePhotosMap,
             useDigitalStamp = useDigitalStamp,
+            contracts = contracts,
+            contractStatementsMap = contractStatementsMap,
+            subcontractsMap = subcontractsMap,
+            subcontractStatementsMap = subcontractStatementsMap,
+            dailyLogsMap = dailyLogsMap,
+            officeLetters = officeLetters,
+            leaveRequests = leaveRequests,
+            payrollRuns = payrollRuns,
+            meetingMinutes = meetingMinutes,
+            officeTasks = officeTasks,
             onProgress = onProgress
         )
         result.onSuccess {
@@ -1000,6 +1100,16 @@ object FullArchiveExporter {
         purchases: List<PurchaseInvoice>,
         casePhotosMap: Map<String, List<CasePhoto>>,
         useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        contracts: List<ContractProject> = emptyList(),
+        contractStatementsMap: Map<String, List<ProgressStatement>> = emptyMap(),
+        subcontractsMap: Map<String, List<SubcontractAgreement>> = emptyMap(),
+        subcontractStatementsMap: Map<String, List<SubcontractStatement>> = emptyMap(),
+        dailyLogsMap: Map<String, List<DailySiteLog>> = emptyMap(),
+        officeLetters: List<OfficeLetter> = emptyList(),
+        leaveRequests: List<LeaveMissionRequest> = emptyList(),
+        payrollRuns: List<PayrollRun> = emptyList(),
+        meetingMinutes: List<MeetingMinutes> = emptyList(),
+        officeTasks: List<OfficeTask> = emptyList(),
         onProgress: (FullArchiveProgress) -> Unit = {}
     ): Result<FullArchiveResult> {
         val rootName = getActiveMotherFolderName(context, workspace.name)
@@ -1048,6 +1158,16 @@ object FullArchiveExporter {
             purchases = purchases,
             casePhotosMap = casePhotosMap,
             useDigitalStamp = useDigitalStamp,
+            contracts = contracts,
+            contractStatementsMap = contractStatementsMap,
+            subcontractsMap = subcontractsMap,
+            subcontractStatementsMap = subcontractStatementsMap,
+            dailyLogsMap = dailyLogsMap,
+            officeLetters = officeLetters,
+            leaveRequests = leaveRequests,
+            payrollRuns = payrollRuns,
+            meetingMinutes = meetingMinutes,
+            officeTasks = officeTasks,
             onProgress = onProgress
         )
         exportResult.onSuccess { info ->
@@ -1086,6 +1206,16 @@ object FullArchiveExporter {
         purchases: List<PurchaseInvoice>,
         casePhotosMap: Map<String, List<CasePhoto>>,
         useDigitalStamp: Boolean,
+        contracts: List<ContractProject> = emptyList(),
+        contractStatementsMap: Map<String, List<ProgressStatement>> = emptyMap(),
+        subcontractsMap: Map<String, List<SubcontractAgreement>> = emptyMap(),
+        subcontractStatementsMap: Map<String, List<SubcontractStatement>> = emptyMap(),
+        dailyLogsMap: Map<String, List<DailySiteLog>> = emptyMap(),
+        officeLetters: List<OfficeLetter> = emptyList(),
+        leaveRequests: List<LeaveMissionRequest> = emptyList(),
+        payrollRuns: List<PayrollRun> = emptyList(),
+        meetingMinutes: List<MeetingMinutes> = emptyList(),
+        officeTasks: List<OfficeTask> = emptyList(),
         onProgress: (FullArchiveProgress) -> Unit
     ): Result<FullArchiveResult> = withContext(Dispatchers.IO) {
         val tempDir = File(context.cacheDir, "archive_tmp_${System.currentTimeMillis()}").apply { mkdirs() }
@@ -1467,7 +1597,199 @@ object FullArchiveExporter {
                         safeWriteFile(listOf(DIR_EQUIPMENT_QR), "برچسب‌های_QR_دارایی‌های_کارفرمایان.pdf", "application/pdf", tmpQrCli)
                     }
                 }
-                indexLines += "۳. تجهیزات و برچسب‌های QR: ${equipment.size} تجهیز"
+                val officeEq = equipment.filter { it.kindEnum() == EquipmentKind.OFFICE_ASSET }
+                if (officeEq.isNotEmpty()) {
+                    val tmpQrOffice = File(tempDir, "qr_office.pdf")
+                    PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, officeEq, silentOutputFile = tmpQrOffice)
+                    if (tmpQrOffice.exists()) {
+                        safeWriteFile(listOf(DIR_EQUIPMENT_QR), "برچسب‌های_QR_اموال_اداری.pdf", "application/pdf", tmpQrOffice)
+                    }
+                }
+                indexLines += "۳. تجهیزات، ابزار آزمایشگاه و اموال اداری QR: ${equipment.size} مورد"
+                indexLines += ""
+            }
+
+            // ==================== ۶. پروژه‌ها و عملیات پیمانکاری ====================
+            if (contracts.isNotEmpty()) {
+                indexLines += "۶. پروژه‌ها و عملیات پیمانکاری (${contracts.size} پیمان)"
+                contracts.forEach { ct ->
+                    val folder = contractFolderName(ct)
+                    val stmts = contractStatementsMap[ct.id].orEmpty()
+                    val subs = subcontractsMap[ct.id].orEmpty()
+                    val subStmts = subcontractStatementsMap[ct.id].orEmpty()
+                    val logs = dailyLogsMap[ct.id].orEmpty()
+                    val client = clientById[ct.clientId] ?: clientByName[ct.clientName.trim().lowercase()]
+                    indexLines += "  - [$folder] کارفرما: ${ct.clientName} | مبلغ مؤثر: ${ct.effectiveTotalAmount().toLong()} | صورت‌وضعیت: ${stmts.size} | گزارش روزانه: ${logs.size}"
+
+                    stmts.forEach { st ->
+                        report("صدور صورت‌وضعیت ${st.statementCode} پیمان ${ct.contractCode}...")
+                        val tmpSt = File(tempDir, "ps_${ct.id}_${st.id}.pdf")
+                        ErpPdfGenerator.exportProgressStatementPdf(
+                            context = context,
+                            workspace = workspace,
+                            contract = ct,
+                            statement = st,
+                            client = client,
+                            useDigitalStamp = useDigitalStamp,
+                            silentOutputFile = tmpSt
+                        )
+                        if (tmpSt.exists() && safeWriteFile(
+                                listOf(DIR_CONTRACTING, folder, DIR_CONTRACT_STATEMENTS),
+                                statementFileName(st),
+                                "application/pdf",
+                                tmpSt
+                            )
+                        ) {
+                            invoiceDocCount++
+                        }
+                    }
+
+                    if (logs.isNotEmpty()) {
+                        val logText = buildString {
+                            appendLine("دفترچه گزارش‌های روزانه کارگاه — پیمان ${ct.contractCode} (${ct.title})")
+                            appendLine("--------------------------------------------------")
+                            logs.sortedByDescending { it.dateShamsi }.forEach { lg ->
+                                appendLine("تاریخ: ${lg.dateShamsi} | سرپرست: ${lg.supervisorName} | نیرو: ${lg.manpowerCount} نفر | پیشرفت روزانه: ${lg.dailyProgressPercent}٪")
+                                appendLine("شرح عملیات: ${lg.workSummary}")
+                                if (lg.delaysAndObstacles.isNotBlank()) appendLine("موانع و تأخیرات: ${lg.delaysAndObstacles}")
+                                if (lg.ptwPermitsCount > 0 || lg.ptwNotes.isNotBlank()) appendLine("پرمیت‌های PTW: ${lg.ptwPermitsCount} (${lg.ptwNotes})")
+                                appendLine()
+                            }
+                        }
+                        safeWriteBytes(
+                            listOf(DIR_CONTRACTING, folder, DIR_CONTRACT_DAILY_LOGS),
+                            "گزارش‌های_روزانه_${sanitizeSegment(ct.contractCode, "CNT", 24)}.txt",
+                            "text/plain",
+                            ("\uFEFF$logText").toByteArray(Charsets.UTF_8)
+                        )
+                        logs.forEach { lg ->
+                            lg.photos.forEachIndexed { idx, ph ->
+                                val bytes = decodeBase64Bytes(ph.thumbnailBase64)
+                                if (bytes != null && bytes.isNotEmpty()) {
+                                    if (safeWriteBytes(
+                                            listOf(DIR_CONTRACTING, folder, DIR_CONTRACT_DAILY_LOGS),
+                                            "تصویر_کارگاه_${lg.dateShamsi.replace("/", "-")}_${padIndex(idx + 1)}.jpg",
+                                            "image/jpeg",
+                                            bytes
+                                        )
+                                    ) {
+                                        photoCount++
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (subs.isNotEmpty()) {
+                        val subSummary = buildString {
+                            appendLine("خلاصه قراردادهای پیمانکاران جزء پیمان ${ct.contractCode}")
+                            subs.forEach { sb ->
+                                val sbStmts = subStmts.filter { it.subcontractId == sb.id }
+                                appendLine("- ${sb.supplierName} | ${sb.scopeTitle} | کارکرد کل: ${sbStmts.sumOf { it.grossAmount }.toLong()} | پرداختی: ${sbStmts.sumOf { it.paidAmount }.toLong()}")
+                            }
+                        }
+                        safeWriteBytes(
+                            listOf(DIR_CONTRACTING, folder),
+                            "پیمانکاران_جزء_${sanitizeSegment(ct.contractCode, "CNT", 24)}.txt",
+                            "text/plain",
+                            ("\uFEFF$subSummary").toByteArray(Charsets.UTF_8)
+                        )
+                    }
+                }
+                indexLines += ""
+            }
+
+            // ==================== ۷. امور اداری، دبیرخانه، حقوق و صورتجلسات ====================
+            if (officeLetters.isNotEmpty() || payrollRuns.isNotEmpty() || meetingMinutes.isNotEmpty()) {
+                indexLines += "۷. امور اداری، دبیرخانه، حقوق و صورتجلسات (نامه: ${officeLetters.size} | لیست حقوق: ${payrollRuns.size} | صورتجلسه: ${meetingMinutes.size})"
+                officeLetters.forEach { ltr ->
+                    report("صدور نامه دبیرخانه ${ltr.letterNo}...")
+                    val tmpLtr = File(tempDir, "ltr_${ltr.id}.pdf")
+                    ErpPdfGenerator.exportOfficialLetterPdf(
+                        context = context,
+                        workspace = workspace,
+                        letter = ltr,
+                        useDigitalStamp = useDigitalStamp,
+                        silentOutputFile = tmpLtr
+                    )
+                    if (tmpLtr.exists()) {
+                        safeWriteFile(
+                            listOf(DIR_ADMIN_OFFICE, DIR_ADMIN_LETTERS),
+                            officeLetterFileName(ltr),
+                            "application/pdf",
+                            tmpLtr
+                        )
+                    }
+                    if (ltr.scanImageBase64.isNotBlank()) {
+                        val scanBytes = decodeBase64Bytes(ltr.scanImageBase64)
+                        if (scanBytes != null && scanBytes.isNotEmpty()) {
+                            safeWriteBytes(
+                                listOf(DIR_ADMIN_OFFICE, DIR_ADMIN_LETTERS),
+                                "اسکن_${sanitizeSegment(ltr.letterNo.replace("/", "-"), "LTR", 24)}.jpg",
+                                "image/jpeg",
+                                scanBytes
+                            )
+                        }
+                    }
+                }
+
+                payrollRuns.forEach { run ->
+                    report("صدور مستندات حقوق دوره ${run.periodLabel}...")
+                    val tmpRun = File(tempDir, "pay_${run.id}.pdf")
+                    ErpPdfGenerator.exportPayrollRunSummaryPdf(
+                        context = context,
+                        workspace = workspace,
+                        run = run,
+                        useDigitalStamp = useDigitalStamp,
+                        silentOutputFile = tmpRun
+                    )
+                    if (tmpRun.exists()) {
+                        safeWriteFile(
+                            listOf(DIR_ADMIN_OFFICE, DIR_ADMIN_PAYROLL),
+                            payrollRunFileName(run),
+                            "application/pdf",
+                            tmpRun
+                        )
+                    }
+                    run.slips.forEach { slip ->
+                        val tmpSlip = File(tempDir, "slip_${run.id}_${slip.staffId}.pdf")
+                        ErpPdfGenerator.exportPayrollSlipPdf(
+                            context = context,
+                            workspace = workspace,
+                            run = run,
+                            slip = slip,
+                            useDigitalStamp = useDigitalStamp,
+                            silentOutputFile = tmpSlip
+                        )
+                        if (tmpSlip.exists()) {
+                            safeWriteFile(
+                                listOf(DIR_ADMIN_OFFICE, DIR_ADMIN_PAYROLL),
+                                payrollSlipFileName(run, slip),
+                                "application/pdf",
+                                tmpSlip
+                            )
+                        }
+                    }
+                }
+
+                meetingMinutes.forEach { mtg ->
+                    report("صدور صورتجلسه ${mtg.minuteNo}...")
+                    val tmpMtg = File(tempDir, "mtg_${mtg.id}.pdf")
+                    ErpPdfGenerator.exportMeetingMinutesPdf(
+                        context = context,
+                        workspace = workspace,
+                        minutes = mtg,
+                        useDigitalStamp = useDigitalStamp,
+                        silentOutputFile = tmpMtg
+                    )
+                    if (tmpMtg.exists()) {
+                        safeWriteFile(
+                            listOf(DIR_ADMIN_OFFICE, DIR_ADMIN_MINUTES),
+                            meetingMinutesFileName(mtg),
+                            "application/pdf",
+                            tmpMtg
+                        )
+                    }
+                }
                 indexLines += ""
             }
 
@@ -1479,7 +1801,11 @@ object FullArchiveExporter {
                 cases = cases,
                 courses = courses,
                 journals = journals,
-                silentOutputFile = tmpExcel
+                silentOutputFile = tmpExcel,
+                contracts = contracts,
+                contractStatementsMap = contractStatementsMap,
+                officeLetters = officeLetters,
+                payrollRuns = payrollRuns
             )
             if (tmpExcel.exists()) {
                 safeWriteFile(
@@ -1503,7 +1829,12 @@ object FullArchiveExporter {
                 journals = journals,
                 cheques = cheques,
                 suppliers = suppliers,
-                purchases = purchases
+                purchases = purchases,
+                contracts = contracts,
+                officeLetters = officeLetters,
+                meetingMinutes = meetingMinutes,
+                officeTasks = officeTasks,
+                leaveRequests = leaveRequests
             )
             safeWriteBytes(
                 listOf(DIR_REPORTS_DATA),
@@ -1538,8 +1869,10 @@ object FullArchiveExporter {
             indexLines += "• کل فایل‌های ذخیره‌شده: $totalFilesWritten (ناموفق: $failedFilesCount)"
             indexLines += "• پرونده‌های ارزیابی ایمنی: ${cases.size}"
             indexLines += "• دوره‌های آموزشی: ${courses.size} (گواهینامه‌های صادرشده: $trainingCertCount)"
-            indexLines += "• فاکتورها و پیش‌فاکتورها: $invoiceDocCount"
-            indexLines += "• تصاویر بازرسی و عدم انطباق: $photoCount"
+            indexLines += "• پیمان‌ها و پروژه‌ها: ${contracts.size}"
+            indexLines += "• نامه‌های دبیرخانه: ${officeLetters.size} | لیست‌های حقوق: ${payrollRuns.size} | صورتجلسات: ${meetingMinutes.size}"
+            indexLines += "• فاکتورها، پیش‌فاکتورها و صورت‌وضعیت‌ها: $invoiceDocCount"
+            indexLines += "• تصاویر بازرسی، کارگاه و عدم انطباق: $photoCount"
             indexLines += "• مهر و امضاهای دیجیتال: $sealCount"
             safeWriteBytes(
                 listOf(DIR_REPORTS_DATA),
@@ -1559,7 +1892,10 @@ object FullArchiveExporter {
                     trainingCertCount = trainingCertCount,
                     invoiceDocCount = invoiceDocCount,
                     photoCount = photoCount,
-                    sealCount = sealCount
+                    sealCount = sealCount,
+                    contractCount = contracts.size,
+                    letterCount = officeLetters.size,
+                    payrollRunCount = payrollRuns.size
                 )
             )
         } catch (t: Throwable) {

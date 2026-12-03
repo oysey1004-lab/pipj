@@ -1616,4 +1616,183 @@ test("14. Dual-role Inspector + Instructor composes both permissions without gra
   );
 });
 
+test("15. Contracting & Admin/HR RBAC enforces 6-role boundaries and payroll isolation", async () => {
+  const PM_UID = "pm_uid_005";
+  const AO_UID = "ao_uid_006";
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const ts = pastTs(20000);
+    await db.collection("workspaces").doc(WS_ID).set({
+      name: "پرهام ایمن پرداز جنوب",
+      ownerUid: ADMIN_UID,
+      memberUids: [ADMIN_UID, ACCOUNTANT_UID, PM_UID, AO_UID, INSPECTOR_UID],
+      adminUids: [ADMIN_UID],
+      accountantUids: [ACCOUNTANT_UID],
+      projectManagerUids: [PM_UID],
+      adminOfficerUids: [AO_UID],
+      inspectorUids: [INSPECTOR_UID],
+      instructorUids: [],
+      vatPercent: 10,
+      defaultCommPercent: 25,
+      certPrefix: "PIP",
+      certNextSeq: 1001,
+      certIncludeYear: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const pmDb = testEnv.authenticatedContext(PM_UID).firestore();
+  const aoDb = testEnv.authenticatedContext(AO_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const ts = pastTs(10000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, PM_UID, AO_UID, INSPECTOR_UID];
+  const financeUids = [ADMIN_UID, ACCOUNTANT_UID];
+
+  // PM can create a ContractProject and DRAFT ProgressStatement & DailySiteLog
+  await assertSucceeds(
+    pmDb.collection("workspaces").doc(WS_ID).collection("contracts").doc("cnt_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: PM_UID,
+      contractCode: "CNT-1405-101",
+      title: "پیمان بهسازی سیستم ارتینگ",
+      contractType: "UNIT_PRICE_BOQ",
+      status: "ACTIVE",
+      initialAmount: 500000000,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    pmDb.collection("workspaces").doc(WS_ID).collection("contracts").doc("cnt_1")
+      .collection("statements").doc("ps_1").set({
+        workspaceId: WS_ID,
+        memberUids,
+        createdByUid: PM_UID,
+        contractId: "cnt_1",
+        statementNo: 1,
+        status: "DRAFT",
+        grossAmount: 100000000,
+        netPayable: 85000000,
+        paidAmount: 0,
+        performanceRetentionReleased: false,
+        insuranceRetentionReleased: false,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+  );
+  // PM CANNOT approve a ProgressStatement financially
+  await assertFails(
+    pmDb.collection("workspaces").doc(WS_ID).collection("contracts").doc("cnt_1")
+      .collection("statements").doc("ps_1").update({
+        status: "APPROVED",
+        journalPosted: true,
+        updatedAt: pastTs(500),
+      })
+  );
+  // Admin/Finance CAN approve the ProgressStatement
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("contracts").doc("cnt_1")
+      .collection("statements").doc("ps_1").update({
+        status: "APPROVED",
+        journalPosted: true,
+        updatedAt: pastTs(450),
+      })
+  );
+  // Inspector CANNOT create contracts, AdminOfficer CAN create office letters & OFFICE_ASSET equipment
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("contracts").doc("cnt_insp").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSPECTOR_UID,
+      contractCode: "CNT-1405-999",
+      title: "پیمان غیرمجاز",
+      contractType: "LUMP_SUM",
+      status: "ACTIVE",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aoDb.collection("workspaces").doc(WS_ID).collection("officeLetters").doc("ltr_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: AO_UID,
+      letterType: "OUTGOING",
+      letterNo: "1405/ص/101",
+      subject: "ارسال مدارک مناقصه",
+      priority: "NORMAL",
+      status: "SENT",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aoDb.collection("workspaces").doc(WS_ID).collection("equipment").doc("eq_office").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: AO_UID,
+      qrCode: "ASSET-OFF-101",
+      name: "لپ‌تاپ دبیرخانه",
+      equipmentKind: "OFFICE_ASSET",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Leave request: Inspector can submit PENDING for self; only Admin can APPROVE
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("leaveRequests").doc("lv_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSPECTOR_UID,
+      staffUid: INSPECTOR_UID,
+      staffName: "بازرس نمونه",
+      requestType: "ANNUAL_LEAVE",
+      startDateShamsi: "1405/03/10",
+      status: "PENDING",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aoDb.collection("workspaces").doc(WS_ID).collection("leaveRequests").doc("lv_1").update({
+      status: "APPROVED",
+      updatedAt: pastTs(350),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("leaveRequests").doc("lv_1").update({
+      status: "APPROVED",
+      reviewedByUid: ADMIN_UID,
+      updatedAt: pastTs(300),
+    })
+  );
+
+  // PayrollRuns are strictly isolated to Finance (Admin + Accountant)
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("payrollRuns").doc("pay_1405_03").set({
+      workspaceId: WS_ID,
+      financeUids,
+      createdByUid: ADMIN_UID,
+      yearShamsi: 1405,
+      monthShamsi: 3,
+      defaultCostCenter: "GENERAL",
+      status: "DRAFT",
+      slips: [{ staffId: "st_1", staffName: "همکار ۱", netPayable: 150000000 }],
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    aoDb.collection("workspaces").doc(WS_ID).collection("payrollRuns").doc("pay_1405_03").get()
+  );
+  await assertFails(
+    pmDb.collection("workspaces").doc(WS_ID).collection("payrollRuns").doc("pay_1405_03").get()
+  );
+});
+
+
 

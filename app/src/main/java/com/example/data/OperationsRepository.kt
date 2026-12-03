@@ -65,7 +65,7 @@ class OperationsRepository(
         if (value.isFinite()) value.coerceAtLeast(0.0) else 0.0
 
     private fun safeCostCenter(raw: String): String =
-        raw.trim().takeIf { it in setOf("INSPECTION", "TRAINING", "GENERAL") } ?: "INSPECTION"
+        raw.trim().takeIf { it in setOf("INSPECTION", "TRAINING", "CONTRACTING", "GENERAL") } ?: "INSPECTION"
 
     private fun wsRef(wsId: String) = db.collection("workspaces").document(wsId)
 
@@ -243,6 +243,16 @@ class OperationsRepository(
                     "pettyCashBalance" to normalized.pettyCashBalance,
                     "signatureImageBase64" to normalized.signatureImageBase64.take(180000),
                     "active" to normalized.active,
+                    "personnelCode" to normalized.personnelCode.trim().take(60),
+                    "insuranceNo" to normalized.insuranceNo.trim().take(60),
+                    "hireDateShamsi" to normalized.hireDateShamsi.trim().take(20),
+                    "employmentType" to normalized.employmentTypeEnum().name,
+                    "baseSalary" to normalized.baseSalary.coerceAtLeast(0.0),
+                    "housingAllowance" to normalized.housingAllowance.coerceAtLeast(0.0),
+                    "foodAllowance" to normalized.foodAllowance.coerceAtLeast(0.0),
+                    "childAllowance" to normalized.childAllowance.coerceAtLeast(0.0),
+                    "annualLeaveDays" to normalized.annualLeaveDays.coerceIn(0, 365),
+                    "insured" to normalized.insured,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -265,6 +275,16 @@ class OperationsRepository(
                             "partnerSharePercent" to normalized.partnerSharePercent.coerceIn(0.0, 100.0),
                             "signatureImageBase64" to normalized.signatureImageBase64.take(180000),
                             "active" to normalized.active,
+                            "personnelCode" to normalized.personnelCode.trim().take(60),
+                            "insuranceNo" to normalized.insuranceNo.trim().take(60),
+                            "hireDateShamsi" to normalized.hireDateShamsi.trim().take(20),
+                            "employmentType" to normalized.employmentTypeEnum().name,
+                            "baseSalary" to normalized.baseSalary.coerceAtLeast(0.0),
+                            "housingAllowance" to normalized.housingAllowance.coerceAtLeast(0.0),
+                            "foodAllowance" to normalized.foodAllowance.coerceAtLeast(0.0),
+                            "childAllowance" to normalized.childAllowance.coerceAtLeast(0.0),
+                            "annualLeaveDays" to normalized.annualLeaveDays.coerceIn(0, 365),
+                            "insured" to normalized.insured,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -377,6 +397,10 @@ class OperationsRepository(
                             "calibrationExpiryShamsi" to item.calibrationExpiryShamsi.take(20),
                             "lastInspectionDate" to item.lastInspectionDate.take(20),
                             "lastInspectionResult" to item.lastInspectionResult.take(60),
+                            "assetTag" to item.assetTag.trim().take(80),
+                            "custodianStaffId" to item.custodianStaffId.take(128),
+                            "custodianName" to item.custodianName.take(160),
+                            "handoverDateShamsi" to item.handoverDateShamsi.take(20),
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
@@ -397,6 +421,10 @@ class OperationsRepository(
                             "calibrationExpiryShamsi" to item.calibrationExpiryShamsi.take(20),
                             "lastInspectionDate" to item.lastInspectionDate.take(20),
                             "lastInspectionResult" to item.lastInspectionResult.take(60),
+                            "assetTag" to item.assetTag.trim().take(80),
+                            "custodianStaffId" to item.custodianStaffId.take(128),
+                            "custodianName" to item.custodianName.take(160),
+                            "handoverDateShamsi" to item.handoverDateShamsi.take(20),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )

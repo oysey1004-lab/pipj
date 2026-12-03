@@ -51,6 +51,8 @@
         "memberUids": { "type": "array" },
         "adminUids": { "type": "array" },
         "accountantUids": { "type": "array" },
+        "projectManagerUids": { "type": "array" },
+        "adminOfficerUids": { "type": "array" },
         "inspectorUids": { "type": "array" },
         "instructorUids": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -65,7 +67,7 @@
       "properties": {
         "workspaceId": { "type": "string" },
         "workspaceName": { "type": "string" },
-        "role": { "type": "string", "enum": ["ADMIN", "ACCOUNTANT", "INSPECTOR", "INSTRUCTOR"] },
+        "role": { "type": "string", "enum": ["ADMIN", "ACCOUNTANT", "PROJECT_MANAGER", "ADMIN_OFFICER", "INSPECTOR", "INSTRUCTOR"] },
         "createdByUid": { "type": "string" },
         "active": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -109,13 +111,23 @@
         "phone": { "type": "string" },
         "bankAccount": { "type": "string" },
         "signatureImageBase64": { "type": "string" },
-        "role": { "type": "string", "enum": ["ADMIN", "ACCOUNTANT", "INSPECTOR", "INSTRUCTOR"] },
+        "role": { "type": "string", "enum": ["ADMIN", "ACCOUNTANT", "PROJECT_MANAGER", "ADMIN_OFFICER", "INSPECTOR", "INSTRUCTOR"] },
         "roles": { "type": "array" },
         "commissionMode": { "type": "string", "enum": ["PERCENT_GROSS", "PERCENT_NET", "FIXED", "HOURLY", "PER_STUDENT", "NONE"] },
         "commissionRate": { "type": "number" },
         "partnerSharePercent": { "type": "number" },
         "pettyCashBalance": { "type": "number" },
         "active": { "type": "boolean" },
+        "personnelCode": { "type": "string" },
+        "insuranceNo": { "type": "string" },
+        "hireDateShamsi": { "type": "string" },
+        "employmentType": { "type": "string" },
+        "baseSalary": { "type": "number" },
+        "housingAllowance": { "type": "number" },
+        "foodAllowance": { "type": "number" },
+        "childAllowance": { "type": "number" },
+        "annualLeaveDays": { "type": "integer" },
+        "insured": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -131,7 +143,7 @@
         "createdByUid": { "type": "string" },
         "code": { "type": "string" },
         "name": { "type": "string" },
-        "category": { "type": "string", "enum": ["INSPECTION", "TRAINING", "GENERAL"] },
+        "category": { "type": "string", "enum": ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"] },
         "reportTitle": { "type": "string" },
         "subItems": { "type": "array" },
         "specFields": { "type": "array" },
@@ -145,7 +157,7 @@
     },
     "EquipmentItem": {
       "title": "EquipmentItem",
-      "description": "Company calibrated test instruments and client inspected equipment with QR identity",
+      "description": "Company calibrated test instruments, client inspected equipment, and office assets with QR identity",
       "type": "object",
       "properties": {
         "workspaceId": { "type": "string" },
@@ -154,7 +166,7 @@
         "qrCode": { "type": "string" },
         "name": { "type": "string" },
         "modelSerial": { "type": "string" },
-        "equipmentKind": { "type": "string", "enum": ["LAB_INSTRUMENT", "CLIENT_ASSET"] },
+        "equipmentKind": { "type": "string", "enum": ["LAB_INSTRUMENT", "CLIENT_ASSET", "OFFICE_ASSET"] },
         "serviceCode": { "type": "string" },
         "clientId": { "type": "string" },
         "clientName": { "type": "string" },
@@ -162,6 +174,10 @@
         "calibrationExpiryShamsi": { "type": "string" },
         "lastInspectionDate": { "type": "string" },
         "lastInspectionResult": { "type": "string" },
+        "assetTag": { "type": "string" },
+        "custodianStaffId": { "type": "string" },
+        "custodianName": { "type": "string" },
+        "handoverDateShamsi": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -180,7 +196,7 @@
         "clientName": { "type": "string" },
         "serviceCode": { "type": "string" },
         "serviceName": { "type": "string" },
-        "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "GENERAL"] },
+        "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"] },
         "stage": { "type": "integer" },
         "dateShamsi": { "type": "string" },
         "timeStr": { "type": "string" },
@@ -340,9 +356,11 @@
         "timeStr": { "type": "string" },
         "memo": { "type": "string" },
         "refNo": { "type": "string" },
-        "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "GENERAL"] },
+        "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"] },
         "staffId": { "type": "string" },
         "supplierId": { "type": "string" },
+        "contractId": { "type": "string" },
+        "contractCode": { "type": "string" },
         "lines": { "type": "array" },
         "voided": { "type": "boolean" },
         "reversalOfId": { "type": "string" },
@@ -401,7 +419,9 @@
         "supplierName": { "type": "string" },
         "invoiceNo": { "type": "string" },
         "accountCode": { "type": "string" },
-        "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "GENERAL"] },
+        "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"] },
+        "contractId": { "type": "string" },
+        "contractCode": { "type": "string" },
         "amount": { "type": "number" },
         "vatAmount": { "type": "number" },
         "paidAmount": { "type": "number" },
@@ -531,6 +551,183 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["examToken", "nationalId", "workspaceId", "memberUids", "createdByUid", "courseId", "attendeeId", "attendeeName", "attemptNumber", "status", "submitted", "answers", "score", "correctCount", "totalQuestions", "createdAt", "updatedAt"]
+    },
+    "ContractProject": {
+      "title": "ContractProject",
+      "description": "Contracting and project execution entity with BOQ, addenda, and bank guarantees",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "contractCode": { "type": "string" },
+        "title": { "type": "string" },
+        "clientId": { "type": "string" },
+        "clientName": { "type": "string" },
+        "contractType": { "type": "string", "enum": ["LUMP_SUM", "UNIT_PRICE_BOQ", "MAN_HOUR_HSE", "MAINTENANCE"] },
+        "status": { "type": "string", "enum": ["DRAFT", "ACTIVE", "SUSPENDED", "COMPLETED", "SETTLED"] },
+        "initialAmount": { "type": "number" },
+        "boqCoefficient": { "type": "number" },
+        "boqItems": { "type": "array" },
+        "addenda": { "type": "array" },
+        "guarantees": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "contractCode", "title", "contractType", "status", "createdAt", "updatedAt"]
+    },
+    "ProgressStatement": {
+      "title": "ProgressStatement",
+      "description": "Periodic or final contracting progress statement with deductions, retentions, and payments",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "contractId": { "type": "string" },
+        "statementNo": { "type": "integer" },
+        "status": { "type": "string", "enum": ["DRAFT", "SUBMITTED", "APPROVED"] },
+        "grossAmount": { "type": "number" },
+        "netPayable": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "contractId", "statementNo", "status", "grossAmount", "netPayable", "createdAt", "updatedAt"]
+    },
+    "SubcontractAgreement": {
+      "title": "SubcontractAgreement",
+      "description": "Subcontractor agreement linked to a ContractProject and Supplier",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "contractId": { "type": "string" },
+        "supplierId": { "type": "string" },
+        "scopeTitle": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "COMPLETED", "CANCELLED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "contractId", "supplierId", "scopeTitle", "status", "createdAt", "updatedAt"]
+    },
+    "SubcontractStatement": {
+      "title": "SubcontractStatement",
+      "description": "Subcontractor statement with retention and payments",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "contractId": { "type": "string" },
+        "subcontractId": { "type": "string" },
+        "grossAmount": { "type": "number" },
+        "netPayable": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "contractId", "subcontractId", "grossAmount", "netPayable", "createdAt", "updatedAt"]
+    },
+    "DailySiteLog": {
+      "title": "DailySiteLog",
+      "description": "Daily site report with weather, manpower, equipment, PTW permits, and watermarked photos",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "contractId": { "type": "string" },
+        "dateShamsi": { "type": "string" },
+        "workSummary": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "contractId", "dateShamsi", "workSummary", "createdAt", "updatedAt"]
+    },
+    "OfficeLetter": {
+      "title": "OfficeLetter",
+      "description": "Secretariat incoming, outgoing, and internal correspondence",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "letterType": { "type": "string", "enum": ["OUTGOING", "INCOMING", "INTERNAL"] },
+        "letterNo": { "type": "string" },
+        "subject": { "type": "string" },
+        "priority": { "type": "string", "enum": ["NORMAL", "URGENT", "CONFIDENTIAL"] },
+        "status": { "type": "string", "enum": ["DRAFT", "SENT", "RECEIVED", "REPLIED", "ARCHIVED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "letterType", "letterNo", "subject", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "LeaveMissionRequest": {
+      "title": "LeaveMissionRequest",
+      "description": "Staff leave and mission requests with CEO approval workflow",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "staffName": { "type": "string" },
+        "requestType": { "type": "string", "enum": ["ANNUAL_LEAVE", "SICK_LEAVE", "UNPAID_LEAVE", "MISSION"] },
+        "startDateShamsi": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "staffName", "requestType", "startDateShamsi", "status", "createdAt", "updatedAt"]
+    },
+    "PayrollRun": {
+      "title": "PayrollRun",
+      "description": "Monthly payroll run with editable staff slips and automatic SSO insurance/tax calculations",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "financeUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "yearShamsi": { "type": "integer" },
+        "monthShamsi": { "type": "integer" },
+        "defaultCostCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"] },
+        "status": { "type": "string", "enum": ["DRAFT", "FINALIZED"] },
+        "slips": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "financeUids", "createdByUid", "yearShamsi", "monthShamsi", "defaultCostCenter", "status", "slips", "createdAt", "updatedAt"]
+    },
+    "MeetingMinutes": {
+      "title": "MeetingMinutes",
+      "description": "Company meeting minutes with action resolutions",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "title": { "type": "string" },
+        "dateShamsi": { "type": "string" },
+        "resolutions": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "title", "dateShamsi", "createdAt", "updatedAt"]
+    },
+    "OfficeTask": {
+      "title": "OfficeTask",
+      "description": "Administrative and follow-up office task tracker",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "title": { "type": "string" },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "URGENT"] },
+        "status": { "type": "string", "enum": ["TODO", "IN_PROGRESS", "DONE"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "title", "priority", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -568,7 +765,7 @@
     },
     "/workspaces/{workspaceId}/staff/{staffId}": {
       "schema": { "$ref": "#/entities/StaffMember" },
-      "description": "Inspectors, instructors, accountants, and partners"
+      "description": "Inspectors, instructors, project managers, admin officers, accountants, and partners"
     },
     "/workspaces/{workspaceId}/services/{serviceId}": {
       "schema": { "$ref": "#/entities/ServiceTemplate" },
@@ -576,7 +773,7 @@
     },
     "/workspaces/{workspaceId}/equipment/{equipmentId}": {
       "schema": { "$ref": "#/entities/EquipmentItem" },
-      "description": "Calibrated test instruments and client QR-tagged assets"
+      "description": "Calibrated test instruments, client QR-tagged assets, and office assets"
     },
     "/workspaces/{workspaceId}/cases/{caseId}": {
       "schema": { "$ref": "#/entities/InspectionCase" },
@@ -613,6 +810,46 @@
     "/workspaces/{workspaceId}/pettyCash/{txId}": {
       "schema": { "$ref": "#/entities/PettyCashTx" },
       "description": "Staff petty cash advances, expenses, and settlements"
+    },
+    "/workspaces/{workspaceId}/contracts/{contractId}": {
+      "schema": { "$ref": "#/entities/ContractProject" },
+      "description": "Contracting and project execution contracts"
+    },
+    "/workspaces/{workspaceId}/contracts/{contractId}/statements/{statementId}": {
+      "schema": { "$ref": "#/entities/ProgressStatement" },
+      "description": "Progress statements and retention releases under a contract"
+    },
+    "/workspaces/{workspaceId}/contracts/{contractId}/subcontracts/{subcontractId}": {
+      "schema": { "$ref": "#/entities/SubcontractAgreement" },
+      "description": "Subcontractor agreements under a contract"
+    },
+    "/workspaces/{workspaceId}/contracts/{contractId}/subcontractStatements/{subStmtId}": {
+      "schema": { "$ref": "#/entities/SubcontractStatement" },
+      "description": "Subcontractor statements under a contract"
+    },
+    "/workspaces/{workspaceId}/contracts/{contractId}/dailyLogs/{logId}": {
+      "schema": { "$ref": "#/entities/DailySiteLog" },
+      "description": "Daily site logs under a contract"
+    },
+    "/workspaces/{workspaceId}/officeLetters/{letterId}": {
+      "schema": { "$ref": "#/entities/OfficeLetter" },
+      "description": "Secretariat correspondence"
+    },
+    "/workspaces/{workspaceId}/leaveRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/LeaveMissionRequest" },
+      "description": "Leave and mission requests"
+    },
+    "/workspaces/{workspaceId}/payrollRuns/{runId}": {
+      "schema": { "$ref": "#/entities/PayrollRun" },
+      "description": "Monthly payroll runs"
+    },
+    "/workspaces/{workspaceId}/meetingMinutes/{minuteId}": {
+      "schema": { "$ref": "#/entities/MeetingMinutes" },
+      "description": "Company meeting minutes"
+    },
+    "/workspaces/{workspaceId}/officeTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/OfficeTask" },
+      "description": "Office follow-up tasks"
     }
   }
 }

@@ -54,9 +54,18 @@ data class FinancialSummary(
     val totalRevenue: Double,
     val inspectionRevenue: Double,
     val trainingRevenue: Double,
+    val contractingRevenue: Double = 0.0,
+    val generalRevenue: Double = 0.0,
     val totalExpenses: Double,
     val inspectionExpenses: Double,
     val trainingExpenses: Double,
+    val contractingExpenses: Double = 0.0,
+    val generalExpenses: Double = 0.0,
+    val performanceRetentionHeld: Double = 0.0,
+    val insuranceRetentionHeld: Double = 0.0,
+    val subcontractorPayables: Double = 0.0,
+    val salariesPayable: Double = 0.0,
+    val prepaymentLiability: Double = 0.0,
     val netProfit: Double,
     val totalAssets: Double,
     val totalLiabilities: Double,
@@ -136,6 +145,8 @@ class AccountingRepository(
         refNo: String = "",
         staffId: String = "",
         supplierId: String = "",
+        contractId: String = "",
+        contractCode: String = "",
         reversalOfId: String = "",
         closingEntry: Boolean = false
     ): Result<String> {
@@ -171,6 +182,8 @@ class AccountingRepository(
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
+            if (contractId.isNotBlank()) payload["contractId"] = contractId.take(128)
+            if (contractCode.isNotBlank()) payload["contractCode"] = contractCode.take(60)
             if (reversalOfId.isNotBlank()) payload["reversalOfId"] = reversalOfId
             awaitWrite(wsRef(wsId).collection("journalEntries").document(id).set(payload))
             Result.success(id)
@@ -338,25 +351,26 @@ class AccountingRepository(
         return try {
             val uid = requireUserId()
             require(p.supplierId.isNotBlank() && p.amount > 0) { "تأمین‌کننده و مبلغ معتبر الزامی است." }
+            val payload = mutableMapOf<String, Any>(
+                "workspaceId" to wsId,
+                "financeUids" to financeUids.ifEmpty { listOf(uid) },
+                "createdByUid" to uid,
+                "dateShamsi" to p.dateShamsi,
+                "supplierId" to p.supplierId,
+                "supplierName" to p.supplierName.take(200),
+                "invoiceNo" to p.invoiceNo.take(60),
+                "accountCode" to p.accountCode,
+                "costCenter" to p.costCenter,
+                "amount" to p.amount,
+                "vatAmount" to p.vatAmount,
+                "paidAmount" to p.paidAmount,
+                "createdAt" to FieldValue.serverTimestamp(),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (p.contractId.isNotBlank()) payload["contractId"] = p.contractId.take(128)
+            if (p.contractCode.isNotBlank()) payload["contractCode"] = p.contractCode.take(60)
             awaitWrite(
-                wsRef(wsId).collection("purchases").document(id).set(
-                    mapOf(
-                        "workspaceId" to wsId,
-                        "financeUids" to financeUids.ifEmpty { listOf(uid) },
-                        "createdByUid" to uid,
-                        "dateShamsi" to p.dateShamsi,
-                        "supplierId" to p.supplierId,
-                        "supplierName" to p.supplierName.take(200),
-                        "invoiceNo" to p.invoiceNo.take(60),
-                        "accountCode" to p.accountCode,
-                        "costCenter" to p.costCenter,
-                        "amount" to p.amount,
-                        "vatAmount" to p.vatAmount,
-                        "paidAmount" to p.paidAmount,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                )
+                wsRef(wsId).collection("purchases").document(id).set(payload)
             )
             Result.success(id)
         } catch (e: CancellationException) {
@@ -504,8 +518,12 @@ class AccountingRepository(
 
             var inspRev = 0.0
             var trainRev = 0.0
+            var contractRev = 0.0
+            var generalRev = 0.0
             var inspExp = 0.0
             var trainExp = 0.0
+            var contractExp = 0.0
+            var generalExp = 0.0
             for (j in journals) {
                 if (j.voided) continue
                 val cc = j.costCenterEnum()
@@ -513,12 +531,20 @@ class AccountingRepository(
                     val nat = DefaultTemplates.accountNature(l.accountCode)
                     if (nat == AccountNature.REVENUE) {
                         val v = l.credit - l.debit
-                        if (cc == CostCenter.INSPECTION) inspRev += v
-                        else if (cc == CostCenter.TRAINING) trainRev += v
+                        when (cc) {
+                            CostCenter.INSPECTION -> inspRev += v
+                            CostCenter.TRAINING -> trainRev += v
+                            CostCenter.CONTRACTING -> contractRev += v
+                            CostCenter.GENERAL -> generalRev += v
+                        }
                     } else if (nat == AccountNature.EXPENSE) {
                         val v = l.debit - l.credit
-                        if (cc == CostCenter.INSPECTION) inspExp += v
-                        else if (cc == CostCenter.TRAINING) trainExp += v
+                        when (cc) {
+                            CostCenter.INSPECTION -> inspExp += v
+                            CostCenter.TRAINING -> trainExp += v
+                            CostCenter.CONTRACTING -> contractExp += v
+                            CostCenter.GENERAL -> generalExp += v
+                        }
                     }
                 }
             }
@@ -531,7 +557,7 @@ class AccountingRepository(
 
             return FinancialSummary(
                 bankBalance = bal("1100"),
-                receivables = bal("1200"),
+                receivables = bal("1200") + bal("1220"),
                 receivablesCheques = bal("1300"),
                 payables = bal("2200"),
                 staffPayable = bal("2100"),
@@ -539,9 +565,18 @@ class AccountingRepository(
                 totalRevenue = revTotal,
                 inspectionRevenue = inspRev,
                 trainingRevenue = trainRev,
+                contractingRevenue = contractRev,
+                generalRevenue = generalRev,
                 totalExpenses = expTotal,
                 inspectionExpenses = inspExp,
                 trainingExpenses = trainExp,
+                contractingExpenses = contractExp,
+                generalExpenses = generalExp,
+                performanceRetentionHeld = bal("1250"),
+                insuranceRetentionHeld = bal("1260"),
+                subcontractorPayables = bal("2250"),
+                salariesPayable = bal("2120"),
+                prepaymentLiability = bal("2260"),
                 netProfit = netProfit,
                 totalAssets = assets,
                 totalLiabilities = liabilities,

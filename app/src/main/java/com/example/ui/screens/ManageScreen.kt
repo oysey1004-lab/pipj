@@ -125,18 +125,25 @@ import com.example.model.ChecklistSectionDef
 import com.example.model.ChequeItem
 import com.example.model.Client
 import com.example.model.CommissionMode
+import com.example.model.ContractProject
 import com.example.model.CostCenter
+import com.example.model.EmploymentType
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
 import com.example.model.JournalEntry
+import com.example.model.LeaveMissionRequest
+import com.example.model.MeetingMinutes
 import com.example.model.NcStatus
 import com.example.model.NonConformity
+import com.example.model.OfficeLetter
+import com.example.model.OfficeTask
 import com.example.model.PettyCashTx
 import com.example.model.PurchaseInvoice
 import com.example.model.ServiceSubItem
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
+import com.example.model.StaffSelector
 import com.example.model.Supplier
 import com.example.model.TestTemplateDef
 import com.example.model.TrainingCourse
@@ -151,6 +158,7 @@ import com.example.ui.components.ShamsiDateField
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
+import com.example.ui.theme.SteelTertiary
 import com.example.util.BackupHelper
 import com.example.util.CertificateFontManager
 import com.example.util.DigitalSealHelper
@@ -185,6 +193,11 @@ fun ManageScreen(
     cheques: List<ChequeItem> = emptyList(),
     suppliers: List<Supplier> = emptyList(),
     purchases: List<PurchaseInvoice> = emptyList(),
+    contracts: List<ContractProject> = emptyList(),
+    officeLetters: List<OfficeLetter> = emptyList(),
+    meetingMinutes: List<MeetingMinutes> = emptyList(),
+    officeTasks: List<OfficeTask> = emptyList(),
+    leaveRequests: List<LeaveMissionRequest> = emptyList(),
     darkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
     onShowMessage: (String) -> Unit,
@@ -193,7 +206,7 @@ fun ManageScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf(
         "کارفرمایان",
-        "تجهیزات و QR",
+        "تجهیزات و اموال",
         "عدم انطباق (NC)",
         "پرسنل و تیم",
         "فرم‌ساز خدمات",
@@ -219,7 +232,8 @@ fun ManageScreen(
                 equipment = equipment,
                 clients = clients,
                 services = services,
-                cases = cases
+                cases = cases,
+                staff = staff
             )
             2 -> NonConformitiesTab(viewModel = viewModel, nonConformities = nonConformities)
             3 -> StaffAndTeamTab(
@@ -257,6 +271,11 @@ fun ManageScreen(
                 cheques = cheques,
                 suppliers = suppliers,
                 purchases = purchases,
+                contracts = contracts,
+                officeLetters = officeLetters,
+                meetingMinutes = meetingMinutes,
+                officeTasks = officeTasks,
+                leaveRequests = leaveRequests,
                 darkTheme = darkTheme,
                 onToggleDarkTheme = onToggleDarkTheme,
                 onShowMessage = onShowMessage,
@@ -480,7 +499,8 @@ private fun EquipmentTab(
     equipment: List<EquipmentItem>,
     clients: List<Client>,
     services: List<ServiceTemplate>,
-    cases: List<InspectionCase>
+    cases: List<InspectionCase>,
+    staff: List<StaffMember> = emptyList()
 ) {
     val context = LocalContext.current
     var filterKind by remember { mutableStateOf<EquipmentKind?>(null) }
@@ -512,7 +532,7 @@ private fun EquipmentTab(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("ثبت تجهیز جدید")
+                        Text("ثبت تجهیز / مال جدید")
                     }
                     OutlinedButton(
                         onClick = { showScanner = true },
@@ -555,6 +575,11 @@ private fun EquipmentTab(
                     onClick = { filterKind = EquipmentKind.LAB_INSTRUMENT },
                     label = { Text("تجهیزات کالیبراسیون شرکت") }
                 )
+                FilterChip(
+                    selected = filterKind == EquipmentKind.OFFICE_ASSET,
+                    onClick = { filterKind = EquipmentKind.OFFICE_ASSET },
+                    label = { Text("اموال اداری") }
+                )
             }
         }
 
@@ -562,8 +587,8 @@ private fun EquipmentTab(
             item {
                 EmptyStateCard(
                     icon = Icons.Default.Build,
-                    title = "تجهیزی ثبت نشده است",
-                    subtitle = "تجهیزات کالیبره شرکت (ارت‌سنج، ضخامت‌سنج، لودسل...) و دارایی‌های کارفرما را با کد QR ثبت کنید."
+                    title = "تجهیز یا مالی ثبت نشده است",
+                    subtitle = "تجهیزات کالیبره شرکت، دارایی‌های کارفرما و اموال اداری/تحویلی پرسنل را با کد QR ثبت کنید."
                 )
             }
         } else {
@@ -604,7 +629,21 @@ private fun EquipmentTab(
                                 }
                             }
                         }
-                        if (item.clientName.isNotBlank() || item.locationTag.isNotBlank()) {
+                        if (item.kindEnum() == EquipmentKind.OFFICE_ASSET) {
+                            val assetParts = buildList {
+                                if (item.assetTag.isNotBlank()) add("پلاک اموال: ${item.assetTag}")
+                                if (item.custodianName.isNotBlank()) add("تحویل‌گیرنده: ${item.custodianName}")
+                                if (item.handoverDateShamsi.isNotBlank()) add("تاریخ تحویل: ${item.handoverDateShamsi}")
+                                if (item.locationTag.isNotBlank()) add("محل: ${item.locationTag}")
+                            }
+                            if (assetParts.isNotEmpty()) {
+                                Text(
+                                    ShamsiCalendar.toPersianDigits(assetParts.joinToString(" | ")),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = SteelTertiary
+                                )
+                            }
+                        } else if (item.clientName.isNotBlank() || item.locationTag.isNotBlank()) {
                             Text(
                                 "کارفرما: ${item.clientName.ifBlank { "شرکت" }} | محل/سریال: ${item.locationTag.ifBlank { item.modelSerial }}",
                                 style = MaterialTheme.typography.bodySmall
@@ -635,6 +674,7 @@ private fun EquipmentTab(
             initial = eqTarget,
             clients = clients,
             services = services,
+            staff = staff,
             onDismiss = { editingEq = null },
             onSave = {
                 viewModel.saveEquipment(it)
@@ -699,6 +739,7 @@ private fun EquipmentEditorDialog(
     initial: EquipmentItem,
     clients: List<Client>,
     services: List<ServiceTemplate>,
+    staff: List<StaffMember> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (EquipmentItem) -> Unit
 ) {
@@ -710,8 +751,13 @@ private fun EquipmentEditorDialog(
     var selectedServiceCode by remember { mutableStateOf(initial.serviceCode) }
     var locationTag by remember { mutableStateOf(initial.locationTag) }
     var calExpiry by remember { mutableStateOf(initial.calibrationExpiryShamsi) }
+    var assetTag by remember { mutableStateOf(initial.assetTag) }
+    var custodianStaffId by remember { mutableStateOf(initial.custodianStaffId) }
+    var handoverDateShamsi by remember { mutableStateOf(initial.handoverDateShamsi.ifBlank { ShamsiCalendar.todayShamsi() }) }
     var clientMenu by remember { mutableStateOf(false) }
     var svcMenu by remember { mutableStateOf(false) }
+    var custodianMenu by remember { mutableStateOf(false) }
+    val activeStaff = remember(staff) { StaffSelector.officeStaff(staff, custodianStaffId) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -733,7 +779,7 @@ private fun EquipmentEditorDialog(
                         FilterChip(
                             selected = kind == k,
                             onClick = { kind = k },
-                            label = { Text(if (k == EquipmentKind.CLIENT_ASSET) "دارایی کارفرما" else "ابزار شرکت") }
+                            label = { Text(k.labelFa) }
                         )
                     }
                 }
@@ -763,7 +809,46 @@ private fun EquipmentEditorDialog(
                     }
                 }
 
-                if (services.isNotEmpty()) {
+                if (kind == EquipmentKind.OFFICE_ASSET) {
+                    OutlinedTextField(
+                        value = assetTag,
+                        onValueChange = { assetTag = it },
+                        label = { Text("کد پلاک اموال") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    val custName = activeStaff.firstOrNull { it.id == custodianStaffId }?.name ?: "بدون تحویل‌گیرنده"
+                    ExposedDropdownMenuBox(expanded = custodianMenu, onExpandedChange = { custodianMenu = it }) {
+                        OutlinedTextField(
+                            value = custName,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("تحویل‌گیرنده / جمع‌دار") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = custodianMenu) },
+                            modifier = Modifier.menuAnchor(MenuAnchorType.PrimaryNotEditable).fillMaxWidth()
+                        )
+                        ExposedDropdownMenu(expanded = custodianMenu, onDismissRequest = { custodianMenu = false }) {
+                            DropdownMenuItem(text = { Text("بدون تحویل‌گیرنده") }, onClick = { custodianStaffId = ""; custodianMenu = false })
+                            activeStaff.forEach { st ->
+                                DropdownMenuItem(
+                                    text = { Text(st.name) },
+                                    onClick = {
+                                        custodianStaffId = st.id
+                                        custodianMenu = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    ShamsiDateField(
+                        value = handoverDateShamsi,
+                        label = "تاریخ تحویل اموال (شمسی)",
+                        onDateSelected = { handoverDateShamsi = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (kind != EquipmentKind.OFFICE_ASSET && services.isNotEmpty()) {
                     val sName = services.firstOrNull { it.code == selectedServiceCode }?.name ?: "نوع بازرسی مرتبط"
                     ExposedDropdownMenuBox(expanded = svcMenu, onExpandedChange = { svcMenu = it }) {
                         OutlinedTextField(
@@ -788,7 +873,7 @@ private fun EquipmentEditorDialog(
                     }
                 }
 
-                OutlinedTextField(value = locationTag, onValueChange = { locationTag = it }, label = { Text("محل استقرار / تگ کارخانه") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = locationTag, onValueChange = { locationTag = it }, label = { Text("محل استقرار / اتاق / کارخانه") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (kind == EquipmentKind.LAB_INSTRUMENT) {
                     ShamsiDateField(
                         value = calExpiry,
@@ -805,17 +890,24 @@ private fun EquipmentEditorDialog(
                     val clName = if (kind == EquipmentKind.CLIENT_ASSET) {
                         clients.firstOrNull { it.id == selectedClientId }?.name.orEmpty()
                     } else ""
+                    val custObj = if (kind == EquipmentKind.OFFICE_ASSET) {
+                        activeStaff.firstOrNull { it.id == custodianStaffId }
+                    } else null
                     onSave(
                         initial.copy(
                             name = name.trim(),
                             modelSerial = modelSerial.trim(),
                             qrCode = qrCode.trim(),
                             equipmentKind = kind.name,
-                            serviceCode = selectedServiceCode,
+                            serviceCode = if (kind == EquipmentKind.OFFICE_ASSET) "" else selectedServiceCode,
                             clientId = if (kind == EquipmentKind.CLIENT_ASSET) selectedClientId else "",
                             clientName = clName,
                             locationTag = locationTag.trim(),
-                            calibrationExpiryShamsi = calExpiry.trim()
+                            calibrationExpiryShamsi = calExpiry.trim(),
+                            assetTag = if (kind == EquipmentKind.OFFICE_ASSET) assetTag.trim() else "",
+                            custodianStaffId = custObj?.id.orEmpty(),
+                            custodianName = custObj?.name.orEmpty(),
+                            handoverDateShamsi = if (kind == EquipmentKind.OFFICE_ASSET) handoverDateShamsi.trim() else ""
                         )
                     )
                 },
@@ -1455,6 +1547,17 @@ private fun StaffEditorDialog(
     var sigBase64 by remember { mutableStateOf(initial.signatureImageBase64) }
     var autoRemoveWhiteBg by remember { mutableStateOf(true) }
     var isProcessingSig by remember { mutableStateOf(false) }
+    var showHrFields by remember { mutableStateOf(initial.baseSalary > 0.0 || initial.personnelCode.isNotBlank()) }
+    var personnelCode by remember { mutableStateOf(initial.personnelCode) }
+    var insuranceNo by remember { mutableStateOf(initial.insuranceNo) }
+    var hireDateShamsi by remember { mutableStateOf(initial.hireDateShamsi) }
+    var employmentType by remember { mutableStateOf(initial.employmentTypeEnum()) }
+    var baseSalaryStr by remember { mutableStateOf(if (initial.baseSalary > 0.0) initial.baseSalary.toLong().toString() else "0") }
+    var housingAllowanceStr by remember { mutableStateOf(if (initial.housingAllowance > 0.0) initial.housingAllowance.toLong().toString() else "0") }
+    var foodAllowanceStr by remember { mutableStateOf(if (initial.foodAllowance > 0.0) initial.foodAllowance.toLong().toString() else "0") }
+    var childAllowanceStr by remember { mutableStateOf(if (initial.childAllowance > 0.0) initial.childAllowance.toLong().toString() else "0") }
+    var annualLeaveDaysStr by remember { mutableStateOf(initial.annualLeaveDays.toString()) }
+    var insured by remember { mutableStateOf(initial.insured) }
 
     val sigPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -1486,7 +1589,7 @@ private fun StaffEditorDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            "در دسترسی حسابدار امکان ویرایش شبا، مدل و نرخ کارمزد و امضا فعال است؛ تغییر نام، کد ملی و نقش‌ها توسط مدیرعامل انجام می‌شود.",
+                            "در دسترسی حسابدار امکان ویرایش شبا، مدل و نرخ کارمزد، حقوق و امضا فعال است؛ تغییر نام، کد ملی و نقش‌ها توسط مدیرعامل انجام می‌شود.",
                             style = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.padding(8.dp)
                         )
@@ -1568,6 +1671,81 @@ private fun StaffEditorDialog(
                 }
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                OutlinedButton(
+                    onClick = { showHrFields = !showHrFields },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (showHrFields) "بستن پرونده کارگزینی و حکم حقوق ▲" else "مشخصات کارگزینی، بیمه و حکم حقوق ▼")
+                }
+                if (showHrFields) {
+                    OutlinedTextField(value = personnelCode, onValueChange = { personnelCode = it }, label = { Text("کد پرسنلی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = insuranceNo, onValueChange = { insuranceNo = it }, label = { Text("شماره بیمه تأمین اجتماعی") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    ShamsiDateField(
+                        value = hireDateShamsi,
+                        label = "تاریخ استخدام (شمسی)",
+                        onDateSelected = { hireDateShamsi = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("نوع همکاری:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        EmploymentType.entries.forEach { et ->
+                            FilterChip(selected = employmentType == et, onClick = { employmentType = et }, label = { Text(et.labelFa) })
+                        }
+                    }
+                    OutlinedTextField(
+                        value = baseSalaryStr,
+                        onValueChange = { baseSalaryStr = it },
+                        label = { Text("حقوق پایه ماهانه (ریال)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = housingAllowanceStr,
+                        onValueChange = { housingAllowanceStr = it },
+                        label = { Text("حق مسکن (ریال)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = foodAllowanceStr,
+                        onValueChange = { foodAllowanceStr = it },
+                        label = { Text("بن خواروبار (ریال)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = childAllowanceStr,
+                        onValueChange = { childAllowanceStr = it },
+                        label = { Text("حق اولاد (ریال)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = annualLeaveDaysStr,
+                        onValueChange = { annualLeaveDaysStr = it },
+                        label = { Text("سقف مرخصی استحقاقی سالانه (روز)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("مشمول بیمه تأمین اجتماعی (۷٪/۲۳٪)", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = insured, onCheckedChange = { insured = it })
+                    }
+                }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 Text("تصویر امضای دیجیتال مدرس / کارشناس (جهت درج در PDF)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1630,14 +1808,34 @@ private fun StaffEditorDialog(
                             commissionRate = ShamsiCalendar.parseDoubleOrNull(commRate) ?: 0.0,
                             partnerSharePercent = ShamsiCalendar.parseDoubleOrNull(partnerShare) ?: 0.0,
                             signatureImageBase64 = sigBase64,
-                            active = active
+                            active = active,
+                            personnelCode = personnelCode.trim(),
+                            insuranceNo = insuranceNo.trim(),
+                            hireDateShamsi = hireDateShamsi.trim(),
+                            employmentType = employmentType.name,
+                            baseSalary = ShamsiCalendar.parseAmount(baseSalaryStr),
+                            housingAllowance = ShamsiCalendar.parseAmount(housingAllowanceStr),
+                            foodAllowance = ShamsiCalendar.parseAmount(foodAllowanceStr),
+                            childAllowance = ShamsiCalendar.parseAmount(childAllowanceStr),
+                            annualLeaveDays = ShamsiCalendar.toLatinDigits(annualLeaveDaysStr).toIntOrNull()?.coerceIn(0, 60) ?: 26,
+                            insured = insured
                         ).withRoles(selectedRoles)
                     } else {
                         initial.copy(
                             bankAccount = bankAcc.trim(),
                             commissionMode = commMode.name,
                             commissionRate = ShamsiCalendar.parseDoubleOrNull(commRate) ?: 0.0,
-                            signatureImageBase64 = sigBase64
+                            signatureImageBase64 = sigBase64,
+                            personnelCode = personnelCode.trim(),
+                            insuranceNo = insuranceNo.trim(),
+                            hireDateShamsi = hireDateShamsi.trim(),
+                            employmentType = employmentType.name,
+                            baseSalary = ShamsiCalendar.parseAmount(baseSalaryStr),
+                            housingAllowance = ShamsiCalendar.parseAmount(housingAllowanceStr),
+                            foodAllowance = ShamsiCalendar.parseAmount(foodAllowanceStr),
+                            childAllowance = ShamsiCalendar.parseAmount(childAllowanceStr),
+                            annualLeaveDays = ShamsiCalendar.toLatinDigits(annualLeaveDaysStr).toIntOrNull()?.coerceIn(0, 60) ?: 26,
+                            insured = insured
                         ).withRoles(initial.roleEnums())
                     }
                     onSave(saved)
@@ -1986,6 +2184,14 @@ private enum class ResetActionType(val title: String, val warning: String) {
         "ریست و پاکسازی دوره‌های آموزشی",
         "تمام دوره‌های آموزشی، لیست فراگیران و سوابق گواهینامه‌های آموزشی حذف می‌شوند."
     ),
+    CONTRACTING(
+        "ریست و پاکسازی بخش پیمانکاری",
+        "تمام قراردادهای پیمانکاری، صورت‌وضعیت‌ها، پیمانکاران جزء و گزارش‌های روزانه کارگاه حذف می‌شوند (اسناد مالی قبلی در دفتر روزنامه باقی می‌مانند)."
+    ),
+    ADMIN_OFFICE(
+        "ریست و پاکسازی دبیرخانه و امور اداری",
+        "تمام مکاتبات دبیرخانه، درخواست‌های مرخصی/مأموریت، صورتجلسات و وظایف اداری حذف می‌شوند."
+    ),
     CLIENTS_AND_EQUIPMENT(
         "ریست و پاکسازی کارفرمایان و تجهیزات",
         "تمام اطلاعات کارفرمایان و تجهیزات دارای QR حذف می‌شوند."
@@ -1996,7 +2202,7 @@ private enum class ResetActionType(val title: String, val warning: String) {
     ),
     FACTORY_FULL(
         "بازنشانی کامل به تنظیمات کارخانه",
-        "تمام اطلاعات عملیاتی، پرونده‌ها، آموزش و اسناد مالی پاکسازی شده و تنظیمات شرکت و ۹ خدمت پایه به پیش‌فرض برمی‌گردند."
+        "تمام اطلاعات عملیاتی، پرونده‌ها، پیمان‌ها، اداری، آموزش و اسناد مالی پاکسازی شده و تنظیمات شرکت و ۹ خدمت پایه به پیش‌فرض برمی‌گردند."
     )
 }
 
@@ -2020,6 +2226,11 @@ private fun CompanySettingsTab(
     cheques: List<ChequeItem>,
     suppliers: List<Supplier>,
     purchases: List<PurchaseInvoice>,
+    contracts: List<ContractProject>,
+    officeLetters: List<OfficeLetter>,
+    meetingMinutes: List<MeetingMinutes>,
+    officeTasks: List<OfficeTask>,
+    leaveRequests: List<LeaveMissionRequest>,
     darkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
     onShowMessage: (String) -> Unit,
@@ -2138,7 +2349,12 @@ private fun CompanySettingsTab(
                 journals = journals,
                 cheques = cheques,
                 suppliers = suppliers,
-                purchases = purchases
+                purchases = purchases,
+                contracts = contracts,
+                officeLetters = officeLetters,
+                meetingMinutes = meetingMinutes,
+                officeTasks = officeTasks,
+                leaveRequests = leaveRequests
             )
             val ok = BackupHelper.writeBackupToUri(context, uri, json)
             onShowMessage(if (ok) "فایل پشتیبان JSON با موفقیت ذخیره شد." else "خطا در ذخیره فایل پشتیبان")
@@ -2605,7 +2821,7 @@ private fun CompanySettingsTab(
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(
                             ShamsiCalendar.toPersianDigits(
-                                "آمار آماده بایگانی: ${cases.size} پرونده ارزیابی • ${courses.size} دوره ($issuedTrainingCerts گواهینامه) • ${equipment.size} تجهیز QR"
+                                "آمار آماده بایگانی: ${cases.size} پرونده • ${courses.size} دوره ($issuedTrainingCerts گواهینامه) • ${contracts.size} پیمان • ${officeLetters.size} نامه • ${equipment.size} تجهیز QR"
                             ),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary,
@@ -2614,6 +2830,8 @@ private fun CompanySettingsTab(
                         Text("پوشه مادر: $rootPreview", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium)
                         Text("  ├─ ${FullArchiveExporter.DIR_INSPECTION_CASES} / [کد_پرونده - کارفرما]", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("  ├─ ${FullArchiveExporter.DIR_TRAINING_COURSES} / [کد_دوره - عنوان]", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("  ├─ ${FullArchiveExporter.DIR_CONTRACTING} / [کد_پیمان - عنوان]", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("  ├─ ${FullArchiveExporter.DIR_ADMIN_OFFICE} / نامه‌ها، حقوق و صورتجلسات", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("  ├─ ${FullArchiveExporter.DIR_EQUIPMENT_QR} و ${FullArchiveExporter.DIR_REPORTS_DATA}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("  └─ ${FullArchiveExporter.DIR_SEALS_SIGNATURES}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -2924,6 +3142,8 @@ private fun CompanySettingsTab(
                         when (action) {
                             ResetActionType.CASES_AND_NCS -> viewModel.resetCasesAndNcsSection()
                             ResetActionType.COURSES -> viewModel.resetCoursesSection()
+                            ResetActionType.CONTRACTING -> viewModel.resetContractingSection()
+                            ResetActionType.ADMIN_OFFICE -> viewModel.resetAdminOfficeSection()
                             ResetActionType.CLIENTS_AND_EQUIPMENT -> viewModel.resetClientsAndEquipmentSection()
                             ResetActionType.FINANCE -> viewModel.resetFinanceSection()
                             ResetActionType.FACTORY_FULL -> viewModel.resetEntireWorkspaceToFactory()
@@ -3076,6 +3296,14 @@ private fun CompanySettingsTab(
                         )
                         Text(
                             ShamsiCalendar.toPersianDigits("• فاکتورها و پیش‌فاکتورهای PDF: ${r.invoiceDocCount} سند"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            ShamsiCalendar.toPersianDigits("• پیمان‌های پیمانکاری: ${r.contractCount} پوشه"),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Text(
+                            ShamsiCalendar.toPersianDigits("• نامه‌های دبیرخانه و لیست‌های حقوق: ${r.letterCount} نامه • ${r.payrollRunCount} لیست حقوق"),
                             style = MaterialTheme.typography.bodySmall
                         )
                         Text(

@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AccountingRepository
+import com.example.data.AdminOfficeRepository
+import com.example.data.ContractingRepository
 import com.example.data.DefaultTemplates
 import com.example.data.OperationsRepository
 import com.example.data.WorkspaceRepository
@@ -14,44 +16,77 @@ import com.example.model.ChequeDirection
 import com.example.model.ChequeItem
 import com.example.model.ChequeStatus
 import com.example.model.Client
+import com.example.model.ContractPnlSummary
+import com.example.model.ContractProject
 import com.example.model.CostCenter
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
 import com.example.model.CourseFeeSplitAllocation
 import com.example.model.CoursePartyInvoice
 import com.example.model.CourseStatus
+import com.example.model.DailySiteLog
 import com.example.model.EquipmentItem
+import com.example.model.EquipmentKind
 import com.example.model.ExamAttempt
 import com.example.model.ExamQuestion
 import com.example.model.InspectionCase
 import com.example.model.JournalEntry
 import com.example.model.JournalLine
+import com.example.model.LeaveApprovalStatus
+import com.example.model.LeaveMissionRequest
+import com.example.model.LeaveMissionType
+import com.example.model.LetterType
 import com.example.model.LineItem
+import com.example.model.MeetingMinutes
 import com.example.model.NcLogItem
 import com.example.model.NcStatus
 import com.example.model.computeInvoiceTotals
 import com.example.model.NonConformity
+import com.example.model.OfficeLetter
+import com.example.model.OfficeTask
+import com.example.model.OfficeTaskStatus
 import com.example.model.PaymentRecord
+import com.example.model.PayrollRun
+import com.example.model.PayrollSlip
+import com.example.model.PayrollStatus
 import com.example.model.PettyCashTx
 import com.example.model.PettyCashType
+import com.example.model.ProgressStatement
 import com.example.model.PublicCertificate
 import com.example.model.PublicExam
 import com.example.model.PublicExamParticipant
 import com.example.model.PurchaseInvoice
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
+import com.example.model.StatementStatus
+import com.example.model.SubcontractAgreement
+import com.example.model.SubcontractStatement
 import com.example.model.Supplier
 import com.example.model.TestResultItem
 import com.example.model.TrainingCourse
 import com.example.model.UserRole
 import com.example.model.Workspace
+import com.example.model.buildPayrollDisbursementJournalLines
+import com.example.model.buildPayrollJournalLines
+import com.example.model.buildPrepaymentReceiptJournalLines
+import com.example.model.buildRetentionReleaseJournalLines
+import com.example.model.buildStatementApprovalJournalLines
+import com.example.model.buildStatementPaymentJournalLines
+import com.example.model.buildSubcontractPaymentJournalLines
+import com.example.model.buildSubcontractStatementJournalLines
+import com.example.model.computeContractPnl
+import com.example.model.computePayrollSlip
 import com.example.model.nextCaseSequence
+import com.example.model.nextContractCode
+import com.example.model.nextMinuteNumber
+import com.example.model.nextOfficeLetterNumber
 import com.example.model.safeEnumOf
 import com.example.util.CloudProbeResult
 import com.example.util.CloudSyncHelper
 import com.example.util.CloudSyncKind
 import com.example.util.CloudSyncStatus
 import com.example.util.CloudSyncTracker
+import com.example.util.ErpPdfGenerator
 import com.example.util.ExamMessagingHelper
 import com.example.util.FullArchiveExporter
 import com.example.util.FullArchiveProgress
@@ -88,9 +123,11 @@ class MainAppViewModel(
     private val workspaceRepo: WorkspaceRepository,
     private val opsRepo: OperationsRepository,
     private val acctRepo: AccountingRepository,
-    private val currentUserId: String,
+    val currentUserId: String,
     initialWorkspace: Workspace,
-    private val syncTracker: CloudSyncTracker? = null
+    private val syncTracker: CloudSyncTracker? = null,
+    private val contractingRepo: ContractingRepository? = null,
+    private val adminOfficeRepo: AdminOfficeRepository? = null
 ) : ViewModel() {
 
     private val wsId = initialWorkspace.id
@@ -110,12 +147,21 @@ class MainAppViewModel(
     val isAdmin: Boolean = UserRole.ADMIN in userRoles
     val isAccountant: Boolean = UserRole.ACCOUNTANT in userRoles
     val isFinanceUser: Boolean = isAdmin || isAccountant
+    val isProjectManager: Boolean = UserRole.PROJECT_MANAGER in userRoles
+    val isAdminOfficer: Boolean = UserRole.ADMIN_OFFICER in userRoles
     val isInspector: Boolean = UserRole.INSPECTOR in userRoles
     val isInstructor: Boolean = UserRole.INSTRUCTOR in userRoles
     val canCreateOrManageCourses: Boolean = isFinanceUser
     val canEditCourseAttendanceAndScores: Boolean = isFinanceUser || isInstructor
     val canEditCaseFieldInspection: Boolean = isFinanceUser || isInspector
     val canManageCourses: Boolean = canCreateOrManageCourses
+    val canAccessContracting: Boolean = isFinanceUser || isProjectManager
+    val canManageContractFinancials: Boolean = isFinanceUser
+    val canAccessAdminOffice: Boolean = isFinanceUser || isAdminOfficer || isProjectManager
+    val canManageLettersAndOfficeAssets: Boolean = isFinanceUser || isAdminOfficer
+    val canManagePayroll: Boolean = isFinanceUser
+    val canApproveLeaves: Boolean = isAdmin
+    val canAccessOperationsHub: Boolean = canEditCaseFieldInspection || canEditCourseAttendanceAndScores || canAccessContracting
 
     private var attachedAppContext: Context? = null
 
@@ -914,6 +960,110 @@ class MainAppViewModel(
     val purchasesState: StateFlow<UiState<List<PurchaseInvoice>>> =
         if (isFinanceUser) acctRepo.observePurchases(wsId, currentUserId).asSafeState("purchases")
         else flowOf<List<PurchaseInvoice>>(emptyList()).asSafeState("purchases-disabled")
+
+    // ==================== CONTRACTING & ADMIN OFFICE STREAMS ====================
+
+    val contractsState: StateFlow<UiState<List<ContractProject>>> =
+        if (canAccessContracting && contractingRepo != null) {
+            contractingRepo.observeContracts(wsId, currentUserId).asSafeState("contracts")
+        } else {
+            flowOf<List<ContractProject>>(emptyList()).asSafeState("contracts-disabled")
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> observeAllContractSubcollections(
+        fetcher: (ContractingRepository, String) -> Flow<List<T>>
+    ): StateFlow<Map<String, List<T>>> {
+        val repo = contractingRepo
+        if (!canAccessContracting || repo == null) {
+            return MutableStateFlow<Map<String, List<T>>>(emptyMap()).asStateFlow()
+        }
+        return combine(
+            contractsState.map { st ->
+                (st as? UiState.Success)?.data?.map { it.id }?.filter { it.isNotBlank() }?.sorted().orEmpty()
+            }.distinctUntilChanged(),
+            syncRestartTrigger
+        ) { ids, _ -> ids }
+            .flatMapLatest { ids ->
+                if (ids.isEmpty()) {
+                    flowOf(emptyMap())
+                } else {
+                    combine(
+                        ids.map { cid ->
+                            fetcher(repo, cid)
+                                .retryWhen { error, attempt ->
+                                    val fsErr = generateSequence(error) { it.cause }
+                                        .filterIsInstance<FirebaseFirestoreException>()
+                                        .firstOrNull()
+                                    if (fsErr == null && error is CancellationException) return@retryWhen false
+                                    if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED) {
+                                        workspaceRepo.refreshAuthToken()
+                                    }
+                                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && attempt >= 1L) {
+                                        return@retryWhen false
+                                    }
+                                    if (CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 500L) {
+                                        delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
+                                        true
+                                    } else {
+                                        false
+                                    }
+                                }
+                                .catch { emit(emptyList()) }
+                                .map { cid to it }
+                        }
+                    ) { pairs -> pairs.toMap() }
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
+    }
+
+    val allContractStatementsMapState: StateFlow<Map<String, List<ProgressStatement>>> =
+        observeAllContractSubcollections { repo, cid -> repo.observeStatements(wsId, cid, currentUserId) }
+
+    val allContractSubcontractsMapState: StateFlow<Map<String, List<SubcontractAgreement>>> =
+        observeAllContractSubcollections { repo, cid -> repo.observeSubcontracts(wsId, cid, currentUserId) }
+
+    val allContractSubcontractStatementsMapState: StateFlow<Map<String, List<SubcontractStatement>>> =
+        observeAllContractSubcollections { repo, cid -> repo.observeSubcontractStatements(wsId, cid, currentUserId) }
+
+    val allContractDailyLogsMapState: StateFlow<Map<String, List<DailySiteLog>>> =
+        observeAllContractSubcollections { repo, cid -> repo.observeDailyLogs(wsId, cid, currentUserId) }
+
+    val officeLettersState: StateFlow<UiState<List<OfficeLetter>>> =
+        if (canAccessAdminOffice && adminOfficeRepo != null) {
+            adminOfficeRepo.observeOfficeLetters(wsId, currentUserId).asSafeState("officeLetters")
+        } else {
+            flowOf<List<OfficeLetter>>(emptyList()).asSafeState("officeLetters-disabled")
+        }
+
+    val leaveRequestsState: StateFlow<UiState<List<LeaveMissionRequest>>> =
+        if (canAccessAdminOffice && adminOfficeRepo != null) {
+            adminOfficeRepo.observeLeaveRequests(wsId, currentUserId).asSafeState("leaveRequests")
+        } else {
+            flowOf<List<LeaveMissionRequest>>(emptyList()).asSafeState("leaveRequests-disabled")
+        }
+
+    val payrollRunsState: StateFlow<UiState<List<PayrollRun>>> =
+        if (isFinanceUser && adminOfficeRepo != null) {
+            adminOfficeRepo.observePayrollRuns(wsId, currentUserId).asSafeState("payrollRuns")
+        } else {
+            flowOf<List<PayrollRun>>(emptyList()).asSafeState("payrollRuns-disabled")
+        }
+
+    val meetingMinutesState: StateFlow<UiState<List<MeetingMinutes>>> =
+        if (canAccessAdminOffice && adminOfficeRepo != null) {
+            adminOfficeRepo.observeMeetingMinutes(wsId, currentUserId).asSafeState("meetingMinutes")
+        } else {
+            flowOf<List<MeetingMinutes>>(emptyList()).asSafeState("meetingMinutes-disabled")
+        }
+
+    val officeTasksState: StateFlow<UiState<List<OfficeTask>>> =
+        if (canAccessAdminOffice && adminOfficeRepo != null) {
+            adminOfficeRepo.observeOfficeTasks(wsId, currentUserId).asSafeState("officeTasks")
+        } else {
+            flowOf<List<OfficeTask>>(emptyList()).asSafeState("officeTasks-disabled")
+        }
 
     private fun <T> UiState<List<T>>.items(): List<T> = (this as? UiState.Success)?.data ?: emptyList()
 
@@ -3939,15 +4089,20 @@ class MainAppViewModel(
     }
 
     fun saveEquipment(item: EquipmentItem) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت یا ویرایش تجهیزات فقط برای مدیر یا حسابدار مجاز است."
+        val canSaveOfficeAsset = isAdminOfficer && item.kindEnum() == EquipmentKind.OFFICE_ASSET
+        if (!isFinanceUser && !canSaveOfficeAsset) {
+            _toastMessage.value = "ثبت یا ویرایش این تجهیز فقط برای مدیر یا حسابدار مجاز است."
             return
         }
         viewModelScope.launch {
             val res = opsRepo.saveEquipment(wsId, workspace.memberUids, item)
             res.onSuccess {
                 launchLiveArchive { ctx -> archiveEquipmentQrPdf(ctx) }
-                _toastMessage.value = "تجهیز با شناسه QR ثبت شد."
+                _toastMessage.value = if (item.kindEnum() == EquipmentKind.OFFICE_ASSET) {
+                    "دارایی / اموال اداری با شناسه QR ثبت شد."
+                } else {
+                    "تجهیز با شناسه QR ثبت شد."
+                }
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
@@ -4036,7 +4191,16 @@ class MainAppViewModel(
         }
     }
 
-    fun postManualJournal(memo: String, costCenter: CostCenter, debitAcc: String, creditAcc: String, amount: Double, dateShamsi: String) {
+    fun postManualJournal(
+        memo: String,
+        costCenter: CostCenter,
+        debitAcc: String,
+        creditAcc: String,
+        amount: Double,
+        dateShamsi: String,
+        contractId: String = "",
+        contractCode: String = ""
+    ) {
         if (!isFinanceUser) {
             _toastMessage.value = "ثبت سند دستی فقط برای مدیر یا حسابدار مجاز است."
             return
@@ -4061,7 +4225,9 @@ class MainAppViewModel(
                 lines = listOf(
                     JournalLine(debitAcc, amount, 0.0, memo.trim()),
                     JournalLine(creditAcc, 0.0, amount, memo.trim())
-                )
+                ),
+                contractId = contractId,
+                contractCode = contractCode
             )
             res.onSuccess { _toastMessage.value = "سند حسابداری در دفتر روزنامه ثبت شد." }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -4193,7 +4359,17 @@ class MainAppViewModel(
         }
     }
 
-    fun recordPurchase(supplier: Supplier, invoiceNo: String, accountCode: String, costCenter: CostCenter, amount: Double, vatAmount: Double, paidNow: Boolean) {
+    fun recordPurchase(
+        supplier: Supplier,
+        invoiceNo: String,
+        accountCode: String,
+        costCenter: CostCenter,
+        amount: Double,
+        vatAmount: Double,
+        paidNow: Boolean,
+        contractId: String = "",
+        contractCode: String = ""
+    ) {
         if (!isFinanceUser) {
             _toastMessage.value = "ثبت فاکتور خرید فقط برای مدیر یا حسابدار مجاز است."
             return
@@ -4218,6 +4394,8 @@ class MainAppViewModel(
                     invoiceNo = invoiceNo,
                     accountCode = accountCode,
                     costCenter = costCenter.name,
+                    contractId = contractId,
+                    contractCode = contractCode,
                     amount = amount,
                     vatAmount = vatAmount,
                     paidAmount = if (paidNow) total else 0.0
@@ -4233,7 +4411,10 @@ class MainAppViewModel(
                 acctRepo.postJournalEntry(
                     wsId, workspace.financeUids(), workspace.lockDateShamsi,
                     nextJournalNo(), today, "ثبت فاکتور خرید از ${supplier.name}", costCenter, lines,
-                    refNo = invoiceNo, supplierId = supplier.id
+                    refNo = if (invoiceNo.isNotBlank()) "PUR-$invoiceNo" else "PUR",
+                    supplierId = supplier.id,
+                    contractId = contractId,
+                    contractCode = contractCode
                 )
                 _toastMessage.value = "فاکتور خرید و مالیات ورودی ثبت شد."
             } else {
@@ -4489,10 +4670,37 @@ class MainAppViewModel(
         }
     }
 
+    fun resetContractingSection() {
+        if (!isAdmin) return
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val res = repo.clearAllContracts(wsId)
+            res.onSuccess { _toastMessage.value = "پیمان‌ها، صورت‌وضعیت‌ها و گزارش‌های کارگاهی پاکسازی شدند." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun resetAdminOfficeSection() {
+        if (!isAdmin) return
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val r1 = repo.clearAdminCollection(wsId, "officeLetters")
+            val r2 = repo.clearAdminCollection(wsId, "leaveRequests")
+            val r3 = repo.clearAdminCollection(wsId, "meetingMinutes")
+            val r4 = repo.clearAdminCollection(wsId, "officeTasks")
+            val err = r1.exceptionOrNull() ?: r2.exceptionOrNull() ?: r3.exceptionOrNull() ?: r4.exceptionOrNull()
+            _toastMessage.value = if (err == null) {
+                "نامه‌های دبیرخانه، مرخصی‌ها، صورتجلسات و وظایف اداری پاکسازی شدند."
+            } else {
+                err.toPersianFirestoreMessage()
+            }
+        }
+    }
+
     fun resetFinanceSection() {
         if (!isAdmin) return
         viewModelScope.launch {
-            val results = listOf(
+            val results = mutableListOf(
                 acctRepo.voidAllActiveJournals(wsId),
                 acctRepo.clearFinanceCollection(wsId, "cheques"),
                 acctRepo.clearFinanceCollection(wsId, "purchases"),
@@ -4500,9 +4708,10 @@ class MainAppViewModel(
                 opsRepo.clearSubcollection(wsId, "pettyCash"),
                 workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to ""))
             )
+            adminOfficeRepo?.let { results += it.clearAdminCollection(wsId, "payrollRuns") }
             val err = results.firstNotNullOfOrNull { it.exceptionOrNull() }
             _toastMessage.value = if (err == null) {
-                "کلیه اسناد دفتر روزنامه ابطال و چک‌ها، خریدها و تنخواه پاکسازی شدند."
+                "کلیه اسناد دفتر روزنامه ابطال و چک‌ها، خریدها، حقوق و تنخواه پاکسازی شدند."
             } else {
                 err.toPersianFirestoreMessage()
             }
@@ -4512,7 +4721,7 @@ class MainAppViewModel(
     fun resetEntireWorkspaceToFactory() {
         if (!isAdmin) return
         viewModelScope.launch {
-            val results = listOf(
+            val results = mutableListOf(
                 opsRepo.clearSubcollection(wsId, "cases"),
                 opsRepo.clearSubcollection(wsId, "nonConformities"),
                 opsRepo.clearSubcollection(wsId, "courses"),
@@ -4527,6 +4736,14 @@ class MainAppViewModel(
                 workspaceRepo.restoreDefaultSettings(wsId),
                 workspaceRepo.restoreDefaultServices(workspace)
             )
+            contractingRepo?.let { results += it.clearAllContracts(wsId) }
+            adminOfficeRepo?.let {
+                results += it.clearAdminCollection(wsId, "officeLetters")
+                results += it.clearAdminCollection(wsId, "leaveRequests")
+                results += it.clearAdminCollection(wsId, "payrollRuns")
+                results += it.clearAdminCollection(wsId, "meetingMinutes")
+                results += it.clearAdminCollection(wsId, "officeTasks")
+            }
             val err = results.firstNotNullOfOrNull { it.exceptionOrNull() }
             _toastMessage.value = if (err == null) {
                 "بازنشانی کامل به تنظیمات کارخانه با موفقیت انجام شد."
@@ -4598,6 +4815,16 @@ class MainAppViewModel(
         val allCheques = chequesState.value.items()
         val allSuppliers = suppliersState.value.items()
         val allPurchases = purchasesState.value.items()
+        val allContracts = contractsState.value.items()
+        val allStmtMap = allContractStatementsMapState.value
+        val allSubMap = allContractSubcontractsMapState.value
+        val allSubStmtMap = allContractSubcontractStatementsMapState.value
+        val allLogsMap = allContractDailyLogsMapState.value
+        val allLetters = officeLettersState.value.items()
+        val allLeaves = leaveRequestsState.value.items()
+        val allPayroll = payrollRunsState.value.items()
+        val allMinutes = meetingMinutesState.value.items()
+        val allTasks = officeTasksState.value.items()
 
         viewModelScope.launch {
             _archiveExportState.value = ArchiveExportUiState.Running(
@@ -4637,6 +4864,16 @@ class MainAppViewModel(
                         casePhotosMap = photosMap,
                         useDigitalStamp = useDigitalStamp,
                         includeTimeSuffix = includeTimeSuffix,
+                        contracts = allContracts,
+                        contractStatementsMap = allStmtMap,
+                        subcontractsMap = allSubMap,
+                        subcontractStatementsMap = allSubStmtMap,
+                        dailyLogsMap = allLogsMap,
+                        officeLetters = allLetters,
+                        leaveRequests = allLeaves,
+                        payrollRuns = allPayroll,
+                        meetingMinutes = allMinutes,
+                        officeTasks = allTasks,
                         onProgress = { prog -> _archiveExportState.value = ArchiveExportUiState.Running(prog) }
                     )
                 } else {
@@ -4658,6 +4895,16 @@ class MainAppViewModel(
                         casePhotosMap = photosMap,
                         useDigitalStamp = useDigitalStamp,
                         includeTimeSuffix = includeTimeSuffix,
+                        contracts = allContracts,
+                        contractStatementsMap = allStmtMap,
+                        subcontractsMap = allSubMap,
+                        subcontractStatementsMap = allSubStmtMap,
+                        dailyLogsMap = allLogsMap,
+                        officeLetters = allLetters,
+                        leaveRequests = allLeaves,
+                        payrollRuns = allPayroll,
+                        meetingMinutes = allMinutes,
+                        officeTasks = allTasks,
                         onProgress = { prog -> _archiveExportState.value = ArchiveExportUiState.Running(prog) }
                     )
                 }
@@ -4704,6 +4951,16 @@ class MainAppViewModel(
         val allCheques = chequesState.value.items()
         val allSuppliers = suppliersState.value.items()
         val allPurchases = purchasesState.value.items()
+        val allContracts = contractsState.value.items()
+        val allStmtMap = allContractStatementsMapState.value
+        val allSubMap = allContractSubcontractsMapState.value
+        val allSubStmtMap = allContractSubcontractStatementsMapState.value
+        val allLogsMap = allContractDailyLogsMapState.value
+        val allLetters = officeLettersState.value.items()
+        val allLeaves = leaveRequestsState.value.items()
+        val allPayroll = payrollRunsState.value.items()
+        val allMinutes = meetingMinutesState.value.items()
+        val allTasks = officeTasksState.value.items()
 
         viewModelScope.launch {
             _archiveExportState.value = ArchiveExportUiState.Running(
@@ -4739,6 +4996,16 @@ class MainAppViewModel(
                     purchases = allPurchases,
                     casePhotosMap = photosMap,
                     useDigitalStamp = useDigitalStamp,
+                    contracts = allContracts,
+                    contractStatementsMap = allStmtMap,
+                    subcontractsMap = allSubMap,
+                    subcontractStatementsMap = allSubStmtMap,
+                    dailyLogsMap = allLogsMap,
+                    officeLetters = allLetters,
+                    leaveRequests = allLeaves,
+                    payrollRuns = allPayroll,
+                    meetingMinutes = allMinutes,
+                    officeTasks = allTasks,
                     onProgress = { prog -> _archiveExportState.value = ArchiveExportUiState.Running(prog) }
                 )
                 res.onSuccess { info ->
@@ -4764,6 +5031,923 @@ class MainAppViewModel(
                 _liveArchiveStatus.value = _liveArchiveStatus.value.copy(lastError = msg, lastUpdatedAt = ShamsiCalendar.nowTimeStr())
                 _toastMessage.value = msg
             }
+        }
+    }
+
+    // ==================== CONTRACTING WORKFLOW ====================
+
+    fun saveContract(contract: ContractProject, onSaved: (String) -> Unit = {}) {
+        if (!canAccessContracting) {
+            _toastMessage.value = "مدیریت پیمان‌ها فقط برای مدیر، حسابدار یا سرپرست پیمان مجاز است."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val resolvedCode = contract.contractCode.ifBlank { nextContractCode(contractsState.value.items()) }
+            val res = repo.saveContract(wsId, workspace.memberUids, contract.copy(contractCode = resolvedCode))
+            res.onSuccess { id ->
+                _toastMessage.value = "پیمان $resolvedCode ذخیره شد."
+                onSaved(id)
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteContract(contract: ContractProject, onDeleted: () -> Unit = {}) {
+        if (!isAdmin) {
+            _toastMessage.value = "حذف پیمان فقط برای مدیرعامل مجاز است."
+            return
+        }
+        val stmts = allContractStatementsMapState.value[contract.id].orEmpty()
+        val subStmts = allContractSubcontractStatementsMapState.value[contract.id].orEmpty()
+        if (stmts.any { it.statusEnum() == StatementStatus.APPROVED } || subStmts.any { it.journalPosted }) {
+            _toastMessage.value = "این پیمان دارای صورت‌وضعیت تأییدشده یا سند حسابداری است و قابل حذف نیست."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val res = repo.deleteContract(wsId, contract.id)
+            res.onSuccess {
+                _toastMessage.value = "پیمان ${contract.contractCode} حذف شد."
+                onDeleted()
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun receiveContractPrepayment(
+        contract: ContractProject,
+        amount: Double,
+        dateShamsi: String = effectiveDateShamsi(),
+        refNo: String = ""
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ثبت دریافت پیش‌پرداخت فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (amount <= 0.0) {
+            _toastMessage.value = "مبلغ پیش‌پرداخت باید بیشتر از صفر باشد."
+            return
+        }
+        if (workspace.lockDateShamsi.isNotBlank() && dateShamsi <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = dateShamsi,
+                memo = "دریافت پیش‌پرداخت پیمان ${contract.contractCode} از ${contract.clientName}",
+                costCenter = CostCenter.CONTRACTING,
+                lines = buildPrepaymentReceiptJournalLines(contract, amount),
+                refNo = refNo.ifBlank { contract.contractCode },
+                contractId = contract.id,
+                contractCode = contract.contractCode
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+                return@launch
+            }
+            val updated = contract.copy(prepaymentReceived = contract.prepaymentReceived + amount)
+            val cRes = repo.saveContract(wsId, workspace.memberUids, updated)
+            cRes.onSuccess { _toastMessage.value = "پیش‌پرداخت دریافت و سند حسابداری (بدهکار بانک / بستانکار پیش‌دریافت) صادر شد." }
+            cRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun saveProgressStatement(
+        contract: ContractProject,
+        statement: ProgressStatement,
+        submitToClient: Boolean = false,
+        onSaved: (String) -> Unit = {}
+    ) {
+        if (!canAccessContracting) {
+            _toastMessage.value = "ثبت صورت‌وضعیت مجاز نیست."
+            return
+        }
+        if (statement.statusEnum() == StatementStatus.APPROVED && !isFinanceUser) {
+            _toastMessage.value = "صورت‌وضعیت تأییدشده قابل ویرایش نیست."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val existing = allContractStatementsMapState.value[contract.id].orEmpty()
+            val seqNo = if (statement.id.isBlank()) (existing.maxOfOrNull { it.statementNo } ?: 0) + 1 else statement.statementNo.coerceAtLeast(1)
+            val newStatus = when {
+                statement.statusEnum() == StatementStatus.APPROVED -> StatementStatus.APPROVED.name
+                submitToClient -> StatementStatus.SUBMITTED.name
+                else -> StatementStatus.DRAFT.name
+            }
+            val normalized = statement.copy(
+                contractId = contract.id,
+                contractCode = contract.contractCode,
+                contractTitle = contract.title,
+                clientId = contract.clientId,
+                clientName = contract.clientName,
+                statementNo = seqNo,
+                statementCode = statement.statementCode.ifBlank { "${contract.contractCode}-PS-$seqNo" },
+                boqCoefficient = contract.boqCoefficient,
+                vatPercent = contract.effectiveVatPercent(),
+                status = newStatus
+            )
+            val res = repo.saveStatement(wsId, workspace.memberUids, normalized)
+            res.onSuccess { id ->
+                _toastMessage.value = if (submitToClient) "صورت‌وضعیت ${normalized.statementCode} به کارفرما ارسال شد." else "پیش‌نویس صورت‌وضعیت ${normalized.statementCode} ذخیره شد."
+                onSaved(id)
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun approveProgressStatement(
+        contract: ContractProject,
+        statement: ProgressStatement,
+        approvalDateShamsi: String = effectiveDateShamsi(),
+        onApproved: (ProgressStatement) -> Unit = {}
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تأیید نهایی صورت‌وضعیت و صدور سند فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (statement.statusEnum() == StatementStatus.APPROVED) {
+            _toastMessage.value = "این صورت‌وضعیت قبلاً تأیید شده است."
+            return
+        }
+        if (workspace.lockDateShamsi.isNotBlank() && approvalDateShamsi <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val lines = buildStatementApprovalJournalLines(statement)
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = approvalDateShamsi,
+                memo = "تأیید صورت‌وضعیت ${statement.statementCode} پیمان ${contract.contractCode}",
+                costCenter = CostCenter.CONTRACTING,
+                lines = lines,
+                refNo = statement.statementCode,
+                contractId = contract.id,
+                contractCode = contract.contractCode
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+                return@launch
+            }
+            val updated = statement.copy(
+                status = StatementStatus.APPROVED.name,
+                approvedByUid = currentUserId,
+                approvedDateShamsi = approvalDateShamsi,
+                journalPosted = true
+            )
+            val sRes = repo.saveStatement(wsId, workspace.memberUids, updated)
+            sRes.onSuccess {
+                launchLiveArchive { ctx -> archiveStatementPdf(ctx, contract, updated) }
+                _toastMessage.value = "صورت‌وضعیت ${updated.statementCode} تأیید و سند درآمد/سپرده‌ها در دفتر روزنامه ثبت شد."
+                onApproved(updated)
+            }
+            sRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    private fun archiveStatementPdf(ctx: Context, contract: ContractProject, statement: ProgressStatement): Result<String>? {
+        val ws = workspace
+        val client = clientsState.value.items().firstOrNull { it.id == contract.clientId }
+        val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
+        val tmp = File(tmpDir, "ps_${statement.statementCode.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
+        return try {
+            ErpPdfGenerator.exportProgressStatementPdf(
+                context = ctx,
+                workspace = ws,
+                contract = contract,
+                statement = statement,
+                client = client,
+                useDigitalStamp = ws.useDigitalStampOnPdf,
+                silentOutputFile = tmp
+            )
+            if (tmp.exists() && tmp.length() > 0L) {
+                FullArchiveExporter.saveLiveDocumentFile(
+                    context = ctx,
+                    workspaceName = ws.name,
+                    relativeDirSegments = listOf(
+                        FullArchiveExporter.DIR_CONTRACTING,
+                        FullArchiveExporter.contractFolderName(contract),
+                        FullArchiveExporter.DIR_CONTRACT_STATEMENTS
+                    ),
+                    fileName = FullArchiveExporter.statementFileName(statement),
+                    mimeType = "application/pdf",
+                    sourceFile = tmp
+                )
+            } else null
+        } finally {
+            runCatching { tmp.delete() }
+        }
+    }
+
+    fun recordStatementPayment(
+        contract: ContractProject,
+        statement: ProgressStatement,
+        amount: Double,
+        method: String = "واریز بانکی",
+        refNo: String = "",
+        paymentDateShamsi: String = effectiveDateShamsi()
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ثبت دریافت وجه صورت‌وضعیت فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (statement.statusEnum() != StatementStatus.APPROVED) {
+            _toastMessage.value = "ابتدا صورت‌وضعیت باید تأیید نهایی شود."
+            return
+        }
+        if (amount <= 0.0 || amount > statement.balanceDue() + 1.0) {
+            _toastMessage.value = "مبلغ دریافتی معتبر نیست."
+            return
+        }
+        if (workspace.lockDateShamsi.isNotBlank() && paymentDateShamsi <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = paymentDateShamsi,
+                memo = "دریافت وجه صورت‌وضعیت ${statement.statementCode} (${contract.contractCode})",
+                costCenter = CostCenter.CONTRACTING,
+                lines = buildStatementPaymentJournalLines(statement, amount, method),
+                refNo = refNo.ifBlank { statement.statementCode },
+                contractId = contract.id,
+                contractCode = contract.contractCode
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+                return@launch
+            }
+            val updated = statement.copy(
+                paidAmount = statement.paidAmount + amount,
+                payments = statement.payments + PaymentRecord(paymentDateShamsi, amount, method, refNo)
+            )
+            val sRes = repo.saveStatement(wsId, workspace.memberUids, updated)
+            sRes.onSuccess {
+                launchLiveArchive { ctx -> archiveStatementPdf(ctx, contract, updated) }
+                _toastMessage.value = "دریافت وجه ثبت و حساب دریافتنی تسویه شد."
+            }
+            sRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun releasePerformanceRetention(
+        contract: ContractProject,
+        statement: ProgressStatement,
+        releaseDateShamsi: String = effectiveDateShamsi()
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "آزادسازی سپرده فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (statement.statusEnum() != StatementStatus.APPROVED || statement.performanceRetentionReleased || statement.performanceRetention <= 0.0) {
+            _toastMessage.value = "سپرده حسن انجام کار این صورت‌وضعیت قابل آزادسازی نیست."
+            return
+        }
+        if (workspace.lockDateShamsi.isNotBlank() && releaseDateShamsi <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = releaseDateShamsi,
+                memo = "آزادسازی سپرده حسن انجام کار صورت‌وضعیت ${statement.statementCode}",
+                costCenter = CostCenter.CONTRACTING,
+                lines = buildRetentionReleaseJournalLines(statement, isInsuranceRetention = false, amount = statement.performanceRetention),
+                refNo = statement.statementCode,
+                contractId = contract.id,
+                contractCode = contract.contractCode
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+                return@launch
+            }
+            val updated = statement.copy(
+                performanceRetentionReleased = true,
+                performanceReleaseDateShamsi = releaseDateShamsi,
+                performanceReleasedAmount = statement.performanceRetention
+            )
+            val sRes = repo.saveStatement(wsId, workspace.memberUids, updated)
+            sRes.onSuccess { _toastMessage.value = "سپرده حسن انجام کار آزاد و در حساب بانک (بستانکار حساب ۱۲۵۰) ثبت شد." }
+            sRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun releaseInsuranceRetention(
+        contract: ContractProject,
+        statement: ProgressStatement,
+        clearanceNo: String,
+        releaseDateShamsi: String = effectiveDateShamsi()
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "آزادسازی سپرده بیمه فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (clearanceNo.isBlank()) {
+            _toastMessage.value = "شماره مفاصاحساب بیمه تأمین اجتماعی برای آزادسازی سپرده ماده ۳۸ الزامی است."
+            return
+        }
+        if (statement.statusEnum() != StatementStatus.APPROVED || statement.insuranceRetentionReleased || statement.insuranceRetention <= 0.0) {
+            _toastMessage.value = "سپرده بیمه این صورت‌وضعیت قابل آزادسازی نیست."
+            return
+        }
+        if (workspace.lockDateShamsi.isNotBlank() && releaseDateShamsi <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = releaseDateShamsi,
+                memo = "آزادسازی سپرده بیمه ماده ۳۸ صورت‌وضعیت ${statement.statementCode} (مفاصاحساب ${clearanceNo.trim()})",
+                costCenter = CostCenter.CONTRACTING,
+                lines = buildRetentionReleaseJournalLines(
+                    statement,
+                    isInsuranceRetention = true,
+                    amount = statement.insuranceRetention,
+                    clearanceNo = clearanceNo.trim()
+                ),
+                refNo = clearanceNo.trim(),
+                contractId = contract.id,
+                contractCode = contract.contractCode
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+                return@launch
+            }
+            val updated = statement.copy(
+                insuranceRetentionReleased = true,
+                insuranceReleaseDateShamsi = releaseDateShamsi,
+                insuranceClearanceNo = clearanceNo.trim(),
+                insuranceReleasedAmount = statement.insuranceRetention
+            )
+            val sRes = repo.saveStatement(wsId, workspace.memberUids, updated)
+            sRes.onSuccess { _toastMessage.value = "سپرده بیمه ماده ۳۸ آزاد و سند حسابداری (بدهکار بانک / بستانکار ۱۲۶۰) ثبت شد." }
+            sRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun saveSubcontract(sub: SubcontractAgreement, onSaved: (String) -> Unit = {}) {
+        if (!canAccessContracting) return
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val res = repo.saveSubcontract(wsId, workspace.memberUids, sub)
+            res.onSuccess {
+                _toastMessage.value = "قرارداد پیمانکار جزء ذخیره شد."
+                onSaved(it)
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun recordSubcontractStatement(
+        contract: ContractProject,
+        sub: SubcontractAgreement,
+        dateShamsi: String,
+        description: String,
+        grossAmount: Double,
+        retentionAmount: Double,
+        otherDeductions: Double
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "ثبت صورت‌وضعیت پیمانکار جزء (صدور سند حسابداری) فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (grossAmount <= 0.0) {
+            _toastMessage.value = "مبلغ ناخالص کارکرد باید بیشتر از صفر باشد."
+            return
+        }
+        if (workspace.lockDateShamsi.isNotBlank() && dateShamsi <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val existing = allContractSubcontractStatementsMapState.value[contract.id].orEmpty()
+                .filter { it.subcontractId == sub.id }
+            val nextNo = (existing.maxOfOrNull { it.statementNo } ?: 0) + 1
+            val net = (grossAmount - retentionAmount - otherDeductions).coerceAtLeast(0.0)
+            val stmt = SubcontractStatement(
+                contractId = contract.id,
+                contractCode = contract.contractCode,
+                subcontractId = sub.id,
+                supplierId = sub.supplierId,
+                supplierName = sub.supplierName,
+                statementNo = nextNo,
+                dateShamsi = dateShamsi,
+                description = description.ifBlank { "صورت‌وضعیت شماره $nextNo - ${sub.scopeTitle}" },
+                grossAmount = grossAmount,
+                retentionAmount = retentionAmount,
+                otherDeductions = otherDeductions,
+                netPayable = net,
+                journalPosted = true
+            )
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = dateShamsi,
+                memo = "صورت‌وضعیت #$nextNo پیمانکار جزء ${sub.supplierName} (${contract.contractCode})",
+                costCenter = CostCenter.CONTRACTING,
+                lines = buildSubcontractStatementJournalLines(stmt),
+                refNo = "${sub.subcontractCode}-$nextNo",
+                supplierId = sub.supplierId,
+                contractId = contract.id,
+                contractCode = contract.contractCode
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+                return@launch
+            }
+            val res = repo.saveSubcontractStatement(wsId, workspace.memberUids, stmt)
+            res.onSuccess { _toastMessage.value = "صورت‌وضعیت پیمانکار جزء ثبت و در بهای تمام‌شده پیمانکاران جزء (۵۱۵۰) منظور شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun paySubcontractStatement(
+        contract: ContractProject,
+        stmt: SubcontractStatement,
+        amount: Double,
+        method: String = "واریز بانکی",
+        refNo: String = "",
+        dateShamsi: String = effectiveDateShamsi()
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "پرداخت به پیمانکار جزء فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (amount <= 0.0 || amount > stmt.balanceDue() + 1.0) {
+            _toastMessage.value = "مبلغ پرداختی معتبر نیست."
+            return
+        }
+        if (workspace.lockDateShamsi.isNotBlank() && dateShamsi <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = dateShamsi,
+                memo = "پرداخت به پیمانکار جزء ${stmt.supplierName} بابت #${stmt.statementNo}",
+                costCenter = CostCenter.CONTRACTING,
+                lines = buildSubcontractPaymentJournalLines(stmt, amount),
+                refNo = refNo,
+                supplierId = stmt.supplierId,
+                contractId = contract.id,
+                contractCode = contract.contractCode
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+                return@launch
+            }
+            val updated = stmt.copy(
+                paidAmount = stmt.paidAmount + amount,
+                payments = stmt.payments + PaymentRecord(dateShamsi, amount, method, refNo)
+            )
+            val res = repo.saveSubcontractStatement(wsId, workspace.memberUids, updated)
+            res.onSuccess { _toastMessage.value = "پرداخت به پیمانکار جزء ثبت و سند تسویه حساب ۲۲۵۰ صادر شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun saveDailySiteLog(log: DailySiteLog, onSaved: (String) -> Unit = {}) {
+        if (!canAccessContracting && !isInspector) return
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val res = repo.saveDailyLog(wsId, workspace.memberUids, log)
+            res.onSuccess {
+                _toastMessage.value = "گزارش روزانه کارگاه ثبت شد."
+                onSaved(it)
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun escalateDailyLogToNc(
+        contract: ContractProject,
+        log: DailySiteLog,
+        description: String,
+        dueDateShamsi: String
+    ) {
+        if (!canAccessContracting && !isInspector) return
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val nc = NonConformity(
+                caseId = contract.id,
+                caseNo = contract.contractCode,
+                clientName = contract.clientName,
+                source = "کارگاه پیمان ${contract.contractCode} (${log.dateShamsi})",
+                description = description.ifBlank { log.delaysAndObstacles.ifBlank { log.workSummary } },
+                dueDateShamsi = dueDateShamsi.ifBlank { effectiveDateShamsi() },
+                status = NcStatus.OPEN.name
+            )
+            val ncRes = opsRepo.createNonConformity(wsId, workspace.memberUids, nc)
+            ncRes.onSuccess { ncId ->
+                if (log.id.isNotBlank()) {
+                    repo.saveDailyLog(wsId, workspace.memberUids, log.copy(ncId = ncId))
+                }
+                _toastMessage.value = "عدم انطباق کارگاهی ثبت و در کارتابل مدیریت NC درج شد."
+            }
+            ncRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun computeContractPnlFor(contract: ContractProject): ContractPnlSummary = computeContractPnl(
+        contract = contract,
+        statements = allContractStatementsMapState.value[contract.id].orEmpty(),
+        subcontractStatements = allContractSubcontractStatementsMapState.value[contract.id].orEmpty(),
+        purchases = purchasesState.value.items(),
+        payrollRuns = payrollRunsState.value.items(),
+        journals = journalsState.value.items()
+    )
+
+    // ==================== ADMIN OFFICE, SECRETARIAT, HR & PAYROLL ====================
+
+    fun saveOfficeLetter(letter: OfficeLetter, onSaved: (String) -> Unit = {}) {
+        if (!canManageLettersAndOfficeAssets) {
+            _toastMessage.value = "ثبت مکاتبات دبیرخانه فقط برای مدیر، حسابدار یا مسئول امور اداری مجاز است."
+            return
+        }
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val autoNo = letter.letterNo.ifBlank {
+                nextOfficeLetterNumber(officeLettersState.value.items(), letter.typeEnum())
+            }
+            val clean = letter.copy(
+                letterNo = autoNo,
+                dateShamsi = letter.dateShamsi.ifBlank { effectiveDateShamsi() }
+            )
+            val res = repo.saveLetter(wsId, workspace.memberUids, clean)
+            res.onSuccess { id ->
+                launchLiveArchive { ctx -> archiveOfficeLetterPdf(ctx, clean.copy(id = id)) }
+                _toastMessage.value = "مکاتبه دبیرخانه با شماره $autoNo ثبت شد."
+                onSaved(id)
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    private fun archiveOfficeLetterPdf(ctx: Context, letter: OfficeLetter): Result<String>? {
+        val ws = workspace
+        val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
+        val tmp = File(tmpDir, "ltr_${letter.letterNo.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
+        return try {
+            ErpPdfGenerator.exportOfficialLetterPdf(ctx, ws, letter, ws.useDigitalStampOnPdf, silentOutputFile = tmp)
+            if (tmp.exists() && tmp.length() > 0L) {
+                FullArchiveExporter.saveLiveDocumentFile(
+                    context = ctx,
+                    workspaceName = ws.name,
+                    relativeDirSegments = listOf(FullArchiveExporter.DIR_ADMIN_OFFICE, FullArchiveExporter.DIR_ADMIN_LETTERS),
+                    fileName = FullArchiveExporter.officeLetterFileName(letter),
+                    mimeType = "application/pdf",
+                    sourceFile = tmp
+                )
+            } else null
+        } finally {
+            runCatching { tmp.delete() }
+        }
+    }
+
+    fun deleteOfficeLetter(letter: OfficeLetter) {
+        if (!isAdmin) return
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val res = repo.deleteLetter(wsId, letter.id)
+            res.onSuccess { _toastMessage.value = "نامه دبیرخانه حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun submitLeaveRequest(req: LeaveMissionRequest) {
+        if (!canAccessAdminOffice) return
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val clean = req.copy(
+                staffUid = req.staffUid.ifBlank { currentUserId },
+                status = LeaveApprovalStatus.PENDING.name
+            )
+            val res = repo.saveLeaveRequest(wsId, workspace.memberUids, clean)
+            res.onSuccess { _toastMessage.value = "درخواست ${clean.typeEnum().labelFa} ثبت و به کارتابل مدیریت ارسال شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun reviewLeaveRequest(req: LeaveMissionRequest, approve: Boolean, note: String = "") {
+        if (!isAdmin) {
+            _toastMessage.value = "تأیید یا رد مرخصی و مأموریت فقط توسط مدیرعامل مجاز است."
+            return
+        }
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val myName = staffState.value.items().firstOrNull { it.uid == currentUserId }?.name
+                ?: workspace.directorName.ifBlank { "مدیرعامل" }
+            val updated = req.copy(
+                status = if (approve) LeaveApprovalStatus.APPROVED.name else LeaveApprovalStatus.REJECTED.name,
+                reviewedByUid = currentUserId,
+                reviewedByName = myName,
+                reviewNote = note
+            )
+            val res = repo.saveLeaveRequest(wsId, workspace.memberUids, updated)
+            res.onSuccess { _toastMessage.value = if (approve) "درخواست تأیید شد." else "درخواست رد شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun remainingAnnualLeaveDays(staff: StaffMember): Double {
+        val used = leaveRequestsState.value.items()
+            .filter {
+                it.statusEnum() == LeaveApprovalStatus.APPROVED &&
+                    it.typeEnum() == LeaveMissionType.ANNUAL_LEAVE &&
+                    (it.staffId == staff.id || (staff.uid.isNotBlank() && it.staffUid == staff.uid))
+            }
+            .sumOf { it.durationDays }
+        return (staff.annualLeaveDays - used).coerceAtLeast(0.0)
+    }
+
+    fun buildInitialPayrollSlips(
+        defaultCostCenter: CostCenter,
+        defaultContract: ContractProject?,
+        settleCommissions: Boolean
+    ): List<PayrollSlip> {
+        val allStaff = staffState.value.items().filter { it.active }
+        val journals = journalsState.value.items()
+        val finalizedRuns = payrollRunsState.value.items().filter { it.statusEnum() == PayrollStatus.FINALIZED }
+        return allStaff.map { s ->
+            val accrued2100 = journals.filter { !it.voided && it.staffId == s.id }
+                .sumOf { j -> j.lines.filter { it.accountCode == "2100" }.sumOf { it.credit - it.debit } }
+            val settledPreviously = finalizedRuns.flatMap { it.slips }
+                .filter { it.staffId == s.id }
+                .sumOf { it.settledCommissionPay }
+            val unpaidComm = (accrued2100 - settledPreviously).coerceAtLeast(0.0)
+
+            val advance1500 = journals.filter { !it.voided && it.staffId == s.id }
+                .sumOf { j -> j.lines.filter { it.accountCode == "1500" }.sumOf { it.debit - it.credit } }
+            val deductedPreviously = finalizedRuns.flatMap { it.slips }
+                .filter { it.staffId == s.id }
+                .sumOf { it.advanceDeduction }
+            val unpaidAdvance = (advance1500 - deductedPreviously).coerceAtLeast(0.0)
+
+            computePayrollSlip(
+                staff = s,
+                workedDays = 30,
+                commissionAndTeachingPay = unpaidComm,
+                settleCommissions = settleCommissions,
+                advanceDeduction = unpaidAdvance,
+                costCenter = defaultCostCenter,
+                contractId = defaultContract?.id.orEmpty(),
+                contractCode = defaultContract?.contractCode.orEmpty()
+            )
+        }
+    }
+
+    fun savePayrollDraft(run: PayrollRun, onSaved: (String) -> Unit = {}) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "محاسبه حقوق فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val res = repo.savePayrollRun(wsId, workspace.financeUids(), run)
+            res.onSuccess {
+                _toastMessage.value = "پیش‌نویس لیست حقوق ${run.periodLabel} ذخیره شد."
+                onSaved(it)
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun finalizePayrollRun(
+        run: PayrollRun,
+        payDirectlyFromBank: Boolean,
+        onFinalized: (PayrollRun) -> Unit = {}
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تأیید نهایی حقوق فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        if (run.statusEnum() == PayrollStatus.FINALIZED) {
+            _toastMessage.value = "این لیست حقوق قبلاً نهایی شده است."
+            return
+        }
+        val issueDate = run.issueDateShamsi.ifBlank { effectiveDateShamsi() }
+        if (workspace.lockDateShamsi.isNotBlank() && issueDate <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val lines = buildPayrollJournalLines(run, payDirectlyFromBank)
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = issueDate,
+                memo = "سند حقوق و دستمزد پرسنل دوره ${run.periodLabel}",
+                costCenter = run.costCenterEnum(),
+                lines = lines,
+                refNo = "PAY-${run.periodLabel}",
+                contractId = run.defaultContractId,
+                contractCode = run.defaultContractCode
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+                return@launch
+            }
+            val updated = run.copy(
+                issueDateShamsi = issueDate,
+                status = PayrollStatus.FINALIZED.name,
+                bankDisbursed = payDirectlyFromBank,
+                bankDisbursedDateShamsi = if (payDirectlyFromBank) issueDate else "",
+                journalEntryId = jRes.getOrDefault("")
+            )
+            val pRes = repo.savePayrollRun(wsId, workspace.financeUids(), updated)
+            pRes.onSuccess { id ->
+                val savedRun = updated.copy(id = id)
+                launchLiveArchive { ctx -> archivePayrollRunPdfs(ctx, savedRun) }
+                _toastMessage.value = "لیست حقوق ${savedRun.periodLabel} نهایی شد و سند حسابداری در دفتر روزنامه ثبت گردید."
+                onFinalized(savedRun)
+            }
+            pRes.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    private fun archivePayrollRunPdfs(ctx: Context, run: PayrollRun): Result<String>? {
+        val ws = workspace
+        val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
+        val tmpRun = File(tmpDir, "pay_${run.periodLabel.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
+        var lastRes: Result<String>? = null
+        try {
+            ErpPdfGenerator.exportPayrollRunSummaryPdf(ctx, ws, run, ws.useDigitalStampOnPdf, silentOutputFile = tmpRun)
+            if (tmpRun.exists() && tmpRun.length() > 0L) {
+                lastRes = FullArchiveExporter.saveLiveDocumentFile(
+                    context = ctx,
+                    workspaceName = ws.name,
+                    relativeDirSegments = listOf(FullArchiveExporter.DIR_ADMIN_OFFICE, FullArchiveExporter.DIR_ADMIN_PAYROLL),
+                    fileName = FullArchiveExporter.payrollRunFileName(run),
+                    mimeType = "application/pdf",
+                    sourceFile = tmpRun
+                )
+            }
+        } finally {
+            runCatching { tmpRun.delete() }
+        }
+        run.slips.forEach { slip ->
+            val tmpSlip = File(tmpDir, "slip_${slip.staffId}_${System.currentTimeMillis()}.pdf")
+            try {
+                ErpPdfGenerator.exportPayrollSlipPdf(ctx, ws, run, slip, ws.useDigitalStampOnPdf, silentOutputFile = tmpSlip)
+                if (tmpSlip.exists() && tmpSlip.length() > 0L) {
+                    lastRes = FullArchiveExporter.saveLiveDocumentFile(
+                        context = ctx,
+                        workspaceName = ws.name,
+                        relativeDirSegments = listOf(FullArchiveExporter.DIR_ADMIN_OFFICE, FullArchiveExporter.DIR_ADMIN_PAYROLL),
+                        fileName = FullArchiveExporter.payrollSlipFileName(run, slip),
+                        mimeType = "application/pdf",
+                        sourceFile = tmpSlip
+                    )
+                }
+            } finally {
+                runCatching { tmpSlip.delete() }
+            }
+        }
+        return lastRes
+    }
+
+    fun disbursePayrollRun(run: PayrollRun, dateShamsi: String = effectiveDateShamsi()) {
+        if (!isFinanceUser || run.statusEnum() != PayrollStatus.FINALIZED || run.bankDisbursed) return
+        if (workspace.lockDateShamsi.isNotBlank() && dateShamsi <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val repo = adminOfficeRepo ?: return
+        val lines = buildPayrollDisbursementJournalLines(run)
+        if (lines.isEmpty()) return
+        viewModelScope.launch {
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = dateShamsi,
+                memo = "پرداخت بانکی حقوق پرسنل دوره ${run.periodLabel}",
+                costCenter = run.costCenterEnum(),
+                lines = lines,
+                refNo = "PAY-BANK-${run.periodLabel}",
+                contractId = run.defaultContractId,
+                contractCode = run.defaultContractCode
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+                return@launch
+            }
+            val updated = run.copy(bankDisbursed = true, bankDisbursedDateShamsi = dateShamsi)
+            val res = repo.savePayrollRun(wsId, workspace.financeUids(), updated)
+            res.onSuccess { _toastMessage.value = "پرداخت حقوق از بانک ثبت و حساب حقوق پرداختنی (۲۱۲۰) تسویه شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deletePayrollDraft(run: PayrollRun) {
+        if (!isAdmin || run.statusEnum() == PayrollStatus.FINALIZED) return
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val res = repo.deletePayrollRun(wsId, run.id)
+            res.onSuccess { _toastMessage.value = "پیش‌نویس لیست حقوق حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun saveMeetingMinutes(minutes: MeetingMinutes, onSaved: (String) -> Unit = {}) {
+        if (!canManageLettersAndOfficeAssets) return
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val autoNo = minutes.minuteNo.ifBlank { nextMinuteNumber(meetingMinutesState.value.items()) }
+            val clean = minutes.copy(
+                minuteNo = autoNo,
+                dateShamsi = minutes.dateShamsi.ifBlank { effectiveDateShamsi() }
+            )
+            val res = repo.saveMeetingMinutes(wsId, workspace.memberUids, clean)
+            res.onSuccess { id ->
+                launchLiveArchive { ctx -> archiveMeetingMinutesPdf(ctx, clean.copy(id = id)) }
+                _toastMessage.value = "صورتجلسه $autoNo ذخیره شد."
+                onSaved(id)
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    private fun archiveMeetingMinutesPdf(ctx: Context, minutes: MeetingMinutes): Result<String>? {
+        val ws = workspace
+        val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
+        val tmp = File(tmpDir, "mtg_${minutes.minuteNo.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
+        return try {
+            ErpPdfGenerator.exportMeetingMinutesPdf(ctx, ws, minutes, ws.useDigitalStampOnPdf, silentOutputFile = tmp)
+            if (tmp.exists() && tmp.length() > 0L) {
+                FullArchiveExporter.saveLiveDocumentFile(
+                    context = ctx,
+                    workspaceName = ws.name,
+                    relativeDirSegments = listOf(FullArchiveExporter.DIR_ADMIN_OFFICE, FullArchiveExporter.DIR_ADMIN_MINUTES),
+                    fileName = FullArchiveExporter.meetingMinutesFileName(minutes),
+                    mimeType = "application/pdf",
+                    sourceFile = tmp
+                )
+            } else null
+        } finally {
+            runCatching { tmp.delete() }
+        }
+    }
+
+    fun saveOfficeTask(task: OfficeTask, onSaved: (String) -> Unit = {}) {
+        if (!canAccessAdminOffice) return
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val res = repo.saveOfficeTask(wsId, workspace.memberUids, task)
+            res.onSuccess {
+                _toastMessage.value = "وظیفه / پیگیری اداری ذخیره شد."
+                onSaved(it)
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun updateOfficeTaskStatus(task: OfficeTask, newStatus: OfficeTaskStatus) {
+        if (!canAccessAdminOffice && task.assigneeUid != currentUserId) return
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val res = repo.saveOfficeTask(wsId, workspace.memberUids, task.copy(status = newStatus.name))
+            res.onSuccess { _toastMessage.value = "وضعیت وظیفه به «${newStatus.labelFa}» تغییر یافت." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
 }

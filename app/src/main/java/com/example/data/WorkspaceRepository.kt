@@ -701,6 +701,8 @@ class WorkspaceRepository(
                 when (invite.roleEnum()) {
                     UserRole.ADMIN -> updates["adminUids"] = FieldValue.arrayUnion(uid)
                     UserRole.ACCOUNTANT -> updates["accountantUids"] = FieldValue.arrayUnion(uid)
+                    UserRole.PROJECT_MANAGER -> updates["projectManagerUids"] = FieldValue.arrayUnion(uid)
+                    UserRole.ADMIN_OFFICER -> updates["adminOfficerUids"] = FieldValue.arrayUnion(uid)
                     UserRole.INSPECTOR -> updates["inspectorUids"] = FieldValue.arrayUnion(uid)
                     UserRole.INSTRUCTOR -> updates["instructorUids"] = FieldValue.arrayUnion(uid)
                 }
@@ -784,7 +786,11 @@ class WorkspaceRepository(
             val targetMembers = memberUids.filter { it.isNotBlank() }.distinct()
             val targetMemberSet = targetMembers.toSet()
 
-            val memberCols = listOf("clients", "staff", "services", "equipment", "cases", "courses", "nonConformities", "pettyCash")
+            val memberCols = listOf(
+                "clients", "staff", "services", "equipment", "cases", "courses",
+                "nonConformities", "pettyCash", "contracts",
+                "officeLetters", "leaveRequests", "meetingMinutes", "officeTasks"
+            )
             for (col in memberCols) {
                 val docs = wsRef.collection(col)
                     .whereArrayContains("memberUids", uid)
@@ -819,12 +825,33 @@ class WorkspaceRepository(
                             awaitWrite(batch.commit())
                         }
                     }
+                } else if (col == "contracts") {
+                    val contractSubs = listOf("statements", "subcontracts", "subcontractStatements", "dailyLogs")
+                    for (contractDoc in docs.documents) {
+                        for (subCol in contractSubs) {
+                            val subSnap = contractDoc.reference.collection(subCol)
+                                .whereArrayContains("memberUids", uid)
+                                .get()
+                                .await()
+                            val staleSub = subSnap.documents.filter { d ->
+                                val current = (d.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                                current.toSet() != targetMemberSet
+                            }
+                            for (chunk in staleSub.chunked(400)) {
+                                val batch = db.batch()
+                                chunk.forEach { d ->
+                                    batch.update(d.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
+                                }
+                                awaitWrite(batch.commit())
+                            }
+                        }
+                    }
                 }
             }
             if (financeUids != null) {
                 val targetFinance = financeUids.filter { it.isNotBlank() }.distinct()
                 val targetFinanceSet = targetFinance.toSet()
-                val finCols = listOf("journalEntries", "cheques", "suppliers", "purchases")
+                val finCols = listOf("journalEntries", "cheques", "suppliers", "purchases", "payrollRuns")
                 for (col in finCols) {
                     val docs = wsRef.collection(col)
                         .whereArrayContains("financeUids", uid)
@@ -923,6 +950,10 @@ class WorkspaceRepository(
                 if (UserRole.ADMIN in cleanRoles || targetUid == workspace.ownerUid) listOf(targetUid) else emptyList()).distinct()
             val newAccountants = (workspace.accountantUids.filter { it != targetUid } +
                 if (UserRole.ACCOUNTANT in cleanRoles) listOf(targetUid) else emptyList()).distinct()
+            val newProjectManagers = (workspace.projectManagerUids.filter { it != targetUid } +
+                if (UserRole.PROJECT_MANAGER in cleanRoles) listOf(targetUid) else emptyList()).distinct()
+            val newAdminOfficers = (workspace.adminOfficerUids.filter { it != targetUid } +
+                if (UserRole.ADMIN_OFFICER in cleanRoles) listOf(targetUid) else emptyList()).distinct()
             val newInspectors = (workspace.inspectorUids.filter { it != targetUid } +
                 if (UserRole.INSPECTOR in cleanRoles) listOf(targetUid) else emptyList()).distinct()
             val newInstructors = (workspace.instructorUids.filter { it != targetUid } +
@@ -932,6 +963,8 @@ class WorkspaceRepository(
                 memberUids = newMembers,
                 adminUids = newAdmins,
                 accountantUids = newAccountants,
+                projectManagerUids = newProjectManagers,
+                adminOfficerUids = newAdminOfficers,
                 inspectorUids = newInspectors,
                 instructorUids = newInstructors
             )
@@ -941,6 +974,8 @@ class WorkspaceRepository(
                         "memberUids" to newMembers,
                         "adminUids" to newAdmins,
                         "accountantUids" to newAccountants,
+                        "projectManagerUids" to newProjectManagers,
+                        "adminOfficerUids" to newAdminOfficers,
                         "inspectorUids" to newInspectors,
                         "instructorUids" to newInstructors,
                         "updatedAt" to FieldValue.serverTimestamp()
@@ -978,12 +1013,16 @@ class WorkspaceRepository(
             val newMembers = workspace.memberUids.filter { it != targetUid }
             val newAdmins = workspace.adminUids.filter { it != targetUid }
             val newAccountants = workspace.accountantUids.filter { it != targetUid }
+            val newProjectManagers = workspace.projectManagerUids.filter { it != targetUid }
+            val newAdminOfficers = workspace.adminOfficerUids.filter { it != targetUid }
             val newInspectors = workspace.inspectorUids.filter { it != targetUid }
             val newInstructors = workspace.instructorUids.filter { it != targetUid }
             val updatedWs = workspace.copy(
                 memberUids = newMembers,
                 adminUids = newAdmins,
                 accountantUids = newAccountants,
+                projectManagerUids = newProjectManagers,
+                adminOfficerUids = newAdminOfficers,
                 inspectorUids = newInspectors,
                 instructorUids = newInstructors
             )
@@ -993,6 +1032,8 @@ class WorkspaceRepository(
                         "memberUids" to newMembers,
                         "adminUids" to newAdmins,
                         "accountantUids" to newAccountants,
+                        "projectManagerUids" to newProjectManagers,
+                        "adminOfficerUids" to newAdminOfficers,
                         "inspectorUids" to newInspectors,
                         "instructorUids" to newInstructors,
                         "updatedAt" to FieldValue.serverTimestamp()

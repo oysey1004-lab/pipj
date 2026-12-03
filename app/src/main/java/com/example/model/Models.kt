@@ -17,6 +17,8 @@ inline fun <reified T : Enum<T>> safeEnumOf(raw: String?, default: T): T {
 enum class UserRole(val labelFa: String, val shortLabelFa: String) {
     ADMIN("مدیرعامل / مدیر سیستم", "مدیرعامل"),
     ACCOUNTANT("حسابدار / مالی", "حسابدار"),
+    PROJECT_MANAGER("سرپرست پیمان / پروژه", "سرپرست پیمان"),
+    ADMIN_OFFICER("مسئول امور اداری و دفتری", "امور اداری"),
     INSPECTOR("بازرس / کارشناس ایمنی", "کارشناس"),
     INSTRUCTOR("مدرس دوره آموزشی", "مدرس")
 }
@@ -33,12 +35,14 @@ enum class CommissionMode(val labelFa: String) {
 enum class CostCenter(val labelFa: String) {
     INSPECTION("مرکز هزینه بازرسی"),
     TRAINING("مرکز هزینه آموزش"),
+    CONTRACTING("مرکز هزینه پیمانکاری"),
     GENERAL("عمومی و ستادی")
 }
 
 enum class EquipmentKind(val labelFa: String) {
     LAB_INSTRUMENT("تجهیز کالیبراسیون شرکت"),
-    CLIENT_ASSET("تجهیز / دارایی کارفرما")
+    CLIENT_ASSET("تجهیز / دارایی کارفرما"),
+    OFFICE_ASSET("اموال اداری و تجهیز دفتر")
 }
 
 enum class CourseStatus(val labelFa: String) {
@@ -497,6 +501,8 @@ data class Workspace(
     val memberUids: List<String> = emptyList(),
     val adminUids: List<String> = emptyList(),
     val accountantUids: List<String> = emptyList(),
+    val projectManagerUids: List<String> = emptyList(),
+    val adminOfficerUids: List<String> = emptyList(),
     val inspectorUids: List<String> = emptyList(),
     val instructorUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -519,6 +525,8 @@ data class Workspace(
         val set = linkedSetOf<UserRole>()
         if (uid == ownerUid || uid in adminUids) set += UserRole.ADMIN
         if (uid in accountantUids) set += UserRole.ACCOUNTANT
+        if (uid in projectManagerUids) set += UserRole.PROJECT_MANAGER
+        if (uid in adminOfficerUids) set += UserRole.ADMIN_OFFICER
         if (uid in inspectorUids) set += UserRole.INSPECTOR
         if (uid in instructorUids) set += UserRole.INSTRUCTOR
         if (set.isEmpty() && uid in memberUids) set += UserRole.INSPECTOR
@@ -593,6 +601,17 @@ data class StaffMember(
     val pettyCashBalance: Double = 0.0,
     val signatureImageBase64: String = "",
     val active: Boolean = true,
+    // HR & Payroll profile fields (all default-safe for backward compatibility)
+    val personnelCode: String = "",
+    val insuranceNo: String = "",
+    val hireDateShamsi: String = "",
+    val employmentType: String = "FULL_TIME", // FULL_TIME | PART_TIME | PROJECT | CONSULTANT
+    val baseSalary: Double = 0.0,
+    val housingAllowance: Double = 0.0,
+    val foodAllowance: Double = 0.0,
+    val childAllowance: Double = 0.0,
+    val annualLeaveDays: Int = 26,
+    val insured: Boolean = true,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -620,6 +639,7 @@ data class StaffMember(
     }
 
     fun commModeEnum(): CommissionMode = safeEnumOf(commissionMode, CommissionMode.PERCENT_GROSS)
+    fun employmentTypeEnum(): EmploymentType = safeEnumOf(employmentType, EmploymentType.FULL_TIME)
 }
 
 @Keep
@@ -663,6 +683,10 @@ data class EquipmentItem(
     val calibrationExpiryShamsi: String = "",
     val lastInspectionDate: String = "",
     val lastInspectionResult: String = "",
+    val assetTag: String = "",
+    val custodianStaffId: String = "",
+    val custodianName: String = "",
+    val handoverDateShamsi: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -1095,6 +1119,8 @@ data class JournalEntry(
     val costCenter: String = CostCenter.GENERAL.name,
     val staffId: String = "",
     val supplierId: String = "",
+    val contractId: String = "",
+    val contractCode: String = "",
     val lines: List<JournalLine> = emptyList(),
     val voided: Boolean = false,
     val reversalOfId: String = "",
@@ -1153,6 +1179,8 @@ data class PurchaseInvoice(
     val invoiceNo: String = "",
     val accountCode: String = "5300",
     val costCenter: String = CostCenter.GENERAL.name,
+    val contractId: String = "",
+    val contractCode: String = "",
     val amount: Double = 0.0,
     val vatAmount: Double = 0.0,
     val paidAmount: Double = 0.0,
@@ -1344,6 +1372,30 @@ object StaffSelector {
         if (preserveSelectedId.isBlank() || base.any { it.id == preserveSelectedId }) return base
         val extra = staff.firstOrNull { it.id == preserveSelectedId }
         return if (extra != null) listOf(extra) + base else base
+    }
+
+    fun projectManagersForContracts(
+        staff: List<StaffMember>,
+        preserveSelectedId: String = ""
+    ): List<StaffMember> {
+        val active = activeStaffOrFallback(staff)
+        val managers = active.filter {
+            it.hasRole(UserRole.PROJECT_MANAGER) || it.hasRole(UserRole.ADMIN)
+        }
+        val base = managers.ifEmpty { active }
+        if (preserveSelectedId.isBlank() || base.any { it.id == preserveSelectedId }) return base
+        val extra = staff.firstOrNull { it.id == preserveSelectedId }
+        return if (extra != null) listOf(extra) + base else base
+    }
+
+    fun officeStaff(
+        staff: List<StaffMember>,
+        preserveSelectedId: String = ""
+    ): List<StaffMember> {
+        val active = activeStaffOrFallback(staff)
+        if (preserveSelectedId.isBlank() || active.any { it.id == preserveSelectedId }) return active
+        val extra = staff.firstOrNull { it.id == preserveSelectedId }
+        return if (extra != null) listOf(extra) + active else active
     }
 
     fun collectDeletedStaffSummaries(

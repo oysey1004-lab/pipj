@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CloudDone
@@ -44,6 +45,7 @@ import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
@@ -106,21 +108,25 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
 import com.example.auth.AuthManager
 import com.example.data.AccountingRepository
+import com.example.data.AdminOfficeRepository
+import com.example.data.ContractingRepository
 import com.example.data.OperationsRepository
 import com.example.data.WorkspaceRepository
 import com.example.model.ChequeStatus
 import com.example.model.EquipmentKind
+import com.example.model.LeaveApprovalStatus
 import com.example.model.NcStatus
+import com.example.model.OfficeTaskStatus
 import com.example.model.Workspace
 import com.example.model.WorkspaceInvite
 import com.example.ui.components.CertificateVerifyDialog
 import com.example.ui.components.ShamsiDatePickerDialog
+import com.example.ui.screens.AdminOfficeScreen
 import com.example.ui.screens.AuthScreen
-import com.example.ui.screens.CasesScreen
-import com.example.ui.screens.CoursesScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.FinanceScreen
 import com.example.ui.screens.ManageScreen
+import com.example.ui.screens.OperationsHubScreen
 import com.example.ui.screens.WorkspaceSetupScreen
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
@@ -181,6 +187,8 @@ fun ParhamApp() {
     val workspaceRepo = remember(db, syncTracker) { WorkspaceRepository(db, syncTracker) }
     val opsRepo = remember(db, syncTracker) { OperationsRepository(db, syncTracker) }
     val acctRepo = remember(db, syncTracker) { AccountingRepository(db, syncTracker) }
+    val contractingRepo = remember(db, syncTracker) { ContractingRepository(db, syncTracker) }
+    val adminOfficeRepo = remember(db, syncTracker) { AdminOfficeRepository(db, syncTracker) }
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val onToggleDark: (Boolean) -> Unit = { enabled ->
@@ -202,6 +210,8 @@ fun ParhamApp() {
                     workspaceRepo = workspaceRepo,
                     opsRepo = opsRepo,
                     acctRepo = acctRepo,
+                    contractingRepo = contractingRepo,
+                    adminOfficeRepo = adminOfficeRepo,
                     darkTheme = darkTheme,
                     onToggleDarkTheme = onToggleDark,
                     onSignOut = {
@@ -221,6 +231,8 @@ private fun AuthenticatedRoot(
     workspaceRepo: WorkspaceRepository,
     opsRepo: OperationsRepository,
     acctRepo: AccountingRepository,
+    contractingRepo: ContractingRepository,
+    adminOfficeRepo: AdminOfficeRepository,
     darkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
     onSignOut: () -> Unit
@@ -314,6 +326,8 @@ private fun AuthenticatedRoot(
                         workspaceRepo = workspaceRepo,
                         opsRepo = opsRepo,
                         acctRepo = acctRepo,
+                        contractingRepo = contractingRepo,
+                        adminOfficeRepo = adminOfficeRepo,
                         feedbackMessage = feedbackMessage,
                         darkTheme = darkTheme,
                         onToggleDarkTheme = onToggleDarkTheme,
@@ -338,6 +352,8 @@ private fun MainWorkspaceShell(
     workspaceRepo: WorkspaceRepository,
     opsRepo: OperationsRepository,
     acctRepo: AccountingRepository,
+    contractingRepo: ContractingRepository,
+    adminOfficeRepo: AdminOfficeRepository,
     feedbackMessage: String?,
     darkTheme: Boolean,
     onToggleDarkTheme: (Boolean) -> Unit,
@@ -350,7 +366,16 @@ private fun MainWorkspaceShell(
         factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return MainAppViewModel(workspaceRepo, opsRepo, acctRepo, user.uid, workspace, syncTracker) as T
+                return MainAppViewModel(
+                    workspaceRepo = workspaceRepo,
+                    opsRepo = opsRepo,
+                    acctRepo = acctRepo,
+                    currentUserId = user.uid,
+                    initialWorkspace = workspace,
+                    syncTracker = syncTracker,
+                    contractingRepo = contractingRepo,
+                    adminOfficeRepo = adminOfficeRepo
+                ) as T
             }
         }
     )
@@ -382,6 +407,8 @@ private fun MainWorkspaceShell(
         workspace.memberUids,
         workspace.adminUids,
         workspace.accountantUids,
+        workspace.projectManagerUids,
+        workspace.adminOfficerUids,
         workspace.inspectorUids,
         workspace.instructorUids
     ) {
@@ -403,12 +430,23 @@ private fun MainWorkspaceShell(
     val chequesState by mainViewModel.chequesState.collectAsStateWithLifecycle()
     val suppliersState by mainViewModel.suppliersState.collectAsStateWithLifecycle()
     val purchasesState by mainViewModel.purchasesState.collectAsStateWithLifecycle()
+    val contractsState by mainViewModel.contractsState.collectAsStateWithLifecycle()
+    val statementsMap by mainViewModel.allContractStatementsMapState.collectAsStateWithLifecycle()
+    val subcontractsMap by mainViewModel.allContractSubcontractsMapState.collectAsStateWithLifecycle()
+    val subcontractStatementsMap by mainViewModel.allContractSubcontractStatementsMapState.collectAsStateWithLifecycle()
+    val dailyLogsMap by mainViewModel.allContractDailyLogsMapState.collectAsStateWithLifecycle()
+    val officeLettersState by mainViewModel.officeLettersState.collectAsStateWithLifecycle()
+    val leaveRequestsState by mainViewModel.leaveRequestsState.collectAsStateWithLifecycle()
+    val payrollRunsState by mainViewModel.payrollRunsState.collectAsStateWithLifecycle()
+    val meetingMinutesState by mainViewModel.meetingMinutesState.collectAsStateWithLifecycle()
+    val officeTasksState by mainViewModel.officeTasksState.collectAsStateWithLifecycle()
     val toastMessage by mainViewModel.toastMessage.collectAsStateWithLifecycle()
     val customDateOverride by mainViewModel.customDateOverride.collectAsStateWithLifecycle()
     val cloudSyncStatus by mainViewModel.cloudSyncStatus.collectAsStateWithLifecycle()
 
     val streamErrorMsg = listOf(
-        casesState, coursesState, clientsState, staffState, equipmentState, ncState, journalsState
+        casesState, coursesState, clientsState, staffState, equipmentState, ncState, journalsState,
+        contractsState, officeLettersState, leaveRequestsState, payrollRunsState, meetingMinutesState, officeTasksState
     ).filterIsInstance<UiState.Error>().firstOrNull()?.message
 
     val clients = (clientsState as? UiState.Success)?.data ?: emptyList()
@@ -424,21 +462,39 @@ private fun MainWorkspaceShell(
     val cheques = (chequesState as? UiState.Success)?.data ?: emptyList()
     val suppliers = (suppliersState as? UiState.Success)?.data ?: emptyList()
     val purchases = (purchasesState as? UiState.Success)?.data ?: emptyList()
+    val contracts = (contractsState as? UiState.Success)?.data ?: emptyList()
+    val officeLetters = (officeLettersState as? UiState.Success)?.data ?: emptyList()
+    val leaveRequests = (leaveRequestsState as? UiState.Success)?.data ?: emptyList()
+    val payrollRuns = (payrollRunsState as? UiState.Success)?.data ?: emptyList()
+    val meetingMinutes = (meetingMinutesState as? UiState.Success)?.data ?: emptyList()
+    val officeTasks = (officeTasksState as? UiState.Success)?.data ?: emptyList()
 
     val navItems = remember(
         mainViewModel.isFinanceUser,
+        mainViewModel.canAccessOperationsHub,
+        mainViewModel.canAccessAdminOffice,
         mainViewModel.canEditCaseFieldInspection,
+        mainViewModel.canAccessContracting,
         mainViewModel.canEditCourseAttendanceAndScores
     ) {
         buildList {
             if (mainViewModel.isFinanceUser) {
                 add(NavTabItem(0, "داشبورد", Icons.Default.Dashboard, "nav_dashboard"))
             }
-            if (mainViewModel.canEditCaseFieldInspection) {
-                add(NavTabItem(1, "پرونده‌ها", Icons.Default.Assignment, "nav_cases"))
+            if (mainViewModel.canAccessOperationsHub) {
+                val opsLabel = when {
+                    !mainViewModel.isFinanceUser && !mainViewModel.canAccessContracting &&
+                        mainViewModel.canEditCaseFieldInspection && !mainViewModel.canEditCourseAttendanceAndScores -> "پرونده‌ها"
+                    !mainViewModel.isFinanceUser && !mainViewModel.canAccessContracting &&
+                        !mainViewModel.canEditCaseFieldInspection && mainViewModel.canEditCourseAttendanceAndScores -> "آموزش"
+                    !mainViewModel.isFinanceUser && mainViewModel.canAccessContracting &&
+                        !mainViewModel.canEditCaseFieldInspection && !mainViewModel.canEditCourseAttendanceAndScores -> "پیمانکاری"
+                    else -> "عملیات"
+                }
+                add(NavTabItem(1, opsLabel, Icons.Default.Engineering, "nav_operations"))
             }
-            if (mainViewModel.canEditCourseAttendanceAndScores) {
-                add(NavTabItem(2, "آموزش", Icons.Default.School, "nav_courses"))
+            if (mainViewModel.canAccessAdminOffice) {
+                add(NavTabItem(2, "اداری", Icons.Default.Badge, "nav_admin_office"))
             }
             if (mainViewModel.isFinanceUser) {
                 add(NavTabItem(3, "مالی", Icons.Default.AccountBalance, "nav_finance"))
@@ -447,6 +503,7 @@ private fun MainWorkspaceShell(
         }
     }
     val defaultNavTab = navItems.firstOrNull()?.index ?: -1
+    var opsSegment by rememberSaveable { mutableIntStateOf(0) }
 
     var selectedNavTab by rememberSaveable { mutableIntStateOf(defaultNavTab) }
     LaunchedEffect(navItems) {
@@ -487,7 +544,7 @@ private fun MainWorkspaceShell(
     var notifiedOnce by remember { mutableStateOf(false) }
 
     val today = remember { ShamsiCalendar.todayShamsi() }
-    val alertCount = remember(mainViewModel.isFinanceUser, cases, nonConformities, equipment, cheques) {
+    val alertCount = remember(mainViewModel.isFinanceUser, mainViewModel.isAdmin, cases, nonConformities, equipment, cheques, contracts, leaveRequests, officeTasks) {
         if (!mainViewModel.isFinanceUser) 0
         else {
             val ncCount = nonConformities.count { it.statusEnum() == NcStatus.OPEN && it.dueDateShamsi <= today }
@@ -504,7 +561,20 @@ private fun MainWorkspaceShell(
                 it.stage == 4 && !it.renewed && it.validUntilShamsi.isNotBlank() &&
                     ShamsiCalendar.daysBetweenShamsi(today, it.validUntilShamsi) <= 30
             }
-            ncCount + calCount + chqCount + certCount
+            val guaranteeCount = contracts.sumOf { c ->
+                c.guarantees.count { g ->
+                    g.expiryDateShamsi.isNotBlank() &&
+                        ShamsiCalendar.daysBetweenShamsi(today, g.expiryDateShamsi) <= 30
+                }
+            }
+            val leaveCount = if (mainViewModel.isAdmin) {
+                leaveRequests.count { it.statusEnum() == LeaveApprovalStatus.PENDING }
+            } else 0
+            val taskCount = officeTasks.count {
+                it.statusEnum() != OfficeTaskStatus.DONE &&
+                    it.dueDateShamsi.isNotBlank() && it.dueDateShamsi < today
+            }
+            ncCount + calCount + chqCount + certCount + guaranteeCount + leaveCount + taskCount
         }
     }
 
@@ -514,7 +584,7 @@ private fun MainWorkspaceShell(
             NotificationHelper.postSummaryAlertIfPermitted(
                 context = context,
                 alertCount = alertCount,
-                summaryText = "سررسید عدم انطباق، کالیبراسیون، چک یا تمدید گواهینامه در ${workspace.name} نیازمند بررسی است."
+                summaryText = "سررسید عدم انطباق، کالیبراسیون، چک، ضمانت‌نامه پیمان یا پیگیری اداری در ${workspace.name} نیازمند بررسی است."
             )
         }
     }
@@ -755,25 +825,62 @@ private fun MainWorkspaceShell(
                                 equipment = equipment,
                                 journals = journals,
                                 cheques = cheques,
-                                onNavigateCases = { selectedNavTab = 1 },
-                                onNavigateCourses = { selectedNavTab = 2 }
+                                contracts = contracts,
+                                leaveRequests = leaveRequests,
+                                officeTasks = officeTasks,
+                                onNavigateCases = {
+                                    opsSegment = 0
+                                    selectedNavTab = 1
+                                },
+                                onNavigateCourses = {
+                                    opsSegment = 2
+                                    selectedNavTab = 1
+                                },
+                                onNavigateContracts = {
+                                    opsSegment = 1
+                                    selectedNavTab = 1
+                                },
+                                onNavigateAdmin = {
+                                    selectedNavTab = 2
+                                }
                             )
-                            selectedNavTab == 1 && mainViewModel.canEditCaseFieldInspection -> CasesScreen(
+                            selectedNavTab == 1 && mainViewModel.canAccessOperationsHub -> OperationsHubScreen(
                                 viewModel = mainViewModel,
                                 workspace = workspace,
+                                selectedSegment = opsSegment,
+                                onSelectSegment = { opsSegment = it },
                                 cases = cases,
-                                clients = clients,
-                                services = services,
-                                staff = staff,
-                                equipment = equipment
-                            )
-                            selectedNavTab == 2 && mainViewModel.canEditCourseAttendanceAndScores -> CoursesScreen(
-                                viewModel = mainViewModel,
-                                workspace = workspace,
                                 courses = courses,
                                 publicExams = publicExams,
                                 clients = clients,
-                                staff = staff
+                                services = services,
+                                staff = staff,
+                                equipment = equipment,
+                                contracts = contracts,
+                                statementsMap = statementsMap,
+                                subcontractsMap = subcontractsMap,
+                                subcontractStatementsMap = subcontractStatementsMap,
+                                dailyLogsMap = dailyLogsMap,
+                                suppliers = suppliers,
+                                purchases = purchases,
+                                payrollRuns = payrollRuns,
+                                journals = journals
+                            )
+                            selectedNavTab == 2 && mainViewModel.canAccessAdminOffice -> AdminOfficeScreen(
+                                viewModel = mainViewModel,
+                                workspace = workspace,
+                                letters = officeLetters,
+                                leaveRequests = leaveRequests,
+                                payrollRuns = payrollRuns,
+                                meetingMinutes = meetingMinutes,
+                                officeTasks = officeTasks,
+                                staff = staff,
+                                clients = clients,
+                                suppliers = suppliers,
+                                contracts = contracts,
+                                cases = cases,
+                                courses = courses,
+                                equipment = equipment
                             )
                             selectedNavTab == 3 && mainViewModel.isFinanceUser -> FinanceScreen(
                                 viewModel = mainViewModel,
@@ -785,7 +892,8 @@ private fun MainWorkspaceShell(
                                 journals = journals,
                                 cheques = cheques,
                                 suppliers = suppliers,
-                                purchases = purchases
+                                purchases = purchases,
+                                contracts = contracts
                             )
                             selectedNavTab == 4 && mainViewModel.isFinanceUser -> ManageScreen(
                                 viewModel = mainViewModel,
@@ -806,6 +914,11 @@ private fun MainWorkspaceShell(
                                 cheques = cheques,
                                 suppliers = suppliers,
                                 purchases = purchases,
+                                contracts = contracts,
+                                officeLetters = officeLetters,
+                                meetingMinutes = meetingMinutes,
+                                officeTasks = officeTasks,
+                                leaveRequests = leaveRequests,
                                 darkTheme = darkTheme,
                                 onToggleDarkTheme = onToggleDarkTheme,
                                 onShowMessage = { extraSnackbar = it },

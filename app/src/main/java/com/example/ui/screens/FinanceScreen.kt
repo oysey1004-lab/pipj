@@ -68,6 +68,7 @@ import com.example.data.DefaultTemplates
 import com.example.model.ChequeDirection
 import com.example.model.ChequeItem
 import com.example.model.ChequeStatus
+import com.example.model.ContractProject
 import com.example.model.CostCenter
 import com.example.model.InspectionCase
 import com.example.model.JournalEntry
@@ -100,7 +101,8 @@ fun FinanceScreen(
     journals: List<JournalEntry>,
     cheques: List<ChequeItem>,
     suppliers: List<Supplier>,
-    purchases: List<PurchaseInvoice>
+    purchases: List<PurchaseInvoice>,
+    contracts: List<ContractProject> = emptyList()
 ) {
     if (!viewModel.isFinanceUser) {
         FieldPettyCashOnlyView(
@@ -155,9 +157,14 @@ fun FinanceScreen(
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text("تصویر کلی مالی شرکت", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text("بانک و صندوق (۱۱۰۰): ${ShamsiCalendar.formatRial(summary.bankBalance)}")
-                            Text("حساب‌های دریافتنی (۱۲۰۰): ${ShamsiCalendar.formatRial(summary.receivables)}")
+                            Text("حساب‌های دریافتنی و کارفرمایان (۱۲۰۰/۱۲۲۰): ${ShamsiCalendar.formatRial(summary.receivables)}")
                             Text("اسناد دریافتنی (۱۳۰۰): ${ShamsiCalendar.formatRial(summary.receivablesCheques)}")
+                            Text("سپرده حسن انجام کار نزد کارفرما (۱۲۵۰): ${ShamsiCalendar.formatRial(summary.performanceRetentionHeld)}")
+                            Text("سپرده بیمه ماده ۳۸ نزد کارفرما (۱۲۶۰): ${ShamsiCalendar.formatRial(summary.insuranceRetentionHeld)}")
                             Text("بدهی به کارشناسان (۲۱۰۰): ${ShamsiCalendar.formatRial(summary.staffPayable)}")
+                            Text("حقوق و دستمزد پرداختنی (۲۱۲۰): ${ShamsiCalendar.formatRial(summary.salariesPayable)}")
+                            Text("بدهی به پیمانکاران جزء (۲۲۵۰): ${ShamsiCalendar.formatRial(summary.subcontractorPayables)}")
+                            Text("پیش‌دریافت پیمان‌ها (۲۲۶۰): ${ShamsiCalendar.formatRial(summary.prepaymentLiability)}")
                             Text("مالیات ارزش افزوده قابل پرداخت (خالص ۲۳۰۰-۱۴۰۰): ${ShamsiCalendar.formatRial(summary.vatPayable)}")
                             Text("سود خالص کل: ${ShamsiCalendar.formatRial(summary.netProfit)}", fontWeight = FontWeight.Bold, color = if (summary.netProfit >= 0) PassEmerald else FailCrimson)
                         }
@@ -166,9 +173,11 @@ fun FinanceScreen(
                 item {
                     Card(shape = MaterialTheme.shapes.medium) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("تفکیک سود و زیان مراکز هزینه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text("تفکیک سود و زیان ۴ مرکز هزینه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             Text("بازرسی ایمنی — درآمد: ${ShamsiCalendar.formatRial(summary.inspectionRevenue)} | هزینه: ${ShamsiCalendar.formatRial(summary.inspectionExpenses)} | سود: ${ShamsiCalendar.formatRial(summary.inspectionRevenue - summary.inspectionExpenses)}")
                             Text("دوره‌های آموزشی — درآمد: ${ShamsiCalendar.formatRial(summary.trainingRevenue)} | هزینه: ${ShamsiCalendar.formatRial(summary.trainingExpenses)} | سود: ${ShamsiCalendar.formatRial(summary.trainingRevenue - summary.trainingExpenses)}")
+                            Text("پیمانکاری و پروژه‌ها — درآمد: ${ShamsiCalendar.formatRial(summary.contractingRevenue)} | هزینه: ${ShamsiCalendar.formatRial(summary.contractingExpenses)} | سود: ${ShamsiCalendar.formatRial(summary.contractingRevenue - summary.contractingExpenses)}")
+                            Text("عمومی و ستادی — درآمد: ${ShamsiCalendar.formatRial(summary.generalRevenue)} | هزینه: ${ShamsiCalendar.formatRial(summary.generalExpenses)} | سود: ${ShamsiCalendar.formatRial(summary.generalRevenue - summary.generalExpenses)}")
                         }
                     }
                 }
@@ -482,9 +491,10 @@ fun FinanceScreen(
     if (showManualJournal) {
         ManualJournalDialog(
             defaultDate = viewModel.effectiveDateShamsi(),
+            contracts = contracts,
             onDismiss = { showManualJournal = false }
-        ) { memo, cc, debit, credit, amt, date ->
-            viewModel.postManualJournal(memo, cc, debit, credit, amt, date)
+        ) { memo, cc, debit, credit, amt, date, contractId, contractCode ->
+            viewModel.postManualJournal(memo, cc, debit, credit, amt, date, contractId, contractCode)
             showManualJournal = false
         }
     }
@@ -519,8 +529,12 @@ fun FinanceScreen(
         )
     }
     if (showNewPurchase && suppliers.isNotEmpty()) {
-        NewPurchaseDialog(suppliers = suppliers, onDismiss = { showNewPurchase = false }) { sup, invNo, acc, cc, amt, vat, paid ->
-            viewModel.recordPurchase(sup, invNo, acc, cc, amt, vat, paid)
+        NewPurchaseDialog(
+            suppliers = suppliers,
+            contracts = contracts,
+            onDismiss = { showNewPurchase = false }
+        ) { sup, invNo, acc, cc, amt, vat, paid, contractId, contractCode ->
+            viewModel.recordPurchase(sup, invNo, acc, cc, amt, vat, paid, contractId, contractCode)
             showNewPurchase = false
         }
     }
@@ -809,12 +823,13 @@ private fun FieldPettyCashOnlyView(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ManualJournalDialog(
     defaultDate: String,
+    contracts: List<ContractProject>,
     onDismiss: () -> Unit,
-    onSave: (String, CostCenter, String, String, Double, String) -> Unit
+    onSave: (String, CostCenter, String, String, Double, String, String, String) -> Unit
 ) {
     var memo by remember { mutableStateOf("") }
     var amountStr by remember { mutableStateOf("") }
@@ -822,8 +837,10 @@ private fun ManualJournalDialog(
     var debitAcc by remember { mutableStateOf("5300") }
     var creditAcc by remember { mutableStateOf("1100") }
     var cc by remember { mutableStateOf(CostCenter.GENERAL) }
+    var selectedContractId by remember { mutableStateOf("") }
     var expD by remember { mutableStateOf(false) }
     var expC by remember { mutableStateOf(false) }
+    var expContract by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -838,6 +855,42 @@ private fun ManualJournalDialog(
                     onDateSelected = { dateStr = it },
                     modifier = Modifier.fillMaxWidth()
                 )
+                Text("مرکز هزینه:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    CostCenter.entries.forEach { center ->
+                        FilterChip(
+                            selected = cc == center,
+                            onClick = { cc = center },
+                            label = { Text(center.labelFa) }
+                        )
+                    }
+                }
+                if (contracts.isNotEmpty() && cc == CostCenter.CONTRACTING) {
+                    val cLabel = contracts.firstOrNull { it.id == selectedContractId }
+                        ?.let { "${it.contractCode} - ${it.title}" } ?: "بدون اتصال به پیمان"
+                    ExposedDropdownMenuBox(expanded = expContract, onExpandedChange = { expContract = it }) {
+                        OutlinedTextField(
+                            value = cLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("پیمان مرتبط (اختیاری)") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expContract) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(expanded = expContract, onDismissRequest = { expContract = false }) {
+                            DropdownMenuItem(text = { Text("بدون اتصال به پیمان") }, onClick = { selectedContractId = ""; expContract = false })
+                            contracts.forEach { cnt ->
+                                DropdownMenuItem(
+                                    text = { Text("${cnt.contractCode} — ${cnt.title}") },
+                                    onClick = { selectedContractId = cnt.id; expContract = false }
+                                )
+                            }
+                        }
+                    }
+                }
                 ExposedDropdownMenuBox(expanded = expD, onExpandedChange = { expD = it }) {
                     OutlinedTextField(value = "$debitAcc - ${DefaultTemplates.accountName(debitAcc)}", onValueChange = {}, readOnly = true, label = { Text("حساب بدهکار") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expD) }, modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable))
                     ExposedDropdownMenu(expanded = expD, onDismissRequest = { expD = false }) {
@@ -853,7 +906,17 @@ private fun ManualJournalDialog(
             }
         },
         confirmButton = {
-            Button(enabled = memo.isNotBlank() && ShamsiCalendar.parseAmount(amountStr) > 0, onClick = { onSave(memo, cc, debitAcc, creditAcc, ShamsiCalendar.parseAmount(amountStr), dateStr) }) { Text("ثبت سند") }
+            Button(
+                enabled = memo.isNotBlank() && ShamsiCalendar.parseAmount(amountStr) > 0,
+                onClick = {
+                    val linked = if (cc == CostCenter.CONTRACTING) contracts.firstOrNull { it.id == selectedContractId } else null
+                    onSave(
+                        memo, cc, debitAcc, creditAcc,
+                        ShamsiCalendar.parseAmount(amountStr), dateStr,
+                        linked?.id.orEmpty(), linked?.contractCode.orEmpty()
+                    )
+                }
+            ) { Text("ثبت سند") }
         },
         dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
     )
@@ -905,19 +968,28 @@ private fun NewChequeDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun NewPurchaseDialog(
     suppliers: List<Supplier>,
+    contracts: List<ContractProject>,
     onDismiss: () -> Unit,
-    onSave: (Supplier, String, String, CostCenter, Double, Double, Boolean) -> Unit
+    onSave: (Supplier, String, String, CostCenter, Double, Double, Boolean, String, String) -> Unit
 ) {
     var sup by remember { mutableStateOf(suppliers.first()) }
     var invNo by remember { mutableStateOf("") }
     var amtStr by remember { mutableStateOf("") }
     var vatStr by remember { mutableStateOf("0") }
+    var cc by remember { mutableStateOf(CostCenter.GENERAL) }
+    var accCode by remember { mutableStateOf("5300") }
+    var selectedContractId by remember { mutableStateOf("") }
     var paidNow by remember { mutableStateOf(true) }
     var expS by remember { mutableStateOf(false) }
+    var expAcc by remember { mutableStateOf(false) }
+    var expCnt by remember { mutableStateOf(false) }
+    val expenseAccounts = remember {
+        DefaultTemplates.chartOfAccounts.filter { it.code.startsWith("5") || it.code == "1600" }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -934,6 +1006,61 @@ private fun NewPurchaseDialog(
                     }
                 }
                 OutlinedTextField(value = invNo, onValueChange = { invNo = it }, label = { Text("شماره فاکتور") }, modifier = Modifier.fillMaxWidth())
+                Text("مرکز هزینه:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    CostCenter.entries.forEach { center ->
+                        FilterChip(
+                            selected = cc == center,
+                            onClick = {
+                                cc = center
+                                if (center == CostCenter.CONTRACTING && accCode == "5300") accCode = "5150"
+                                else if (center == CostCenter.TRAINING && accCode == "5300") accCode = "5200"
+                            },
+                            label = { Text(center.labelFa) }
+                        )
+                    }
+                }
+                if (contracts.isNotEmpty() && cc == CostCenter.CONTRACTING) {
+                    val cLabel = contracts.firstOrNull { it.id == selectedContractId }
+                        ?.let { "${it.contractCode} - ${it.title}" } ?: "انتخاب پیمان مرتبط (اختیاری)"
+                    ExposedDropdownMenuBox(expanded = expCnt, onExpandedChange = { expCnt = it }) {
+                        OutlinedTextField(
+                            value = cLabel,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("پیمان / پروژه مرتبط") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expCnt) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(expanded = expCnt, onDismissRequest = { expCnt = false }) {
+                            DropdownMenuItem(text = { Text("بدون اتصال به پیمان") }, onClick = { selectedContractId = ""; expCnt = false })
+                            contracts.forEach { cnt ->
+                                DropdownMenuItem(
+                                    text = { Text("${cnt.contractCode} — ${cnt.title}") },
+                                    onClick = { selectedContractId = cnt.id; expCnt = false }
+                                )
+                            }
+                        }
+                    }
+                }
+                ExposedDropdownMenuBox(expanded = expAcc, onExpandedChange = { expAcc = it }) {
+                    OutlinedTextField(
+                        value = "$accCode - ${DefaultTemplates.accountName(accCode)}",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("سرفصل هزینه / دارایی") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expAcc) },
+                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                    )
+                    ExposedDropdownMenu(expanded = expAcc, onDismissRequest = { expAcc = false }) {
+                        expenseAccounts.forEach { a ->
+                            DropdownMenuItem(text = { Text("${a.code} - ${a.name}") }, onClick = { accCode = a.code; expAcc = false })
+                        }
+                    }
+                }
                 OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ خالص (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = vatStr, onValueChange = { vatStr = it }, label = { Text("مالیات ورودی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -943,7 +1070,17 @@ private fun NewPurchaseDialog(
             }
         },
         confirmButton = {
-            Button(enabled = ShamsiCalendar.parseAmount(amtStr) > 0, onClick = { onSave(sup, invNo, "5200", CostCenter.GENERAL, ShamsiCalendar.parseAmount(amtStr), ShamsiCalendar.parseAmount(vatStr), paidNow) }) { Text("ثبت") }
+            Button(
+                enabled = ShamsiCalendar.parseAmount(amtStr) > 0,
+                onClick = {
+                    val linked = if (cc == CostCenter.CONTRACTING) contracts.firstOrNull { it.id == selectedContractId } else null
+                    onSave(
+                        sup, invNo, accCode, cc,
+                        ShamsiCalendar.parseAmount(amtStr), ShamsiCalendar.parseAmount(vatStr),
+                        paidNow, linked?.id.orEmpty(), linked?.contractCode.orEmpty()
+                    )
+                }
+            ) { Text("ثبت") }
         },
         dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
     )

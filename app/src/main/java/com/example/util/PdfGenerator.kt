@@ -39,20 +39,20 @@ import java.io.FileOutputStream
 
 object PdfGenerator {
 
-    private const val PAGE_W = 595
-    private const val PAGE_H = 842
+    internal const val PAGE_W = 595
+    internal const val PAGE_H = 842
     private const val LAND_W = 842
     private const val LAND_H = 595
-    private const val MARGIN = 30f
+    internal const val MARGIN = 30f
     private val archiveIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private fun loadTypeface(context: Context): Typeface = try {
+    internal fun loadTypeface(context: Context): Typeface = try {
         ResourcesCompat.getFont(context, R.font.vazirmatn) ?: Typeface.DEFAULT
     } catch (_: Exception) {
         Typeface.DEFAULT
     }
 
-    private fun saveToArchiveAndShare(
+    internal fun saveToArchiveAndShare(
         context: Context,
         workspaceName: String,
         relativeDirSegments: List<String>,
@@ -118,7 +118,7 @@ object PdfGenerator {
         }
     }
 
-    private data class TableCell(
+    internal data class TableCell(
         val text: String,
         val weight: Float,
         val center: Boolean = false,
@@ -127,7 +127,7 @@ object PdfGenerator {
         val bold: Boolean = false
     )
 
-    private class PortraitPdfWriter(
+    internal class PortraitPdfWriter(
         val doc: PdfDocument,
         val tf: Typeface,
         val headerTitle: String,
@@ -544,7 +544,7 @@ object PdfGenerator {
         }
     }
 
-    private fun fitBitmapRect(bmpW: Int, bmpH: Int, bounds: RectF): RectF {
+    internal fun fitBitmapRect(bmpW: Int, bmpH: Int, bounds: RectF): RectF {
         if (bmpW <= 0 || bmpH <= 0) return bounds
         val bw = bounds.width().coerceAtLeast(1f)
         val bh = bounds.height().coerceAtLeast(1f)
@@ -556,7 +556,7 @@ object PdfGenerator {
         return RectF(left, top, left + dw, top + dh)
     }
 
-    private fun drawCompanyStamp(
+    internal fun drawCompanyStamp(
         canvas: Canvas,
         tf: Typeface,
         cx: Float,

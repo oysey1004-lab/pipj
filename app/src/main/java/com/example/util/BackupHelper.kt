@@ -4,12 +4,17 @@ import android.content.Context
 import android.net.Uri
 import com.example.model.ChequeItem
 import com.example.model.Client
+import com.example.model.ContractProject
 import com.example.model.CostCenter
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
 import com.example.model.JournalEntry
+import com.example.model.LeaveMissionRequest
+import com.example.model.MeetingMinutes
 import com.example.model.NonConformity
+import com.example.model.OfficeLetter
+import com.example.model.OfficeTask
 import com.example.model.PettyCashTx
 import com.example.model.PurchaseInvoice
 import com.example.model.ServiceTemplate
@@ -42,10 +47,15 @@ object BackupHelper {
         journals: List<JournalEntry>,
         cheques: List<ChequeItem>,
         suppliers: List<Supplier>,
-        purchases: List<PurchaseInvoice>
+        purchases: List<PurchaseInvoice>,
+        contracts: List<ContractProject> = emptyList(),
+        officeLetters: List<OfficeLetter> = emptyList(),
+        meetingMinutes: List<MeetingMinutes> = emptyList(),
+        officeTasks: List<OfficeTask> = emptyList(),
+        leaveRequests: List<LeaveMissionRequest> = emptyList()
     ): String {
         val root = JSONObject()
-        root.put("backupVersion", 2)
+        root.put("backupVersion", 3)
         root.put("exportedAtShamsi", "${ShamsiCalendar.todayShamsi()} ${ShamsiCalendar.nowTimeStr()}")
         root.put("workspace", JSONObject().apply {
             put("name", workspace.name)
@@ -177,7 +187,52 @@ object BackupHelper {
             purchases.forEach { p ->
                 put(JSONObject().apply {
                     put("dateShamsi", p.dateShamsi); put("supplierName", p.supplierName); put("invoiceNo", p.invoiceNo)
+                    put("contractCode", p.contractCode)
                     put("amount", p.amount); put("vatAmount", p.vatAmount); put("paidAmount", p.paidAmount)
+                })
+            }
+        })
+
+        root.put("contracts", JSONArray().apply {
+            contracts.forEach { ct ->
+                put(JSONObject().apply {
+                    put("contractCode", ct.contractCode); put("title", ct.title)
+                    put("clientName", ct.clientName); put("status", ct.status)
+                    put("initialAmount", ct.effectiveTotalAmount())
+                })
+            }
+        })
+
+        root.put("officeLetters", JSONArray().apply {
+            officeLetters.forEach { l ->
+                put(JSONObject().apply {
+                    put("letterNo", l.letterNo); put("letterType", l.letterType)
+                    put("dateShamsi", l.dateShamsi); put("subject", l.subject)
+                    put("partyName", l.partyName); put("status", l.status)
+                })
+            }
+        })
+
+        root.put("meetingMinutes", JSONArray().apply {
+            meetingMinutes.forEach { m ->
+                put(JSONObject().apply {
+                    put("minuteNo", m.minuteNo); put("title", m.title); put("dateShamsi", m.dateShamsi)
+                })
+            }
+        })
+
+        root.put("officeTasks", JSONArray().apply {
+            officeTasks.forEach { t ->
+                put(JSONObject().apply {
+                    put("title", t.title); put("status", t.status); put("assigneeName", t.assigneeName); put("dueDateShamsi", t.dueDateShamsi)
+                })
+            }
+        })
+
+        root.put("leaveRequests", JSONArray().apply {
+            leaveRequests.forEach { lv ->
+                put(JSONObject().apply {
+                    put("staffName", lv.staffName); put("requestType", lv.requestType); put("status", lv.status); put("startDateShamsi", lv.startDateShamsi)
                 })
             }
         })

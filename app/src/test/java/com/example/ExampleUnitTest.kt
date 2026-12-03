@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.data.AccountingRepository
 import com.example.data.DefaultTemplates
 import com.example.data.WorkspaceRepository
 import com.example.model.CasePhoto
@@ -8,6 +9,9 @@ import com.example.model.CertificateLayoutConfig
 import com.example.model.ChecklistItemDef
 import com.example.model.ChecklistSectionDef
 import com.example.model.Client
+import com.example.model.ContractAddendum
+import com.example.model.ContractBoqItem
+import com.example.model.ContractProject
 import com.example.model.CostCenter
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
@@ -16,23 +20,46 @@ import com.example.model.ExamQuestion
 import com.example.model.InspectionCase
 import com.example.model.InspectionReportFilter
 import com.example.model.InvoiceSealLayoutConfig
+import com.example.model.JournalEntry
+import com.example.model.JournalLine
+import com.example.model.LetterType
 import com.example.model.LineItem
+import com.example.model.MeetingMinutes
+import com.example.model.OfficeLetter
+import com.example.model.PayrollRun
+import com.example.model.PayrollStatus
 import com.example.model.PettyCashTx
 import com.example.model.PettyCashType
+import com.example.model.ProgressStatement
+import com.example.model.PurchaseInvoice
 import com.example.model.ServiceSubItem
 import com.example.model.ServiceTemplate
 import com.example.model.SpecFieldDef
 import com.example.model.StaffMember
 import com.example.model.StaffSelector
+import com.example.model.StatementBoqLine
+import com.example.model.StatementStatus
+import com.example.model.SubcontractStatement
 import com.example.model.TestResultItem
 import com.example.model.TestTemplateDef
 import com.example.model.TrainingCourse
 import com.example.model.UserRole
 import com.example.model.Workspace
+import com.example.model.buildPayrollDisbursementJournalLines
+import com.example.model.buildPayrollJournalLines
+import com.example.model.buildRetentionReleaseJournalLines
+import com.example.model.buildStatementApprovalJournalLines
+import com.example.model.buildSubcontractStatementJournalLines
+import com.example.model.computeContractPnl
 import com.example.model.computeInvoiceTotals
+import com.example.model.computePayrollSlip
+import com.example.model.computeProgressStatementNumbers
 import com.example.model.distributeAmountExact
 import com.example.model.nextCaseSequence
+import com.example.model.nextContractCode
 import com.example.model.nextCourseSequence
+import com.example.model.nextMinuteNumber
+import com.example.model.nextOfficeLetterNumber
 import com.example.util.CertificateFontManager
 import com.example.util.CloudProbeResult
 import com.example.util.CloudSyncHelper
@@ -1067,5 +1094,259 @@ class ExampleUnitTest {
     assertFalse(tracker.status.value.hasPendingWrites)
     assertNull(tracker.status.value.lastErrorMessage)
     assertEquals(85L, tracker.status.value.lastProbeLatencyMs)
+  }
+
+  @Test
+  fun `progress statement BOQ calculations deductions retentions and approval journals balance cleanly`() {
+    val existingContracts = listOf(ContractProject(contractCode = "CNT-1405-101"))
+    assertEquals("CNT-1405-102", nextContractCode(existingContracts, 1405))
+
+    val contract = ContractProject(
+      id = "cnt_1",
+      contractCode = "CNT-1405-102",
+      title = "پروژه ارتینگ و حفاظت صنعتی پالایشگاه",
+      clientId = "cli_1",
+      clientName = "پالایشگاه نفت جنوب",
+      boqCoefficient = 1.2,
+      prepaymentPercent = 10.0,
+      performanceRetentionPercent = 10.0,
+      insuranceRetentionPercent = 5.0,
+      withholdingTaxPercent = 3.0,
+      vatSubject = true,
+      vatPercent = 10.0,
+      boqItems = listOf(
+        ContractBoqItem("b1", "01", "اجرای چاه ارت", "حلقه", 10.0, 5_000_000.0)
+      ),
+      addenda = listOf(
+        ContractAddendum("a1", "الحاقیه ۱", "1405/02/10", "افزایش محدوده", 20_000_000.0, "1405/12/20")
+      )
+    )
+    assertEquals(60_000_000.0, contract.boqTotalAmount(), 0.01)
+    assertEquals(80_000_000.0, contract.effectiveTotalAmount(), 0.01)
+    assertEquals("1405/12/20", contract.effectiveEndDateShamsi())
+
+    val boqLines = listOf(
+      StatementBoqLine(
+        boqItemId = "b1",
+        rowCode = "01",
+        description = "اجرای چاه ارت",
+        unit = "حلقه",
+        contractQty = 10.0,
+        unitPrice = 5_000_000.0,
+        prevCumulativeQty = 2.0,
+        currentPeriodQty = 3.0
+      )
+    )
+    val computed = computeProgressStatementNumbers(
+      contract = contract,
+      boqLines = boqLines,
+      manualGrossAmount = 0.0,
+      adjustmentAmount = 2_000_000.0,
+      penaltyDeduction = 500_000.0
+    )
+    // 3 * 5,000,000 * 1.2 = 18,000,000; + 2,000,000 adj = 20,000,000
+    assertEquals(18_000_000.0, computed.grossAmount, 0.01)
+    assertEquals(12_000_000.0, computed.prevCumulativeGross, 0.01)
+    assertEquals(2_000_000.0, computed.vatAmount, 0.01)
+    assertEquals(2_000_000.0, computed.prepaymentDeduction, 0.01)
+    assertEquals(2_000_000.0, computed.performanceRetention, 0.01)
+    assertEquals(1_000_000.0, computed.insuranceRetention, 0.01)
+    assertEquals(600_000.0, computed.taxDeduction, 0.01)
+    // Net = 20M + 2M VAT - (2M + 2M + 1M + 0.6M + 0.5M) = 15,900,000
+    assertEquals(15_900_000.0, computed.netPayable, 0.01)
+
+    val stmt = ProgressStatement(
+      id = "ps_1",
+      contractId = "cnt_1",
+      contractCode = "CNT-1405-102",
+      clientName = "پالایشگاه نفت جنوب",
+      statementCode = "CNT-1405-102-PS01",
+      grossAmount = computed.grossAmount,
+      adjustmentAmount = 2_000_000.0,
+      vatAmount = computed.vatAmount,
+      prepaymentDeduction = computed.prepaymentDeduction,
+      performanceRetention = computed.performanceRetention,
+      insuranceRetention = computed.insuranceRetention,
+      taxDeduction = computed.taxDeduction,
+      penaltyDeduction = 500_000.0,
+      netPayable = computed.netPayable,
+      status = StatementStatus.APPROVED.name
+    )
+    val approvalLines = buildStatementApprovalJournalLines(stmt)
+    val totalDebit = approvalLines.sumOf { it.debit }
+    val totalCredit = approvalLines.sumOf { it.credit }
+    assertEquals(22_000_000.0, totalDebit, 0.01)
+    assertEquals(totalDebit, totalCredit, 0.01)
+    assertEquals(2_000_000.0, approvalLines.first { it.accountCode == "1250" }.debit, 0.01)
+    assertEquals(1_000_000.0, approvalLines.first { it.accountCode == "1260" }.debit, 0.01)
+
+    val relLines = buildRetentionReleaseJournalLines(stmt, isInsuranceRetention = true, amount = 1_000_000.0, clearanceNo = "MF-9981")
+    assertEquals(relLines.sumOf { it.debit }, relLines.sumOf { it.credit }, 0.01)
+    assertEquals("1100", relLines[0].accountCode)
+    assertEquals("1260", relLines[1].accountCode)
+  }
+
+  @Test
+  fun `subcontract journal and contract pnl aggregate revenue retentions and costs accurately`() {
+    val contract = ContractProject(
+      id = "cnt_pnl",
+      contractCode = "CNT-1405-200",
+      initialAmount = 100_000_000.0
+    )
+    val stmt = ProgressStatement(
+      id = "ps_a",
+      contractId = "cnt_pnl",
+      grossAmount = 40_000_000.0,
+      vatAmount = 4_000_000.0,
+      performanceRetention = 4_000_000.0,
+      insuranceRetention = 2_000_000.0,
+      penaltyDeduction = 500_000.0,
+      netPayable = 37_500_000.0,
+      paidAmount = 20_000_000.0,
+      status = StatementStatus.APPROVED.name
+    )
+    val subStmt = SubcontractStatement(
+      id = "sub_s1",
+      contractId = "cnt_pnl",
+      contractCode = "CNT-1405-200",
+      supplierName = "پیمانکار حفر چاه",
+      grossAmount = 15_000_000.0,
+      retentionAmount = 1_500_000.0,
+      otherDeductions = 0.0,
+      netPayable = 13_500_000.0
+    )
+    val subLines = buildSubcontractStatementJournalLines(subStmt)
+    assertEquals(15_000_000.0, subLines.sumOf { it.debit }, 0.01)
+    assertEquals(15_000_000.0, subLines.sumOf { it.credit }, 0.01)
+    assertEquals(13_500_000.0, subLines.first { it.accountCode == "2250" }.credit, 0.01)
+
+    val purchase = PurchaseInvoice(id = "pur_1", contractId = "cnt_pnl", amount = 5_000_000.0)
+    val manualExp = JournalEntry(
+      id = "je_exp",
+      costCenter = CostCenter.CONTRACTING.name,
+      contractId = "cnt_pnl",
+      lines = listOf(
+        JournalLine("5300", debit = 1_000_000.0),
+        JournalLine("1100", credit = 1_000_000.0)
+      )
+    )
+    val pnl = computeContractPnl(
+      contract = contract,
+      statements = listOf(stmt),
+      subcontractStatements = listOf(subStmt),
+      purchases = listOf(purchase),
+      payrollRuns = emptyList(),
+      journals = listOf(manualExp)
+    )
+    assertEquals(40_000_000.0, pnl.cumulativeApprovedGross, 0.01)
+    assertEquals(40.0, pnl.financialProgressPercent, 0.01)
+    assertEquals(4_000_000.0, pnl.heldPerformanceRetention, 0.01)
+    assertEquals(2_000_000.0, pnl.heldInsuranceRetention, 0.01)
+    assertEquals(17_500_000.0, pnl.pendingClientReceivable, 0.01)
+    assertEquals(15_000_000.0, pnl.subcontractCosts, 0.01)
+    assertEquals(5_000_000.0, pnl.linkedPurchaseCosts, 0.01)
+    assertEquals(1_500_000.0, pnl.directContractExpenses, 0.01) // 1M manual + 0.5M penalty
+    assertEquals(21_500_000.0, pnl.totalCosts, 0.01)
+    assertEquals(18_500_000.0, pnl.netProfit, 0.01)
+  }
+
+  @Test
+  fun `office letter numbering, payroll SSO and progressive tax calculations, and balanced payroll journals work cleanly`() {
+    val letters = listOf(
+      OfficeLetter(letterType = LetterType.OUTGOING.name, letterNo = "1405/ص/101"),
+      OfficeLetter(letterType = LetterType.INCOMING.name, letterNo = "1405/و/104")
+    )
+    assertEquals("1405/ص/102", nextOfficeLetterNumber(letters, LetterType.OUTGOING, 1405))
+    assertEquals("1405/و/105", nextOfficeLetterNumber(letters, LetterType.INCOMING, 1405))
+    assertEquals("MTG-1405-101", nextMinuteNumber(emptyList<MeetingMinutes>(), 1405))
+
+    val staff = StaffMember(
+      id = "st_hr1",
+      name = "مهندس علیرضا رضایی",
+      personnelCode = "P-109",
+      baseSalary = 120_000_000.0,
+      housingAllowance = 20_000_000.0,
+      foodAllowance = 20_000_000.0,
+      childAllowance = 10_000_000.0,
+      insured = true
+    )
+    val slip = computePayrollSlip(
+      staff = staff,
+      workedDays = 30,
+      overtimePay = 10_000_000.0,
+      missionPay = 5_000_000.0,
+      commissionAndTeachingPay = 8_000_000.0,
+      settleCommissions = true,
+      advanceDeduction = 10_000_000.0
+    )
+    // gross = 120 + 20 + 20 + 10 + 10 + 5 + 8 = 193,000,000
+    assertEquals(193_000_000.0, slip.grossPay, 0.01)
+    assertEquals(8_000_000.0, slip.settledCommissionPay, 0.01)
+    // insurable = 120 + 20 + 20 + 10 = 170,000,000 -> 7% = 11,900,000 ; 23% = 39,100,000
+    assertEquals(11_900_000.0, slip.employeeInsurance, 0.01)
+    assertEquals(39_100_000.0, slip.employerInsurance, 0.01)
+    // taxable = 193M - 8M settledComm - 11.9M empIns = 173,100,000 -> 10% above 144M = 2,910,000
+    assertEquals(2_910_000.0, slip.taxDeduction, 0.01)
+    // net = 193M - 11.9M - 2.91M - 10M = 168,190,000
+    assertEquals(168_190_000.0, slip.netPayable, 0.01)
+
+    val run = PayrollRun(
+      id = "pr_1405_01",
+      periodLabel = "1405/01",
+      status = PayrollStatus.FINALIZED.name,
+      slips = listOf(slip)
+    )
+    val payrollLines = buildPayrollJournalLines(run, payDirectlyFromBank = false)
+    assertEquals(payrollLines.sumOf { it.debit }, payrollLines.sumOf { it.credit }, 0.01)
+    assertTrue(payrollLines.sumOf { it.debit } > 0.0)
+    assertEquals(168_190_000.0, payrollLines.first { it.accountCode == "2120" }.credit, 0.01)
+    assertEquals(8_000_000.0, payrollLines.first { it.accountCode == "2100" }.debit, 0.01)
+
+    val disbLines = buildPayrollDisbursementJournalLines(run)
+    assertEquals(168_190_000.0, disbLines.sumOf { it.debit }, 0.01)
+    assertEquals(disbLines.sumOf { it.debit }, disbLines.sumOf { it.credit }, 0.01)
+  }
+
+  @Test
+  fun `six-role workspace resolution and four-cost-center financial summary integrate all modules`() {
+    val ws = Workspace(
+      id = "ws_erp",
+      ownerUid = "uid_ceo",
+      memberUids = listOf("uid_ceo", "uid_pm", "uid_hr"),
+      adminUids = listOf("uid_ceo"),
+      projectManagerUids = listOf("uid_pm"),
+      adminOfficerUids = listOf("uid_hr"),
+      inspectorUids = listOf("uid_pm")
+    )
+    assertEquals(setOf(UserRole.PROJECT_MANAGER, UserRole.INSPECTOR), ws.rolesForUid("uid_pm"))
+    assertEquals(setOf(UserRole.ADMIN_OFFICER), ws.rolesForUid("uid_hr"))
+
+    val journals = listOf(
+      JournalEntry(
+        id = "j_cnt",
+        costCenter = CostCenter.CONTRACTING.name,
+        lines = listOf(
+          JournalLine("1200", debit = 85_000_000.0),
+          JournalLine("1250", debit = 10_000_000.0),
+          JournalLine("1260", debit = 5_000_000.0),
+          JournalLine("4300", credit = 100_000_000.0)
+        )
+      ),
+      JournalEntry(
+        id = "j_gen",
+        costCenter = CostCenter.GENERAL.name,
+        lines = listOf(
+          JournalLine("5110", debit = 30_000_000.0),
+          JournalLine("2120", credit = 30_000_000.0)
+        )
+      )
+    )
+    val summary = AccountingRepository.computeFinancialSummary(journals)
+    assertEquals(100_000_000.0, summary.contractingRevenue, 0.01)
+    assertEquals(30_000_000.0, summary.generalExpenses, 0.01)
+    assertEquals(10_000_000.0, summary.performanceRetentionHeld, 0.01)
+    assertEquals(5_000_000.0, summary.insuranceRetentionHeld, 0.01)
+    assertEquals(30_000_000.0, summary.salariesPayable, 0.01)
+    assertEquals(70_000_000.0, summary.netProfit, 0.01)
   }
 }

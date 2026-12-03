@@ -8,9 +8,13 @@ import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.example.data.DefaultTemplates
 import com.example.model.Client
+import com.example.model.ContractProject
 import com.example.model.CourseAttendee
 import com.example.model.InspectionCase
 import com.example.model.JournalEntry
+import com.example.model.OfficeLetter
+import com.example.model.PayrollRun
+import com.example.model.ProgressStatement
 import com.example.model.TrainingCourse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -178,7 +182,11 @@ object ExcelHelper {
         courses: List<TrainingCourse>,
         journals: List<JournalEntry>,
         silentOutputFile: File? = null,
-        workspaceName: String = ""
+        workspaceName: String = "",
+        contracts: List<ContractProject> = emptyList(),
+        contractStatementsMap: Map<String, List<ProgressStatement>> = emptyMap(),
+        officeLetters: List<OfficeLetter> = emptyList(),
+        payrollRuns: List<PayrollRun> = emptyList()
     ): File {
         val caseSheet = SheetData(
             name = "پرونده‌ها",
@@ -268,6 +276,80 @@ object ExcelHelper {
                 name = "فاکتورهای_دوره",
                 headers = listOf("شماره فاکتور", "کد دوره", "عنوان دوره", "کارفرما / فراگیر", "وضعیت", "شماره قرارداد", "جمع کل", "تخفیف", "خالص", "مالیات", "نهایی", "دریافتی", "مانده"),
                 rows = courseInvoiceRows
+            )
+        }
+
+        if (contracts.isNotEmpty()) {
+            val contractById = contracts.associateBy { it.id }
+            val stmtRows = contracts.flatMap { c ->
+                val list = contractStatementsMap[c.id].orEmpty()
+                if (list.isEmpty()) {
+                    listOf(
+                        listOf(
+                            c.contractCode, c.title, c.clientName, c.statusEnum().labelFa, "-",
+                            c.effectiveTotalAmount().toLong().toString(), "0", "0", "0", "0", "0"
+                        )
+                    )
+                } else {
+                    list.map { st ->
+                        listOf(
+                            c.contractCode,
+                            c.title,
+                            c.clientName,
+                            st.statusEnum().labelFa,
+                            st.statementCode,
+                            st.grossWithAdjustment().toLong().toString(),
+                            st.vatAmount.toLong().toString(),
+                            st.performanceRetention.toLong().toString(),
+                            st.insuranceRetention.toLong().toString(),
+                            st.netPayable.toLong().toString(),
+                            st.paidAmount.toLong().toString()
+                        )
+                    }
+                }
+            }
+            sheets += SheetData(
+                name = "پیمان_و_صورت_وضعیت",
+                headers = listOf("کد پیمان", "عنوان پیمان", "کارفرما", "وضعیت", "صورت‌وضعیت", "مبلغ ناخالص/تعدیل", "ارزش افزوده", "حسن انجام کار", "بیمه ماده ۳۸", "خالص", "دریافتی"),
+                rows = stmtRows
+            )
+        }
+
+        if (officeLetters.isNotEmpty()) {
+            sheets += SheetData(
+                name = "دبیرخانه_نامه‌ها",
+                headers = listOf("شماره نامه", "نوع", "تاریخ", "موضوع", "طرف مکاتبه", "اولویت", "وضعیت", "ارجاع به"),
+                rows = officeLetters.map { l ->
+                    listOf(
+                        l.letterNo, l.typeEnum().labelFa, l.dateShamsi, l.subject,
+                        l.partyName, l.priorityEnum().labelFa, l.statusEnum().labelFa, l.assignedToName
+                    )
+                }
+            )
+        }
+
+        val payrollRows = payrollRuns.flatMap { run ->
+            run.slips.map { s ->
+                listOf(
+                    run.periodLabel,
+                    run.statusEnum().labelFa,
+                    s.personnelCode,
+                    s.staffName,
+                    s.workedDays.toString(),
+                    s.grossPay.toLong().toString(),
+                    s.employeeInsurance.toLong().toString(),
+                    s.employerInsurance.toLong().toString(),
+                    s.taxDeduction.toLong().toString(),
+                    s.advanceDeduction.toLong().toString(),
+                    s.netPayable.toLong().toString()
+                )
+            }
+        }
+        if (payrollRows.isNotEmpty()) {
+            sheets += SheetData(
+                name = "حقوق_و_دستمزد",
+                headers = listOf("دوره", "وضعیت", "کد پرسنلی", "نام همکار", "کارکرد(روز)", "ناخالص", "بیمه کارمند ۷٪", "بیمه کارفرما ۲۳٪", "مالیات", "مساعده/تنخواه", "خالص پرداختی"),
+                rows = payrollRows
             )
         }
 

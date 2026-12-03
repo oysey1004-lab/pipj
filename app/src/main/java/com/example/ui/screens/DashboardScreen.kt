@@ -54,12 +54,18 @@ import androidx.compose.ui.unit.dp
 import com.example.data.AccountingRepository
 import com.example.model.ChequeItem
 import com.example.model.ChequeStatus
+import com.example.model.ContractProject
+import com.example.model.ContractStatus
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
 import com.example.model.JournalEntry
+import com.example.model.LeaveApprovalStatus
+import com.example.model.LeaveMissionRequest
 import com.example.model.NcStatus
 import com.example.model.NonConformity
+import com.example.model.OfficeTask
+import com.example.model.OfficeTaskStatus
 import com.example.model.TrainingCourse
 import com.example.model.UserRole
 import com.example.model.Workspace
@@ -68,6 +74,7 @@ import com.example.ui.components.KpiCard
 import com.example.ui.components.QrScannerDialog
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
+import com.example.ui.theme.InfoIndigo
 import com.example.ui.theme.PassEmerald
 import com.example.ui.theme.SteelTertiary
 import com.example.util.ShamsiCalendar
@@ -87,13 +94,19 @@ fun DashboardScreen(
     equipment: List<EquipmentItem>,
     journals: List<JournalEntry>,
     cheques: List<ChequeItem>,
+    contracts: List<ContractProject> = emptyList(),
+    leaveRequests: List<LeaveMissionRequest> = emptyList(),
+    officeTasks: List<OfficeTask> = emptyList(),
     onNavigateCases: () -> Unit,
-    onNavigateCourses: () -> Unit
+    onNavigateCourses: () -> Unit,
+    onNavigateContracts: () -> Unit = {},
+    onNavigateAdmin: () -> Unit = {}
 ) {
     val today = remember { ShamsiCalendar.todayShamsi() }
     val summary = remember(journals) { AccountingRepository.computeFinancialSummary(journals) }
 
     val activeCasesCount = cases.count { it.stage < 4 }
+    val activeContractsCount = contracts.count { it.statusEnum() == ContractStatus.ACTIVE }
     val openNcCount = nonConformities.count { it.statusEnum() == NcStatus.OPEN }
     val overdueNc = nonConformities.filter { it.statusEnum() == NcStatus.OPEN && it.dueDateShamsi < today }
     val expiringCalibrations = equipment.filter {
@@ -108,6 +121,23 @@ fun DashboardScreen(
     val expiringCerts = cases.filter {
         it.stage == 4 && !it.renewed && it.validUntilShamsi.isNotBlank() &&
             ShamsiCalendar.daysBetweenShamsi(today, it.validUntilShamsi) <= 30
+    }
+    val expiringGuarantees = remember(contracts, today) {
+        contracts.flatMap { c -> c.guarantees.map { g -> c to g } }
+            .filter { (_, g) ->
+                g.expiryDateShamsi.isNotBlank() &&
+                    ShamsiCalendar.daysBetweenShamsi(today, g.expiryDateShamsi) <= 30
+            }
+    }
+    val pendingLeaves = remember(leaveRequests) {
+        leaveRequests.filter { it.statusEnum() == LeaveApprovalStatus.PENDING }
+    }
+    val overdueTasks = remember(officeTasks, today) {
+        officeTasks.filter {
+            it.statusEnum() != OfficeTaskStatus.DONE &&
+                it.dueDateShamsi.isNotBlank() &&
+                it.dueDateShamsi < today
+        }
     }
 
     var showQrScanner by remember { mutableStateOf(false) }
@@ -190,6 +220,30 @@ fun DashboardScreen(
                             ) {
                                 Text(
                                     ShamsiCalendar.toPersianDigits("دوره‌های آموزشی: ${courses.size}"),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                            Surface(
+                                onClick = onNavigateContracts,
+                                color = Color.White.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    ShamsiCalendar.toPersianDigits("پیمان‌های فعال: $activeContractsCount / ${contracts.size}"),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                            Surface(
+                                onClick = onNavigateAdmin,
+                                color = Color.White.copy(alpha = 0.16f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text(
+                                    ShamsiCalendar.toPersianDigits("اداری (${pendingLeaves.size} مرخصی)"),
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -290,7 +344,7 @@ fun DashboardScreen(
                 }
             }
 
-            // Cost Center Revenue vs Expense Chart (Canvas)
+            // 4-Cost-Center Revenue vs Expense Chart (Canvas)
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -301,7 +355,7 @@ fun DashboardScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            "عملکرد مراکز هزینه (بازرسی در برابر آموزش)",
+                            "عملکرد ۴ مرکز هزینه (درآمد در برابر هزینه)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -309,22 +363,36 @@ fun DashboardScreen(
                             inspRev = summary.inspectionRevenue,
                             inspExp = summary.inspectionExpenses,
                             trainRev = summary.trainingRevenue,
-                            trainExp = summary.trainingExpenses
+                            trainExp = summary.trainingExpenses,
+                            contractRev = summary.contractingRevenue,
+                            contractExp = summary.contractingExpenses,
+                            generalRev = summary.generalRevenue,
+                            generalExp = summary.generalExpenses
                         )
                         FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                "درآمد بازرسی: ${ShamsiCalendar.formatRial(summary.inspectionRevenue)}",
+                                "بازرسی — درآمد: ${ShamsiCalendar.formatRial(summary.inspectionRevenue)} | هزینه: ${ShamsiCalendar.formatRial(summary.inspectionExpenses)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                "درآمد آموزش: ${ShamsiCalendar.formatRial(summary.trainingRevenue)}",
+                                "آموزش — درآمد: ${ShamsiCalendar.formatRial(summary.trainingRevenue)} | هزینه: ${ShamsiCalendar.formatRial(summary.trainingExpenses)}",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SteelTertiary
+                            )
+                            Text(
+                                "پیمانکاری — درآمد: ${ShamsiCalendar.formatRial(summary.contractingRevenue)} | هزینه: ${ShamsiCalendar.formatRial(summary.contractingExpenses)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = PassEmerald
+                            )
+                            Text(
+                                "عمومی/اداری — درآمد: ${ShamsiCalendar.formatRial(summary.generalRevenue)} | هزینه: ${ShamsiCalendar.formatRial(summary.generalExpenses)}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = InfoIndigo
                             )
                         }
                     }
@@ -347,9 +415,11 @@ fun DashboardScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("هشدارها و پیگیری‌های فوری", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     }
-                    if (overdueNc.isEmpty() && expiringCalibrations.isEmpty() && dueCheques.isEmpty() && expiringCerts.isEmpty()) {
+                    if (overdueNc.isEmpty() && expiringCalibrations.isEmpty() && dueCheques.isEmpty() &&
+                        expiringCerts.isEmpty() && expiringGuarantees.isEmpty() && pendingLeaves.isEmpty() && overdueTasks.isEmpty()
+                    ) {
                         Text(
-                            "همه چک‌ها، کالیبراسیون تجهیزات، عدم انطباق‌ها و گواهینامه‌ها در وضعیت مطلوب هستند.",
+                            "همه چک‌ها، ضمانت‌نامه‌ها، کالیبراسیون تجهیزات، عدم انطباق‌ها، مرخصی‌ها و گواهینامه‌ها در وضعیت مطلوب هستند.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = PassEmerald
                         )
@@ -358,6 +428,12 @@ fun DashboardScreen(
                             AlertLine(
                                 color = FailCrimson,
                                 text = "NC سررسید گذشته (${nc.dueDateShamsi}): ${nc.source} — ${nc.clientName}"
+                            )
+                        }
+                        expiringGuarantees.take(4).forEach { (c, g) ->
+                            AlertLine(
+                                color = FailCrimson,
+                                text = "ضمانت‌نامه نزدیک به انقضا (${g.expiryDateShamsi}): ${c.contractCode} — ${g.typeEnum().labelFa} (${g.bankName})"
                             )
                         }
                         expiringCalibrations.take(4).forEach { eq ->
@@ -373,6 +449,18 @@ fun DashboardScreen(
                                     text = "چک ${ch.directionEnum().labelFa} سررسید ${ch.dueDateShamsi}: ${ch.partyName} (${ShamsiCalendar.formatRial(ch.amount)})"
                                 )
                             }
+                            if (pendingLeaves.isNotEmpty()) {
+                                AlertLine(
+                                    color = InfoIndigo,
+                                    text = "${pendingLeaves.size} درخواست مرخصی / مأموریت در انتظار تأیید مدیریت"
+                                )
+                            }
+                        }
+                        overdueTasks.take(3).forEach { t ->
+                            AlertLine(
+                                color = AmberSecondary,
+                                text = "وظیفه اداری معوق (${t.dueDateShamsi}): ${t.title} — ${t.assigneeName}"
+                            )
                         }
                         expiringCerts.take(4).forEach { c ->
                             AlertLine(
@@ -475,25 +563,38 @@ private fun CostCenterBarChart(
     inspRev: Double,
     inspExp: Double,
     trainRev: Double,
-    trainExp: Double
+    trainExp: Double,
+    contractRev: Double,
+    contractExp: Double,
+    generalRev: Double,
+    generalExp: Double
 ) {
-    val maxVal = maxOf(inspRev, inspExp, trainRev, trainExp, 1.0).toFloat()
+    val maxVal = maxOf(
+        inspRev, inspExp, trainRev, trainExp,
+        contractRev, contractExp, generalRev, generalExp, 1.0
+    ).toFloat()
     val inspColor = MaterialTheme.colorScheme.primary
     val trainColor = SteelTertiary
+    val contractColor = PassEmerald
+    val generalColor = InfoIndigo
     val expColor = AmberSecondary
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(110.dp)
+            .height(116.dp)
     ) {
         val bars = listOf(
             inspRev.toFloat() to inspColor,
             inspExp.toFloat() to expColor,
             trainRev.toFloat() to trainColor,
-            trainExp.toFloat() to expColor.copy(alpha = 0.7f)
+            trainExp.toFloat() to expColor.copy(alpha = 0.78f),
+            contractRev.toFloat() to contractColor,
+            contractExp.toFloat() to expColor.copy(alpha = 0.65f),
+            generalRev.toFloat() to generalColor,
+            generalExp.toFloat() to expColor.copy(alpha = 0.52f)
         )
         val slotW = size.width / bars.size
-        val barW = slotW * 0.48f
+        val barW = slotW * 0.54f
         bars.forEachIndexed { idx, (value, color) ->
             val h = ((value / maxVal) * (size.height - 14f)).coerceAtLeast(6f)
             val x = idx * slotW + (slotW - barW) / 2f
@@ -501,7 +602,7 @@ private fun CostCenterBarChart(
                 color = color,
                 topLeft = Offset(x, size.height - h),
                 size = Size(barW, h),
-                cornerRadius = CornerRadius(12f, 12f)
+                cornerRadius = CornerRadius(10f, 10f)
             )
         }
     }

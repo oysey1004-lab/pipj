@@ -22,7 +22,7 @@ object NotificationHelper {
                 "هشدارهای ایمنی و مالی پرهام",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "یادآور سررسید چک‌ها، کالیبراسیون تجهیزات، عدم انطباق‌ها و تمدید گواهینامه‌ها"
+                description = "یادآور سررسید چک‌ها، کالیبراسیون، عدم انطباق، ضمانت‌نامه‌های پیمانکاری و کارتابل اداری"
             }
             val nm = context.getSystemService(NotificationManager::class.java)
             nm?.createNotificationChannel(channel)
@@ -41,7 +41,7 @@ object NotificationHelper {
         ensureChannel(context)
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(ShamsiCalendar.toPersianDigits("$alertCount هشدار فعال ایمنی و مالی"))
+            .setContentTitle(ShamsiCalendar.toPersianDigits("$alertCount هشدار فعال ایمنی، پیمان و اداری"))
             .setContentText(summaryText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summaryText))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
