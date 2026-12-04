@@ -520,6 +520,12 @@ data class Workspace(
         return "$base/?token=$token"
     }
 
+    fun buildWebAppUrl(inviteCode: String = ""): String {
+        val base = effectiveExamPortalBaseUrl().trimEnd('/')
+        val clean = inviteCode.trim().uppercase()
+        return if (clean.isNotBlank()) "$base/app.html?invite=$clean" else "$base/app.html"
+    }
+
     fun rolesForUid(uid: String): Set<UserRole> {
         if (uid.isBlank()) return emptySet()
         val set = linkedSetOf<UserRole>()

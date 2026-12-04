@@ -1,0 +1,993 @@
+import {
+  CASE_STAGES,
+  COST_CENTERS,
+  USER_ROLES,
+  computeContractPnl,
+  computeFinancialSummary,
+  computeTrialBalance,
+  effectiveContractTotal,
+  escHtml,
+  formatPlainNumber,
+  formatRial,
+  resolveAccountName,
+  roleMeta,
+  rolesLabelFa,
+  toPersianDigits
+} from "./erp-math.mjs";
+
+// ==================== SIGNATURE PAD (ANDROID STROKE COMPATIBLE) ====================
+
+export function createSignaturePad(canvas, initialData = "") {
+  const strokes = [];
+  if (initialData && typeof initialData === "string") {
+    for (const seg of initialData.split("|")) {
+      const pts = [];
+      for (const pair of seg.split(";")) {
+        const [xStr, yStr] = pair.split(",");
+        const x = Number(xStr);
+        const y = Number(yStr);
+        if (Number.isFinite(x) && Number.isFinite(y)) pts.push({ x, y });
+      }
+      if (pts.length >= 2) strokes.push(pts);
+    }
+  }
+
+  let activeStroke = [];
+  let drawing = false;
+
+  function resizeAndDraw() {
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(200, Math.round(rect.width || 320));
+    const h = Math.max(120, Math.round(rect.height || 160));
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    const all = activeStroke.length >= 2 ? [...strokes, activeStroke] : strokes;
+    for (const st of all) {
+      if (st.length < 2) continue;
+      ctx.beginPath();
+      ctx.moveTo(st[0].x * w, st[0].y * h);
+      for (let i = 1; i < st.length; i++) {
+        ctx.lineTo(st[i].x * w, st[i].y * h);
+      }
+      ctx.stroke();
+    }
+  }
+
+  function normPt(ev) {
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.min(1, Math.max(0, (ev.clientX - rect.left) / Math.max(1, rect.width)));
+    const y = Math.min(1, Math.max(0, (ev.clientY - rect.top) / Math.max(1, rect.height)));
+    return { x, y };
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    canvas.setPointerCapture(e.pointerId);
+    drawing = true;
+    activeStroke = [normPt(e)];
+    resizeAndDraw();
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!drawing) return;
+    e.preventDefault();
+    activeStroke.push(normPt(e));
+    resizeAndDraw();
+  });
+
+  const finish = () => {
+    if (!drawing) return;
+    drawing = false;
+    if (activeStroke.length >= 2) strokes.push(activeStroke);
+    activeStroke = [];
+    resizeAndDraw();
+  };
+  canvas.addEventListener("pointerup", finish);
+  canvas.addEventListener("pointercancel", finish);
+
+  setTimeout(resizeAndDraw, 30);
+
+  return {
+    clear() {
+      strokes.length = 0;
+      activeStroke = [];
+      resizeAndDraw();
+    },
+    serialize() {
+      return strokes
+        .map((st) => st.map((p) => `${p.x.toFixed(4)},${p.y.toFixed(4)}`).join(";"))
+        .join("|");
+    }
+  };
+}
+
+export function renderStaticSignatureSvg(strokeStr) {
+  if (!strokeStr) return `<span class="muted">امضا ثبت نشده</span>`;
+  if (strokeStr.startsWith("data:image")) {
+    return `<img src="${escHtml(strokeStr)}" alt="signature" style="max-height:60px;max-width:160px;object-fit:contain;" />`;
+  }
+  const paths = [];
+  for (const seg of strokeStr.split("|")) {
+    const pts = seg.split(";").map((p) => {
+      const [x, y] = p.split(",").map(Number);
+      return Number.isFinite(x) && Number.isFinite(y) ? `${(x * 200).toFixed(1)},${(y * 80).toFixed(1)}` : null;
+    }).filter(Boolean);
+    if (pts.length >= 2) {
+      paths.push(`<polyline fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(" ")}" />`);
+    }
+  }
+  if (!paths.length) return `<span class="muted">امضا ثبت نشده</span>`;
+  return `<svg viewBox="0 0 200 80" width="140" height="56" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">${paths.join("")}</svg>`;
+}
+
+// ==================== PHOTO WATERMARKER ON CANVAS ====================
+
+export function processWatermarkedImageFile(file, { caseNo = "", itemLabel = "", dateShamsi = "", timeStr = "", gpsCoords = "" }) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("خطا در خواندن فایل تصویر"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("فایل انتخاب‌شده تصویر معتبر نیست"));
+      img.onload = () => {
+        const maxDim = 960;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxDim || h > maxDim) {
+          if (w >= h) {
+            h = Math.round((h * maxDim) / w);
+            w = maxDim;
+          } else {
+            w = Math.round((w * maxDim) / h);
+            h = maxDim;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, w, h);
+
+        // Watermark bar
+        const barH = Math.max(46, Math.round(h * 0.1));
+        ctx.fillStyle = "rgba(15, 23, 42, 0.72)";
+        ctx.fillRect(0, h - barH, w, barH);
+        ctx.fillStyle = "#ffffff";
+        const fontSize = Math.max(12, Math.round(barH * 0.34));
+        ctx.font = `bold ${fontSize}px Tahoma, Vazirmatn, sans-serif`;
+        ctx.textAlign = "right";
+        ctx.direction = "rtl";
+        const line1 = `${caseNo ? `پرونده ${caseNo} • ` : ""}${itemLabel || "مستندات بازرسی میدانی"}`;
+        const line2 = `${toPersianDigits(dateShamsi)} ${toPersianDigits(timeStr)}${gpsCoords ? ` • GPS: ${gpsCoords}` : ""}`;
+        ctx.fillText(line1, w - 12, h - barH + fontSize + 6);
+        ctx.fillStyle = "#5eead4";
+        ctx.font = `${Math.max(11, fontSize - 1)}px Tahoma, Vazirmatn, sans-serif`;
+        ctx.fillText(line2, w - 12, h - 10);
+
+        // Compress under 240,000 chars so Firestore rule <= 250000 never fails
+        let quality = 0.72;
+        let dataUrl = canvas.toDataURL("image/jpeg", quality);
+        while (dataUrl.length > 235000 && quality > 0.25) {
+          quality -= 0.12;
+          dataUrl = canvas.toDataURL("image/jpeg", quality);
+        }
+        const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+        resolve({ base64, dataUrl });
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+// ==================== DASHBOARD VIEW ====================
+
+export function renderDashboardView(state, actions) {
+  const { workspace, cases, courses, contracts, nonConformities, leaveRequests, cheques, journals, perm } = state;
+  const summary = computeFinancialSummary(journals);
+
+  const openNcs = nonConformities.filter((n) => n.status === "OPEN").length;
+  const pendingLeaves = leaveRequests.filter((l) => l.status === "PENDING").length;
+  const pendingCheques = cheques.filter((c) => c.status === "PENDING").length;
+  const activeContracts = contracts.filter((c) => c.status === "ACTIVE").length;
+  const activeCases = cases.filter((c) => c.stage < 4).length;
+
+  const ccCards = [
+    { key: "INSPECTION", label: "بازرسی و ایمنی", rev: summary.inspectionRevenue, exp: summary.inspectionExpenses, color: "#0f766e" },
+    { key: "TRAINING", label: "آموزش و دوره‌ها", rev: summary.trainingRevenue, exp: summary.trainingExpenses, color: "#2563eb" },
+    { key: "CONTRACTING", label: "پیمانکاری و ستاد", rev: summary.contractingRevenue, exp: summary.contractingExpenses, color: "#d97706" },
+    { key: "GENERAL", label: "عمومی و اداری", rev: summary.generalRevenue, exp: summary.generalExpenses, color: "#64748b" }
+  ];
+  const maxCcVal = Math.max(1, ...ccCards.map((c) => Math.max(c.rev, c.exp)));
+
+  return `
+    <div class="section-header">
+      <div>
+        <h1 class="page-title">داشبورد مدیریتی</h1>
+        <div class="muted">${escHtml(workspace.name)} • نقش شما: ${escHtml(rolesLabelFa(perm.roles))}</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${perm.canEditCaseFinance ? `<button class="btn btn-primary btn-sm" data-act="new-case">+ پرونده بازرسی</button>` : ""}
+        ${perm.canAccessContracting ? `<button class="btn btn-outline btn-sm" data-act="new-contract">+ پیمان جدید</button>` : ""}
+        ${perm.canManageCourses ? `<button class="btn btn-outline btn-sm" data-act="new-course">+ دوره آموزشی</button>` : ""}
+      </div>
+    </div>
+
+    ${perm.isFinance ? `
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">موجودی بانک و صندوق</div>
+          <div class="kpi-value" style="color:var(--primary);">${formatRial(summary.bankBalance)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">مطالبات از کارفرمایان</div>
+          <div class="kpi-value" style="color:var(--blue);">${formatRial(summary.receivables)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">سپرده‌های حسن انجام کار و بیمه</div>
+          <div class="kpi-value" style="color:var(--amber);">${formatRial(summary.performanceRetentionHeld + summary.insuranceRetentionHeld)}</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">سود (زیان) خالص دوره</div>
+          <div class="kpi-value" style="color:${summary.netProfit >= 0 ? "var(--emerald)" : "var(--crimson)"};">${formatRial(summary.netProfit)}</div>
+        </div>
+      </div>
+    ` : ""}
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="section-header" style="margin-bottom:10px;">
+          <strong>عملکرد ۴ مرکز هزینه (درآمد در برابر هزینه)</strong>
+        </div>
+        ${ccCards.map((c) => `
+          <div class="bar-row">
+            <div class="list-row">
+              <strong style="font-size:0.86rem;">${c.label}</strong>
+              <span class="muted" style="font-size:0.8rem;">سود: ${formatRial(c.rev - c.exp)}</span>
+            </div>
+            <div style="font-size:0.78rem;color:var(--muted);">درآمد: ${formatRial(c.rev)} | هزینه: ${formatRial(c.exp)}</div>
+            <div class="bar-track">
+              <div class="bar-fill" style="width:${Math.round((c.rev / maxCcVal) * 100)}%;background:${c.color};"></div>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+
+      <div class="card">
+        <div class="section-header" style="margin-bottom:10px;">
+          <strong>هشدارها و کارتابل عملیاتی</strong>
+        </div>
+        <div class="list-card">
+          <div class="list-row">
+            <span>پرونده‌های بازرسی در جریان</span>
+            <span class="badge badge-teal">${toPersianDigits(activeCases)} پرونده</span>
+          </div>
+        </div>
+        <div class="list-card">
+          <div class="list-row">
+            <span>پیمان‌ها و قراردادهای فعال</span>
+            <span class="badge badge-amber">${toPersianDigits(activeContracts)} پیمان</span>
+          </div>
+        </div>
+        <div class="list-card">
+          <div class="list-row">
+            <span>عدم انطباق‌های باز (NC)</span>
+            <span class="badge ${openNcs > 0 ? "badge-crimson" : "badge-emerald"}">${toPersianDigits(openNcs)} مورد</span>
+          </div>
+        </div>
+        <div class="list-card">
+          <div class="list-row">
+            <span>درخواست‌های مرخصی / مأموریت منتظر تأیید</span>
+            <span class="badge ${pendingLeaves > 0 ? "badge-amber" : "badge-slate"}">${toPersianDigits(pendingLeaves)} درخواست</span>
+          </div>
+        </div>
+        ${perm.isFinance ? `
+          <div class="list-card">
+            <div class="list-row">
+              <span>چک‌های در جریان</span>
+              <span class="badge badge-blue">${toPersianDigits(pendingCheques)} فقره</span>
+            </div>
+          </div>
+        ` : ""}
+      </div>
+    </div>
+  `;
+}
+
+// ==================== CASES VIEW ====================
+
+export function renderCasesView(state) {
+  const { cases, ui, perm } = state;
+  const search = (ui.caseSearch || "").trim().toLowerCase();
+  const modeFilter = ui.caseModeFilter || "ALL"; // ALL | NORMAL | CONTRACT
+  const stageFilter = ui.caseStageFilter ?? -1;
+
+  const filtered = cases
+    .filter((c) => {
+      if (modeFilter === "NORMAL" && c.contractId) return false;
+      if (modeFilter === "CONTRACT" && !c.contractId) return false;
+      if (stageFilter >= 0 && Number(c.stage) !== stageFilter) return false;
+      if (search) {
+        const hay = `${c.caseNo} ${c.clientName} ${c.serviceName} ${c.contractCode} ${c.expertName}`.toLowerCase();
+        if (!hay.includes(search)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => String(b.dateShamsi || "").localeCompare(String(a.dateShamsi || "")));
+
+  return `
+    <div class="section-header">
+      <div>
+        <h1 class="page-title">${perm.canEditCaseFinance ? "پرونده‌های بازرسی و ارزیابی ایمنی" : "کارتابل بازرسی میدانی"}</h1>
+        <div class="muted">${toPersianDigits(filtered.length)} پرونده نمایش داده می‌شود</div>
+      </div>
+      ${perm.canEditCaseFinance ? `<button class="btn btn-primary" data-act="new-case">+ پرونده بازرسی جدید</button>` : ""}
+    </div>
+
+    <div class="card">
+      <div class="grid-2" style="margin-bottom:10px;">
+        <input class="input" id="caseSearchInput" placeholder="جستجوی شماره پرونده، کارفرما، خدمت یا کد پیمان..." value="${escHtml(ui.caseSearch || "")}" />
+        <div class="chips-row" style="margin:0;">
+          <button class="chip ${modeFilter === "ALL" ? "active" : ""}" data-case-mode="ALL">همه</button>
+          <button class="chip ${modeFilter === "NORMAL" ? "active" : ""}" data-case-mode="NORMAL">عادی / فاکتوری</button>
+          <button class="chip ${modeFilter === "CONTRACT" ? "active" : ""}" data-case-mode="CONTRACT">پیمانی / ستاد</button>
+        </div>
+      </div>
+      <div class="chips-row" style="margin-bottom:0;">
+        <button class="chip ${stageFilter === -1 ? "active" : ""}" data-case-stage="-1">همه مراحل</button>
+        ${CASE_STAGES.map((st) => `<button class="chip ${stageFilter === st.step ? "active" : ""}" data-case-stage="${st.step}">${st.labelFa}</button>`).join("")}
+      </div>
+    </div>
+
+    ${filtered.length === 0 ? `<div class="card muted" style="text-align:center;padding:28px;">پرونده‌ای مطابق فیلتر یافت نشد.</div>` : ""}
+
+    ${filtered.map((c) => {
+      const st = CASE_STAGES.find((s) => s.step === Number(c.stage)) || CASE_STAGES[0];
+      const total = (Number(c.netAmount) || 0) + (Number(c.vatAmount) || 0);
+      const balance = Math.max(0, total - (Number(c.paidAmount) || 0));
+      return `
+        <div class="list-card" style="cursor:pointer;" data-open-case="${escHtml(c.id)}">
+          <div class="list-row">
+            <div>
+              <strong>${escHtml(c.caseNo)} — ${escHtml(c.clientName)}</strong>
+              <div class="muted">${escHtml(c.serviceName || c.serviceCode)} • تاریخ: ${toPersianDigits(c.dateShamsi)}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${c.contractId ? `<span class="badge badge-amber">پیمان ${escHtml(c.contractCode)}</span>` : `<span class="badge badge-slate">عادی</span>`}
+              <span class="badge ${st.colorClass}">${st.labelFa}</span>
+            </div>
+          </div>
+          <div class="list-row" style="font-size:0.83rem;">
+            <span class="muted">کارشناس: ${escHtml(c.expertName || "تعیین نشده")} ${c.overallResult ? `• نتیجه: <strong>${escHtml(c.overallResult)}</strong>` : ""}</span>
+            ${perm.canEditCaseFinance ? `<span>جمع: <strong>${formatRial(total)}</strong> ${balance > 0 ? `<span style="color:var(--crimson);">(مانده: ${formatRial(balance)})</span>` : `<span style="color:var(--emerald);">✓ تسویه</span>`}</span>` : ""}
+          </div>
+        </div>
+      `;
+    }).join("")}
+  `;
+}
+
+// ==================== CONTRACTING VIEW ====================
+
+export function renderContractingView(state) {
+  const { contracts, cases, courses, contractSubCache, purchases, payrollRuns, journals, ui, perm } = state;
+  const search = (ui.contractSearch || "").trim().toLowerCase();
+  const domainFilter = ui.contractDomainFilter || "ALL";
+
+  const filtered = contracts.filter((ct) => {
+    if (domainFilter !== "ALL" && (ct.serviceDomain || "CONTRACTING") !== domainFilter) return false;
+    if (search) {
+      const hay = `${ct.contractCode} ${ct.title} ${ct.clientName} ${ct.setadTenderNo}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  const domainLabels = {
+    CONTRACTING: "پیمانکاری و پروژه",
+    INSPECTION: "بازرسی پیمانی / ستاد",
+    TRAINING: "آموزش پیمانی / ستاد",
+    MIXED: "پیمان جامع"
+  };
+
+  const statusLabels = {
+    DRAFT: ["پیش‌نویس", "badge-slate"],
+    ACTIVE: ["در حال اجرا", "badge-emerald"],
+    SUSPENDED: ["تعلیق", "badge-amber"],
+    COMPLETED: ["خاتمه‌یافته", "badge-blue"],
+    SETTLED: ["تسویه قطعی", "badge-purple"]
+  };
+
+  return `
+    <div class="section-header">
+      <div>
+        <h1 class="page-title">پیمانکاری، مناقصات ستاد و پروژه‌ها</h1>
+        <div class="muted">${toPersianDigits(filtered.length)} پیمان ثبت‌شده</div>
+      </div>
+      <button class="btn btn-primary" data-act="new-contract">+ ثبت پیمان / مناقصه جدید</button>
+    </div>
+
+    <div class="card">
+      <div class="grid-2" style="margin-bottom:8px;">
+        <input class="input" id="contractSearchInput" placeholder="جستجوی کد پیمان، عنوان، کارفرما یا شماره ستاد..." value="${escHtml(ui.contractSearch || "")}" />
+        <div class="chips-row" style="margin:0;">
+          <button class="chip ${domainFilter === "ALL" ? "active" : ""}" data-contract-domain="ALL">همه</button>
+          <button class="chip ${domainFilter === "CONTRACTING" ? "active" : ""}" data-contract-domain="CONTRACTING">پیمانکاری</button>
+          <button class="chip ${domainFilter === "INSPECTION" ? "active" : ""}" data-contract-domain="INSPECTION">بازرسی پیمانی</button>
+          <button class="chip ${domainFilter === "TRAINING" ? "active" : ""}" data-contract-domain="TRAINING">آموزش پیمانی</button>
+        </div>
+      </div>
+    </div>
+
+    ${filtered.length === 0 ? `<div class="card muted" style="text-align:center;padding:28px;">پیمانی یافت نشد.</div>` : ""}
+
+    ${filtered.map((ct) => {
+      const sub = contractSubCache[ct.id] || { statements: [], subcontractStatements: [] };
+      const pnl = computeContractPnl(ct, sub.statements, sub.subcontractStatements, purchases, payrollRuns, journals, cases, courses);
+      const [stText, stCls] = statusLabels[ct.status] || statusLabels.ACTIVE;
+      const linkedC = cases.filter((c) => c.contractId === ct.id).length;
+      const linkedTrn = courses.filter((c) => c.contractId === ct.id).length;
+      return `
+        <div class="list-card" style="cursor:pointer;" data-open-contract="${escHtml(ct.id)}">
+          <div class="list-row">
+            <div>
+              <strong>${escHtml(ct.contractCode)} — ${escHtml(ct.title)}</strong>
+              <div class="muted">${escHtml(ct.clientName || "-")} • ${domainLabels[ct.serviceDomain || "CONTRACTING"] || ""} ${ct.setadTenderNo ? `• ستاد: ${escHtml(ct.setadTenderNo)}` : ""}</div>
+            </div>
+            <span class="badge ${stCls}">${stText}</span>
+          </div>
+          <div class="list-row" style="font-size:0.83rem;">
+            <span>مبلغ کل پیمان: <strong>${formatRial(effectiveContractTotal(ct))}</strong></span>
+            <span>پیشرفت مالی: <strong>${toPersianDigits(pnl.financialProgressPercent.toFixed(1))}٪</strong></span>
+            ${linkedC || linkedTrn ? `<span class="badge badge-teal">${toPersianDigits(linkedC)} بازرسی • ${toPersianDigits(linkedTrn)} دوره</span>` : ""}
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100, Math.round(pnl.financialProgressPercent))}%;background:var(--primary);"></div></div>
+        </div>
+      `;
+    }).join("")}
+  `;
+}
+
+// ==================== COURSES VIEW ====================
+
+export function renderCoursesView(state) {
+  const { courses, ui, perm } = state;
+  const search = (ui.courseSearch || "").trim().toLowerCase();
+  const modeFilter = ui.courseModeFilter || "ALL";
+
+  const filtered = courses.filter((crs) => {
+    if (modeFilter === "NORMAL" && crs.contractId) return false;
+    if (modeFilter === "CONTRACT" && !crs.contractId) return false;
+    if (search) {
+      const hay = `${crs.courseCode} ${crs.title} ${crs.instructorName} ${crs.clientName} ${crs.contractCode}`.toLowerCase();
+      if (!hay.includes(search)) return false;
+    }
+    return true;
+  });
+
+  const stMap = { PLANNED: ["برنامه‌ریزی", "badge-slate"], ONGOING: ["در حال برگزاری", "badge-amber"], COMPLETED: ["پایان‌یافته", "badge-emerald"] };
+
+  return `
+    <div class="section-header">
+      <div>
+        <h1 class="page-title">${perm.canManageCourses ? "دوره‌های آموزشی، آزمون آنلاین و گواهینامه‌ها" : "پنل مدرس — حضور و غیاب و ثبت نمرات"}</h1>
+        <div class="muted">${toPersianDigits(filtered.length)} دوره آموزشی</div>
+      </div>
+      ${perm.canManageCourses ? `<button class="btn btn-primary" data-act="new-course">+ دوره آموزشی جدید</button>` : ""}
+    </div>
+
+    <div class="card">
+      <div class="grid-2" style="margin-bottom:0;">
+        <input class="input" id="courseSearchInput" placeholder="جستجوی کد دوره، عنوان، مدرس یا پیمان..." value="${escHtml(ui.courseSearch || "")}" />
+        <div class="chips-row" style="margin:0;">
+          <button class="chip ${modeFilter === "ALL" ? "active" : ""}" data-course-mode="ALL">همه</button>
+          <button class="chip ${modeFilter === "NORMAL" ? "active" : ""}" data-course-mode="NORMAL">عادی / فاکتوری</button>
+          <button class="chip ${modeFilter === "CONTRACT" ? "active" : ""}" data-course-mode="CONTRACT">پیمانی / ستاد</button>
+        </div>
+      </div>
+    </div>
+
+    ${filtered.length === 0 ? `<div class="card muted" style="text-align:center;padding:28px;">دوره‌ای یافت نشد.</div>` : ""}
+
+    ${filtered.map((crs) => {
+      const [stLbl, stCls] = stMap[crs.status] || stMap.PLANNED;
+      const attCount = (crs.attendees || []).length;
+      return `
+        <div class="list-card" style="cursor:pointer;" data-open-course="${escHtml(crs.id)}">
+          <div class="list-row">
+            <div>
+              <strong>${escHtml(crs.courseCode)} — ${escHtml(crs.title)}</strong>
+              <div class="muted">مدرس: ${escHtml(crs.instructorName || "-")} • مدت: ${toPersianDigits(crs.durationHours || 8)} ساعت • ${escHtml(crs.periodShamsi || "")}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              ${crs.contractId ? `<span class="badge badge-amber">پیمان ${escHtml(crs.contractCode)}</span>` : ""}
+              <span class="badge ${stCls}">${stLbl}</span>
+            </div>
+          </div>
+          <div class="list-row" style="font-size:0.83rem;">
+            <span>فراگیران: <strong>${toPersianDigits(attCount)} نفر</strong></span>
+            ${crs.sharedExamToken ? `<span class="badge badge-purple">آزمون آنلاین: ${escHtml(crs.sharedExamToken)}</span>` : ""}
+          </div>
+        </div>
+      `;
+    }).join("")}
+  `;
+}
+
+// ==================== ADMIN OFFICE, SECRETARIAT & HR VIEW ====================
+
+export function renderAdminOfficeView(state) {
+  const { officeLetters, leaveRequests, meetingMinutes, officeTasks, payrollRuns, perm, ui, uid } = state;
+  const subTab = ui.adminSubTab || (perm.canManageLettersAndMeetings ? "LETTERS" : "LEAVES");
+
+  const tabs = [];
+  if (perm.canManageLettersAndMeetings) tabs.push(["LETTERS", "دبیرخانه و مکاتبات"]);
+  tabs.push(["LEAVES", "مرخصی و مأموریت"]);
+  if (perm.canManageLettersAndMeetings) tabs.push(["MEETINGS", "صورتجلسات"]);
+  tabs.push(["TASKS", "وظایف و کارتابل"]);
+  if (perm.canAccessPayroll) tabs.push(["PAYROLL", "حقوق و دستمزد"]);
+
+  return `
+    <div class="section-header">
+      <div>
+        <h1 class="page-title">امور اداری، دبیرخانه و منابع انسانی</h1>
+        <div class="muted">مکاتبات، مرخصی/مأموریت، صورتجلسات، پیگیری وظایف و محاسبه حقوق</div>
+      </div>
+    </div>
+
+    <div class="chips-row">
+      ${tabs.map(([k, lbl]) => `<button class="chip ${subTab === k ? "active" : ""}" data-admin-tab="${k}">${lbl}</button>`).join("")}
+    </div>
+
+    ${subTab === "LETTERS" ? `
+      <div class="card">
+        <div class="section-header">
+          <strong>ثبت و اندیکاتور نامه‌های دبیرخانه (${toPersianDigits(officeLetters.length)})</strong>
+          <button class="btn btn-primary btn-sm" data-act="new-letter">+ نامه جدید</button>
+        </div>
+        ${officeLetters.length === 0 ? `<div class="muted">نامه‌ای ثبت نشده است.</div>` : officeLetters.map((l) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(l.letterNo)} — ${escHtml(l.subject)}</strong>
+                <div class="muted">${l.letterType === "INCOMING" ? "وارده" : l.letterType === "INTERNAL" ? "داخلی" : "صادره"} • طرف: ${escHtml(l.partyName || "-")} • ${toPersianDigits(l.dateShamsi)}</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="badge badge-teal">${escHtml(l.status)}</span>
+                <button class="btn btn-outline btn-sm" data-open-letter="${escHtml(l.id)}">مشاهده / چاپ</button>
+              </div>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    ` : ""}
+
+    ${subTab === "LEAVES" ? `
+      <div class="card">
+        <div class="section-header">
+          <strong>درخواست‌های مرخصی و مأموریت (${toPersianDigits(leaveRequests.length)})</strong>
+          <button class="btn btn-primary btn-sm" data-act="new-leave">+ ثبت درخواست مرخصی / مأموریت</button>
+        </div>
+        ${leaveRequests.length === 0 ? `<div class="muted">درخواستی ثبت نشده است.</div>` : leaveRequests.map((lv) => {
+          const stCls = lv.status === "APPROVED" ? "badge-emerald" : lv.status === "REJECTED" ? "badge-crimson" : "badge-amber";
+          const stTxt = lv.status === "APPROVED" ? "تأیید شده" : lv.status === "REJECTED" ? "رد شده" : "در انتظار تأیید";
+          const typeTxt = { ANNUAL_LEAVE: "مرخصی استحقاقی", SICK_LEAVE: "استعلاجی", UNPAID_LEAVE: "بدون حقوق", MISSION: "مأموریت" }[lv.requestType] || lv.requestType;
+          return `
+            <div class="list-card">
+              <div class="list-row">
+                <div>
+                  <strong>${escHtml(lv.staffName)} — ${typeTxt}</strong>
+                  <div class="muted">از ${toPersianDigits(lv.startDateShamsi)} تا ${toPersianDigits(lv.endDateShamsi || lv.startDateShamsi)} (${toPersianDigits(lv.durationDays)} روز) • ${escHtml(lv.reason || "")}</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="badge ${stCls}">${stTxt}</span>
+                  ${perm.canReviewLeaves && lv.status === "PENDING" ? `
+                    <button class="btn btn-emerald btn-sm" data-review-leave="${escHtml(lv.id)}" data-decision="APPROVED">تأیید</button>
+                    <button class="btn btn-crimson btn-sm" data-review-leave="${escHtml(lv.id)}" data-decision="REJECTED">رد</button>
+                  ` : ""}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    ` : ""}
+
+    ${subTab === "MEETINGS" ? `
+      <div class="card">
+        <div class="section-header">
+          <strong>صورتجلسات و مصوبات (${toPersianDigits(meetingMinutes.length)})</strong>
+          <button class="btn btn-primary btn-sm" data-act="new-meeting">+ ثبت صورتجلسه</button>
+        </div>
+        ${meetingMinutes.length === 0 ? `<div class="muted">صورتجلسه‌ای ثبت نشده است.</div>` : meetingMinutes.map((m) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(m.minuteNo)} — ${escHtml(m.title)}</strong>
+                <div class="muted">${toPersianDigits(m.dateShamsi)} • مکان: ${escHtml(m.location || "-")} • ${(m.resolutions || []).length ? `${toPersianDigits(m.resolutions.length)} مصوبه` : ""}</div>
+              </div>
+              <button class="btn btn-outline btn-sm" data-open-meeting="${escHtml(m.id)}">جزئیات</button>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    ` : ""}
+
+    ${subTab === "TASKS" ? `
+      <div class="card">
+        <div class="section-header">
+          <strong>وظایف و ارجاعات (${toPersianDigits(officeTasks.length)})</strong>
+          ${perm.canManageLettersAndMeetings || perm.isProjectManager ? `<button class="btn btn-primary btn-sm" data-act="new-task">+ تعریف وظیفه</button>` : ""}
+        </div>
+        ${officeTasks.length === 0 ? `<div class="muted">وظیفه‌ای تعریف نشده است.</div>` : officeTasks.map((t) => {
+          const canToggle = perm.canManageLettersAndMeetings || perm.isProjectManager || t.assigneeUid === uid;
+          const nextSt = t.status === "TODO" ? "IN_PROGRESS" : t.status === "IN_PROGRESS" ? "DONE" : "TODO";
+          const stTxt = t.status === "DONE" ? "انجام‌شده" : t.status === "IN_PROGRESS" ? "در حال پیگیری" : "در صف";
+          const stCls = t.status === "DONE" ? "badge-emerald" : t.status === "IN_PROGRESS" ? "badge-amber" : "badge-slate";
+          return `
+            <div class="list-card">
+              <div class="list-row">
+                <div>
+                  <strong>${escHtml(t.title)}</strong>
+                  <div class="muted">مسئول: ${escHtml(t.assigneeName || "-")} ${t.dueDateShamsi ? `• مهلت: ${toPersianDigits(t.dueDateShamsi)}` : ""}</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="badge ${stCls}">${stTxt}</span>
+                  ${canToggle ? `<button class="btn btn-outline btn-sm" data-cycle-task="${escHtml(t.id)}" data-next="${nextSt}">تغییر وضعیت</button>` : ""}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    ` : ""}
+
+    ${subTab === "PAYROLL" && perm.canAccessPayroll ? `
+      <div class="card">
+        <div class="section-header">
+          <strong>لیست‌های حقوق و دستمزد (${toPersianDigits(payrollRuns.length)})</strong>
+          <button class="btn btn-primary btn-sm" data-act="new-payroll">+ محاسبه حقوق ماه جدید</button>
+        </div>
+        ${payrollRuns.length === 0 ? `<div class="muted">لیست حقوقی ثبت نشده است.</div>` : payrollRuns.map((pr) => {
+          const totNet = (pr.slips || []).reduce((s, x) => s + (Number(x.netPayable) || 0), 0);
+          return `
+            <div class="list-card">
+              <div class="list-row">
+                <div>
+                  <strong>حقوق دوره ${toPersianDigits(pr.periodLabel)}</strong>
+                  <div class="muted">${toPersianDigits((pr.slips || []).length)} پرسنل • جمع خالص: ${formatRial(totNet)}</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="badge ${pr.status === "FINALIZED" ? "badge-emerald" : "badge-amber"}">${pr.status === "FINALIZED" ? "سند خورده" : "پیش‌نویس"}</span>
+                  ${pr.status === "DRAFT" ? `<button class="btn btn-emerald btn-sm" data-finalize-payroll="${escHtml(pr.id)}">تأیید و ثبت سند</button>` : ""}
+                </div>
+              </div>
+            </div>
+          `;
+        }).join("")}
+      </div>
+    ` : ""}
+  `;
+}
+
+// ==================== ACCOUNTING VIEW ====================
+
+export function renderAccountingView(state) {
+  const { journals, cheques, purchases, suppliers, pettyCash, ui, workspace } = state;
+  const subTab = ui.accSubTab || "JOURNALS";
+  const summary = computeFinancialSummary(journals);
+  const tb = computeTrialBalance(journals);
+
+  return `
+    <div class="section-header">
+      <div>
+        <h1 class="page-title">مالی و حسابداری دوبل</h1>
+        <div class="muted">${workspace.lockDateShamsi ? `تاریخ قفل دوره: ${toPersianDigits(workspace.lockDateShamsi)}` : "دوره مالی باز است"}</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary btn-sm" data-act="new-journal">+ سند دستی تراز</button>
+        <button class="btn btn-outline btn-sm" data-act="new-cheque">+ ثبت چک</button>
+        <button class="btn btn-outline btn-sm" data-act="new-purchase">+ ثبت خرید / هزینه</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi-card"><div class="kpi-label">بانک / صندوق</div><div class="kpi-value">${formatRial(summary.bankBalance)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">دریافتنی + اسناد چک</div><div class="kpi-value">${formatRial(summary.receivables + summary.receivablesCheques)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">بدهی تأمین‌کنندگان و پیمانکاران جزء</div><div class="kpi-value">${formatRial(summary.payables + summary.subcontractorPayables)}</div></div>
+      <div class="kpi-card"><div class="kpi-label">خالص ارزش افزوده پرداختنی</div><div class="kpi-value">${formatRial(summary.vatPayable)}</div></div>
+    </div>
+
+    <div class="chips-row">
+      <button class="chip ${subTab === "JOURNALS" ? "active" : ""}" data-acc-tab="JOURNALS">اسناد روزنامه (${toPersianDigits(journals.length)})</button>
+      <button class="chip ${subTab === "TB" ? "active" : ""}" data-acc-tab="TB">تراز آزمایشی</button>
+      <button class="chip ${subTab === "CHEQUES" ? "active" : ""}" data-acc-tab="CHEQUES">چک‌ها (${toPersianDigits(cheques.length)})</button>
+      <button class="chip ${subTab === "PURCHASES" ? "active" : ""}" data-acc-tab="PURCHASES">خرید و تأمین‌کنندگان (${toPersianDigits(purchases.length)})</button>
+      <button class="chip ${subTab === "PETTY" ? "active" : ""}" data-acc-tab="PETTY">تنخواه‌گردان (${toPersianDigits(pettyCash.length)})</button>
+    </div>
+
+    ${subTab === "JOURNALS" ? `
+      <div class="card">
+        ${journals.slice().sort((a, b) => (b.entryNo || 0) - (a.entryNo || 0)).map((j) => {
+          const sumD = (j.lines || []).reduce((s, l) => s + (Number(l.debit) || 0), 0);
+          return `
+            <div class="list-card" style="${j.voided ? "opacity:0.65;" : ""}">
+              <div class="list-row">
+                <div>
+                  <strong>سند #${toPersianDigits(j.entryNo || 0)} — ${escHtml(j.memo)}</strong>
+                  <div class="muted">${toPersianDigits(j.dateShamsi)} • مرکز: ${escHtml(j.costCenter)} ${j.contractCode ? `• پیمان: ${escHtml(j.contractCode)}` : ""} • جمع: ${formatRial(sumD)}</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  ${j.voided ? `<span class="badge badge-crimson">ابطال‌شده</span>` : `<button class="btn btn-outline btn-sm" data-void-journal="${escHtml(j.id)}">ابطال / سند برگشتی</button>`}
+                </div>
+              </div>
+              <div class="table-wrap" style="margin-top:6px;">
+                <table>
+                  <thead><tr><th>کد حساب</th><th>عنوان</th><th>شرح</th><th>بدهکار</th><th>بستانکار</th></tr></thead>
+                  <tbody>
+                    ${(j.lines || []).map((l) => `
+                      <tr>
+                        <td>${toPersianDigits(l.accountCode)}</td>
+                        <td>${escHtml(resolveAccountName(l.accountCode))}</td>
+                        <td>${escHtml(l.description || "")}</td>
+                        <td>${l.debit ? formatPlainNumber(l.debit) : "-"}</td>
+                        <td>${l.credit ? formatPlainNumber(l.credit) : "-"}</td>
+                      </tr>
+                    `).join("")}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          `;
+        }).join("") || `<div class="muted">سندی ثبت نشده است.</div>`}
+      </div>
+    ` : ""}
+
+    ${subTab === "TB" ? `
+      <div class="card">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>کد</th><th>حساب</th><th>ماهیت</th><th>گردش بدهکار</th><th>گردش بستانکار</th><th>مانده</th></tr></thead>
+            <tbody>
+              ${tb.map((r) => `
+                <tr>
+                  <td>${toPersianDigits(r.code)}</td>
+                  <td>${escHtml(r.name)}</td>
+                  <td>${r.nature}</td>
+                  <td>${formatRial(r.totalDebit, "")}</td>
+                  <td>${formatRial(r.totalCredit, "")}</td>
+                  <td><strong>${formatRial(r.netBalance)}</strong></td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    ` : ""}
+
+    ${subTab === "CHEQUES" ? `
+      <div class="card">
+        ${cheques.map((c) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${c.direction === "IN" ? "دریافتی" : "پرداختی"} #${escHtml(c.chequeNo)} — ${escHtml(c.partyName)}</strong>
+                <div class="muted">سررسید: ${toPersianDigits(c.dueDateShamsi)} • مبلغ: <strong>${formatRial(c.amount)}</strong></div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <span class="badge ${c.status === "CASHED" ? "badge-emerald" : c.status === "BOUNCED" ? "badge-crimson" : "badge-amber"}">${escHtml(c.status)}</span>
+                ${c.status === "PENDING" ? `
+                  <button class="btn btn-emerald btn-sm" data-cheque-status="${escHtml(c.id)}" data-status="CASHED">وصول / پاس</button>
+                  <button class="btn btn-crimson btn-sm" data-cheque-status="${escHtml(c.id)}" data-status="BOUNCED">برگشت</button>
+                ` : ""}
+              </div>
+            </div>
+          </div>
+        `).join("") || `<div class="muted">چکی ثبت نشده است.</div>`}
+      </div>
+    ` : ""}
+
+    ${subTab === "PURCHASES" ? `
+      <div class="card">
+        <div class="section-header">
+          <strong>تأمین‌کنندگان (${toPersianDigits(suppliers.length)}) و فاکتورهای خرید (${toPersianDigits(purchases.length)})</strong>
+          <button class="btn btn-outline btn-sm" data-act="new-supplier">+ تأمین‌کننده جدید</button>
+        </div>
+        ${purchases.map((p) => {
+          const tot = (Number(p.amount) || 0) + (Number(p.vatAmount) || 0);
+          const due = Math.max(0, tot - (Number(p.paidAmount) || 0));
+          return `
+            <div class="list-card">
+              <div class="list-row">
+                <div>
+                  <strong>${escHtml(p.supplierName || "-")} (${escHtml(p.invoiceNo || "بدون شماره")})</strong>
+                  <div class="muted">${toPersianDigits(p.dateShamsi)} • کل: ${formatRial(tot)} • مانده: ${formatRial(due)} ${p.contractCode ? `• پیمان: ${escHtml(p.contractCode)}` : ""}</div>
+                </div>
+                ${due > 0 ? `<button class="btn btn-emerald btn-sm" data-pay-purchase="${escHtml(p.id)}" data-due="${due}">تسویه کامل</button>` : `<span class="badge badge-emerald">تسویه ✓</span>`}
+              </div>
+            </div>
+          `;
+        }).join("") || `<div class="muted">فاکتور خریدی ثبت نشده است.</div>`}
+      </div>
+    ` : ""}
+
+    ${subTab === "PETTY" ? `
+      <div class="card">
+        <div class="section-header">
+          <strong>تراکنش‌های تنخواه کارشناسان</strong>
+          <button class="btn btn-primary btn-sm" data-act="new-petty">+ ثبت تنخواه</button>
+        </div>
+        ${pettyCash.map((tx) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(tx.staffName)} — ${tx.txType}</strong>
+                <div class="muted">${toPersianDigits(tx.dateShamsi)} • ${formatRial(tx.amount)} • ${escHtml(tx.description || "")}</div>
+              </div>
+              <span class="badge ${tx.approved ? "badge-emerald" : "badge-amber"}">${tx.approved ? "تأییدشده" : "منتظر تأیید"}</span>
+            </div>
+          </div>
+        `).join("") || `<div class="muted">تراکنش تنخواهی یافت نشد.</div>`}
+      </div>
+    ` : ""}
+  `;
+}
+
+// ==================== MANAGEMENT VIEW (CLIENTS, EQUIPMENT, NC, TEAM & INVITES) ====================
+
+export function renderManageView(state) {
+  const { clients, equipment, nonConformities, staff, invites, workspace, perm, ui } = state;
+  const subTab = ui.manageSubTab || (perm.isAdmin ? "TEAM" : "EQUIPMENT");
+
+  const tabs = [];
+  if (perm.isAdmin || perm.isFinance) tabs.push(["CLIENTS", "کارفرمایان"]);
+  tabs.push(["EQUIPMENT", "تجهیزات و اموال"]);
+  if (perm.canEditCaseField || perm.isProjectManager) tabs.push(["NC", "عدم انطباق‌ها (NC)"]);
+  if (perm.isAdmin || perm.isFinance) tabs.push(["TEAM", "پرسنل و کد دعوت وب"]);
+
+  return `
+    <div class="section-header">
+      <div>
+        <h1 class="page-title">مدیریت اطلاعات پایه، تیم و تنظیمات</h1>
+        <div class="muted">کارفرمایان، تجهیزات و اموال اداری، کارتابل NC و دعوت همکاران</div>
+      </div>
+    </div>
+
+    <div class="chips-row">
+      ${tabs.map(([k, lbl]) => `<button class="chip ${subTab === k ? "active" : ""}" data-manage-tab="${k}">${lbl}</button>`).join("")}
+    </div>
+
+    ${subTab === "CLIENTS" ? `
+      <div class="card">
+        <div class="section-header">
+          <strong>فهرست کارفرمایان (${toPersianDigits(clients.length)})</strong>
+          ${perm.isFinance ? `<button class="btn btn-primary btn-sm" data-act="new-client">+ کارفرمای جدید</button>` : ""}
+        </div>
+        ${clients.map((cl) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(cl.name)}</strong>
+                <div class="muted">تلفن: ${toPersianDigits(cl.phone || "-")} • شناسه ملی: ${toPersianDigits(cl.nid || "-")} • ${escHtml(cl.addr || "")}</div>
+              </div>
+            </div>
+          </div>
+        `).join("") || `<div class="muted">کارفرمایی ثبت نشده است.</div>`}
+      </div>
+    ` : ""}
+
+    ${subTab === "EQUIPMENT" ? `
+      <div class="card">
+        <div class="section-header">
+          <strong>تجهیزات آزمایشگاهی، کارفرما و اموال اداری (${toPersianDigits(equipment.length)})</strong>
+          ${perm.isFinance || perm.isAdminOfficer ? `<button class="btn btn-primary btn-sm" data-act="new-equipment">+ ثبت تجهیز / مال اداری</button>` : ""}
+        </div>
+        ${equipment.map((eq) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(eq.name)} (${escHtml(eq.qrCode)})</strong>
+                <div class="muted">${eq.equipmentKind === "OFFICE_ASSET" ? `اموال اداری • تحویل‌گیرنده: ${escHtml(eq.custodianName || "-")}` : eq.equipmentKind === "LAB_INSTRUMENT" ? `تجهیز کالیبراسیون • انقضا: ${toPersianDigits(eq.calibrationExpiryShamsi || "-")}` : `تجهیز کارفرما: ${escHtml(eq.clientName || "-")}`}</div>
+              </div>
+              <span class="badge badge-slate">${escHtml(eq.equipmentKind)}</span>
+            </div>
+          </div>
+        `).join("") || `<div class="muted">تجهیزی ثبت نشده است.</div>`}
+      </div>
+    ` : ""}
+
+    ${subTab === "NC" ? `
+      <div class="card">
+        <div class="section-header">
+          <strong>کارتابل عدم انطباق‌ها (${toPersianDigits(nonConformities.length)})</strong>
+          <button class="btn btn-primary btn-sm" data-act="new-nc">+ ثبت عدم انطباق</button>
+        </div>
+        ${nonConformities.map((nc) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(nc.caseNo)} — ${escHtml(nc.source)}</strong>
+                <div class="muted">${escHtml(nc.description)} • مهلت: ${toPersianDigits(nc.dueDateShamsi)}</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="badge ${nc.status === "CLOSED" ? "badge-emerald" : nc.status === "FIXED" ? "badge-blue" : "badge-crimson"}">${escHtml(nc.status)}</span>
+                ${nc.status !== "CLOSED" ? `<button class="btn btn-outline btn-sm" data-advance-nc="${escHtml(nc.id)}">${nc.status === "OPEN" ? "ثبت رفع نقص" : "بستن NC"}</button>` : ""}
+              </div>
+            </div>
+          </div>
+        `).join("") || `<div class="muted">عدم انطباقی ثبت نشده است.</div>`}
+      </div>
+    ` : ""}
+
+    ${subTab === "TEAM" && (perm.isAdmin || perm.isFinance) ? `
+      ${perm.isAdmin ? `
+        <div class="card" style="background:linear-gradient(135deg,#f0fdfa,#ffffff);border-color:#99f6e4;">
+          <div class="section-header">
+            <div>
+              <strong>دعوت پرسنل و لینک مستقیم نسخه وب</strong>
+              <div class="muted">برای همکار جدید کد دعوت بسازید و لینک وب‌اپ را برایش بفرستید تا با کد دعوت و اکانت گوگل وارد شود.</div>
+            </div>
+          </div>
+          <div class="grid-2" style="align-items:end;">
+            <div class="field" style="margin:0;">
+              <label>نقش کاربر جدید</label>
+              <select class="select" id="inviteRoleSelect">
+                ${USER_ROLES.map((r) => `<option value="${r.key}">${r.labelFa}</option>`).join("")}
+              </select>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" data-act="create-invite">+ ساخت کد دعوت</button>
+              <button class="btn btn-outline" data-act="sync-team">همگام‌سازی دسترسی</button>
+            </div>
+          </div>
+          <div style="margin-top:12px;">
+            ${invites.filter((i) => i.workspaceId === workspace.id && i.active).map((inv) => `
+              <div class="list-card">
+                <div class="list-row">
+                  <div>
+                    <strong style="direction:ltr;display:inline-block;">${escHtml(inv.id)}</strong>
+                    <span class="badge badge-teal">${escHtml(roleMeta(inv.role).labelFa)}</span>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button class="btn btn-outline btn-sm" data-copy-invite-code="${escHtml(inv.id)}">کپی کد</button>
+                    <button class="btn btn-primary btn-sm" data-copy-invite-link="${escHtml(inv.id)}">کپی لینک ورود وب</button>
+                    <button class="btn btn-outline btn-sm" style="color:var(--crimson);" data-deactivate-invite="${escHtml(inv.id)}">لغو</button>
+                  </div>
+                </div>
+              </div>
+            `).join("") || `<div class="muted" style="margin-top:8px;">کد دعوت فعالی ساخته نشده است.</div>`}
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="card">
+        <div class="section-header">
+          <strong>فهرست پرسنل و نقش‌ها (${toPersianDigits(staff.length)})</strong>
+        </div>
+        ${staff.map((st) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(st.name)}</strong>
+                <div class="muted">${escHtml(rolesLabelFa(st.roles && st.roles.length ? st.roles : [st.role]))} • ${escHtml(st.email || st.phone || "-")}</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="badge ${st.active ? "badge-emerald" : "badge-slate"}">${st.active ? "فعال" : "غیرفعال"}</span>
+                ${perm.isAdmin ? `<button class="btn btn-outline btn-sm" data-edit-staff="${escHtml(st.id)}">ویرایش نقش و حقوق</button>` : ""}
+              </div>
+            </div>
+          </div>
+        `).join("")}
+      </div>
+    ` : ""}
+  `;
+}

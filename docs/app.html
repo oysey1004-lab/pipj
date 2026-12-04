@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>سامانه جامع تحت وب | پرهام ایمن پرداز جنوب</title>
+  <link rel="stylesheet" href="./styles-erp.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-wrap">
+        <div class="brand-logo">PIP</div>
+        <div>
+          <div class="brand-title" id="hdrWorkspaceName">پرهام ایمن پرداز جنوب</div>
+          <div class="brand-sub" id="hdrUserMeta">سامانه یکپارچه بازرسی، آموزش، پیمانکاری و اداری</div>
+        </div>
+      </div>
+      <div class="topbar-actions" id="topbarActions">
+        <span class="sync-pill" id="syncStatusPill">
+          <span class="sync-dot" id="syncDot"></span>
+          <span id="syncText">در حال راه‌اندازی...</span>
+        </span>
+      </div>
+    </div>
+  </header>
+
+  <div id="authContainer" class="auth-screen" style="display:none;"></div>
+
+  <div id="appShell" class="app-shell" style="display:none;">
+    <aside class="sidebar" id="sidebarNav"></aside>
+    <main class="main-content" id="mainView"></main>
+    <nav class="bottom-nav" id="bottomNav"></nav>
+  </div>
+
+  <div class="modal-backdrop" id="modalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <strong id="modalTitle">عنوان</strong>
+        <button class="btn btn-outline btn-sm" id="modalCloseBtn">بستن ✕</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-footer" id="modalFooter"></div>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -55,6 +55,8 @@ import androidx.compose.material.icons.filled.FolderCopy
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QrCode2
@@ -162,6 +164,7 @@ import com.example.ui.theme.SteelTertiary
 import com.example.util.BackupHelper
 import com.example.util.CertificateFontManager
 import com.example.util.DigitalSealHelper
+import com.example.util.ExamMessagingHelper
 import com.example.util.FullArchiveExporter
 import com.example.util.PdfGenerator
 import com.example.util.ShamsiCalendar
@@ -1203,6 +1206,7 @@ private fun StaffAndTeamTab(
     onShowMessage: (String) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     var editingStaff by remember { mutableStateOf<StaffMember?>(null) }
     var deleteTarget by remember { mutableStateOf<StaffMember?>(null) }
     var roleFilter by remember { mutableStateOf<UserRole?>(null) }
@@ -1262,6 +1266,14 @@ private fun StaffAndTeamTab(
                                 Spacer(Modifier.width(4.dp))
                                 Text("همگام‌سازی دسترسی")
                             }
+                            OutlinedButton(
+                                onClick = { ExamMessagingHelper.openPortalInBrowser(context, workspace.buildWebAppUrl()) },
+                                modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("open_web_erp_button")
+                            ) {
+                                Icon(Icons.Default.Language, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("نسخه تحت وب")
+                            }
                         }
                         myInvites.filter { it.workspaceId == workspace.id && it.active }.forEach { inv ->
                             Surface(
@@ -1274,16 +1286,23 @@ private fun StaffAndTeamTab(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Column {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(inv.id, fontWeight = FontWeight.Bold)
                                         Text(inv.roleEnum().labelFa, style = MaterialTheme.typography.labelSmall)
                                     }
-                                    Row {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(onClick = {
                                             clipboard.setText(AnnotatedString(inv.id))
                                             onShowMessage("کد دعوت ${inv.id} کپی شد.")
                                         }) {
                                             Icon(Icons.Default.ContentCopy, contentDescription = "کپی کد دعوت")
+                                        }
+                                        IconButton(onClick = {
+                                            val webUrl = workspace.buildWebAppUrl(inv.id)
+                                            clipboard.setText(AnnotatedString(webUrl))
+                                            onShowMessage("لینک ورود به نسخه وب با کد ${inv.id} کپی شد.")
+                                        }) {
+                                            Icon(Icons.Default.Link, contentDescription = "کپی لینک ورود نسخه وب")
                                         }
                                         TextButton(onClick = { sessionViewModel.deactivateInvite(inv.id) }) {
                                             Text("لغو", color = FailCrimson)
