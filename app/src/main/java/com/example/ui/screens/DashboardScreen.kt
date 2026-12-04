@@ -160,8 +160,8 @@ fun DashboardScreen(
                         .background(
                             Brush.linearGradient(
                                 listOf(
-                                    MaterialTheme.colorScheme.primary,
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.82f),
+                                    Color(0xFF021D66),
+                                    Color(0xFF06398A),
                                     SteelTertiary
                                 )
                             ),

@@ -122,14 +122,22 @@ fun AuthScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (isCompactHeight) 12.dp else 16.dp, Alignment.CenterVertically)
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.ic_parham_emblem_1795546952119),
-                        contentDescription = "نشان شرکت پرهام ایمن پرداز جنوب",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(if (isCompactHeight) 78.dp else 100.dp)
-                            .clip(RoundedCornerShape(22.dp))
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        shadowElevation = 4.dp,
+                        modifier = Modifier.size(if (isCompactHeight) 86.dp else 108.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_company_hse_logo),
+                            contentDescription = "نشان شرکت پرهام ایمن پرداز جنوب",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(4.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                        )
+                    }
 
                     Text(
                         text = "پرهام ایمن پرداز جنوب",

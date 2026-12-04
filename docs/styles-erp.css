@@ -1,27 +1,27 @@
 @import url("https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800&display=swap");
 
 :root {
-  --bg: #f1f5f9;
+  --bg: #f4f6fa;
   --surface: #ffffff;
-  --surface-alt: #f8fafc;
-  --text: #0f172a;
+  --surface-alt: #eef3fa;
+  --text: #0b1733;
   --muted: #64748b;
-  --primary: #0f766e;
-  --primary-dark: #115e59;
-  --primary-soft: #ccfbf1;
+  --primary: #06398a;
+  --primary-dark: #021d66;
+  --primary-soft: #dce7fa;
   --secondary: #1e293b;
-  --border: #e2e8f0;
-  --emerald: #059669;
-  --emerald-soft: #d1fae5;
-  --amber: #d97706;
-  --amber-soft: #fef3c7;
-  --crimson: #dc2626;
+  --border: #cbd5e1;
+  --emerald: #158017;
+  --emerald-soft: #dcfce7;
+  --amber: #e06d06;
+  --amber-soft: #ffeed6;
+  --crimson: #df1e1c;
   --crimson-soft: #fee2e2;
-  --blue: #2563eb;
-  --blue-soft: #dbeafe;
+  --blue: #0a49ad;
+  --blue-soft: #dce7fa;
   --purple: #7c3aed;
   --purple-soft: #ede9fe;
-  --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+  --shadow: 0 2px 10px rgba(2, 29, 102, 0.07);
   --radius: 16px;
 }
 
@@ -58,10 +58,11 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: linear-gradient(135deg, #0f172a 0%, #0f766e 100%);
+  background: linear-gradient(135deg, #021d66 0%, #06398a 68%, #158017 100%);
+  border-bottom: 3px solid #feb603;
   color: #fff;
   padding: 12px 18px;
-  box-shadow: 0 2px 12px rgba(15, 23, 42, 0.16);
+  box-shadow: 0 2px 12px rgba(2, 29, 102, 0.22);
 }
 
 .topbar-inner {
@@ -81,17 +82,23 @@ textarea {
 }
 
 .brand-logo {
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.14);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: #ffffff;
+  border: 2px solid #feb603;
+  padding: 2px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-weight: 800;
-  font-size: 1.05rem;
-  color: #5eead4;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.brand-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .brand-title {

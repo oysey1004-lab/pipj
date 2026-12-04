@@ -6,21 +6,21 @@
   <title>سامانه آزمون آنلاین | پرهام ایمن پرداز جنوب</title>
   <style>
     :root {
-      --bg: #f4f7f6;
+      --bg: #f4f6fa;
       --card: #ffffff;
-      --text: #0f172a;
+      --text: #0b1733;
       --muted: #64748b;
-      --primary: #0f766e;
-      --primary-dark: #115e59;
-      --primary-soft: #ccfbf1;
-      --border: #e2e8f0;
-      --emerald: #059669;
-      --emerald-soft: #d1fae5;
-      --amber: #d97706;
-      --amber-soft: #fef3c7;
-      --crimson: #dc2626;
+      --primary: #06398a;
+      --primary-dark: #021d66;
+      --primary-soft: #dce7fa;
+      --border: #cbd5e1;
+      --emerald: #158017;
+      --emerald-soft: #dcfce7;
+      --amber: #e06d06;
+      --amber-soft: #ffeed6;
+      --crimson: #df1e1c;
       --crimson-soft: #fee2e2;
-      --gold: #b45309;
+      --gold: #feb603;
     }
     * { box-sizing: border-box; }
     body {
@@ -33,10 +33,11 @@
       -webkit-font-smoothing: antialiased;
     }
     .header {
-      background: linear-gradient(135deg, #0f172a 0%, #0f766e 100%);
+      background: linear-gradient(135deg, #021d66 0%, #06398a 68%, #158017 100%);
+      border-bottom: 3px solid #feb603;
       color: #fff;
       padding: 18px 16px;
-      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
+      box-shadow: 0 2px 10px rgba(2, 29, 102, 0.18);
     }
     .header-inner {
       max-width: 780px;
@@ -230,7 +231,7 @@
     .option-item:hover { border-color: #94a3b8; }
     .option-item.selected {
       border-color: var(--primary);
-      background: #f0fdfa;
+      background: #eff5ff;
     }
     .option-radio {
       width: 20px;
@@ -579,9 +580,14 @@
         stopTimer();
         stopPoll();
         rootEl.innerHTML =
-          '<div class="card" style="border-color:#99f6e4;background:linear-gradient(180deg,#f0fdfa 0%,#ffffff 100%);">' +
-            '<div class="badge badge-primary">نسخه تحت وب سامانه ERP شرکت</div>' +
-            '<div class="title" style="margin-top:8px;">ورود پرسنل و مدیران (با کد دعوت)</div>' +
+          '<div class="card" style="border-color:#93c5fd;background:linear-gradient(180deg,#eff5ff 0%,#ffffff 100%);">' +
+            '<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">' +
+              '<img src="./logo-hse.png" alt="HSE" style="width:54px;height:54px;object-fit:contain;border-radius:12px;background:#fff;padding:2px;border:1px solid #cbd5e1;" />' +
+              '<div>' +
+                '<div class="badge badge-primary">نسخه تحت وب سامانه ERP شرکت</div>' +
+                '<div class="title" style="margin:4px 0 0;">ورود پرسنل و مدیران (با کد دعوت)</div>' +
+              '</div>' +
+            '</div>' +
             '<div class="muted" style="margin-bottom:12px;">اگر از همکاران، بازرسان، مدرسان یا مدیران «پرهام ایمن پرداز جنوب» هستید، از طریق نسخه تحت وب با حساب گوگل و کد دعوت شرکتی وارد پنل خود شوید:</div>' +
             '<a href="./app.html" class="btn btn-primary" style="text-decoration:none;">ورود به نسخه تحت وب نرم‌افزار</a>' +
           '</div>' +

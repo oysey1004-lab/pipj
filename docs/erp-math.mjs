@@ -254,10 +254,10 @@ export function computePermissions(workspace, uid) {
 // ==================== COST CENTERS & ACCOUNTS ====================
 
 export const COST_CENTERS = [
-  { key: "INSPECTION", labelFa: "بازرسی و ایمنی", color: "#0f766e" },
-  { key: "TRAINING", labelFa: "آموزش و دوره‌ها", color: "#2563eb" },
-  { key: "CONTRACTING", labelFa: "عملیات پیمانکاری", color: "#d97706" },
-  { key: "GENERAL", labelFa: "عمومی و اداری", color: "#64748b" }
+  { key: "INSPECTION", labelFa: "بازرسی و ایمنی", color: "#06398a" },
+  { key: "TRAINING", labelFa: "آموزش و دوره‌ها", color: "#158017" },
+  { key: "CONTRACTING", labelFa: "عملیات پیمانکاری", color: "#e06d06" },
+  { key: "GENERAL", labelFa: "عمومی و اداری", color: "#475569" }
 ];
 
 export const CASE_STAGES = [

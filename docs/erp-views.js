@@ -169,7 +169,7 @@ export function processWatermarkedImageFile(file, { caseNo = "", itemLabel = "",
         const line1 = `${caseNo ? `پرونده ${caseNo} • ` : ""}${itemLabel || "مستندات بازرسی میدانی"}`;
         const line2 = `${toPersianDigits(dateShamsi)} ${toPersianDigits(timeStr)}${gpsCoords ? ` • GPS: ${gpsCoords}` : ""}`;
         ctx.fillText(line1, w - 12, h - barH + fontSize + 6);
-        ctx.fillStyle = "#5eead4";
+        ctx.fillStyle = "#feb603";
         ctx.font = `${Math.max(11, fontSize - 1)}px Tahoma, Vazirmatn, sans-serif`;
         ctx.fillText(line2, w - 12, h - 10);
 
@@ -202,10 +202,10 @@ export function renderDashboardView(state, actions) {
   const activeCases = cases.filter((c) => c.stage < 4).length;
 
   const ccCards = [
-    { key: "INSPECTION", label: "بازرسی و ایمنی", rev: summary.inspectionRevenue, exp: summary.inspectionExpenses, color: "#0f766e" },
-    { key: "TRAINING", label: "آموزش و دوره‌ها", rev: summary.trainingRevenue, exp: summary.trainingExpenses, color: "#2563eb" },
-    { key: "CONTRACTING", label: "پیمانکاری و ستاد", rev: summary.contractingRevenue, exp: summary.contractingExpenses, color: "#d97706" },
-    { key: "GENERAL", label: "عمومی و اداری", rev: summary.generalRevenue, exp: summary.generalExpenses, color: "#64748b" }
+    { key: "INSPECTION", label: "بازرسی و ایمنی", rev: summary.inspectionRevenue, exp: summary.inspectionExpenses, color: "#06398a" },
+    { key: "TRAINING", label: "آموزش و دوره‌ها", rev: summary.trainingRevenue, exp: summary.trainingExpenses, color: "#158017" },
+    { key: "CONTRACTING", label: "پیمانکاری و ستاد", rev: summary.contractingRevenue, exp: summary.contractingExpenses, color: "#e06d06" },
+    { key: "GENERAL", label: "عمومی و اداری", rev: summary.generalRevenue, exp: summary.generalExpenses, color: "#475569" }
   ];
   const maxCcVal = Math.max(1, ...ccCards.map((c) => Math.max(c.rev, c.exp)));
 
