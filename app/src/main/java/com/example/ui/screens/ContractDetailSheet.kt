@@ -74,6 +74,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.School
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.model.Client
 import com.example.model.ContractAddendum
 import com.example.model.ContractBoqItem
@@ -82,15 +88,18 @@ import com.example.model.ContractPnlSummary
 import com.example.model.ContractProject
 import com.example.model.DailySiteLog
 import com.example.model.EquipmentItem
+import com.example.model.InspectionCase
 import com.example.model.ProgressStatement
 import com.example.model.StaffMember
 import com.example.model.StatementStatus
 import com.example.model.SubcontractAgreement
 import com.example.model.SubcontractStatement
 import com.example.model.Supplier
+import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.FullScreenModalDialog
 import com.example.ui.components.ShamsiDateField
+import com.example.ui.components.StageBadge
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
@@ -98,6 +107,8 @@ import com.example.util.ErpPdfGenerator
 import com.example.util.ShamsiCalendar
 import com.example.util.WatermarkedPhotoHelper
 import com.example.viewmodel.MainAppViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -107,19 +118,32 @@ fun ContractDetailSheet(
     workspace: Workspace,
     contract: ContractProject,
     statements: List<ProgressStatement>,
-    subcontracts: List<SubcontractAgreement>,
     subcontractStatements: List<SubcontractStatement>,
-    dailyLogs: List<DailySiteLog>,
+    cases: List<InspectionCase>,
+    courses: List<TrainingCourse>,
     clients: List<Client>,
     staff: List<StaffMember>,
     suppliers: List<Supplier>,
     equipment: List<EquipmentItem>,
     pnlSummary: ContractPnlSummary,
     onEditContract: () -> Unit,
+    onOpenLinkedCase: (String) -> Unit = {},
+    onOpenLinkedCourse: (String) -> Unit = {},
+    onCreateLinkedCase: (ContractProject) -> Unit = {},
+    onCreateLinkedCourse: (ContractProject) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val subcontracts by remember(contract.id) {
+        viewModel.observeContractSubcontracts(contract.id)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val dailyLogs by remember(contract.id) {
+        viewModel.observeContractDailyLogs(contract.id)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val linkedCases = remember(cases, contract.id) { cases.filter { it.contractId == contract.id } }
+    val linkedCourses = remember(courses, contract.id) { courses.filter { it.contractId == contract.id } }
     val today = remember { ShamsiCalendar.todayShamsi() }
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf(
@@ -225,6 +249,12 @@ fun ContractDetailSheet(
                                     Text("هزینه پیمانکاران جزء (۵۱۵۰): ${ShamsiCalendar.formatRial(pnlSummary.subcontractCosts)}", style = MaterialTheme.typography.bodySmall)
                                     Text("خریدهای متصل به پروژه: ${ShamsiCalendar.formatRial(pnlSummary.linkedPurchaseCosts)}", style = MaterialTheme.typography.bodySmall)
                                     Text("حقوق و دستمزد تخصیصی: ${ShamsiCalendar.formatRial(pnlSummary.allocatedPayrollCosts)}", style = MaterialTheme.typography.bodySmall)
+                                    if (pnlSummary.linkedCasesCosts > 0.0) {
+                                        Text("هزینه پرونده‌های ارزیابی متصل: ${ShamsiCalendar.formatRial(pnlSummary.linkedCasesCosts)}", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    if (pnlSummary.linkedCoursesCosts > 0.0) {
+                                        Text("هزینه دوره‌های آموزشی متصل: ${ShamsiCalendar.formatRial(pnlSummary.linkedCoursesCosts)}", style = MaterialTheme.typography.bodySmall)
+                                    }
                                     Text("سایر هزینه‌ها / مالیات تکلیفی و جرائم: ${ShamsiCalendar.formatRial(pnlSummary.directContractExpenses)}", style = MaterialTheme.typography.bodySmall)
                                     Text("جمع کل بهای تمام‌شده و هزینه‌ها: ${ShamsiCalendar.formatRial(pnlSummary.totalCosts)}", fontWeight = FontWeight.SemiBold)
                                     Text(
@@ -239,9 +269,118 @@ fun ContractDetailSheet(
 
                         item {
                             Card(shape = MaterialTheme.shapes.medium) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("پرونده‌های ارزیابی و دوره‌های آموزشی ذیل پیمان", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    if (viewModel.isFinanceUser) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { onCreateLinkedCase(contract) },
+                                                modifier = Modifier.weight(1f).widthIn(min = 140.dp).testTag("contract_create_linked_case_button")
+                                            ) {
+                                                Icon(Icons.Default.Assignment, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("+ پرونده بازرسی ذیل پیمان")
+                                            }
+                                            OutlinedButton(
+                                                onClick = { onCreateLinkedCourse(contract) },
+                                                modifier = Modifier.weight(1f).widthIn(min = 140.dp).testTag("contract_create_linked_course_button")
+                                            ) {
+                                                Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("+ دوره آموزشی ذیل پیمان")
+                                            }
+                                        }
+                                    }
+                                    if (linkedCases.isEmpty() && linkedCourses.isEmpty()) {
+                                        Text(
+                                            "هنوز پرونده بازرسی یا دوره آموزشی به این پیمان متصل نشده است.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else {
+                                        linkedCases.forEach { cs ->
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { onOpenLinkedCase(cs.id) }
+                                                    .testTag("contract_linked_case_${cs.caseNo}")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Text(
+                                                            ShamsiCalendar.toPersianDigits("پرونده ${cs.caseNo} — ${cs.serviceName}"),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                        Text(
+                                                            "کارشناس: ${cs.expertName.ifBlank { "-" }} | نتیجه: ${cs.overallResult.ifBlank { "در حال اجرا" }}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    StageBadge(cs.stage)
+                                                }
+                                            }
+                                        }
+                                        linkedCourses.forEach { crs ->
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { onOpenLinkedCourse(crs.id) }
+                                                    .testTag("contract_linked_course_${crs.courseCode}")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Text(
+                                                            ShamsiCalendar.toPersianDigits("دوره ${crs.courseCode} — ${crs.title}"),
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                        Text(
+                                                            ShamsiCalendar.toPersianDigits("مدرس: ${crs.instructorName.ifBlank { "-" }} | فراگیران: ${crs.attendees.size} نفر"),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Text(
+                                                        crs.statusEnum().labelFa,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        item {
+                            Card(shape = MaterialTheme.shapes.medium) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("مشخصات قرارداد", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                     Text("موضوع: ${contract.subject.ifBlank { "-" }}", style = MaterialTheme.typography.bodySmall)
+                                    Text("حوزه: ${contract.serviceDomainEnum().labelFa} | مرکز هزینه: ${contract.costCenterEnum().labelFa}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    if (contract.setadTenderNo.isNotBlank()) {
+                                        Text(ShamsiCalendar.toPersianDigits("شماره سامانه ستاد: ${contract.setadTenderNo}"), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                                    }
                                     Text("نوع: ${contract.typeEnum().labelFa} | ضریب پیمان: ${contract.boqCoefficient}", style = MaterialTheme.typography.bodySmall)
                                     Text(
                                         ShamsiCalendar.toPersianDigits(
@@ -484,14 +623,16 @@ fun ContractDetailSheet(
                                             }
                                         }
                                         OutlinedButton(onClick = {
-                                            ErpPdfGenerator.exportProgressStatementPdf(
-                                                context = context,
-                                                workspace = workspace,
-                                                contract = contract,
-                                                statement = st,
-                                                client = matchedClient,
-                                                useDigitalStamp = workspace.useDigitalStampOnPdf
-                                            )
+                                            scope.launch(Dispatchers.IO) {
+                                                ErpPdfGenerator.exportProgressStatementPdf(
+                                                    context = context,
+                                                    workspace = workspace,
+                                                    contract = contract,
+                                                    statement = st,
+                                                    client = matchedClient,
+                                                    useDigitalStamp = workspace.useDigitalStampOnPdf
+                                                )
+                                            }
                                         }) {
                                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))

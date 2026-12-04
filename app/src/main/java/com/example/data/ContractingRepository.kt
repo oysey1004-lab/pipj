@@ -1,8 +1,10 @@
 package com.example.data
 
 import com.example.model.ContractProject
+import com.example.model.ContractServiceDomain
 import com.example.model.ContractStatus
 import com.example.model.ContractType
+import com.example.model.CostCenter
 import com.example.model.DailySiteLog
 import com.example.model.ProgressStatement
 import com.example.model.StatementStatus
@@ -22,6 +24,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.MetadataChanges
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 class ContractingRepository(
@@ -52,7 +56,7 @@ class ContractingRepository(
     private fun newDocId(prefix: String): String =
         "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(12)}"
 
-    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 12_000L) =
+    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 280L) =
         CloudSyncHelper.awaitFirestoreWrite(
             task = task,
             timeoutMs = timeoutMs,
@@ -128,6 +132,30 @@ class ContractingRepository(
     fun observeDailyLogs(wsId: String, contractId: String, uid: String): Flow<List<DailySiteLog>> =
         observeContractSubcollection(wsId, contractId, "dailyLogs", uid)
 
+    suspend fun fetchSubcontractsOnce(wsId: String, contractId: String, uid: String): List<SubcontractAgreement> =
+        try {
+            val query = contractRef(wsId, contractId).collection("subcontracts")
+                .whereArrayContains("memberUids", uid)
+            val snap = withTimeoutOrNull(1_500L) { query.get().await() } ?: query.get(Source.CACHE).await()
+            snap.toObjects(SubcontractAgreement::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+    suspend fun fetchDailyLogsOnce(wsId: String, contractId: String, uid: String): List<DailySiteLog> =
+        try {
+            val query = contractRef(wsId, contractId).collection("dailyLogs")
+                .whereArrayContains("memberUids", uid)
+            val snap = withTimeoutOrNull(1_500L) { query.get().await() } ?: query.get(Source.CACHE).await()
+            snap.toObjects(DailySiteLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+
     suspend fun saveContract(
         wsId: String,
         memberUids: List<String>,
@@ -147,6 +175,9 @@ class ContractingRepository(
             val safeGuarantees = contract.guarantees.take(50).map { it.toMap() }
             val safeType = safeEnumOf(contract.contractType, ContractType.UNIT_PRICE_BOQ).name
             val safeStatus = safeEnumOf(contract.status, ContractStatus.ACTIVE).name
+            val safeDomain = safeEnumOf(contract.serviceDomain, ContractServiceDomain.CONTRACTING)
+            val safeCostCenter = safeEnumOf(contract.costCenter, safeDomain.defaultCostCenter).name
+            val cleanSetadNo = contract.setadTenderNo.trim().take(120)
             if (isCreate) {
                 awaitWrite(
                     ref.set(
@@ -164,6 +195,9 @@ class ContractingRepository(
                             "managerId" to contract.managerId.take(128),
                             "managerName" to contract.managerName.trim().take(160),
                             "contractType" to safeType,
+                            "serviceDomain" to safeDomain.name,
+                            "costCenter" to safeCostCenter,
+                            "setadTenderNo" to cleanSetadNo,
                             "signedDateShamsi" to contract.signedDateShamsi.take(20),
                             "startDateShamsi" to contract.startDateShamsi.take(20),
                             "endDateShamsi" to contract.endDateShamsi.take(20),
@@ -199,6 +233,9 @@ class ContractingRepository(
                             "managerId" to contract.managerId.take(128),
                             "managerName" to contract.managerName.trim().take(160),
                             "contractType" to safeType,
+                            "serviceDomain" to safeDomain.name,
+                            "costCenter" to safeCostCenter,
+                            "setadTenderNo" to cleanSetadNo,
                             "signedDateShamsi" to contract.signedDateShamsi.take(20),
                             "startDateShamsi" to contract.startDateShamsi.take(20),
                             "endDateShamsi" to contract.endDateShamsi.take(20),
@@ -235,7 +272,8 @@ class ContractingRepository(
             val uid = requireUserId()
             val cRef = contractRef(wsId, contractId)
             for (sub in listOf("statements", "subcontracts", "subcontractStatements", "dailyLogs")) {
-                val snap = cRef.collection(sub).whereArrayContains("memberUids", uid).get().await()
+                val q = cRef.collection(sub).whereArrayContains("memberUids", uid)
+                val snap = withTimeoutOrNull(1_500L) { q.get().await() } ?: q.get(Source.CACHE).await()
                 for (chunk in snap.documents.chunked(400)) {
                     val batch = db.batch()
                     chunk.forEach { batch.delete(it.reference) }
@@ -578,14 +616,13 @@ class ContractingRepository(
         val path = "workspaces/$wsId/contracts"
         return try {
             val uid = requireUserId()
-            val snap = wsRef(wsId).collection("contracts")
-                .whereArrayContains("memberUids", uid)
-                .get()
-                .await()
+            val cQuery = wsRef(wsId).collection("contracts").whereArrayContains("memberUids", uid)
+            val snap = withTimeoutOrNull(1_500L) { cQuery.get().await() } ?: cQuery.get(Source.CACHE).await()
             var count = 0
             for (cDoc in snap.documents) {
                 for (sub in listOf("statements", "subcontracts", "subcontractStatements", "dailyLogs")) {
-                    val subSnap = cDoc.reference.collection(sub).whereArrayContains("memberUids", uid).get().await()
+                    val sQuery = cDoc.reference.collection(sub).whereArrayContains("memberUids", uid)
+                    val subSnap = withTimeoutOrNull(1_500L) { sQuery.get().await() } ?: sQuery.get(Source.CACHE).await()
                     for (chunk in subSnap.documents.chunked(400)) {
                         val batch = db.batch()
                         chunk.forEach {

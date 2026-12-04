@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -41,7 +43,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +59,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.DefaultTemplates
 import com.example.model.Client
+import com.example.model.ContractProject
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
@@ -82,19 +87,48 @@ fun CasesScreen(
     clients: List<Client>,
     services: List<ServiceTemplate>,
     staff: List<StaffMember>,
-    equipment: List<EquipmentItem>
+    equipment: List<EquipmentItem>,
+    contracts: List<ContractProject> = emptyList(),
+    pendingOpenCaseId: String? = null,
+    onPendingOpenCaseConsumed: () -> Unit = {},
+    pendingCreateForContract: ContractProject? = null,
+    onPendingCreateConsumed: () -> Unit = {},
+    onNavigateToContract: (String) -> Unit = {}
 ) {
     var search by remember { mutableStateOf("") }
     var stageFilter by remember { mutableIntStateOf(-1) }
+    var onlyContractFilter by remember { mutableStateOf(false) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var preselectedContract by remember { mutableStateOf<ContractProject?>(null) }
     var selectedCase by remember { mutableStateOf<InspectionCase?>(null) }
 
-    val filtered = remember(cases, search, stageFilter) {
+    LaunchedEffect(pendingOpenCaseId, cases) {
+        if (!pendingOpenCaseId.isNullOrBlank()) {
+            val found = cases.firstOrNull { it.id == pendingOpenCaseId }
+            if (found != null) {
+                selectedCase = found
+                onPendingOpenCaseConsumed()
+            }
+        }
+    }
+
+    LaunchedEffect(pendingCreateForContract) {
+        if (pendingCreateForContract != null) {
+            preselectedContract = pendingCreateForContract
+            showCreateDialog = true
+            onPendingCreateConsumed()
+        }
+    }
+
+    val filtered = remember(cases, search, stageFilter, onlyContractFilter) {
         cases.filter { c ->
             (stageFilter == -1 || c.stage == stageFilter) &&
+                (!onlyContractFilter || c.isContractMode()) &&
                 (search.isBlank() || c.clientName.contains(search, true) ||
                     c.caseNo.contains(search, true) ||
-                    c.serviceName.contains(search, true))
+                    c.serviceName.contains(search, true) ||
+                    c.contractCode.contains(search, true) ||
+                    c.contractTitle.contains(search, true))
         }.sortedByDescending { it.dateShamsi }
     }
 
@@ -103,7 +137,10 @@ fun CasesScreen(
         floatingActionButton = {
             if (viewModel.isFinanceUser) {
                 FloatingActionButton(
-                    onClick = { showCreateDialog = true },
+                    onClick = {
+                        preselectedContract = null
+                        showCreateDialog = true
+                    },
                     modifier = Modifier.testTag("new_case_fab")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "ایجاد پرونده جدید")
@@ -135,6 +172,17 @@ fun CasesScreen(
                     .padding(vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (contracts.isNotEmpty() || cases.any { it.isContractMode() }) {
+                    FilterChip(
+                        selected = onlyContractFilter,
+                        onClick = { onlyContractFilter = !onlyContractFilter },
+                        label = { Text("پیمانی / ستاد") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Engineering, contentDescription = null, modifier = Modifier.padding(0.dp))
+                        },
+                        modifier = Modifier.testTag("filter_cases_contract_chip")
+                    )
+                }
                 listOf(-1 to "همه", 0 to "پیش‌فاکتور", 1 to "تأیید/فاکتور", 2 to "اعزام", 3 to "اجرا", 4 to "صادرشده").forEach { (st, lbl) ->
                     FilterChip(
                         selected = stageFilter == st,
@@ -190,6 +238,22 @@ fun CasesScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (item.isContractMode()) {
+                                    val linkedContract = contracts.firstOrNull { it.id == item.contractId }
+                                    val setadTxt = linkedContract?.setadTenderNo?.takeIf { it.isNotBlank() }?.let { " • ستاد: $it" }.orEmpty()
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("پیمانی: ${item.contractCode}$setadTxt — ${item.contractTitle}"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -197,7 +261,11 @@ fun CasesScreen(
                                 ) {
                                     if (viewModel.isFinanceUser) {
                                         Text(
-                                            "مبلغ: ${ShamsiCalendar.formatRial(item.totalAmount())} | مانده: ${ShamsiCalendar.formatRial(item.balanceDue())}",
+                                            if (item.isContractMode() && item.totalAmount() <= 0.0) {
+                                                "صورت‌حساب در قالب صورت‌وضعیت پیمان (${item.contractCode})"
+                                            } else {
+                                                "مبلغ: ${ShamsiCalendar.formatRial(item.totalAmount())} | مانده: ${ShamsiCalendar.formatRial(item.balanceDue())}"
+                                            },
                                             style = MaterialTheme.typography.labelLarge,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -226,12 +294,17 @@ fun CasesScreen(
             services = services,
             staff = staff,
             equipment = equipment,
+            contracts = contracts,
+            preselectedContract = preselectedContract,
             defaultDate = viewModel.effectiveDateShamsi(),
-            onDismiss = { showCreateDialog = false },
+            onDismiss = {
+                showCreateDialog = false
+                preselectedContract = null
+            },
             onQuickCreateClient = { name ->
                 viewModel.saveClient(Client(name = name))
             },
-            onCreate = { cli, svc, desc, projAddr, lines, discount, expert, eqId, eqFilter, po, terms, pfUntil, invDue, finNote ->
+            onCreate = { cli, svc, desc, projAddr, lines, discount, expert, eqId, eqFilter, po, terms, pfUntil, invDue, finNote, linkedContract ->
                 viewModel.createNewCase(
                     client = cli,
                     service = svc,
@@ -246,9 +319,11 @@ fun CasesScreen(
                     pfUntilShamsi = pfUntil,
                     invoiceDueShamsi = invDue,
                     financialNote = finNote,
-                    projectAddress = projAddr
+                    projectAddress = projAddr,
+                    linkedContract = linkedContract
                 )
                 showCreateDialog = false
+                preselectedContract = null
             }
         )
     }
@@ -264,6 +339,11 @@ fun CasesScreen(
             service = services.firstOrNull { it.code == liveSelected.serviceCode },
             staff = staff,
             equipment = equipment,
+            contracts = contracts,
+            onNavigateToContract = { cid ->
+                selectedCase = null
+                onNavigateToContract(cid)
+            },
             onDismiss = { selectedCase = null }
         )
     }
@@ -277,12 +357,28 @@ private fun CreateCaseDialog(
     services: List<ServiceTemplate>,
     staff: List<StaffMember>,
     equipment: List<EquipmentItem>,
+    contracts: List<ContractProject>,
+    preselectedContract: ContractProject?,
     defaultDate: String,
     onDismiss: () -> Unit,
     onQuickCreateClient: (String) -> Unit,
-    onCreate: (Client, ServiceTemplate, String, String, List<LineItem>, Double, StaffMember?, String, String, String, String, String, String, String) -> Unit
+    onCreate: (Client, ServiceTemplate, String, String, List<LineItem>, Double, StaffMember?, String, String, String, String, String, String, String, ContractProject?) -> Unit
 ) {
-    var selectedClientId by remember { mutableStateOf(clients.firstOrNull()?.id.orEmpty()) }
+    var contractMode by remember(preselectedContract) { mutableStateOf(preselectedContract != null) }
+    var selectedContractId by remember(preselectedContract, contracts) {
+        mutableStateOf(preselectedContract?.id ?: contracts.firstOrNull()?.id.orEmpty())
+    }
+    val selectedContract = if (contractMode) {
+        contracts.firstOrNull { it.id == selectedContractId } ?: preselectedContract
+    } else null
+    var expandContract by remember { mutableStateOf(false) }
+
+    var selectedClientId by remember(preselectedContract, clients) {
+        mutableStateOf(
+            preselectedContract?.clientId?.takeIf { cid -> clients.any { it.id == cid } }
+                ?: clients.firstOrNull()?.id.orEmpty()
+        )
+    }
     val selectedClient = clients.firstOrNull { it.id == selectedClientId } ?: clients.firstOrNull()
     var quickClientName by remember { mutableStateOf("") }
     var selectedServiceCode by remember { mutableStateOf(services.firstOrNull()?.code.orEmpty()) }
@@ -293,7 +389,7 @@ private fun CreateCaseDialog(
     var selectedEquip by remember { mutableStateOf<EquipmentItem?>(null) }
     var equipTypeFilter by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var projectAddress by remember { mutableStateOf("") }
+    var projectAddress by remember(preselectedContract) { mutableStateOf(preselectedContract?.projectAddress.orEmpty()) }
 
     var draftItems by remember {
         mutableStateOf(
@@ -338,7 +434,12 @@ private fun CreateCaseDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("ایجاد پرونده و پیش‌فاکتور جدید", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                if (contractMode) "ایجاد پرونده بازرسی ذیل پیمان" else "ایجاد پرونده و پیش‌فاکتور جدید",
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -346,6 +447,93 @@ private fun CreateCaseDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                Text("حالت اجرای پرونده:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !contractMode,
+                        onClick = { contractMode = false },
+                        label = { Text("عادی (فاکتوری)") },
+                        modifier = Modifier.testTag("case_mode_normal_chip")
+                    )
+                    FilterChip(
+                        selected = contractMode,
+                        onClick = {
+                            contractMode = true
+                            val picked = contracts.firstOrNull { it.id == selectedContractId } ?: contracts.firstOrNull()
+                            if (picked != null) {
+                                selectedContractId = picked.id
+                                if (picked.clientId.isNotBlank() && clients.any { it.id == picked.clientId }) {
+                                    selectedClientId = picked.clientId
+                                }
+                                if (projectAddress.isBlank() && picked.projectAddress.isNotBlank()) {
+                                    projectAddress = picked.projectAddress
+                                }
+                            }
+                        },
+                        enabled = contracts.isNotEmpty() || preselectedContract != null,
+                        label = { Text("پیمانی / سامانه ستاد") },
+                        modifier = Modifier.testTag("case_mode_contract_chip")
+                    )
+                }
+
+                if (contractMode) {
+                    if (contracts.isEmpty() && preselectedContract == null) {
+                        Text(
+                            "ابتدا یک پیمان در بخش «پیمانکاری» تعریف کنید یا حالت عادی را انتخاب نمایید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    } else {
+                        ExposedDropdownMenuBox(expanded = expandContract, onExpandedChange = { expandContract = it }) {
+                            val labelTxt = selectedContract?.let {
+                                val st = if (it.setadTenderNo.isNotBlank()) " • ستاد ${it.setadTenderNo}" else ""
+                                "${it.contractCode}$st — ${it.title}"
+                            } ?: "انتخاب پیمان"
+                            OutlinedTextField(
+                                value = labelTxt,
+                                onValueChange = {},
+                                readOnly = true,
+                                label = { Text("پیمان مرتبط") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expandContract) },
+                                modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                            )
+                            ExposedDropdownMenu(expanded = expandContract, onDismissRequest = { expandContract = false }) {
+                                contracts.forEach { cnt ->
+                                    val st = if (cnt.setadTenderNo.isNotBlank()) " (ستاد ${cnt.setadTenderNo})" else ""
+                                    DropdownMenuItem(
+                                        text = { Text("${cnt.contractCode} — ${cnt.title}$st") },
+                                        onClick = {
+                                            selectedContractId = cnt.id
+                                            if (cnt.clientId.isNotBlank() && clients.any { it.id == cnt.clientId }) {
+                                                selectedClientId = cnt.clientId
+                                            }
+                                            if (projectAddress.isBlank() && cnt.projectAddress.isNotBlank()) {
+                                                projectAddress = cnt.projectAddress
+                                            }
+                                            expandContract = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                "در حالت پیمانی، پرونده مستقیماً در چرخه فنی و مالی پیمان (${selectedContract?.contractCode.orEmpty()}) قرار می‌گیرد و صورت‌حساب آن از طریق صورت‌وضعیت پیمان قابل تسویه است.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.padding(10.dp)
+                            )
+                        }
+                    }
+                }
+
                 if (clients.isEmpty()) {
                     Text("هنوز کارفرمایی ثبت نشده است. نام کارفرما را بنویسید و سریع ثبت کنید:", style = MaterialTheme.typography.bodyMedium)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -546,11 +734,13 @@ private fun CreateCaseDialog(
         },
         confirmButton = {
             Button(
-                enabled = selectedClient != null && selectedService != null && draftItems.isNotEmpty(),
+                enabled = selectedClient != null && selectedService != null &&
+                    (!contractMode || selectedContract != null) &&
+                    (contractMode || draftItems.isNotEmpty()),
                 onClick = {
                     val cli = selectedClient ?: return@Button
                     val svc = selectedService ?: return@Button
-                    val items = draftItems.map { it.toLineItem() }
+                    val items = if (contractMode && draftItems.isEmpty()) emptyList() else draftItems.map { it.toLineItem() }
                     val disc = ShamsiCalendar.parseAmount(discountStr).coerceAtLeast(0.0)
                     onCreate(
                         cli,
@@ -566,11 +756,14 @@ private fun CreateCaseDialog(
                         paymentTerms,
                         pfUntilShamsi,
                         invoiceDueShamsi,
-                        financialNote
+                        financialNote,
+                        selectedContract
                     )
                 },
                 modifier = Modifier.testTag("confirm_create_case_button")
-            ) { Text("ایجاد پرونده و پیش‌فاکتور") }
+            ) {
+                Text(if (contractMode) "ایجاد پرونده ذیل پیمان" else "ایجاد پرونده و پیش‌فاکتور")
+            }
         },
         dismissButton = {
             OutlinedButton(onClick = onDismiss) { Text("انصراف") }

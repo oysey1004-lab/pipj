@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 class OperationsRepository(
@@ -50,7 +51,7 @@ class OperationsRepository(
     private fun requireUserId(): String =
         auth.currentUser?.uid ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
 
-    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 12_000L) =
+    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 280L) =
         CloudSyncHelper.awaitFirestoreWrite(
             task = task,
             timeoutMs = timeoutMs,
@@ -144,10 +145,9 @@ class OperationsRepository(
 
     suspend fun fetchCasePhotosOnce(wsId: String, caseId: String, uid: String): List<CasePhoto> {
         return try {
-            val snap = wsRef(wsId).collection("cases").document(caseId).collection("photos")
+            val query = wsRef(wsId).collection("cases").document(caseId).collection("photos")
                 .whereArrayContains("memberUids", uid)
-                .get()
-                .await()
+            val snap = withTimeoutOrNull(1_500L) { query.get().await() } ?: query.get(Source.CACHE).await()
             snap.toObjects(CasePhoto::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
         } catch (e: CancellationException) {
             throw e
@@ -512,6 +512,9 @@ class OperationsRepository(
                 "equipmentId" to c.equipmentId.take(128),
                 "testResults" to c.testResults.take(200).map { it.toMap() },
                 "renewed" to false,
+                "contractId" to c.contractId.trim().take(128),
+                "contractCode" to c.contractCode.trim().take(60),
+                "contractTitle" to c.contractTitle.trim().take(240),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -542,6 +545,9 @@ class OperationsRepository(
             (clean["description"] as? String)?.let { clean["description"] = it.trim().take(1000) }
             (clean["inspectorSignature"] as? String)?.let { clean["inspectorSignature"] = it.take(50000) }
             (clean["clientSignature"] as? String)?.let { clean["clientSignature"] = it.take(50000) }
+            (clean["contractId"] as? String)?.let { clean["contractId"] = it.trim().take(128) }
+            (clean["contractCode"] as? String)?.let { clean["contractCode"] = it.trim().take(60) }
+            (clean["contractTitle"] as? String)?.let { clean["contractTitle"] = it.trim().take(240) }
             (clean["testResults"] as? List<*>)?.let { clean["testResults"] = it.take(200) }
             (clean["lineItems"] as? List<*>)?.let { clean["lineItems"] = it.take(100) }
             (clean["payments"] as? List<*>)?.let { clean["payments"] = it.take(100) }
@@ -648,6 +654,9 @@ class OperationsRepository(
                             "paidAmount" to course.paidAmount,
                             "payments" to course.payments.map { it.toMap() },
                             "courseInvoices" to course.courseInvoices.map { it.toMap() },
+                            "contractId" to course.contractId.trim().take(128),
+                            "contractCode" to course.contractCode.trim().take(60),
+                            "contractTitle" to course.contractTitle.trim().take(240),
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
@@ -699,6 +708,9 @@ class OperationsRepository(
                             "paidAmount" to course.paidAmount,
                             "payments" to course.payments.map { it.toMap() },
                             "courseInvoices" to course.courseInvoices.map { it.toMap() },
+                            "contractId" to course.contractId.trim().take(128),
+                            "contractCode" to course.contractCode.trim().take(60),
+                            "contractTitle" to course.contractTitle.trim().take(240),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -838,10 +850,8 @@ class OperationsRepository(
         return try {
             val uid = requireUserId()
             val caseRef = wsRef(wsId).collection("cases").document(caseId)
-            val photosSnap = caseRef.collection("photos")
-                .whereArrayContains("memberUids", uid)
-                .get()
-                .await()
+            val pQuery = caseRef.collection("photos").whereArrayContains("memberUids", uid)
+            val photosSnap = withTimeoutOrNull(1_500L) { pQuery.get().await() } ?: pQuery.get(Source.CACHE).await()
             for (chunk in photosSnap.documents.chunked(400)) {
                 val batch = db.batch()
                 chunk.forEach { batch.delete(it.reference) }
@@ -893,16 +903,14 @@ class OperationsRepository(
         val path = "workspaces/$wsId/$subCollection"
         return try {
             val uid = requireUserId()
-            val snap = wsRef(wsId).collection(subCollection)
+            val q = wsRef(wsId).collection(subCollection)
                 .whereArrayContains("memberUids", uid)
-                .get()
-                .await()
+            val snap = withTimeoutOrNull(1_500L) { q.get().await() } ?: q.get(Source.CACHE).await()
             if (subCollection == "cases") {
                 for (caseDoc in snap.documents) {
-                    val photosSnap = caseDoc.reference.collection("photos")
+                    val pq = caseDoc.reference.collection("photos")
                         .whereArrayContains("memberUids", uid)
-                        .get()
-                        .await()
+                    val photosSnap = withTimeoutOrNull(1_500L) { pq.get().await() } ?: pq.get(Source.CACHE).await()
                     for (pChunk in photosSnap.documents.chunked(400)) {
                         val b = db.batch()
                         pChunk.forEach { b.delete(it.reference) }

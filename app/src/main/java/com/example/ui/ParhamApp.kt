@@ -177,7 +177,11 @@ fun ParhamApp() {
         FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id)).apply {
             try {
                 firestoreSettings = FirebaseFirestoreSettings.Builder()
-                    .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
+                    .setLocalCacheSettings(
+                        PersistentCacheSettings.newBuilder()
+                            .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
+                            .build()
+                    )
                     .build()
             } catch (_: IllegalStateException) {
             }
@@ -432,9 +436,8 @@ private fun MainWorkspaceShell(
     val purchasesState by mainViewModel.purchasesState.collectAsStateWithLifecycle()
     val contractsState by mainViewModel.contractsState.collectAsStateWithLifecycle()
     val statementsMap by mainViewModel.allContractStatementsMapState.collectAsStateWithLifecycle()
-    val subcontractsMap by mainViewModel.allContractSubcontractsMapState.collectAsStateWithLifecycle()
     val subcontractStatementsMap by mainViewModel.allContractSubcontractStatementsMapState.collectAsStateWithLifecycle()
-    val dailyLogsMap by mainViewModel.allContractDailyLogsMapState.collectAsStateWithLifecycle()
+    val contractPnlMap by mainViewModel.contractPnlMapState.collectAsStateWithLifecycle()
     val officeLettersState by mainViewModel.officeLettersState.collectAsStateWithLifecycle()
     val leaveRequestsState by mainViewModel.leaveRequestsState.collectAsStateWithLifecycle()
     val payrollRunsState by mainViewModel.payrollRunsState.collectAsStateWithLifecycle()
@@ -858,13 +861,9 @@ private fun MainWorkspaceShell(
                                 equipment = equipment,
                                 contracts = contracts,
                                 statementsMap = statementsMap,
-                                subcontractsMap = subcontractsMap,
                                 subcontractStatementsMap = subcontractStatementsMap,
-                                dailyLogsMap = dailyLogsMap,
-                                suppliers = suppliers,
-                                purchases = purchases,
-                                payrollRuns = payrollRuns,
-                                journals = journals
+                                contractPnlMap = contractPnlMap,
+                                suppliers = suppliers
                             )
                             selectedNavTab == 2 && mainViewModel.canAccessAdminOffice -> AdminOfficeScreen(
                                 viewModel = mainViewModel,

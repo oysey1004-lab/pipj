@@ -279,6 +279,7 @@ service cloud.firestore {
               'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
               'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
               'fieldExpenseAmount', 'hoursWorked', 'inspectorSignature', 'clientSignature',
+              'contractId', 'contractCode', 'contractTitle',
               'renewed', 'updatedAt'
             ])) ||
           (isWsInspectorData(ws) &&
@@ -311,6 +312,7 @@ service cloud.firestore {
               'clientId', 'clientName', 'invoiceNo', 'invoiceStage', 'pfUntilShamsi',
               'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote',
               'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'courseInvoices',
+              'contractId', 'contractCode', 'contractTitle',
               'updatedAt'
             ])) ||
           (isWsInstructorData(ws) &&
@@ -457,6 +459,9 @@ service cloud.firestore {
         (!('projectAddress' in d) || (d.projectAddress is string && d.projectAddress.size() <= 500)) &&
         (!('inspectorSignature' in d) || (d.inspectorSignature is string && d.inspectorSignature.size() <= 50000)) &&
         (!('clientSignature' in d) || (d.clientSignature is string && d.clientSignature.size() <= 50000)) &&
+        (!('contractId' in d) || (d.contractId is string && d.contractId.size() <= 128)) &&
+        (!('contractCode' in d) || (d.contractCode is string && d.contractCode.size() <= 60)) &&
+        (!('contractTitle' in d) || (d.contractTitle is string && d.contractTitle.size() <= 240)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -500,6 +505,9 @@ service cloud.firestore {
         (!('vatAmount' in d) || (d.vatAmount is number && d.vatAmount >= 0)) &&
         (!('paidAmount' in d) || (d.paidAmount is number && d.paidAmount >= 0)) &&
         (!('courseInvoices' in d) || (d.courseInvoices is list && d.courseInvoices.size() <= 100 && (d.courseInvoices.size() == 0 || d.courseInvoices[0] is map))) &&
+        (!('contractId' in d) || (d.contractId is string && d.contractId.size() <= 128)) &&
+        (!('contractCode' in d) || (d.contractCode is string && d.contractCode.size() <= 60)) &&
+        (!('contractTitle' in d) || (d.contractTitle is string && d.contractTitle.size() <= 240)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -576,6 +584,9 @@ service cloud.firestore {
         d.contractCode is string && d.contractCode.size() >= 1 && d.contractCode.size() <= 60 &&
         d.title is string && d.title.size() >= 1 && d.title.size() <= 240 &&
         (d.contractType in ['LUMP_SUM', 'UNIT_PRICE_BOQ', 'MAN_HOUR_HSE', 'MAINTENANCE']) &&
+        (!('serviceDomain' in d) || (d.serviceDomain in ['CONTRACTING', 'INSPECTION', 'TRAINING', 'MIXED'])) &&
+        (!('costCenter' in d) || (d.costCenter in ['INSPECTION', 'TRAINING', 'CONTRACTING', 'GENERAL'])) &&
+        (!('setadTenderNo' in d) || (d.setadTenderNo is string && d.setadTenderNo.size() <= 120)) &&
         (d.status in ['DRAFT', 'ACTIVE', 'SUSPENDED', 'COMPLETED', 'SETTLED']) &&
         (!('initialAmount' in d) || (d.initialAmount is number && d.initialAmount >= 0)) &&
         (!('boqCoefficient' in d) || (d.boqCoefficient is number && d.boqCoefficient >= 0)) &&
@@ -1218,6 +1229,7 @@ service cloud.firestore {
             'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
             'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
             'fieldExpenseAmount', 'hoursWorked', 'inspectorSignature', 'clientSignature',
+            'contractId', 'contractCode', 'contractTitle',
             'renewed', 'createdAt', 'updatedAt'
           ]) &&
           isValidInspectionCase(incoming()) &&
@@ -1275,6 +1287,7 @@ service cloud.firestore {
             'clientId', 'clientName', 'invoiceNo', 'invoiceStage', 'pfUntilShamsi',
             'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote',
             'lineItems', 'discount', 'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'courseInvoices',
+            'contractId', 'contractCode', 'contractTitle',
             'createdAt', 'updatedAt'
           ]) &&
           isValidTrainingCourse(incoming()) &&
@@ -1466,6 +1479,7 @@ service cloud.firestore {
           incoming().keys().hasOnly([
             'workspaceId', 'memberUids', 'createdByUid', 'contractCode', 'title', 'clientId', 'clientName',
             'subject', 'projectAddress', 'gpsCoords', 'managerId', 'managerName', 'contractType',
+            'serviceDomain', 'costCenter', 'setadTenderNo',
             'signedDateShamsi', 'startDateShamsi', 'endDateShamsi', 'status', 'initialAmount', 'boqCoefficient',
             'prepaymentPercent', 'prepaymentReceived', 'performanceRetentionPercent', 'insuranceRetentionPercent',
             'withholdingTaxPercent', 'vatSubject', 'vatPercent', 'boqItems', 'addenda', 'guarantees',
@@ -1483,6 +1497,7 @@ service cloud.firestore {
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'memberUids', 'contractCode', 'title', 'clientId', 'clientName',
                 'subject', 'projectAddress', 'gpsCoords', 'managerId', 'managerName', 'contractType',
+                'serviceDomain', 'costCenter', 'setadTenderNo',
                 'signedDateShamsi', 'startDateShamsi', 'endDateShamsi', 'status', 'initialAmount', 'boqCoefficient',
                 'prepaymentPercent', 'prepaymentReceived', 'performanceRetentionPercent', 'insuranceRetentionPercent',
                 'withholdingTaxPercent', 'vatSubject', 'vatPercent', 'boqItems', 'addenda', 'guarantees', 'updatedAt'

@@ -11,6 +11,8 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import android.os.Handler
+import android.os.Looper
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
@@ -98,23 +100,25 @@ object PdfGenerator {
                 }
             }
         }
-        try {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "application/pdf"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        Handler(Looper.getMainLooper()).post {
+            try {
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = "application/pdf"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/pdf")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                val chooser = Intent.createChooser(shareIntent, chooserTitle).apply {
+                    putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(viewIntent))
+                }
+                context.startActivity(chooser)
+            } catch (_: Exception) {
+                Toast.makeText(context, "خطا در باز کردن نمایشگر PDF", Toast.LENGTH_SHORT).show()
             }
-            val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/pdf")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            val chooser = Intent.createChooser(shareIntent, chooserTitle).apply {
-                putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(viewIntent))
-            }
-            context.startActivity(chooser)
-        } catch (_: Exception) {
-            Toast.makeText(context, "خطا در باز کردن نمایشگر PDF", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -1306,7 +1310,9 @@ object PdfGenerator {
         val issuedList = attendees.filter { it.certNo.isNotBlank() }
         if (issuedList.isEmpty()) {
             if (silentOutputFile == null) {
-                Toast.makeText(context, "ابتدا گواهینامه‌ها را برای فراگیران صادر کنید.", Toast.LENGTH_SHORT).show()
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(context, "ابتدا گواهینامه‌ها را برای فراگیران صادر کنید.", Toast.LENGTH_SHORT).show()
+                }
             }
             return null
         }
@@ -1484,7 +1490,9 @@ object PdfGenerator {
     ): File? {
         if (items.isEmpty()) {
             if (silentOutputFile == null) {
-                Toast.makeText(context, "تجهیزی برای چاپ برچسب ثبت نشده است.", Toast.LENGTH_SHORT).show()
+                Handler(Looper.getMainLooper()).post {
+                    Toast.makeText(context, "تجهیزی برای چاپ برچسب ثبت نشده است.", Toast.LENGTH_SHORT).show()
+                }
             }
             return null
         }

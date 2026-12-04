@@ -17,6 +17,13 @@ enum class ContractType(val labelFa: String) {
     MAINTENANCE("نگهداری و راهبری")
 }
 
+enum class ContractServiceDomain(val labelFa: String, val defaultCostCenter: CostCenter) {
+    CONTRACTING("پیمانکاری و اجرای پروژه", CostCenter.CONTRACTING),
+    INSPECTION("ارزیابی ایمنی و بازرسی (پیمانی / ستاد)", CostCenter.INSPECTION),
+    TRAINING("آموزش و دوره‌های ایمنی (پیمانی / ستاد)", CostCenter.TRAINING),
+    MIXED("پیمان جامع (چندبخشی)", CostCenter.CONTRACTING)
+}
+
 enum class ContractStatus(val labelFa: String) {
     DRAFT("پیش‌نویس"),
     ACTIVE("در حال اجرا"),
@@ -210,11 +217,16 @@ data class ContractProject(
     val boqItems: List<ContractBoqItem> = emptyList(),
     val addenda: List<ContractAddendum> = emptyList(),
     val guarantees: List<ContractGuarantee> = emptyList(),
+    val serviceDomain: String = ContractServiceDomain.CONTRACTING.name,
+    val costCenter: String = CostCenter.CONTRACTING.name,
+    val setadTenderNo: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun typeEnum(): ContractType = safeEnumOf(contractType, ContractType.UNIT_PRICE_BOQ)
     fun statusEnum(): ContractStatus = safeEnumOf(status, ContractStatus.ACTIVE)
+    fun serviceDomainEnum(): ContractServiceDomain = safeEnumOf(serviceDomain, ContractServiceDomain.CONTRACTING)
+    fun costCenterEnum(): CostCenter = safeEnumOf(costCenter, serviceDomainEnum().defaultCostCenter)
 
     fun boqTotalAmount(): Double =
         boqItems.sumOf { it.totalAmount(boqCoefficient) }
@@ -374,21 +386,23 @@ data class DailySiteLog(
 )
 
 data class ContractPnlSummary(
-    val contractTotalAmount: Double,
-    val cumulativeApprovedGross: Double,
-    val cumulativeApprovedVat: Double,
-    val cumulativeNetPayable: Double,
-    val totalCashCollected: Double,
-    val pendingClientReceivable: Double,
-    val heldPerformanceRetention: Double,
-    val heldInsuranceRetention: Double,
-    val subcontractCosts: Double,
-    val linkedPurchaseCosts: Double,
-    val allocatedPayrollCosts: Double,
-    val directContractExpenses: Double,
-    val totalCosts: Double,
-    val netProfit: Double,
-    val financialProgressPercent: Double
+    val contractTotalAmount: Double = 0.0,
+    val cumulativeApprovedGross: Double = 0.0,
+    val cumulativeApprovedVat: Double = 0.0,
+    val cumulativeNetPayable: Double = 0.0,
+    val totalCashCollected: Double = 0.0,
+    val pendingClientReceivable: Double = 0.0,
+    val heldPerformanceRetention: Double = 0.0,
+    val heldInsuranceRetention: Double = 0.0,
+    val subcontractCosts: Double = 0.0,
+    val linkedPurchaseCosts: Double = 0.0,
+    val allocatedPayrollCosts: Double = 0.0,
+    val directContractExpenses: Double = 0.0,
+    val totalCosts: Double = 0.0,
+    val netProfit: Double = 0.0,
+    val financialProgressPercent: Double = 0.0,
+    val linkedCasesCosts: Double = 0.0,
+    val linkedCoursesCosts: Double = 0.0
 )
 
 // ==================== PURE CONTRACTING CALCULATIONS & JOURNALS ====================
@@ -577,7 +591,9 @@ fun computeContractPnl(
     subcontractStatements: List<SubcontractStatement>,
     purchases: List<PurchaseInvoice>,
     payrollRuns: List<PayrollRun>,
-    journals: List<JournalEntry>
+    journals: List<JournalEntry>,
+    linkedCases: List<InspectionCase> = emptyList(),
+    linkedCourses: List<TrainingCourse> = emptyList()
 ): ContractPnlSummary {
     val approved = statements.filter { it.statusEnum() == StatementStatus.APPROVED }
     val rev = approved.sumOf { it.grossWithAdjustment() }
@@ -597,9 +613,18 @@ fun computeContractPnl(
         .filter { it.contractId == contract.id }
         .sumOf { it.grossPay + it.employerInsurance - it.settledCommissionPay }
 
-    // Direct manual contracting expenses logged in JournalEntry with contractId == contract.id (excluding 5150 subcontracts, 5110/5120 payroll, and purchase account duplicates)
+    val contractCases = linkedCases.filter { it.contractId == contract.id }
+    val contractCourses = linkedCourses.filter { it.contractId == contract.id }
+    val casesCosts = contractCases.sumOf { it.commissionAmount.coerceAtLeast(0.0) + it.fieldExpenseAmount.coerceAtLeast(0.0) }
+    val coursesCosts = contractCourses.sumOf { it.totalExpenses().coerceAtLeast(0.0) }
+    val linkedOpRefs = buildSet {
+        contractCases.forEach { if (it.caseNo.isNotBlank()) add(it.caseNo) }
+        contractCourses.forEach { if (it.courseCode.isNotBlank()) add(it.courseCode) }
+    }
+
+    // Direct manual contracting expenses logged in JournalEntry with contractId == contract.id (excluding 5150 subcontracts, 5110/5120 payroll, purchases, and linked case/course auto-journals)
     val directManualExp = journals
-        .filter { !it.voided && it.contractId == contract.id }
+        .filter { !it.voided && it.contractId == contract.id && it.refNo !in linkedOpRefs }
         .sumOf { j ->
             j.lines.filter { l ->
                 l.accountCode.startsWith("5") &&
@@ -608,7 +633,7 @@ fun computeContractPnl(
             }.sumOf { it.debit - it.credit }
         } + approved.sumOf { it.penaltyDeduction + it.taxDeduction }
 
-    val totalCosts = (subCosts + purCosts + payrollCosts + directManualExp).coerceAtLeast(0.0)
+    val totalCosts = (subCosts + purCosts + payrollCosts + directManualExp + casesCosts + coursesCosts).coerceAtLeast(0.0)
     val contractTotal = contract.effectiveTotalAmount()
     val finPct = if (contractTotal > 0.0) ((rev / contractTotal) * 100.0).coerceIn(0.0, 200.0) else 0.0
 
@@ -627,6 +652,8 @@ fun computeContractPnl(
         directContractExpenses = directManualExp,
         totalCosts = totalCosts,
         netProfit = rev - totalCosts,
-        financialProgressPercent = finPct
+        financialProgressPercent = finPct,
+        linkedCasesCosts = casesCosts,
+        linkedCoursesCosts = coursesCosts
     )
 }

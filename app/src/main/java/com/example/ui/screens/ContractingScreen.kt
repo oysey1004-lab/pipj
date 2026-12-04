@@ -9,14 +9,13 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -51,8 +50,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,21 +65,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.model.Client
 import com.example.model.ContractBoqItem
+import com.example.model.ContractPnlSummary
 import com.example.model.ContractProject
+import com.example.model.ContractServiceDomain
 import com.example.model.ContractStatus
 import com.example.model.ContractType
-import com.example.model.DailySiteLog
+import com.example.model.CostCenter
 import com.example.model.EquipmentItem
-import com.example.model.JournalEntry
-import com.example.model.PayrollRun
+import com.example.model.InspectionCase
 import com.example.model.ProgressStatement
-import com.example.model.PurchaseInvoice
 import com.example.model.StaffMember
 import com.example.model.StaffSelector
 import com.example.model.StatementStatus
-import com.example.model.SubcontractAgreement
 import com.example.model.SubcontractStatement
 import com.example.model.Supplier
+import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ShamsiDateField
@@ -98,31 +97,55 @@ fun ContractingScreen(
     workspace: Workspace,
     contracts: List<ContractProject>,
     statementsMap: Map<String, List<ProgressStatement>>,
-    subcontractsMap: Map<String, List<SubcontractAgreement>>,
     subcontractStatementsMap: Map<String, List<SubcontractStatement>>,
-    dailyLogsMap: Map<String, List<DailySiteLog>>,
+    contractPnlMap: Map<String, ContractPnlSummary>,
+    cases: List<InspectionCase>,
+    courses: List<TrainingCourse>,
     clients: List<Client>,
     staff: List<StaffMember>,
     suppliers: List<Supplier>,
     equipment: List<EquipmentItem>,
-    purchases: List<PurchaseInvoice>,
-    payrollRuns: List<PayrollRun>,
-    journals: List<JournalEntry>
+    pendingOpenContractId: String? = null,
+    onPendingOpenContractConsumed: () -> Unit = {},
+    onOpenLinkedCase: (String) -> Unit = {},
+    onOpenLinkedCourse: (String) -> Unit = {},
+    onCreateLinkedCase: (ContractProject) -> Unit = {},
+    onCreateLinkedCourse: (ContractProject) -> Unit = {}
 ) {
     val today = remember { ShamsiCalendar.todayShamsi() }
     var search by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf<ContractStatus?>(null) }
+    var domainFilter by remember { mutableStateOf<ContractServiceDomain?>(null) }
+    var onlySetadFilter by remember { mutableStateOf(false) }
     var editingContract by remember { mutableStateOf<ContractProject?>(null) }
     var selectedContractId by remember { mutableStateOf<String?>(null) }
 
-    val filtered = remember(contracts, search, statusFilter) {
+    LaunchedEffect(pendingOpenContractId, contracts) {
+        val target = pendingOpenContractId?.takeIf { it.isNotBlank() }
+        if (target != null && contracts.any { it.id == target }) {
+            selectedContractId = target
+            onPendingOpenContractConsumed()
+        }
+    }
+
+    val filtered = remember(contracts, search, statusFilter, domainFilter, onlySetadFilter) {
         contracts.filter { c ->
             val matchStatus = statusFilter == null || c.statusEnum() == statusFilter
+            val matchDomain = domainFilter == null || c.serviceDomainEnum() == domainFilter
+            val matchSetad = !onlySetadFilter || c.setadTenderNo.isNotBlank()
             val q = search.trim()
             val matchQ = q.isEmpty() || c.title.contains(q, true) || c.contractCode.contains(q, true) ||
-                c.clientName.contains(q, true) || c.managerName.contains(q, true)
-            matchStatus && matchQ
+                c.clientName.contains(q, true) || c.managerName.contains(q, true) ||
+                c.setadTenderNo.contains(q, true)
+            matchStatus && matchDomain && matchSetad && matchQ
         }
+    }
+
+    val linkedCasesCountMap = remember(cases) {
+        cases.filter { it.contractId.isNotBlank() }.groupingBy { it.contractId }.eachCount()
+    }
+    val linkedCoursesCountMap = remember(courses) {
+        courses.filter { it.contractId.isNotBlank() }.groupingBy { it.contractId }.eachCount()
     }
 
     val totalEffectiveVolume = remember(contracts) { contracts.sumOf { it.effectiveTotalAmount() } }
@@ -136,6 +159,7 @@ fun ContractingScreen(
     }
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             if (viewModel.canAccessContracting) {
                 FloatingActionButton(
@@ -162,7 +186,7 @@ fun ContractingScreen(
                 .fillMaxSize()
                 .padding(innerPad),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 92.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
                 Card(
@@ -170,7 +194,7 @@ fun ContractingScreen(
                     shape = MaterialTheme.shapes.medium
                 ) {
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("مدیریت پیمان‌ها و اجرای پروژه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("مدیریت پیمان‌ها، سامانه ستاد و اجرای پروژه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -204,7 +228,7 @@ fun ContractingScreen(
                     value = search,
                     onValueChange = { search = it },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    placeholder = { Text("جستجوی کد پیمان، عنوان، کارفرما یا سرپرست...") },
+                    placeholder = { Text("جستجوی کد پیمان، عنوان، شماره ستاد، کارفرما یا سرپرست...") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -213,22 +237,47 @@ fun ContractingScreen(
             }
 
             item {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FilterChip(
-                        selected = statusFilter == null,
-                        onClick = { statusFilter = null },
-                        label = { Text(ShamsiCalendar.toPersianDigits("همه (${contracts.size})")) }
-                    )
-                    ContractStatus.entries.forEach { st ->
-                        val cnt = contracts.count { it.statusEnum() == st }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         FilterChip(
-                            selected = statusFilter == st,
-                            onClick = { statusFilter = if (statusFilter == st) null else st },
-                            label = { Text(ShamsiCalendar.toPersianDigits("${st.labelFa} ($cnt)")) }
+                            selected = statusFilter == null,
+                            onClick = { statusFilter = null },
+                            label = { Text(ShamsiCalendar.toPersianDigits("همه (${contracts.size})")) }
                         )
+                        ContractStatus.entries.forEach { st ->
+                            val cnt = contracts.count { it.statusEnum() == st }
+                            FilterChip(
+                                selected = statusFilter == st,
+                                onClick = { statusFilter = if (statusFilter == st) null else st },
+                                label = { Text(ShamsiCalendar.toPersianDigits("${st.labelFa} ($cnt)")) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = onlySetadFilter,
+                            onClick = { onlySetadFilter = !onlySetadFilter },
+                            label = { Text(ShamsiCalendar.toPersianDigits("سامانه ستاد (${contracts.count { it.setadTenderNo.isNotBlank() }})")) },
+                            modifier = Modifier.testTag("filter_contracts_setad")
+                        )
+                        FilterChip(
+                            selected = domainFilter == null,
+                            onClick = { domainFilter = null },
+                            label = { Text("همه حوزه‌ها") }
+                        )
+                        ContractServiceDomain.entries.forEach { dm ->
+                            FilterChip(
+                                selected = domainFilter == dm,
+                                onClick = { domainFilter = if (domainFilter == dm) null else dm },
+                                label = { Text(dm.labelFa) }
+                            )
+                        }
                     }
                 }
             }
@@ -238,15 +287,16 @@ fun ContractingScreen(
                     EmptyStateCard(
                         icon = Icons.Default.Engineering,
                         title = "پیمانی ثبت نشده است",
-                        subtitle = "برای ثبت قرارداد پیمانکاری، فهرست‌بها، صورت‌وضعیت‌ها، گزارش روزانه و پیمانکاران جزء، دکمه + را بزنید."
+                        subtitle = "برای ثبت قرارداد پیمانکاری، ارزیابی ایمنی پیمانی یا آموزش سامانه ستاد، دکمه + را بزنید."
                     )
                 }
             } else {
                 items(filtered, key = { it.id }) { contract ->
                     val stmts = statementsMap[contract.id].orEmpty()
-                    val pnl = remember(contract, stmts, subcontractStatementsMap, purchases, payrollRuns, journals) {
-                        viewModel.computeContractPnlFor(contract)
-                    }
+                    val pnl = contractPnlMap[contract.id]
+                        ?: ContractPnlSummary(contractTotalAmount = contract.effectiveTotalAmount())
+                    val linkedCaseCount = linkedCasesCountMap[contract.id] ?: 0
+                    val linkedCourseCount = linkedCoursesCountMap[contract.id] ?: 0
                     val expiringGuarantees = contract.guarantees.count { g ->
                         !g.released && g.expiryDateShamsi.isNotBlank() &&
                             ShamsiCalendar.daysBetweenShamsi(today, g.expiryDateShamsi) <= 30
@@ -300,6 +350,37 @@ fun ContractingScreen(
                                 }
                             }
 
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        contract.serviceDomainEnum().labelFa,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                                if (contract.setadTenderNo.isNotBlank()) {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("ستاد: ${contract.setadTenderNo}"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
+                            }
+
                             Text(
                                 ShamsiCalendar.toPersianDigits(
                                     "نوع: ${contract.typeEnum().labelFa}  |  پایان: ${contract.effectiveEndDateShamsi().ifBlank { "-" }}"
@@ -342,6 +423,20 @@ fun ContractingScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary
                                 )
+                                if (linkedCaseCount > 0) {
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits("• $linkedCaseCount پرونده ارزیابی"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
+                                if (linkedCourseCount > 0) {
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits("• $linkedCourseCount دوره آموزشی"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary
+                                    )
+                                }
                                 if (viewModel.isFinanceUser) {
                                     Text(
                                         "سود ناخالص فعلی: ${ShamsiCalendar.formatRial(pnl.netProfit)}",
@@ -392,20 +487,25 @@ fun ContractingScreen(
 
     val liveSelected = contracts.firstOrNull { it.id == selectedContractId }
     if (liveSelected != null) {
+        val livePnl = contractPnlMap[liveSelected.id] ?: viewModel.computeContractPnlFor(liveSelected)
         ContractDetailSheet(
             viewModel = viewModel,
             workspace = workspace,
             contract = liveSelected,
             statements = statementsMap[liveSelected.id].orEmpty(),
-            subcontracts = subcontractsMap[liveSelected.id].orEmpty(),
             subcontractStatements = subcontractStatementsMap[liveSelected.id].orEmpty(),
-            dailyLogs = dailyLogsMap[liveSelected.id].orEmpty(),
+            cases = cases,
+            courses = courses,
             clients = clients,
             staff = staff,
             suppliers = suppliers,
             equipment = equipment,
-            pnlSummary = viewModel.computeContractPnlFor(liveSelected),
+            pnlSummary = livePnl,
             onEditContract = { editingContract = liveSelected },
+            onOpenLinkedCase = onOpenLinkedCase,
+            onOpenLinkedCourse = onOpenLinkedCourse,
+            onCreateLinkedCase = onCreateLinkedCase,
+            onCreateLinkedCourse = onCreateLinkedCourse,
             onDismiss = { selectedContractId = null }
         )
     }
@@ -427,6 +527,9 @@ fun ContractEditorDialog(
     var selectedManagerId by remember { mutableStateOf(initial.managerId) }
     var selectedManagerName by remember { mutableStateOf(initial.managerName) }
     var contractType by remember { mutableStateOf(initial.typeEnum()) }
+    var serviceDomain by remember { mutableStateOf(initial.serviceDomainEnum()) }
+    var costCenter by remember { mutableStateOf(initial.costCenterEnum()) }
+    var setadTenderNo by remember { mutableStateOf(initial.setadTenderNo) }
     var status by remember { mutableStateOf(initial.statusEnum()) }
     var subject by remember { mutableStateOf(initial.subject) }
     var projectAddress by remember { mutableStateOf(initial.projectAddress) }
@@ -481,6 +584,38 @@ fun ContractEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
+                OutlinedTextField(
+                    value = setadTenderNo,
+                    onValueChange = { setadTenderNo = it },
+                    label = { Text("شماره مناقصه / معامله در سامانه ستاد (اختیاری)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("contract_setad_input")
+                )
+
+                Text("حوزه خدمت پیمان:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ContractServiceDomain.entries.forEach { dm ->
+                        FilterChip(
+                            selected = serviceDomain == dm,
+                            onClick = {
+                                serviceDomain = dm
+                                costCenter = dm.defaultCostCenter
+                            },
+                            label = { Text(dm.labelFa) }
+                        )
+                    }
+                }
+                Text("مرکز هزینه ثبت سند حسابداری:", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    CostCenter.entries.forEach { cc ->
+                        FilterChip(
+                            selected = costCenter == cc,
+                            onClick = { costCenter = cc },
+                            label = { Text(cc.labelFa) }
+                        )
+                    }
+                }
+
                 if (clients.isNotEmpty()) {
                     ExposedDropdownMenuBox(expanded = clientMenu, onExpandedChange = { clientMenu = it }) {
                         OutlinedTextField(
@@ -726,7 +861,10 @@ fun ContractEditorDialog(
                         withholdingTaxPercent = ShamsiCalendar.parseDoubleOrNull(taxPctStr) ?: 0.0,
                         vatSubject = vatSubject,
                         vatPercent = ShamsiCalendar.parseDoubleOrNull(vatPctStr) ?: 10.0,
-                        boqItems = boqList.toList()
+                        boqItems = boqList.toList(),
+                        serviceDomain = serviceDomain.name,
+                        costCenter = costCenter.name,
+                        setadTenderNo = setadTenderNo.trim()
                     )
                     onSave(saved)
                 },

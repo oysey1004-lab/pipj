@@ -155,10 +155,19 @@ object CloudSyncHelper {
 
     suspend fun <T> awaitFirestoreWrite(
         task: Task<T>,
-        timeoutMs: Long = 12_000L,
+        timeoutMs: Long = 280L,
         onQueuedOffline: () -> Unit = {},
-        onSynced: () -> Unit = {}
+        onSynced: () -> Unit = {},
+        onSyncError: (Throwable) -> Unit = {}
     ): FirestoreWriteOutcome {
+        if (task.isComplete) {
+            return if (task.isSuccessful) {
+                onSynced()
+                FirestoreWriteOutcome.SyncedToServer
+            } else {
+                throw (task.exception ?: IllegalStateException("خطا در ثبت اطلاعات در سرور"))
+            }
+        }
         val completed = withTimeoutOrNull(timeoutMs) {
             task.await()
             true
@@ -168,6 +177,8 @@ object CloudSyncHelper {
             FirestoreWriteOutcome.SyncedToServer
         } else {
             onQueuedOffline()
+            task.addOnSuccessListener { onSynced() }
+            task.addOnFailureListener { err -> onSyncError(err) }
             FirestoreWriteOutcome.QueuedOffline
         }
     }

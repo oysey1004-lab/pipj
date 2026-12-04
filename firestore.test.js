@@ -1794,5 +1794,108 @@ test("15. Contracting & Admin/HR RBAC enforces 6-role boundaries and payroll iso
   );
 });
 
+test("16. Dual-mode Contracting (Setad, ServiceDomain & Case/Course contract linking RBAC)", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const ts = pastTs(20000);
+    await db.collection("workspaces").doc(WS_ID).set({
+      name: "پرهام ایمن پرداز جنوب",
+      ownerUid: ADMIN_UID,
+      memberUids: [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID],
+      adminUids: [ADMIN_UID],
+      accountantUids: [ACCOUNTANT_UID],
+      inspectorUids: [INSPECTOR_UID],
+      instructorUids: [INSTRUCTOR_UID],
+      vatPercent: 10,
+      defaultCommPercent: 25,
+      certPrefix: "PIP",
+      certNextSeq: 1001,
+      certIncludeYear: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
+  const ts = pastTs(10000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("contracts").doc("cnt_setad").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      contractCode: "CNT-1405-777",
+      title: "پیمان آموزشی سامانه ستاد",
+      contractType: "MAN_HOUR_HSE",
+      serviceDomain: "TRAINING",
+      costCenter: "TRAINING",
+      setadTenderNo: "SETAD-1405-8811",
+      status: "ACTIVE",
+      initialAmount: 300000000,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Finance/Admin can create & link an InspectionCase to a contract
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_cnt_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      caseNo: "P-1405-777",
+      clientId: "cli_1",
+      clientName: "شرکت نفت",
+      serviceCode: "FIRE_INSPECTION",
+      serviceName: "بازرسی سیستم اعلام حریق",
+      costCenter: "INSPECTION",
+      stage: 2,
+      dateShamsi: "1405/03/15",
+      contractId: "cnt_setad",
+      contractCode: "CNT-1405-777",
+      contractTitle: "پیمان آموزشی سامانه ستاد",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Inspector CANNOT alter contractId on an InspectionCase
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_cnt_1").update({
+      contractId: "other_contract",
+      updatedAt: pastTs(500),
+    })
+  );
+
+  // Finance/Admin can create & link a TrainingCourse to a contract
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_cnt_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      courseCode: "TRN-1405-777",
+      title: "دوره کار در ارتفاع پیمانی",
+      status: "ONGOING",
+      contractId: "cnt_setad",
+      contractCode: "CNT-1405-777",
+      contractTitle: "پیمان آموزشی سامانه ستاد",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Instructor CANNOT alter contractId on a TrainingCourse
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("courses").doc("crs_cnt_1").update({
+      contractId: "",
+      updatedAt: pastTs(450),
+    })
+  );
+});
+
+
 
 

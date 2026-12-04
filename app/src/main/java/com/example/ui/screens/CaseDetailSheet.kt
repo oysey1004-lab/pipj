@@ -49,8 +49,11 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -115,6 +118,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.DefaultTemplates
 import com.example.model.Client
+import com.example.model.ContractProject
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
@@ -145,6 +149,7 @@ import com.example.util.ShamsiCalendar
 import com.example.util.WatermarkedPhotoHelper
 import com.example.viewmodel.MainAppViewModel
 import com.google.android.gms.location.LocationServices
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
@@ -160,6 +165,8 @@ fun CaseDetailSheet(
     service: ServiceTemplate?,
     staff: List<StaffMember>,
     equipment: List<EquipmentItem>,
+    contracts: List<ContractProject> = emptyList(),
+    onNavigateToContract: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
@@ -238,6 +245,8 @@ fun CaseDetailSheet(
     var voidPaymentIdx by remember { mutableStateOf<Int?>(null) }
     var showRevertInvoiceConfirm by remember { mutableStateOf(false) }
     var showDeleteCaseConfirm by remember { mutableStateOf(false) }
+    var showLinkContractDialog by remember { mutableStateOf(false) }
+    var showConvertToContractDialog by remember { mutableStateOf(false) }
     var useDigitalStampOnExport by remember(caseItem.id, workspace.useDigitalStampOnPdf) {
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
@@ -474,6 +483,104 @@ fun CaseDetailSheet(
                             }
                         }
 
+                        // Dual-mode execution: Normal (Invoice) vs Contract / Setad
+                        item {
+                            val matchedContract = contracts.firstOrNull { it.id == caseItem.contractId }
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Default.Engineering, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                        Text(
+                                            if (caseItem.isContractMode()) "حالت اجرا: پیمانی / سامانه ستاد" else "حالت اجرا: عادی (فاکتوری)",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    if (caseItem.isContractMode()) {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("متصل به پیمان: ${caseItem.contractCode} — ${caseItem.contractTitle}"),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                        if (matchedContract?.setadTenderNo?.isNotBlank() == true) {
+                                            Text(
+                                                ShamsiCalendar.toPersianDigits("شماره مناقصه / سامانه ستاد: ${matchedContract.setadTenderNo}"),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            if (viewModel.canAccessContracting) {
+                                                Button(
+                                                    onClick = { onNavigateToContract(caseItem.contractId) },
+                                                    modifier = Modifier.testTag("open_linked_contract_button")
+                                                ) {
+                                                    Icon(Icons.Default.Engineering, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("مشاهده پیمان")
+                                                }
+                                            }
+                                            OutlinedButton(
+                                                onClick = { showLinkContractDialog = true },
+                                                enabled = contracts.isNotEmpty(),
+                                                modifier = Modifier.testTag("change_case_contract_button")
+                                            ) {
+                                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("تغییر پیمان")
+                                            }
+                                            OutlinedButton(
+                                                onClick = { viewModel.linkCaseToContract(caseItem, null) },
+                                                colors = ButtonDefaults.outlinedButtonColors(contentColor = FailCrimson),
+                                                modifier = Modifier.testTag("unlink_case_contract_button")
+                                            ) {
+                                                Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("حالت عادی (قطع اتصال)")
+                                            }
+                                        }
+                                    } else {
+                                        Text(
+                                            "این پرونده به‌صورت عادی و با پیش‌فاکتور/فاکتور مستقیم اجرا می‌شود. در صورت ارائه از طریق قرارداد یا مناقصه ستاد می‌توانید آن را به پیمان متصل یا تبدیل کنید.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { showLinkContractDialog = true },
+                                                enabled = contracts.isNotEmpty(),
+                                                modifier = Modifier.testTag("link_case_to_contract_button")
+                                            ) {
+                                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("اتصال به پیمان موجود")
+                                            }
+                                            Button(
+                                                onClick = { showConvertToContractDialog = true },
+                                                modifier = Modifier.testTag("convert_case_to_contract_button")
+                                            ) {
+                                                Icon(Icons.Default.Engineering, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("تبدیل به پیمان ستاد")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         if (viewModel.isFinanceUser) {
                             item {
                                 Card(shape = MaterialTheme.shapes.medium) {
@@ -610,16 +717,18 @@ fun CaseDetailSheet(
                                     ) {
                                         OutlinedButton(
                                             onClick = {
-                                                PdfGenerator.exportInvoicePdf(
-                                                    context = context,
-                                                    workspace = workspace,
-                                                    caseItem = caseItem,
-                                                    client = client,
-                                                    isProforma = caseItem.stage == 0,
-                                                    useDigitalStamp = useDigitalStampOnExport,
-                                                    inspectorSigBase64 = expertDigitalSig
-                                                )
-                                                viewModel.archiveCaseInvoiceNow(caseItem)
+                                                scope.launch(Dispatchers.IO) {
+                                                    PdfGenerator.exportInvoicePdf(
+                                                        context = context,
+                                                        workspace = workspace,
+                                                        caseItem = caseItem,
+                                                        client = client,
+                                                        isProforma = caseItem.stage == 0,
+                                                        useDigitalStamp = useDigitalStampOnExport,
+                                                        inspectorSigBase64 = expertDigitalSig
+                                                    )
+                                                    viewModel.archiveCaseInvoiceNow(caseItem)
+                                                }
                                             },
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
@@ -629,15 +738,17 @@ fun CaseDetailSheet(
                                         }
                                         OutlinedButton(
                                             onClick = {
-                                                PdfGenerator.exportContractPdf(
-                                                    context = context,
-                                                    workspace = workspace,
-                                                    caseItem = caseItem,
-                                                    client = client,
-                                                    useDigitalStamp = useDigitalStampOnExport,
-                                                    inspectorSigBase64 = expertDigitalSig
-                                                )
-                                                viewModel.archiveCaseContractNow(caseItem)
+                                                scope.launch(Dispatchers.IO) {
+                                                    PdfGenerator.exportContractPdf(
+                                                        context = context,
+                                                        workspace = workspace,
+                                                        caseItem = caseItem,
+                                                        client = client,
+                                                        useDigitalStamp = useDigitalStampOnExport,
+                                                        inspectorSigBase64 = expertDigitalSig
+                                                    )
+                                                    viewModel.archiveCaseContractNow(caseItem)
+                                                }
                                             },
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
@@ -653,18 +764,20 @@ fun CaseDetailSheet(
                                     ) {
                                         Button(
                                             onClick = {
-                                                PdfGenerator.exportInspectionReportPdf(
-                                                    context = context,
-                                                    workspace = workspace,
-                                                    caseItem = caseItem,
-                                                    service = service,
-                                                    client = client,
-                                                    equipment = equipment,
-                                                    photos = photos,
-                                                    useDigitalStamp = useDigitalStampOnExport,
-                                                    inspectorSigBase64 = expertDigitalSig
-                                                )
-                                                viewModel.archiveCaseReportNow(caseItem)
+                                                scope.launch(Dispatchers.IO) {
+                                                    PdfGenerator.exportInspectionReportPdf(
+                                                        context = context,
+                                                        workspace = workspace,
+                                                        caseItem = caseItem,
+                                                        service = service,
+                                                        client = client,
+                                                        equipment = equipment,
+                                                        photos = photos,
+                                                        useDigitalStamp = useDigitalStampOnExport,
+                                                        inspectorSigBase64 = expertDigitalSig
+                                                    )
+                                                    viewModel.archiveCaseReportNow(caseItem)
+                                                }
                                             },
                                             modifier = Modifier.weight(1f).widthIn(min = 160.dp)
                                         ) {
@@ -1753,6 +1866,101 @@ fun CaseDetailSheet(
             onSaveSeals = { stampB64, dirSigB64, techName, techSigB64 ->
                 viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
             }
+        )
+    }
+    if (showLinkContractDialog && viewModel.isFinanceUser) {
+        var pickedId by remember(caseItem.contractId, contracts) {
+            mutableStateOf(caseItem.contractId.ifBlank { contracts.firstOrNull()?.id.orEmpty() })
+        }
+        var expCnt by remember { mutableStateOf(false) }
+        val pickedContract = contracts.firstOrNull { it.id == pickedId }
+        AlertDialog(
+            onDismissRequest = { showLinkContractDialog = false },
+            title = { Text("اتصال پرونده به پیمان", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "پیمان مورد نظر را برای اتصال به پرونده ${caseItem.caseNo} انتخاب کنید. هزینه‌ها و گزارش مالی این پرونده در محاسبه سود و زیان پیمان منظور خواهد شد.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    ExposedDropdownMenuBox(expanded = expCnt, onExpandedChange = { expCnt = it }) {
+                        val txt = pickedContract?.let {
+                            val st = if (it.setadTenderNo.isNotBlank()) " • ستاد ${it.setadTenderNo}" else ""
+                            "${it.contractCode}$st — ${it.title}"
+                        } ?: "انتخاب پیمان"
+                        OutlinedTextField(
+                            value = txt,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("پیمان") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expCnt) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(expanded = expCnt, onDismissRequest = { expCnt = false }) {
+                            contracts.forEach { c ->
+                                val st = if (c.setadTenderNo.isNotBlank()) " (ستاد ${c.setadTenderNo})" else ""
+                                DropdownMenuItem(
+                                    text = { Text("${c.contractCode} — ${c.title}$st") },
+                                    onClick = { pickedId = c.id; expCnt = false }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pickedContract != null,
+                    onClick = {
+                        viewModel.linkCaseToContract(caseItem, pickedContract)
+                        showLinkContractDialog = false
+                    }
+                ) { Text("ثبت اتصال") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showLinkContractDialog = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (showConvertToContractDialog && viewModel.isFinanceUser) {
+        var setadNo by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showConvertToContractDialog = false },
+            title = { Text("تبدیل پرونده به پیمان (سامانه ستاد)", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "یک پیمان جدید با کارفرما، نشانی و ردیف‌های BOQ این پرونده ایجاد و به‌طور خودکار به پرونده ${caseItem.caseNo} متصل می‌شود.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = setadNo,
+                        onValueChange = { setadNo = it },
+                        label = { Text("شماره مناقصه / نیاز سامانه ستاد (اختیاری)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("convert_case_setad_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.createContractFromCase(caseItem, setadNo) { newCid ->
+                            if (viewModel.canAccessContracting) {
+                                onNavigateToContract(newCid)
+                            }
+                        }
+                        showConvertToContractDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_convert_case_contract_button")
+                ) { Text("ایجاد و اتصال پیمان") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showConvertToContractDialog = false }) { Text("انصراف") } }
         )
     }
 }

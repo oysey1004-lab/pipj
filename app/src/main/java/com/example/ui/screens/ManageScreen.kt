@@ -503,6 +503,7 @@ private fun EquipmentTab(
     staff: List<StaffMember> = emptyList()
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var filterKind by remember { mutableStateOf<EquipmentKind?>(null) }
     var editingEq by remember { mutableStateOf<EquipmentItem?>(null) }
     var deleteEqTarget by remember { mutableStateOf<EquipmentItem?>(null) }
@@ -546,8 +547,10 @@ private fun EquipmentTab(
                 if (filtered.isNotEmpty()) {
                     OutlinedButton(
                         onClick = {
-                            PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, filtered)
-                            viewModel.archiveEquipmentQrNow()
+                            scope.launch(Dispatchers.IO) {
+                                PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, filtered)
+                                viewModel.archiveEquipmentQrNow()
+                            }
                         },
                         modifier = Modifier.fillMaxWidth().testTag("export_equipment_qr_cards_button")
                     ) {

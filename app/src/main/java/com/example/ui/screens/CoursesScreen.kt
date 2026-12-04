@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -37,7 +38,10 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PersonAdd
@@ -45,6 +49,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Verified
@@ -73,9 +78,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,6 +92,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.model.Client
+import com.example.model.ContractProject
 import com.example.model.CourseAttendee
 import com.example.model.CoursePartyInvoice
 import com.example.model.CourseStatus
@@ -113,6 +121,8 @@ import com.example.util.ExcelHelper
 import com.example.util.PdfGenerator
 import com.example.util.ShamsiCalendar
 import com.example.viewmodel.MainAppViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 @Composable
@@ -122,17 +132,58 @@ fun CoursesScreen(
     courses: List<TrainingCourse>,
     publicExams: List<PublicExam> = emptyList(),
     clients: List<Client>,
-    staff: List<StaffMember>
+    staff: List<StaffMember>,
+    contracts: List<ContractProject> = emptyList(),
+    pendingOpenCourseId: String? = null,
+    onPendingOpenCourseConsumed: () -> Unit = {},
+    pendingCreateForContract: ContractProject? = null,
+    onPendingCreateConsumed: () -> Unit = {},
+    onNavigateToContract: (String) -> Unit = {}
 ) {
+    var search by remember { mutableStateOf("") }
+    var onlyContractFilter by remember { mutableStateOf(false) }
     var showCreate by remember { mutableStateOf(false) }
+    var preselectedContract by remember { mutableStateOf<ContractProject?>(null) }
     var selectedCourse by remember { mutableStateOf<TrainingCourse?>(null) }
+
+    LaunchedEffect(pendingOpenCourseId, courses) {
+        if (!pendingOpenCourseId.isNullOrBlank()) {
+            val found = courses.firstOrNull { it.id == pendingOpenCourseId }
+            if (found != null) {
+                selectedCourse = found
+                onPendingOpenCourseConsumed()
+            }
+        }
+    }
+
+    LaunchedEffect(pendingCreateForContract) {
+        if (pendingCreateForContract != null) {
+            preselectedContract = pendingCreateForContract
+            showCreate = true
+            onPendingCreateConsumed()
+        }
+    }
+
+    val filteredCourses = remember(courses, search, onlyContractFilter) {
+        courses.filter { crs ->
+            (!onlyContractFilter || crs.isContractMode()) &&
+                (search.isBlank() || crs.title.contains(search, true) ||
+                    crs.courseCode.contains(search, true) ||
+                    crs.clientName.contains(search, true) ||
+                    crs.contractCode.contains(search, true) ||
+                    crs.contractTitle.contains(search, true))
+        }
+    }
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
             if (viewModel.isFinanceUser) {
                 FloatingActionButton(
-                    onClick = { showCreate = true },
+                    onClick = {
+                        preselectedContract = null
+                        showCreate = true
+                    },
                     modifier = Modifier.testTag("new_course_fab")
                 ) {
                     Icon(Icons.Default.Add, contentDescription = "تعریف دوره آموزشی جدید")
@@ -146,23 +197,56 @@ fun CoursesScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
-            if (courses.isEmpty()) {
+            if (courses.isNotEmpty() && (contracts.isNotEmpty() || courses.any { it.isContractMode() })) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    placeholder = { Text("جستجوی کد، عنوان دوره یا کد پیمان...") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !onlyContractFilter,
+                        onClick = { onlyContractFilter = false },
+                        label = { Text("همه دوره‌ها") }
+                    )
+                    FilterChip(
+                        selected = onlyContractFilter,
+                        onClick = { onlyContractFilter = true },
+                        label = { Text("پیمانی / ستاد") },
+                        leadingIcon = { Icon(Icons.Default.Engineering, contentDescription = null) },
+                        modifier = Modifier.testTag("filter_courses_contract_chip")
+                    )
+                }
+            }
+
+            if (filteredCourses.isEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 EmptyStateCard(
                     icon = Icons.Default.School,
-                    title = "هنوز دوره آموزشی ثبت نشده",
+                    title = if (courses.isEmpty()) "هنوز دوره آموزشی ثبت نشده" else "دوره‌ای با این فیلتر یافت نشد",
                     subtitle = if (viewModel.isFinanceUser) {
-                        "دوره‌های عمومی یا چندکارفرمایی (کار در ارتفاع، HSE، ایمنی برق و...) را تعریف کنید، حضور و غیاب و نمره نظری/عملی بگیرید و گواهینامه QR صادر نمایید."
+                        "دوره‌های عمومی، شرکتی یا پیمانی (سامانه ستاد) را تعریف کنید، حضور و غیاب و نمره نظری/عملی بگیرید و گواهینامه QR صادر نمایید."
                     } else {
                         "هنوز دوره آموزشی برای ثبت حضور و غیاب و نمرات فراگیران تعریف نشده است."
                     }
                 )
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 16.dp, bottom = 96.dp),
+                    contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(courses, key = { it.id }) { crs ->
+                    items(filteredCourses, key = { it.id }) { crs ->
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -189,6 +273,22 @@ fun CoursesScreen(
                                             crs.statusEnum().labelFa,
                                             style = MaterialTheme.typography.labelSmall,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                                if (crs.isContractMode()) {
+                                    val linkedCnt = contracts.firstOrNull { it.id == crs.contractId }
+                                    val setadTxt = linkedCnt?.setadTenderNo?.takeIf { it.isNotBlank() }?.let { " • ستاد: $it" }.orEmpty()
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                                        shape = RoundedCornerShape(6.dp)
+                                    ) {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("پیمانی: ${crs.contractCode}$setadTxt — ${crs.contractTitle}"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                         )
                                     }
                                 }
@@ -234,11 +334,17 @@ fun CoursesScreen(
         CreateCourseDialog(
             staff = staff,
             existingCourses = courses,
+            contracts = contracts,
+            preselectedContract = preselectedContract,
             defaultDate = viewModel.effectiveDateShamsi(),
-            onDismiss = { showCreate = false },
+            onDismiss = {
+                showCreate = false
+                preselectedContract = null
+            },
             onSave = { crs ->
                 viewModel.saveCourse(crs)
                 showCreate = false
+                preselectedContract = null
             }
         )
     }
@@ -252,6 +358,11 @@ fun CoursesScreen(
             publicExams = publicExams,
             clients = clients,
             staff = staff,
+            contracts = contracts,
+            onNavigateToContract = { cid ->
+                selectedCourse = null
+                onNavigateToContract(cid)
+            },
             onDismiss = { selectedCourse = null }
         )
     }
@@ -269,34 +380,124 @@ private val certTemplateOptions = listOf(
 private fun CreateCourseDialog(
     staff: List<StaffMember>,
     existingCourses: List<TrainingCourse>,
+    contracts: List<ContractProject> = emptyList(),
+    preselectedContract: ContractProject? = null,
     defaultDate: String,
     onDismiss: () -> Unit,
     onSave: (TrainingCourse) -> Unit
 ) {
     val yr = ShamsiCalendar.currentShamsiYear()
+    var contractMode by remember(preselectedContract) { mutableStateOf(preselectedContract != null) }
+    var selectedContractId by remember(preselectedContract, contracts) {
+        mutableStateOf(preselectedContract?.id ?: contracts.firstOrNull()?.id.orEmpty())
+    }
+    val selectedContract = if (contractMode) {
+        contracts.firstOrNull { it.id == selectedContractId } ?: preselectedContract
+    } else null
+    var expandContract by remember { mutableStateOf(false) }
+
     var title by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("TRN-$yr-${nextCourseSequence(existingCourses, yr)}") }
     var hoursStr by remember { mutableStateOf("16") }
     var period by remember { mutableStateOf(defaultDate) }
-    var location by remember { mutableStateOf("سالن آموزش شرکت پرهام") }
+    var location by remember(preselectedContract) {
+        mutableStateOf(preselectedContract?.projectAddress?.ifBlank { "سالن آموزش شرکت پرهام" } ?: "سالن آموزش شرکت پرهام")
+    }
     val instructorOptions = remember(staff) { StaffSelector.instructorsForCourses(staff) }
     var instructor by remember(instructorOptions) { mutableStateOf(instructorOptions.firstOrNull()) }
     var minScoreStr by remember { mutableStateOf("70") }
     var maxAbsStr by remember { mutableStateOf("1") }
     var sessionsStr by remember { mutableStateOf("2") }
     var instructorFeeStr by remember { mutableStateOf("0") }
-    var requirePayment by remember { mutableStateOf(true) }
+    var requirePayment by remember(preselectedContract) { mutableStateOf(preselectedContract == null) }
     var templateStyle by remember { mutableStateOf("BLACK_GOLD") }
     var expInst by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("تعریف دوره آموزشی ایمنی", fontWeight = FontWeight.Bold) },
+        title = {
+            Text(
+                if (contractMode) "تعریف دوره آموزشی ذیل پیمان" else "تعریف دوره آموزشی ایمنی",
+                fontWeight = FontWeight.Bold
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Text("حالت اجرای دوره:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = !contractMode,
+                        onClick = {
+                            contractMode = false
+                            requirePayment = true
+                        },
+                        label = { Text("عادی (شهریه / فاکتور)") },
+                        modifier = Modifier.testTag("course_mode_normal_chip")
+                    )
+                    FilterChip(
+                        selected = contractMode,
+                        onClick = {
+                            contractMode = true
+                            requirePayment = false
+                            val picked = contracts.firstOrNull { it.id == selectedContractId } ?: contracts.firstOrNull()
+                            if (picked != null) {
+                                selectedContractId = picked.id
+                                if (picked.projectAddress.isNotBlank()) location = picked.projectAddress
+                            }
+                        },
+                        enabled = contracts.isNotEmpty() || preselectedContract != null,
+                        label = { Text("پیمانی / سامانه ستاد") },
+                        modifier = Modifier.testTag("course_mode_contract_chip")
+                    )
+                }
+                if (contractMode && selectedContract != null) {
+                    ExposedDropdownMenuBox(expanded = expandContract, onExpandedChange = { expandContract = it }) {
+                        val txt = buildString {
+                            append(selectedContract.contractCode)
+                            if (selectedContract.setadTenderNo.isNotBlank()) append(" • ستاد ${selectedContract.setadTenderNo}")
+                            append(" — ${selectedContract.title}")
+                        }
+                        OutlinedTextField(
+                            value = txt,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("پیمان مرتبط") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expandContract) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(expanded = expandContract, onDismissRequest = { expandContract = false }) {
+                            contracts.forEach { cnt ->
+                                val st = if (cnt.setadTenderNo.isNotBlank()) " (ستاد ${cnt.setadTenderNo})" else ""
+                                DropdownMenuItem(
+                                    text = { Text("${cnt.contractCode} — ${cnt.title}$st") },
+                                    onClick = {
+                                        selectedContractId = cnt.id
+                                        if (cnt.projectAddress.isNotBlank()) location = cnt.projectAddress
+                                        expandContract = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            "در حالت پیمانی، حق‌التدریس و هزینه‌های این دوره به‌صورت خودکار در سود و زیان پیمان (${selectedContract.contractCode}) لحاظ می‌شوند.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("عنوان دوره (مثلاً کار در ارتفاع)") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("کد دوره") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -360,13 +561,15 @@ private fun CreateCourseDialog(
         },
         confirmButton = {
             Button(
-                enabled = title.isNotBlank() && code.isNotBlank(),
+                enabled = title.isNotBlank() && code.isNotBlank() && (!contractMode || selectedContract != null),
                 onClick = {
                     val totSess = ShamsiCalendar.parseIntOrNull(sessionsStr)?.coerceIn(1, 30) ?: 2
                     onSave(
                         TrainingCourse(
                             courseCode = code.trim(),
                             title = title.trim(),
+                            clientId = selectedContract?.clientId.orEmpty(),
+                            clientName = selectedContract?.clientName.orEmpty(),
                             durationHours = ShamsiCalendar.parseDoubleOrNull(hoursStr) ?: 8.0,
                             periodShamsi = period,
                             location = location,
@@ -381,11 +584,14 @@ private fun CreateCourseDialog(
                             instructorFee = ShamsiCalendar.parseAmount(instructorFeeStr),
                             requirePaymentForCert = requirePayment,
                             templateStyle = templateStyle,
-                            status = CourseStatus.ONGOING.name
+                            status = CourseStatus.ONGOING.name,
+                            contractId = selectedContract?.id.orEmpty(),
+                            contractCode = selectedContract?.contractCode.orEmpty(),
+                            contractTitle = selectedContract?.title.orEmpty()
                         )
                     )
                 }
-            ) { Text("ایجاد دوره") }
+            ) { Text(if (contractMode) "ایجاد دوره ذیل پیمان" else "ایجاد دوره") }
         },
         dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
     )
@@ -400,10 +606,13 @@ private fun CourseDetailDialog(
     publicExams: List<PublicExam>,
     clients: List<Client>,
     staff: List<StaffMember>,
+    contracts: List<ContractProject> = emptyList(),
+    onNavigateToContract: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     BackHandler(onBack = onDismiss)
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showAddAttendee by remember { mutableStateOf(false) }
     var showCompanyExcelDialog by remember { mutableStateOf(false) }
     var excelTargetClient by remember(clients) { mutableStateOf(clients.firstOrNull()) }
@@ -424,6 +633,8 @@ private fun CourseDetailDialog(
     var voidPaymentTarget by remember { mutableStateOf<Pair<CoursePartyInvoice, Int>?>(null) }
     var revertTargetInvoice by remember { mutableStateOf<CoursePartyInvoice?>(null) }
     var deleteDraftTarget by remember { mutableStateOf<CoursePartyInvoice?>(null) }
+    var showLinkContractDialog by remember { mutableStateOf(false) }
+    var showConvertToContractDialog by remember { mutableStateOf(false) }
     var useDigitalStampOnExport by remember(course.id, workspace.useDigitalStampOnPdf) {
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
@@ -626,15 +837,17 @@ private fun CourseDetailDialog(
                                     }
                                     OutlinedButton(
                                         onClick = {
-                                            PdfGenerator.exportBatchCertificatesPdf(
-                                                context = context,
-                                                workspace = workspace,
-                                                course = course,
-                                                attendees = course.attendees,
-                                                useDigitalStamp = useDigitalStampOnExport,
-                                                instructorSigBase64 = instructorSigBase64
-                                            )
-                                            viewModel.archiveCourseBatchCertsNow(course)
+                                            scope.launch(Dispatchers.IO) {
+                                                PdfGenerator.exportBatchCertificatesPdf(
+                                                    context = context,
+                                                    workspace = workspace,
+                                                    course = course,
+                                                    attendees = course.attendees,
+                                                    useDigitalStamp = useDigitalStampOnExport,
+                                                    instructorSigBase64 = instructorSigBase64
+                                                )
+                                                viewModel.archiveCourseBatchCertsNow(course)
+                                            }
                                         },
                                         enabled = issuedCount > 0,
                                         modifier = Modifier
@@ -649,14 +862,16 @@ private fun CourseDetailDialog(
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        PdfGenerator.exportCourseRosterPdf(
-                                            context = context,
-                                            workspace = workspace,
-                                            course = course,
-                                            useDigitalStamp = useDigitalStampOnExport,
-                                            instructorSigBase64 = instructorSigBase64
-                                        )
-                                        viewModel.archiveCourseRosterNow(course)
+                                        scope.launch(Dispatchers.IO) {
+                                            PdfGenerator.exportCourseRosterPdf(
+                                                context = context,
+                                                workspace = workspace,
+                                                course = course,
+                                                useDigitalStamp = useDigitalStampOnExport,
+                                                instructorSigBase64 = instructorSigBase64
+                                            )
+                                            viewModel.archiveCourseRosterNow(course)
+                                        }
                                     },
                                     enabled = course.attendees.isNotEmpty(),
                                     modifier = Modifier.fillMaxWidth()
@@ -691,8 +906,103 @@ private fun CourseDetailDialog(
                     }
                 }
 
-                // Multi-Client & Attendee Proforma / Official Invoicing + Fee Splitting (Finance Users)
+                // Dual-mode execution: Normal vs Contract / Setad + Multi-Client Invoices (Finance Users)
                 if (viewModel.isFinanceUser) {
+                    item {
+                        val matchedContract = contracts.firstOrNull { it.id == course.contractId }
+                        Card(shape = MaterialTheme.shapes.medium) {
+                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Default.Engineering, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                    Text(
+                                        if (course.isContractMode()) "حالت اجرا: پیمانی / سامانه ستاد" else "حالت اجرا: عادی (فاکتوری)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (course.isContractMode()) {
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits("متصل به پیمان: ${course.contractCode} — ${course.contractTitle}"),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    if (matchedContract?.setadTenderNo?.isNotBlank() == true) {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("شماره مناقصه / سامانه ستاد: ${matchedContract.setadTenderNo}"),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        if (viewModel.canAccessContracting) {
+                                            Button(
+                                                onClick = { onNavigateToContract(course.contractId) },
+                                                modifier = Modifier.testTag("open_course_linked_contract_button")
+                                            ) {
+                                                Icon(Icons.Default.Engineering, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("مشاهده پیمان")
+                                            }
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showLinkContractDialog = true },
+                                            enabled = contracts.isNotEmpty()
+                                        ) {
+                                            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("تغییر پیمان")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { viewModel.linkCourseToContract(course, null) },
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = FailCrimson)
+                                        ) {
+                                            Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("حالت عادی (قطع اتصال)")
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        "این دوره به‌صورت عادی (شهریه/فاکتور مستقیم) برگزار می‌شود. در صورت ارائه از طریق قرارداد یا مناقصه ستاد می‌توانید آن را به پیمان متصل یا تبدیل کنید.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { showLinkContractDialog = true },
+                                            enabled = contracts.isNotEmpty(),
+                                            modifier = Modifier.testTag("link_course_to_contract_button")
+                                        ) {
+                                            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("اتصال به پیمان موجود")
+                                        }
+                                        Button(
+                                            onClick = { showConvertToContractDialog = true },
+                                            modifier = Modifier.testTag("convert_course_to_contract_button")
+                                        ) {
+                                            Icon(Icons.Default.Engineering, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text("تبدیل به پیمان ستاد")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     item {
                         CourseMultiPartyInvoicesCard(
                             workspace = workspace,
@@ -735,17 +1045,19 @@ private fun CourseDetailDialog(
                                     (inv.attendeeId.isNotBlank() && it.attendeeId == inv.attendeeId) ||
                                         (inv.nationalId.isNotBlank() && ExamMessagingHelper.normalizeNationalId(it.nationalId) == ExamMessagingHelper.normalizeNationalId(inv.nationalId))
                                 }
-                                PdfGenerator.exportCourseInvoicePdf(
-                                    context = context,
-                                    workspace = workspace,
-                                    course = course,
-                                    client = linkedClient,
-                                    useDigitalStamp = useDigitalStampOnExport,
-                                    instructorSigBase64 = instructorSigBase64,
-                                    partyInvoice = inv,
-                                    attendee = linkedAttendee
-                                )
-                                viewModel.archiveCoursePartyInvoiceNow(course, inv)
+                                scope.launch(Dispatchers.IO) {
+                                    PdfGenerator.exportCourseInvoicePdf(
+                                        context = context,
+                                        workspace = workspace,
+                                        course = course,
+                                        client = linkedClient,
+                                        useDigitalStamp = useDigitalStampOnExport,
+                                        instructorSigBase64 = instructorSigBase64,
+                                        partyInvoice = inv,
+                                        attendee = linkedAttendee
+                                    )
+                                    viewModel.archiveCoursePartyInvoiceNow(course, inv)
+                                }
                             },
                             onOpenLayoutEditor = { showInvoiceLayoutEditor = true }
                         )
@@ -952,15 +1264,17 @@ private fun CourseDetailDialog(
                                     if (att.certNo.isNotBlank()) {
                                         Button(
                                             onClick = {
-                                                PdfGenerator.exportCourseCertificatePdf(
-                                                    context = context,
-                                                    workspace = workspace,
-                                                    course = course,
-                                                    attendee = att,
-                                                    useDigitalStamp = useDigitalStampOnExport,
-                                                    instructorSigBase64 = instructorSigBase64
-                                                )
-                                                viewModel.archiveCourseCertNow(course, att)
+                                                scope.launch(Dispatchers.IO) {
+                                                    PdfGenerator.exportCourseCertificatePdf(
+                                                        context = context,
+                                                        workspace = workspace,
+                                                        course = course,
+                                                        attendee = att,
+                                                        useDigitalStamp = useDigitalStampOnExport,
+                                                        instructorSigBase64 = instructorSigBase64
+                                                    )
+                                                    viewModel.archiveCourseCertNow(course, att)
+                                                }
                                             },
                                             modifier = Modifier.weight(1f)
                                         ) {
@@ -1769,5 +2083,107 @@ private fun CourseDetailDialog(
                 dismissButton = { TextButton(onClick = { deleteDraftTarget = null }) { Text("انصراف") } }
             )
         }
+    }
+
+    if (showLinkContractDialog && viewModel.isFinanceUser) {
+        var pickedId by remember(course.contractId, contracts) {
+            mutableStateOf(course.contractId.ifBlank { contracts.firstOrNull()?.id.orEmpty() })
+        }
+        var expCnt by remember { mutableStateOf(false) }
+        val pickedContract = contracts.firstOrNull { it.id == pickedId }
+        AlertDialog(
+            onDismissRequest = { showLinkContractDialog = false },
+            title = { Text("اتصال دوره آموزشی به پیمان", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "پیمان مورد نظر را برای اتصال به دوره «${course.title}» انتخاب کنید. هزینه‌ها و حق‌التدریس این دوره در گزارش سود و زیان پیمان لحاظ خواهد شد.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    ExposedDropdownMenuBox(expanded = expCnt, onExpandedChange = { expCnt = it }) {
+                        val txt = pickedContract?.let {
+                            val st = if (it.setadTenderNo.isNotBlank()) " • ستاد ${it.setadTenderNo}" else ""
+                            "${it.contractCode}$st — ${it.title}"
+                        } ?: "انتخاب پیمان"
+                        OutlinedTextField(
+                            value = txt,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("پیمان") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expCnt) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(expanded = expCnt, onDismissRequest = { expCnt = false }) {
+                            contracts.forEach { c ->
+                                val st = if (c.setadTenderNo.isNotBlank()) " (ستاد ${c.setadTenderNo})" else ""
+                                DropdownMenuItem(
+                                    text = { Text("${c.contractCode} — ${c.title}$st") },
+                                    onClick = { pickedId = c.id; expCnt = false }
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pickedContract != null,
+                    onClick = {
+                        viewModel.linkCourseToContract(course, pickedContract)
+                        showLinkContractDialog = false
+                    }
+                ) { Text("ثبت اتصال") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showLinkContractDialog = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (showConvertToContractDialog && viewModel.isFinanceUser) {
+        var setadNo by remember { mutableStateOf("") }
+        val matchedClient = remember(course.clientId, course.clientName, clients) {
+            clients.firstOrNull {
+                (course.clientId.isNotBlank() && it.id == course.clientId) ||
+                    (course.clientName.isNotBlank() && it.name.trim().equals(course.clientName.trim(), true))
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showConvertToContractDialog = false },
+            title = { Text("تبدیل دوره به پیمان آموزشی (ستاد)", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "یک پیمان آموزشی با مشخصات دوره «${course.title}» ایجاد شده و به‌طور خودکار به این دوره متصل می‌گردد.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(
+                        value = setadNo,
+                        onValueChange = { setadNo = it },
+                        label = { Text("شماره مناقصه / نیاز سامانه ستاد (اختیاری)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("convert_course_setad_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.createContractFromCourse(course, matchedClient, setadNo) { newCid ->
+                            if (viewModel.canAccessContracting) {
+                                onNavigateToContract(newCid)
+                            }
+                        }
+                        showConvertToContractDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_convert_course_contract_button")
+                ) { Text("ایجاد و اتصال پیمان") }
+            },
+            dismissButton = { OutlinedButton(onClick = { showConvertToContractDialog = false }) { Text("انصراف") } }
+        )
     }
 }

@@ -16,8 +16,12 @@ import com.example.model.ChequeDirection
 import com.example.model.ChequeItem
 import com.example.model.ChequeStatus
 import com.example.model.Client
+import com.example.model.ContractBoqItem
 import com.example.model.ContractPnlSummary
 import com.example.model.ContractProject
+import com.example.model.ContractServiceDomain
+import com.example.model.ContractStatus
+import com.example.model.ContractType
 import com.example.model.CostCenter
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
@@ -111,6 +115,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
@@ -1015,20 +1020,57 @@ class MainAppViewModel(
                     ) { pairs -> pairs.toMap() }
                 }
             }
+            .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun <T> observePerContractStream(
+        fetcher: (ContractingRepository, String) -> Flow<List<T>>
+    ): Flow<List<T>> {
+        val repo = contractingRepo
+        if (!canAccessContracting || repo == null) return flowOf(emptyList())
+        return syncRestartTrigger.flatMapLatest {
+            fetcher(repo, currentUserId)
+                .retryWhen { error, attempt ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) return@retryWhen false
+                    if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED) {
+                        workspaceRepo.refreshAuthToken()
+                    }
+                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && attempt >= 1L) {
+                        return@retryWhen false
+                    }
+                    if (CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 500L) {
+                        delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
+    }
+
+    fun observeContractSubcontracts(contractId: String): Flow<List<SubcontractAgreement>> =
+        observePerContractStream { repo, uid -> repo.observeSubcontracts(wsId, contractId, uid) }
+
+    fun observeContractDailyLogs(contractId: String): Flow<List<DailySiteLog>> =
+        observePerContractStream { repo, uid -> repo.observeDailyLogs(wsId, contractId, uid) }
 
     val allContractStatementsMapState: StateFlow<Map<String, List<ProgressStatement>>> =
         observeAllContractSubcollections { repo, cid -> repo.observeStatements(wsId, cid, currentUserId) }
 
-    val allContractSubcontractsMapState: StateFlow<Map<String, List<SubcontractAgreement>>> =
-        observeAllContractSubcollections { repo, cid -> repo.observeSubcontracts(wsId, cid, currentUserId) }
-
     val allContractSubcontractStatementsMapState: StateFlow<Map<String, List<SubcontractStatement>>> =
         observeAllContractSubcollections { repo, cid -> repo.observeSubcontractStatements(wsId, cid, currentUserId) }
-
-    val allContractDailyLogsMapState: StateFlow<Map<String, List<DailySiteLog>>> =
-        observeAllContractSubcollections { repo, cid -> repo.observeDailyLogs(wsId, cid, currentUserId) }
 
     val officeLettersState: StateFlow<UiState<List<OfficeLetter>>> =
         if (canAccessAdminOffice && adminOfficeRepo != null) {
@@ -1050,6 +1092,55 @@ class MainAppViewModel(
         } else {
             flowOf<List<PayrollRun>>(emptyList()).asSafeState("payrollRuns-disabled")
         }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val contractPnlMapState: StateFlow<Map<String, ContractPnlSummary>> =
+        combine(
+            contractsState,
+            allContractStatementsMapState,
+            allContractSubcontractStatementsMapState,
+            purchasesState,
+            payrollRunsState,
+            journalsState,
+            casesState,
+            coursesState
+        ) { arr ->
+            @Suppress("UNCHECKED_CAST")
+            val contracts = (arr[0] as UiState<List<ContractProject>>).items()
+            @Suppress("UNCHECKED_CAST")
+            val stmtMap = arr[1] as Map<String, List<ProgressStatement>>
+            @Suppress("UNCHECKED_CAST")
+            val subStmtMap = arr[2] as Map<String, List<SubcontractStatement>>
+            @Suppress("UNCHECKED_CAST")
+            val purchases = (arr[3] as UiState<List<PurchaseInvoice>>).items()
+            @Suppress("UNCHECKED_CAST")
+            val payrolls = (arr[4] as UiState<List<PayrollRun>>).items()
+            @Suppress("UNCHECKED_CAST")
+            val journals = (arr[5] as UiState<List<JournalEntry>>).items()
+            @Suppress("UNCHECKED_CAST")
+            val cases = (arr[6] as UiState<List<InspectionCase>>).items()
+            @Suppress("UNCHECKED_CAST")
+            val courses = (arr[7] as UiState<List<TrainingCourse>>).items()
+
+            if (contracts.isEmpty()) {
+                emptyMap()
+            } else {
+                contracts.associate { contract ->
+                    contract.id to computeContractPnl(
+                        contract = contract,
+                        statements = stmtMap[contract.id].orEmpty(),
+                        subcontractStatements = subStmtMap[contract.id].orEmpty(),
+                        purchases = purchases,
+                        payrollRuns = payrolls,
+                        journals = journals,
+                        linkedCases = cases,
+                        linkedCourses = courses
+                    )
+                }
+            }
+        }
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
 
     val meetingMinutesState: StateFlow<UiState<List<MeetingMinutes>>> =
         if (canAccessAdminOffice && adminOfficeRepo != null) {
@@ -1117,7 +1208,8 @@ class MainAppViewModel(
         pfUntilShamsi: String = "",
         invoiceDueShamsi: String = "",
         financialNote: String = "",
-        projectAddress: String = ""
+        projectAddress: String = "",
+        linkedContract: ContractProject? = null
     ) {
         if (!isFinanceUser) {
             _toastMessage.value = "ایجاد پرونده جدید فقط برای مدیر یا حسابدار مجاز است."
@@ -1147,13 +1239,14 @@ class MainAppViewModel(
                 )
             }
             val today = effectiveDateShamsi()
+            val resolvedCostCenter = linkedContract?.costCenter?.ifBlank { service.category } ?: service.category
             val newCase = InspectionCase(
                 caseNo = caseNo,
                 clientId = client.id,
                 clientName = client.name,
                 serviceCode = service.code,
                 serviceName = service.name,
-                costCenter = service.category,
+                costCenter = resolvedCostCenter,
                 stage = 0,
                 dateShamsi = today,
                 timeStr = ShamsiCalendar.nowTimeStr(),
@@ -1163,7 +1256,7 @@ class MainAppViewModel(
                 paymentTerms = paymentTerms.trim(),
                 financialNote = financialNote.trim(),
                 description = description,
-                projectAddress = projectAddress.trim().take(500),
+                projectAddress = projectAddress.ifBlank { linkedContract?.projectAddress.orEmpty() }.trim().take(500),
                 lineItems = cleanItems,
                 discount = totals.discount,
                 subTotal = totals.subTotal,
@@ -1174,12 +1267,19 @@ class MainAppViewModel(
                 expertName = expert?.name.orEmpty(),
                 equipTypeFilter = equipTypeFilter,
                 equipmentId = equipmentId,
-                testResults = initialTests
+                testResults = initialTests,
+                contractId = linkedContract?.id.orEmpty(),
+                contractCode = linkedContract?.contractCode.orEmpty(),
+                contractTitle = linkedContract?.title.orEmpty()
             )
             val res = opsRepo.createCase(wsId, workspace.memberUids, newCase)
             res.onSuccess {
                 launchLiveArchive { ctx -> archiveCaseFinancialAndContractPdf(ctx, newCase) }
-                _toastMessage.value = "پرونده و پیش‌فاکتور $caseNo با موفقیت ایجاد و در بایگانی ذخیره شد."
+                _toastMessage.value = if (linkedContract != null) {
+                    "پرونده پیمانی $caseNo ذیل پیمان ${linkedContract.contractCode} ایجاد شد."
+                } else {
+                    "پرونده و پیش‌فاکتور $caseNo با موفقیت ایجاد و در بایگانی ذخیره شد."
+                }
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
@@ -1298,7 +1398,9 @@ class MainAppViewModel(
                             memo = "صدور فاکتور پرونده ${liveCase.caseNo} (${liveCase.clientName})",
                             costCenter = liveCase.costCenterEnum(),
                             lines = lines,
-                            refNo = liveCase.caseNo
+                            refNo = liveCase.caseNo,
+                            contractId = liveCase.contractId,
+                            contractCode = liveCase.contractCode
                         )
                     }
                 }
@@ -1354,7 +1456,9 @@ class MainAppViewModel(
                         JournalLine("1100", amount, 0.0, method),
                         JournalLine("1200", 0.0, amount, liveCase.clientName)
                     ),
-                    refNo = refNo.ifBlank { liveCase.caseNo }
+                    refNo = refNo.ifBlank { liveCase.caseNo },
+                    contractId = liveCase.contractId,
+                    contractCode = liveCase.contractCode
                 )
                 val updatedCase = liveCase.copy(paidAmount = newPaid, payments = newPayments)
                 launchLiveArchive { ctx -> archiveCaseFinancialPdf(ctx, updatedCase) }
@@ -1401,7 +1505,9 @@ class MainAppViewModel(
                         JournalLine("1200", target.amount, 0.0, "برگشت بدهی ${liveCase.clientName}"),
                         JournalLine("1100", 0.0, target.amount, "برگشت از بانک/صندوق")
                     ),
-                    refNo = target.refNo.ifBlank { liveCase.caseNo }
+                    refNo = target.refNo.ifBlank { liveCase.caseNo },
+                    contractId = liveCase.contractId,
+                    contractCode = liveCase.contractCode
                 )
                 val updatedCase = liveCase.copy(paidAmount = updatedPaid, payments = updatedPayments)
                 launchLiveArchive { ctx -> archiveCaseFinancialPdf(ctx, updatedCase) }
@@ -1459,7 +1565,9 @@ class MainAppViewModel(
                             memo = "ابطال و برگشت فاکتور پرونده ${liveCase.caseNo} به پیش‌فاکتور",
                             costCenter = liveCase.costCenterEnum(),
                             lines = lines,
-                            refNo = liveCase.caseNo
+                            refNo = liveCase.caseNo,
+                            contractId = liveCase.contractId,
+                            contractCode = liveCase.contractCode
                         )
                     }
                 }
@@ -1742,7 +1850,9 @@ class MainAppViewModel(
                             JournalLine("2100", 0.0, comm, caseItem.expertName.ifBlank { "کارشناس" })
                         ),
                         refNo = caseItem.caseNo,
-                        staffId = caseItem.expertId
+                        staffId = caseItem.expertId,
+                        contractId = caseItem.contractId,
+                        contractCode = caseItem.contractCode
                     )
                 }
 
@@ -1899,7 +2009,10 @@ class MainAppViewModel(
                 equipTypeFilter = oldCase.equipTypeFilter,
                 equipmentId = oldCase.equipmentId,
                 specs = oldCase.specs,
-                testResults = cleanTests
+                testResults = cleanTests,
+                contractId = oldCase.contractId,
+                contractCode = oldCase.contractCode,
+                contractTitle = oldCase.contractTitle
             )
             val createRes = opsRepo.createCase(wsId, workspace.memberUids, renewedCase)
             if (createRes.isSuccess) {
@@ -3212,6 +3325,10 @@ class MainAppViewModel(
                 mapOf("courseExpenses" to newExpenses.map { it.toMap() })
             )
             if (res.isSuccess) {
+                val resolvedCostCenter = if (liveCourse.contractId.isNotBlank()) {
+                    contractsState.value.items().firstOrNull { it.id == liveCourse.contractId }?.costCenterEnum()
+                        ?: CostCenter.TRAINING
+                } else CostCenter.TRAINING
                 acctRepo.postJournalEntry(
                     wsId = wsId,
                     financeUids = workspace.financeUids(),
@@ -3219,12 +3336,14 @@ class MainAppViewModel(
                     entryNo = nextJournalNo(),
                     dateShamsi = today,
                     memo = "هزینه دوره ${liveCourse.title}: ${title.trim()}",
-                    costCenter = CostCenter.TRAINING,
+                    costCenter = resolvedCostCenter,
                     lines = listOf(
                         JournalLine("5300", amount, 0.0, title.trim()),
                         JournalLine("1100", 0.0, amount, "پرداخت از بانک/صندوق")
                     ),
-                    refNo = liveCourse.courseCode
+                    refNo = liveCourse.courseCode,
+                    contractId = liveCourse.contractId,
+                    contractCode = liveCourse.contractCode
                 )
                 _toastMessage.value = "هزینه دوره در سود و زیان دوره و دفتر کل ثبت شد."
             } else {
@@ -4817,9 +4936,7 @@ class MainAppViewModel(
         val allPurchases = purchasesState.value.items()
         val allContracts = contractsState.value.items()
         val allStmtMap = allContractStatementsMapState.value
-        val allSubMap = allContractSubcontractsMapState.value
         val allSubStmtMap = allContractSubcontractStatementsMapState.value
-        val allLogsMap = allContractDailyLogsMapState.value
         val allLetters = officeLettersState.value.items()
         val allLeaves = leaveRequestsState.value.items()
         val allPayroll = payrollRunsState.value.items()
@@ -4842,6 +4959,16 @@ class MainAppViewModel(
                     )
                     val photos = opsRepo.fetchCasePhotosOnce(wsId, cs.id, currentUserId)
                     if (photos.isNotEmpty()) photosMap[cs.id] = photos
+                }
+                val allSubMap = HashMap<String, List<SubcontractAgreement>>()
+                val allLogsMap = HashMap<String, List<DailySiteLog>>()
+                contractingRepo?.let { cRepo ->
+                    allContracts.forEach { c ->
+                        val subs = cRepo.fetchSubcontractsOnce(wsId, c.id, currentUserId)
+                        if (subs.isNotEmpty()) allSubMap[c.id] = subs
+                        val logs = cRepo.fetchDailyLogsOnce(wsId, c.id, currentUserId)
+                        if (logs.isNotEmpty()) allLogsMap[c.id] = logs
+                    }
                 }
 
                 val res = if (treeUri != null) {
@@ -4953,9 +5080,7 @@ class MainAppViewModel(
         val allPurchases = purchasesState.value.items()
         val allContracts = contractsState.value.items()
         val allStmtMap = allContractStatementsMapState.value
-        val allSubMap = allContractSubcontractsMapState.value
         val allSubStmtMap = allContractSubcontractStatementsMapState.value
-        val allLogsMap = allContractDailyLogsMapState.value
         val allLetters = officeLettersState.value.items()
         val allLeaves = leaveRequestsState.value.items()
         val allPayroll = payrollRunsState.value.items()
@@ -4978,6 +5103,16 @@ class MainAppViewModel(
                     )
                     val photos = opsRepo.fetchCasePhotosOnce(wsId, cs.id, currentUserId)
                     if (photos.isNotEmpty()) photosMap[cs.id] = photos
+                }
+                val allSubMap = HashMap<String, List<SubcontractAgreement>>()
+                val allLogsMap = HashMap<String, List<DailySiteLog>>()
+                contractingRepo?.let { cRepo ->
+                    allContracts.forEach { c ->
+                        val subs = cRepo.fetchSubcontractsOnce(wsId, c.id, currentUserId)
+                        if (subs.isNotEmpty()) allSubMap[c.id] = subs
+                        val logs = cRepo.fetchDailyLogsOnce(wsId, c.id, currentUserId)
+                        if (logs.isNotEmpty()) allLogsMap[c.id] = logs
+                    }
                 }
                 val res = FullArchiveExporter.syncAllToLiveFolder(
                     context = appContext,
@@ -5102,7 +5237,7 @@ class MainAppViewModel(
                 entryNo = nextJournalNo(),
                 dateShamsi = dateShamsi,
                 memo = "دریافت پیش‌پرداخت پیمان ${contract.contractCode} از ${contract.clientName}",
-                costCenter = CostCenter.CONTRACTING,
+                costCenter = contract.costCenterEnum(),
                 lines = buildPrepaymentReceiptJournalLines(contract, amount),
                 refNo = refNo.ifBlank { contract.contractCode },
                 contractId = contract.id,
@@ -5191,7 +5326,7 @@ class MainAppViewModel(
                 entryNo = nextJournalNo(),
                 dateShamsi = approvalDateShamsi,
                 memo = "تأیید صورت‌وضعیت ${statement.statementCode} پیمان ${contract.contractCode}",
-                costCenter = CostCenter.CONTRACTING,
+                costCenter = contract.costCenterEnum(),
                 lines = lines,
                 refNo = statement.statementCode,
                 contractId = contract.id,
@@ -5284,7 +5419,7 @@ class MainAppViewModel(
                 entryNo = nextJournalNo(),
                 dateShamsi = paymentDateShamsi,
                 memo = "دریافت وجه صورت‌وضعیت ${statement.statementCode} (${contract.contractCode})",
-                costCenter = CostCenter.CONTRACTING,
+                costCenter = contract.costCenterEnum(),
                 lines = buildStatementPaymentJournalLines(statement, amount, method),
                 refNo = refNo.ifBlank { statement.statementCode },
                 contractId = contract.id,
@@ -5333,7 +5468,7 @@ class MainAppViewModel(
                 entryNo = nextJournalNo(),
                 dateShamsi = releaseDateShamsi,
                 memo = "آزادسازی سپرده حسن انجام کار صورت‌وضعیت ${statement.statementCode}",
-                costCenter = CostCenter.CONTRACTING,
+                costCenter = contract.costCenterEnum(),
                 lines = buildRetentionReleaseJournalLines(statement, isInsuranceRetention = false, amount = statement.performanceRetention),
                 refNo = statement.statementCode,
                 contractId = contract.id,
@@ -5385,7 +5520,7 @@ class MainAppViewModel(
                 entryNo = nextJournalNo(),
                 dateShamsi = releaseDateShamsi,
                 memo = "آزادسازی سپرده بیمه ماده ۳۸ صورت‌وضعیت ${statement.statementCode} (مفاصاحساب ${clearanceNo.trim()})",
-                costCenter = CostCenter.CONTRACTING,
+                costCenter = contract.costCenterEnum(),
                 lines = buildRetentionReleaseJournalLines(
                     statement,
                     isInsuranceRetention = true,
@@ -5474,7 +5609,7 @@ class MainAppViewModel(
                 entryNo = nextJournalNo(),
                 dateShamsi = dateShamsi,
                 memo = "صورت‌وضعیت #$nextNo پیمانکار جزء ${sub.supplierName} (${contract.contractCode})",
-                costCenter = CostCenter.CONTRACTING,
+                costCenter = contract.costCenterEnum(),
                 lines = buildSubcontractStatementJournalLines(stmt),
                 refNo = "${sub.subcontractCode}-$nextNo",
                 supplierId = sub.supplierId,
@@ -5520,7 +5655,7 @@ class MainAppViewModel(
                 entryNo = nextJournalNo(),
                 dateShamsi = dateShamsi,
                 memo = "پرداخت به پیمانکار جزء ${stmt.supplierName} بابت #${stmt.statementNo}",
-                costCenter = CostCenter.CONTRACTING,
+                costCenter = contract.costCenterEnum(),
                 lines = buildSubcontractPaymentJournalLines(stmt, amount),
                 refNo = refNo,
                 supplierId = stmt.supplierId,
@@ -5583,14 +5718,195 @@ class MainAppViewModel(
         }
     }
 
-    fun computeContractPnlFor(contract: ContractProject): ContractPnlSummary = computeContractPnl(
-        contract = contract,
-        statements = allContractStatementsMapState.value[contract.id].orEmpty(),
-        subcontractStatements = allContractSubcontractStatementsMapState.value[contract.id].orEmpty(),
-        purchases = purchasesState.value.items(),
-        payrollRuns = payrollRunsState.value.items(),
-        journals = journalsState.value.items()
-    )
+    fun computeContractPnlFor(contract: ContractProject): ContractPnlSummary =
+        contractPnlMapState.value[contract.id] ?: computeContractPnl(
+            contract = contract,
+            statements = allContractStatementsMapState.value[contract.id].orEmpty(),
+            subcontractStatements = allContractSubcontractStatementsMapState.value[contract.id].orEmpty(),
+            purchases = purchasesState.value.items(),
+            payrollRuns = payrollRunsState.value.items(),
+            journals = journalsState.value.items(),
+            linkedCases = casesState.value.items(),
+            linkedCourses = coursesState.value.items()
+        )
+
+    fun linkCaseToContract(caseItem: InspectionCase, contract: ContractProject?) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تغییر وضعیت پیمان پرونده فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val fields = mutableMapOf<String, Any?>(
+                "contractId" to (contract?.id.orEmpty()),
+                "contractCode" to (contract?.contractCode.orEmpty()),
+                "contractTitle" to (contract?.title.orEmpty())
+            )
+            if (contract != null && contract.costCenter.isNotBlank()) {
+                fields["costCenter"] = contract.costCenter
+            }
+            val res = opsRepo.updateCaseFields(wsId, caseItem.id, fields)
+            res.onSuccess {
+                _toastMessage.value = if (contract != null) {
+                    "پرونده ${caseItem.caseNo} به پیمان ${contract.contractCode} متصل شد."
+                } else {
+                    "اتصال پیمان از پرونده ${caseItem.caseNo} برداشته شد (حالت عادی)."
+                }
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun createContractFromCase(
+        caseItem: InspectionCase,
+        setadTenderNo: String = "",
+        onCreated: (String) -> Unit = {}
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تبدیل پرونده به پیمان فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val today = effectiveDateShamsi()
+            val resolvedCode = nextContractCode(contractsState.value.items())
+            val domain = if (caseItem.costCenterEnum() == CostCenter.TRAINING) {
+                ContractServiceDomain.TRAINING
+            } else {
+                ContractServiceDomain.INSPECTION
+            }
+            val boq = caseItem.lineItems.mapIndexed { idx, li ->
+                ContractBoqItem(
+                    itemId = UUID.randomUUID().toString().take(8),
+                    rowCode = "${idx + 1}",
+                    description = li.description.ifBlank { caseItem.serviceName },
+                    unit = li.unit.ifBlank { "دستگاه" },
+                    quantity = li.qty.coerceAtLeast(1.0),
+                    unitPrice = li.unitPrice.coerceAtLeast(0.0)
+                )
+            }
+            val contract = ContractProject(
+                contractCode = resolvedCode,
+                title = "پیمان ${caseItem.serviceName} - ${caseItem.clientName}".take(200),
+                clientId = caseItem.clientId,
+                clientName = caseItem.clientName,
+                subject = caseItem.description.ifBlank { caseItem.serviceName },
+                projectAddress = caseItem.projectAddress,
+                gpsCoords = caseItem.gpsCoords,
+                managerId = caseItem.expertId,
+                managerName = caseItem.expertName,
+                contractType = ContractType.UNIT_PRICE_BOQ.name,
+                signedDateShamsi = today,
+                startDateShamsi = today,
+                endDateShamsi = ShamsiCalendar.addMonthsShamsi(today, 12),
+                status = ContractStatus.ACTIVE.name,
+                initialAmount = caseItem.netAmount.coerceAtLeast(0.0),
+                vatSubject = workspace.vatPercent > 0.0,
+                vatPercent = workspace.vatPercent,
+                boqItems = boq,
+                serviceDomain = domain.name,
+                costCenter = domain.defaultCostCenter.name,
+                setadTenderNo = setadTenderNo.trim()
+            )
+            val res = repo.saveContract(wsId, workspace.memberUids, contract)
+            res.onSuccess { cid ->
+                opsRepo.updateCaseFields(
+                    wsId,
+                    caseItem.id,
+                    mapOf(
+                        "contractId" to cid,
+                        "contractCode" to resolvedCode,
+                        "contractTitle" to contract.title,
+                        "costCenter" to contract.costCenter
+                    )
+                )
+                _toastMessage.value = "پیمان $resolvedCode از پرونده ${caseItem.caseNo} ایجاد و متصل شد."
+                onCreated(cid)
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun linkCourseToContract(course: TrainingCourse, contract: ContractProject?) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تغییر وضعیت پیمان دوره فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val res = opsRepo.updateCourseFields(
+                wsId,
+                course.id,
+                mapOf(
+                    "contractId" to (contract?.id.orEmpty()),
+                    "contractCode" to (contract?.contractCode.orEmpty()),
+                    "contractTitle" to (contract?.title.orEmpty())
+                )
+            )
+            res.onSuccess {
+                _toastMessage.value = if (contract != null) {
+                    "دوره ${course.courseCode} به پیمان ${contract.contractCode} متصل شد."
+                } else {
+                    "اتصال پیمان از دوره ${course.courseCode} برداشته شد (حالت عادی)."
+                }
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun createContractFromCourse(
+        course: TrainingCourse,
+        client: Client? = null,
+        setadTenderNo: String = "",
+        onCreated: (String) -> Unit = {}
+    ) {
+        if (!isFinanceUser) {
+            _toastMessage.value = "تبدیل دوره به پیمان فقط برای مدیر یا حسابدار مجاز است."
+            return
+        }
+        val repo = contractingRepo ?: return
+        viewModelScope.launch {
+            val today = effectiveDateShamsi()
+            val resolvedCode = nextContractCode(contractsState.value.items())
+            val resolvedClientId = client?.id?.ifBlank { course.clientId } ?: course.clientId
+            val resolvedClientName = client?.name?.ifBlank { course.clientName }
+                ?: course.clientName.ifBlank { "کارفرمای دوره ${course.title}" }
+            val contract = ContractProject(
+                contractCode = resolvedCode,
+                title = "پیمان آموزش ${course.title}".take(200),
+                clientId = resolvedClientId,
+                clientName = resolvedClientName,
+                subject = "برگزاری دوره آموزشی ${course.title} (${course.courseCode})",
+                projectAddress = course.location,
+                managerId = course.instructorId,
+                managerName = course.instructorName,
+                contractType = ContractType.MAN_HOUR_HSE.name,
+                signedDateShamsi = today,
+                startDateShamsi = course.periodShamsi.ifBlank { today },
+                endDateShamsi = ShamsiCalendar.addMonthsShamsi(today, 6),
+                status = ContractStatus.ACTIVE.name,
+                initialAmount = course.effectiveRevenue().coerceAtLeast(0.0),
+                vatSubject = workspace.vatPercent > 0.0,
+                vatPercent = workspace.vatPercent,
+                serviceDomain = ContractServiceDomain.TRAINING.name,
+                costCenter = CostCenter.TRAINING.name,
+                setadTenderNo = setadTenderNo.trim()
+            )
+            val res = repo.saveContract(wsId, workspace.memberUids, contract)
+            res.onSuccess { cid ->
+                opsRepo.updateCourseFields(
+                    wsId,
+                    course.id,
+                    mapOf(
+                        "contractId" to cid,
+                        "contractCode" to resolvedCode,
+                        "contractTitle" to contract.title
+                    )
+                )
+                _toastMessage.value = "پیمان آموزشی $resolvedCode از دوره ${course.courseCode} ایجاد و متصل شد."
+                onCreated(cid)
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
 
     // ==================== ADMIN OFFICE, SECRETARIAT, HR & PAYROLL ====================
 

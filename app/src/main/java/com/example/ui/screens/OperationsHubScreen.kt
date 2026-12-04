@@ -20,24 +20,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.model.Client
+import com.example.model.ContractPnlSummary
 import com.example.model.ContractProject
-import com.example.model.DailySiteLog
 import com.example.model.EquipmentItem
 import com.example.model.InspectionCase
-import com.example.model.JournalEntry
-import com.example.model.PayrollRun
 import com.example.model.ProgressStatement
 import com.example.model.PublicExam
-import com.example.model.PurchaseInvoice
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
-import com.example.model.SubcontractAgreement
 import com.example.model.SubcontractStatement
 import com.example.model.Supplier
 import com.example.model.TrainingCourse
@@ -66,13 +66,9 @@ fun OperationsHubScreen(
     equipment: List<EquipmentItem>,
     contracts: List<ContractProject>,
     statementsMap: Map<String, List<ProgressStatement>>,
-    subcontractsMap: Map<String, List<SubcontractAgreement>>,
     subcontractStatementsMap: Map<String, List<SubcontractStatement>>,
-    dailyLogsMap: Map<String, List<DailySiteLog>>,
-    suppliers: List<Supplier>,
-    purchases: List<PurchaseInvoice>,
-    payrollRuns: List<PayrollRun>,
-    journals: List<JournalEntry>
+    contractPnlMap: Map<String, ContractPnlSummary>,
+    suppliers: List<Supplier>
 ) {
     val segments = buildList {
         if (viewModel.canEditCaseFieldInspection) {
@@ -95,6 +91,12 @@ fun OperationsHubScreen(
             onSelectSegment(segments.first().id)
         }
     }
+
+    var pendingOpenContractId by remember { mutableStateOf<String?>(null) }
+    var pendingOpenCaseId by remember { mutableStateOf<String?>(null) }
+    var pendingOpenCourseId by remember { mutableStateOf<String?>(null) }
+    var pendingCreateCaseForContract by remember { mutableStateOf<ContractProject?>(null) }
+    var pendingCreateCourseForContract by remember { mutableStateOf<ContractProject?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         if (segments.size > 1) {
@@ -147,23 +149,50 @@ fun OperationsHubScreen(
                     clients = clients,
                     services = services,
                     staff = staff,
-                    equipment = equipment
+                    equipment = equipment,
+                    contracts = contracts,
+                    pendingOpenCaseId = pendingOpenCaseId,
+                    onPendingOpenCaseConsumed = { pendingOpenCaseId = null },
+                    pendingCreateForContract = pendingCreateCaseForContract,
+                    onPendingCreateConsumed = { pendingCreateCaseForContract = null },
+                    onNavigateToContract = { contractId ->
+                        if (viewModel.canAccessContracting && contractId.isNotBlank()) {
+                            pendingOpenContractId = contractId
+                            onSelectSegment(1)
+                        }
+                    }
                 )
                 1 -> ContractingScreen(
                     viewModel = viewModel,
                     workspace = workspace,
                     contracts = contracts,
                     statementsMap = statementsMap,
-                    subcontractsMap = subcontractsMap,
                     subcontractStatementsMap = subcontractStatementsMap,
-                    dailyLogsMap = dailyLogsMap,
+                    contractPnlMap = contractPnlMap,
+                    cases = cases,
+                    courses = courses,
                     clients = clients,
                     staff = staff,
                     suppliers = suppliers,
                     equipment = equipment,
-                    purchases = purchases,
-                    payrollRuns = payrollRuns,
-                    journals = journals
+                    pendingOpenContractId = pendingOpenContractId,
+                    onPendingOpenContractConsumed = { pendingOpenContractId = null },
+                    onOpenLinkedCase = { caseId ->
+                        pendingOpenCaseId = caseId
+                        onSelectSegment(0)
+                    },
+                    onOpenLinkedCourse = { courseId ->
+                        pendingOpenCourseId = courseId
+                        onSelectSegment(2)
+                    },
+                    onCreateLinkedCase = { contract ->
+                        pendingCreateCaseForContract = contract
+                        onSelectSegment(0)
+                    },
+                    onCreateLinkedCourse = { contract ->
+                        pendingCreateCourseForContract = contract
+                        onSelectSegment(2)
+                    }
                 )
                 2 -> CoursesScreen(
                     viewModel = viewModel,
@@ -171,7 +200,18 @@ fun OperationsHubScreen(
                     courses = courses,
                     publicExams = publicExams,
                     clients = clients,
-                    staff = staff
+                    staff = staff,
+                    contracts = contracts,
+                    pendingOpenCourseId = pendingOpenCourseId,
+                    onPendingOpenCourseConsumed = { pendingOpenCourseId = null },
+                    pendingCreateForContract = pendingCreateCourseForContract,
+                    onPendingCreateConsumed = { pendingCreateCourseForContract = null },
+                    onNavigateToContract = { contractId ->
+                        if (viewModel.canAccessContracting && contractId.isNotBlank()) {
+                            pendingOpenContractId = contractId
+                            onSelectSegment(1)
+                        }
+                    }
                 )
             }
         }

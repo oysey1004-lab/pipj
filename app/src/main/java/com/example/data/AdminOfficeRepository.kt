@@ -54,7 +54,7 @@ class AdminOfficeRepository(
     private fun newDocId(prefix: String): String =
         "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(12)}"
 
-    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 12_000L) =
+    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 280L) =
         CloudSyncHelper.awaitFirestoreWrite(
             task = task,
             timeoutMs = timeoutMs,

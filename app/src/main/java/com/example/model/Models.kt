@@ -748,12 +748,16 @@ data class InspectionCase(
     val inspectorSignature: String = "",
     val clientSignature: String = "",
     val renewed: Boolean = false,
+    val contractId: String = "",
+    val contractCode: String = "",
+    val contractTitle: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun totalAmount(): Double = netAmount + vatAmount
     fun balanceDue(): Double = (totalAmount() - paidAmount).coerceAtLeast(0.0)
     fun costCenterEnum(): CostCenter = safeEnumOf(costCenter, CostCenter.INSPECTION)
+    fun isContractMode(): Boolean = contractId.isNotBlank()
 }
 
 @Keep
@@ -940,10 +944,14 @@ data class TrainingCourse(
     val paidAmount: Double = 0.0,
     val payments: List<PaymentRecord> = emptyList(),
     val courseInvoices: List<CoursePartyInvoice> = emptyList(),
+    val contractId: String = "",
+    val contractCode: String = "",
+    val contractTitle: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     fun statusEnum(): CourseStatus = safeEnumOf(status, CourseStatus.PLANNED)
+    fun isContractMode(): Boolean = contractId.isNotBlank()
     fun totalTuition(): Double = attendees.sumOf { it.tuitionFee }
     fun collectedTuition(): Double = attendees.filter { isAttendeeSettled(it) }.sumOf { it.tuitionFee }
     fun freelanceTotalTuition(): Double = attendees.filter { it.isFreelance() }.sumOf { it.tuitionFee }

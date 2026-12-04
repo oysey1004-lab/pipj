@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,6 +100,8 @@ import com.example.util.PdfGenerator
 import com.example.util.ShamsiCalendar
 import com.example.util.WatermarkedPhotoHelper
 import com.example.viewmodel.MainAppViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -119,6 +122,7 @@ fun AdminOfficeScreen(
     equipment: List<EquipmentItem>
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val availableTabs = remember(viewModel.isFinanceUser, viewModel.canManageLettersAndOfficeAssets) {
         buildList {
             if (viewModel.canManageLettersAndOfficeAssets) add(0 to "دبیرخانه و نامه‌ها")
@@ -272,12 +276,14 @@ fun AdminOfficeScreen(
                                             Text("ویرایش / ارجاع")
                                         }
                                         Button(onClick = {
-                                            ErpPdfGenerator.exportOfficialLetterPdf(
-                                                context = context,
-                                                workspace = workspace,
-                                                letter = letter,
-                                                useDigitalStamp = workspace.useDigitalStampOnPdf
-                                            )
+                                            scope.launch(Dispatchers.IO) {
+                                                ErpPdfGenerator.exportOfficialLetterPdf(
+                                                    context = context,
+                                                    workspace = workspace,
+                                                    letter = letter,
+                                                    useDigitalStamp = workspace.useDigitalStampOnPdf
+                                                )
+                                            }
                                         }) {
                                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -380,7 +386,9 @@ fun AdminOfficeScreen(
                                                         }
                                                     }
                                                     IconButton(onClick = {
-                                                        ErpPdfGenerator.exportPayrollSlipPdf(context, workspace, run, slip, workspace.useDigitalStampOnPdf)
+                                                        scope.launch(Dispatchers.IO) {
+                                                            ErpPdfGenerator.exportPayrollSlipPdf(context, workspace, run, slip, workspace.useDigitalStampOnPdf)
+                                                        }
                                                     }) {
                                                         Icon(Icons.Default.PictureAsPdf, contentDescription = "فیش حقوقی PDF", tint = MaterialTheme.colorScheme.primary)
                                                     }
@@ -410,7 +418,9 @@ fun AdminOfficeScreen(
                                             }
                                         }
                                         OutlinedButton(onClick = {
-                                            ErpPdfGenerator.exportPayrollRunSummaryPdf(context, workspace, run, workspace.useDigitalStampOnPdf)
+                                            scope.launch(Dispatchers.IO) {
+                                                ErpPdfGenerator.exportPayrollRunSummaryPdf(context, workspace, run, workspace.useDigitalStampOnPdf)
+                                            }
                                         }) {
                                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -566,7 +576,9 @@ fun AdminOfficeScreen(
                                                 OutlinedButton(onClick = { editingMinutes = m }) { Text("ویرایش") }
                                             }
                                             Button(onClick = {
-                                                ErpPdfGenerator.exportMeetingMinutesPdf(context, workspace, m, workspace.useDigitalStampOnPdf)
+                                                scope.launch(Dispatchers.IO) {
+                                                    ErpPdfGenerator.exportMeetingMinutesPdf(context, workspace, m, workspace.useDigitalStampOnPdf)
+                                                }
                                             }) {
                                                 Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(4.dp))
@@ -636,7 +648,11 @@ fun AdminOfficeScreen(
                                     }
                                     if (officeAssets.isNotEmpty()) {
                                         OutlinedButton(
-                                            onClick = { PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, officeAssets) },
+                                            onClick = {
+                                                scope.launch(Dispatchers.IO) {
+                                                    PdfGenerator.exportEquipmentQrCardsPdf(context, workspace, officeAssets)
+                                                }
+                                            },
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))

@@ -84,7 +84,7 @@ class AccountingRepository(
 
     private fun wsRef(wsId: String) = db.collection("workspaces").document(wsId)
 
-    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 12_000L) =
+    private suspend fun <T> awaitWrite(task: Task<T>, timeoutMs: Long = 280L) =
         CloudSyncHelper.awaitFirestoreWrite(
             task = task,
             timeoutMs = timeoutMs,
