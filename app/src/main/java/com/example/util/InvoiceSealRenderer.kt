@@ -17,13 +17,15 @@ import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.Workspace
 
 /**
- * Shared WYSIWYG renderer for Proforma & Official Invoice stamp and signature footer elements.
- * Used by both [PdfGenerator.exportInvoicePdf] and [com.example.ui.components.InvoiceLayoutEditorDialog].
+ * Shared WYSIWYG renderer for stamp and signature footer elements across all exported PDFs.
  */
 object InvoiceSealRenderer {
 
     const val FOOTER_W = 535f
     const val FOOTER_H = 165f
+
+    private const val HSE_NAVY = 0xFF06398A.toInt()
+    private const val HSE_AMBER = 0xFFE06D06.toInt()
 
     /**
      * Returns (minTop, maxBottom) inside [0f .. FOOTER_H] actually occupied by visible elements
@@ -34,7 +36,9 @@ object InvoiceSealRenderer {
         workspace: Workspace,
         isProforma: Boolean,
         useDigitalStamp: Boolean,
-        expertDigitalSigBase64: String = ""
+        expertDigitalSigBase64: String = "",
+        allowStamp: Boolean = true,
+        allowSellerSig: Boolean = true
     ): Pair<Float, Float> {
         val sealsAllowed = useDigitalStamp && (!isProforma || config.showSealsOnProforma)
         val tops = mutableListOf<Float>()
@@ -46,17 +50,18 @@ object InvoiceSealRenderer {
             val cy = spec.y * FOOTER_H
             when (key) {
                 InvoiceSealElementKey.SELLER_BOX,
-                InvoiceSealElementKey.CLIENT_BOX -> {
+                InvoiceSealElementKey.CLIENT_BOX,
+                InvoiceSealElementKey.THIRD_BOX -> {
                     val hh = FOOTER_H * 0.27f * spec.scale
                     tops += cy - hh
                     bottoms += cy + hh
                 }
-                InvoiceSealElementKey.COMPANY_STAMP -> if (sealsAllowed) {
+                InvoiceSealElementKey.COMPANY_STAMP -> if (sealsAllowed && allowStamp) {
                     val r = 38f * spec.scale
                     tops += cy - r
                     bottoms += cy + r
                 }
-                InvoiceSealElementKey.SELLER_SIG_IMG -> if (sealsAllowed) {
+                InvoiceSealElementKey.SELLER_SIG_IMG -> if (sealsAllowed && allowSellerSig) {
                     val sig = resolveSellerSigBase64(config.sellerSigSource, workspace, expertDigitalSigBase64)
                     if (sig.isNotBlank()) {
                         val hh = FOOTER_H * 0.18f * spec.scale
@@ -64,7 +69,7 @@ object InvoiceSealRenderer {
                         bottoms += cy + hh
                     }
                 }
-                InvoiceSealElementKey.TECH_SIG_IMG -> if (sealsAllowed) {
+                InvoiceSealElementKey.TECH_SIG_IMG -> if (sealsAllowed && allowSellerSig) {
                     val sig = workspace.techDirectorSignatureBase64.ifBlank { expertDigitalSigBase64 }
                     if (sig.isNotBlank()) {
                         val hh = FOOTER_H * 0.18f * spec.scale
@@ -89,11 +94,20 @@ object InvoiceSealRenderer {
         useDigitalStamp: Boolean,
         inspectorStrokeData: String = "",
         clientStrokeData: String = "",
+        thirdStrokeData: String = "",
         expertDigitalSigBase64: String = "",
+        clientDigitalSigBase64: String = "",
+        sellerFallbackTitle: String = "مهر و امضاء فروشنده / مجری",
+        clientFallbackTitle: String = "تأیید و امضاء خریدار / کارفرما",
+        thirdFallbackTitle: String = "تأیید واحد مالی / حسابداری",
+        allowStamp: Boolean = true,
+        allowSellerSig: Boolean = true,
+        stampFallbackColor: Int = HSE_NAVY,
         selectedKey: InvoiceSealElementKey? = null,
         isEditorPreview: Boolean = false
     ) {
         val sealsAllowed = useDigitalStamp && (!isProforma || config.showSealsOnProforma)
+        val compactBoxes = config.spec(InvoiceSealElementKey.THIRD_BOX).visible
 
         if (isEditorPreview) {
             val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -115,6 +129,7 @@ object InvoiceSealRenderer {
 
         val drawOrder = listOf(
             InvoiceSealElementKey.SELLER_BOX,
+            InvoiceSealElementKey.THIRD_BOX,
             InvoiceSealElementKey.CLIENT_BOX,
             InvoiceSealElementKey.COMPANY_STAMP,
             InvoiceSealElementKey.SELLER_SIG_IMG,
@@ -130,19 +145,34 @@ object InvoiceSealRenderer {
 
             when (key) {
                 InvoiceSealElementKey.SELLER_BOX -> {
-                    val box = boxRect(cx, cy, spec)
-                    val title = spec.customText.ifBlank { "مهر و امضاء فروشنده / مجری" }
+                    val box = boxRect(cx, cy, spec, compactBoxes)
+                    val title = spec.customText.ifBlank { sellerFallbackTitle }
                     drawPartyBox(canvas, tf, box, title, spec.scale, inspectorStrokeData)
                 }
 
                 InvoiceSealElementKey.CLIENT_BOX -> {
-                    val box = boxRect(cx, cy, spec)
-                    val title = spec.customText.ifBlank { "تأیید و امضاء خریدار / کارفرما" }
+                    val box = boxRect(cx, cy, spec, compactBoxes)
+                    val title = spec.customText.ifBlank { clientFallbackTitle }
                     drawPartyBox(canvas, tf, box, title, spec.scale, clientStrokeData)
+                    if (clientStrokeData.isBlank() && clientDigitalSigBase64.isNotBlank() && sealsAllowed) {
+                        val sigBounds = RectF(
+                            box.left + 10f,
+                            box.top + 22f * spec.scale,
+                            box.right - 10f,
+                            box.bottom - 6f
+                        )
+                        drawSigImage(canvas, clientDigitalSigBase64, sigBounds, alpha = 255)
+                    }
+                }
+
+                InvoiceSealElementKey.THIRD_BOX -> {
+                    val box = boxRect(cx, cy, spec, compactBoxes = true)
+                    val title = spec.customText.ifBlank { thirdFallbackTitle }
+                    drawPartyBox(canvas, tf, box, title, spec.scale, thirdStrokeData)
                 }
 
                 InvoiceSealElementKey.COMPANY_STAMP -> {
-                    if (sealsAllowed) {
+                    if (sealsAllowed && allowStamp) {
                         val radius = 38f * spec.scale
                         drawStamp(
                             canvas = canvas,
@@ -154,6 +184,7 @@ object InvoiceSealRenderer {
                             licenseNo = workspace.lic,
                             stampImageBase64 = workspace.stampImageBase64,
                             useVectorFallback = true,
+                            stampColorRgb = stampFallbackColor,
                             alpha = 255
                         )
                     } else if (isEditorPreview && key == selectedKey) {
@@ -162,7 +193,7 @@ object InvoiceSealRenderer {
                             canvas = canvas,
                             tf = tf,
                             bounds = RectF(cx - r, cy - r, cx + r, cy + r),
-                            label = if (!useDigitalStamp) "مهر (در پیش‌نمایش مخفی)" else "مهر (در پیش‌فاکتور خاموش)",
+                            label = if (!useDigitalStamp) "مهر (در پیش‌نمایش مخفی)" else "مهر در این سند خاموش است",
                             color = Color.rgb(100, 116, 139)
                         )
                     }
@@ -171,18 +202,18 @@ object InvoiceSealRenderer {
                 InvoiceSealElementKey.SELLER_SIG_IMG -> {
                     val sigB64 = resolveSellerSigBase64(config.sellerSigSource, workspace, expertDigitalSigBase64)
                     val bounds = sigRect(cx, cy, spec)
-                    if (sealsAllowed) {
+                    if (sealsAllowed && allowSellerSig) {
                         if (sigB64.isNotBlank()) {
                             drawSigImage(canvas, sigB64, bounds, alpha = 255)
                         } else if (isEditorPreview) {
-                            drawPlaceholderBox(canvas, tf, bounds, "امضای فروشنده", Color.rgb(15, 118, 110))
+                            drawPlaceholderBox(canvas, tf, bounds, "امضای اول / مدیریت", HSE_NAVY)
                         }
                     } else if (isEditorPreview && key == selectedKey) {
                         drawPlaceholderBox(
                             canvas = canvas,
                             tf = tf,
                             bounds = bounds,
-                            label = if (!useDigitalStamp) "امضا مخفی" else "در پیش‌فاکتور خاموش",
+                            label = if (!useDigitalStamp) "امضا مخفی" else "در این سند خاموش",
                             color = Color.rgb(100, 116, 139)
                         )
                     }
@@ -191,18 +222,18 @@ object InvoiceSealRenderer {
                 InvoiceSealElementKey.TECH_SIG_IMG -> {
                     val sigB64 = workspace.techDirectorSignatureBase64.ifBlank { expertDigitalSigBase64 }
                     val bounds = sigRect(cx, cy, spec)
-                    if (sealsAllowed) {
+                    if (sealsAllowed && allowSellerSig) {
                         if (sigB64.isNotBlank()) {
                             drawSigImage(canvas, sigB64, bounds, alpha = 255)
                         } else if (isEditorPreview) {
-                            drawPlaceholderBox(canvas, tf, bounds, "امضای مدیر فنی / کارشناس", Color.rgb(180, 83, 9))
+                            drawPlaceholderBox(canvas, tf, bounds, "امضای مدیر فنی / کارشناس", HSE_AMBER)
                         }
                     } else if (isEditorPreview && key == selectedKey) {
                         drawPlaceholderBox(
                             canvas = canvas,
                             tf = tf,
                             bounds = bounds,
-                            label = if (!useDigitalStamp) "امضای فنی مخفی" else "در پیش‌فاکتور خاموش",
+                            label = if (!useDigitalStamp) "امضای فنی مخفی" else "در این سند خاموش",
                             color = Color.rgb(100, 116, 139)
                         )
                     }
@@ -210,9 +241,9 @@ object InvoiceSealRenderer {
             }
 
             if (isEditorPreview && key == selectedKey) {
-                val selRect = selectionBounds(cx, cy, key, spec)
+                val selRect = selectionBounds(cx, cy, key, spec, compactBoxes)
                 val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(13, 148, 136)
+                    color = HSE_NAVY
                     style = Paint.Style.STROKE
                     strokeWidth = 2f
                     pathEffect = DashPathEffect(floatArrayOf(6f, 4f), 0f)
@@ -233,8 +264,9 @@ object InvoiceSealRenderer {
         else -> workspace.directorSignatureBase64.ifBlank { expertSigBase64 }
     }
 
-    private fun boxRect(cx: Float, cy: Float, spec: InvoiceSealElementSpec): RectF {
-        val hw = FOOTER_W * 0.21f * spec.scale
+    private fun boxRect(cx: Float, cy: Float, spec: InvoiceSealElementSpec, compactBoxes: Boolean): RectF {
+        val ratio = if (compactBoxes) 0.155f else 0.21f
+        val hw = FOOTER_W * ratio * spec.scale
         val hh = FOOTER_H * 0.27f * spec.scale
         return RectF(cx - hw, cy - hh, cx + hw, cy + hh)
     }
@@ -249,10 +281,12 @@ object InvoiceSealRenderer {
         cx: Float,
         cy: Float,
         key: InvoiceSealElementKey,
-        spec: InvoiceSealElementSpec
+        spec: InvoiceSealElementSpec,
+        compactBoxes: Boolean
     ): RectF = when (key) {
         InvoiceSealElementKey.SELLER_BOX,
-        InvoiceSealElementKey.CLIENT_BOX -> boxRect(cx, cy, spec)
+        InvoiceSealElementKey.CLIENT_BOX -> boxRect(cx, cy, spec, compactBoxes)
+        InvoiceSealElementKey.THIRD_BOX -> boxRect(cx, cy, spec, compactBoxes = true)
         InvoiceSealElementKey.COMPANY_STAMP -> {
             val r = 38f * spec.scale + 4f
             RectF(cx - r, cy - r, cx + r, cy + r)
@@ -283,17 +317,17 @@ object InvoiceSealRenderer {
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(71, 85, 105)
-            textSize = (8.4f * scale).coerceIn(6f, 15f)
+            textSize = (8.2f * scale).coerceIn(6f, 15f)
             typeface = Typeface.create(tf, Typeface.BOLD)
         }
-        val labelW = (boxRect.width() - 12f).toInt().coerceAtLeast(24)
+        val labelW = (boxRect.width() - 10f).toInt().coerceAtLeast(24)
         val txt = ShamsiCalendar.toPersianDigits(title)
         val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, titlePaint, labelW)
             .setTextDirection(TextDirectionHeuristics.RTL)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .build()
         canvas.save()
-        canvas.translate(boxRect.left + 6f, boxRect.top + 5f * scale)
+        canvas.translate(boxRect.left + 5f, boxRect.top + 5f * scale)
         layout.draw(canvas)
         canvas.restore()
 
@@ -339,6 +373,7 @@ object InvoiceSealRenderer {
         licenseNo: String,
         stampImageBase64: String,
         useVectorFallback: Boolean,
+        stampColorRgb: Int,
         alpha: Int
     ) {
         val bmp = if (stampImageBase64.isNotBlank()) DigitalSealHelper.decodeSealBitmap(stampImageBase64) else null
@@ -351,7 +386,7 @@ object InvoiceSealRenderer {
             canvas.drawBitmap(bmp, null, dest, paint)
             return
         }
-        val stampColor = Color.argb(alpha, 15, 118, 110)
+        val stampColor = Color.argb(alpha, Color.red(stampColorRgb), Color.green(stampColorRgb), Color.blue(stampColorRgb))
         if (!useVectorFallback && alpha == 255) return
 
         val outer = Paint(Paint.ANTI_ALIAS_FLAG).apply {

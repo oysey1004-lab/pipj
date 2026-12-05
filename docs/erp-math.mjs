@@ -177,6 +177,16 @@ export function isValidFirestoreId(id) {
   return typeof id === "string" && id.length >= 1 && id.length <= 128 && /^[a-zA-Z0-9_\-]+$/.test(id);
 }
 
+export function normalizeDocId(raw, fallback = "") {
+  const ascii = toLatinDigits(String(raw == null ? "" : raw))
+    .trim()
+    .replace(/[^a-zA-Z0-9_\-]+/g, "_")
+    .replace(/_+/g, "_")
+    .replace(/^[_-]+|[_-]+$/g, "")
+    .slice(0, 120);
+  return ascii || fallback;
+}
+
 // ==================== ROLES & PERMISSIONS ====================
 
 export const USER_ROLES = [
@@ -516,6 +526,40 @@ export function buildStatementApprovalJournalLines(st) {
   return lines;
 }
 
+export function buildRetentionReleaseJournalLines(st, isInsuranceRetention, amount, clearanceNo = "") {
+  const amt = Math.max(0, Number(amount) || 0);
+  if (amt <= 0) return [];
+  const accountCode = isInsuranceRetention ? "1260" : "1250";
+  const label = isInsuranceRetention
+    ? `آزادسازی سپرده بیمه ماده ۳۸${clearanceNo ? ` (مفاصاحساب ${clearanceNo})` : ""}`
+    : "آزادسازی سپرده حسن انجام کار";
+  return [
+    { accountCode: "1100", debit: amt, credit: 0, description: `${label} - ${st.contractCode || ""}` },
+    { accountCode, debit: 0, credit: amt, description: `${label} (${st.statementCode || ""})` }
+  ];
+}
+
+export function buildSubcontractStatementJournalLines(subStmt) {
+  const gross = Math.max(0, Number(subStmt.grossAmount) || 0);
+  const withheld = Math.max(0, (Number(subStmt.retentionAmount) || 0) + (Number(subStmt.otherDeductions) || 0));
+  const net = Math.max(0, gross - withheld);
+  const lines = [
+    { accountCode: "5150", debit: gross, credit: 0, description: `کارکرد پیمانکار جزء ${subStmt.supplierName || ""} (${subStmt.contractCode || ""})` }
+  ];
+  if (net > 0) lines.push({ accountCode: "2250", debit: 0, credit: net, description: `بدهی خالص به پیمانکار جزء ${subStmt.supplierName || ""}` });
+  if (withheld > 0) lines.push({ accountCode: "2400", debit: 0, credit: withheld, description: `کسورات / سپرده پیمانکار جزء ${subStmt.supplierName || ""}` });
+  return lines;
+}
+
+export function buildSubcontractPaymentJournalLines(subStmt, amount) {
+  const amt = Math.max(0, Number(amount) || 0);
+  if (amt <= 0) return [];
+  return [
+    { accountCode: "2250", debit: amt, credit: 0, description: `پرداخت به پیمانکار جزء ${subStmt.supplierName || ""} (${subStmt.contractCode || ""})` },
+    { accountCode: "1100", debit: 0, credit: amt, description: `پرداخت بانکی صورت‌وضعیت پیمانکار جزء #${subStmt.statementNo || 1}` }
+  ];
+}
+
 export function computeContractPnl(contract, statements = [], subStmts = [], purchases = [], payrollRuns = [], journals = [], linkedCases = [], linkedCourses = []) {
   const approved = statements.filter((s) => s.status === "APPROVED");
   const cumulativeApprovedGross = approved.reduce((s, x) => s + Math.max(0, (Number(x.grossAmount) || 0) + (Number(x.adjustmentAmount) || 0)), 0);
@@ -692,6 +736,15 @@ export function buildPayrollJournalLines(run, payDirectlyFromBank = false) {
   return lines;
 }
 
+export function buildPayrollDisbursementJournalLines(run) {
+  const totalNet = (run.slips || []).reduce((s, x) => s + Math.max(0, Number(x.netPayable) || 0), 0);
+  if (totalNet <= 0) return [];
+  return [
+    { accountCode: "2120", debit: totalNet, credit: 0, description: `تسویه حقوق پرداختنی پرسنل (${run.periodLabel})` },
+    { accountCode: "1100", debit: 0, credit: totalNet, description: `واریز حقوق پرسنل از بانک (${run.periodLabel})` }
+  ];
+}
+
 // ==================== SEQUENCE GENERATORS ====================
 
 function maxSeqFromList(list, field, prefix) {
@@ -747,3 +800,506 @@ export function nextJournalEntryNo(existingJournals) {
   }
   return max + 1;
 }
+
+// ==================== MULTI-DOCUMENT SEAL & CERTIFICATE LAYOUTS ====================
+
+export const DOCUMENT_SEAL_SCOPES = [
+  { key: "INVOICE", labelFa: "پیش‌فاکتور / فاکتور", defaultSellerTitle: "مهر و امضاء فروشنده / مجری", defaultClientTitle: "تأیید و امضاء خریدار / کارفرما", defaultThirdTitle: "تأیید واحد مالی / حسابداری", showProformaOption: true },
+  { key: "SERVICE_CONTRACT", labelFa: "قرارداد خدمات", defaultSellerTitle: "امضاء و مهر مجری", defaultClientTitle: "امضاء و مهر کارفرما", defaultThirdTitle: "تأیید ناظر فنی / مالی", showProformaOption: false },
+  { key: "INSPECTION_REPORT", labelFa: "گزارش فنی بازرسی", defaultSellerTitle: "امضاء بازرس مسئول", defaultClientTitle: "تأیید نماینده کارفرما", defaultThirdTitle: "تأیید مدیر فنی", showProformaOption: false },
+  { key: "COURSE_ROSTER", labelFa: "صورتجلسه حضور و نمرات", defaultSellerTitle: "تأیید واحد آموزش و مدیریت", defaultClientTitle: "امضاء مدرس دوره", defaultThirdTitle: "ناظر آزمون", showProformaOption: false },
+  { key: "PROGRESS_STATEMENT", labelFa: "صورت‌وضعیت کارکرد پیمان", defaultSellerTitle: "مدیرعامل / مجری", defaultClientTitle: "تأیید کارفرما / دستگاه نظارت", defaultThirdTitle: "امور مالی / حسابداری", showProformaOption: false },
+  { key: "OFFICIAL_LETTER", labelFa: "نامه رسمی دبیرخانه", defaultSellerTitle: "با تقدیم احترام — مدیرعامل", defaultClientTitle: "گیرنده / رونوشت", defaultThirdTitle: "دبیرخانه", showProformaOption: false },
+  { key: "PAYROLL_SLIP", labelFa: "فیش حقوقی پرسنل", defaultSellerTitle: "تأیید امور مالی / اداری", defaultClientTitle: "امضای دریافت‌کننده حقوق", defaultThirdTitle: "مدیرعامل", showProformaOption: false },
+  { key: "PAYROLL_SUMMARY", labelFa: "لیست ماهانه حقوق", defaultSellerTitle: "تأیید نهایی: مدیرعامل", defaultClientTitle: "تنظیم و رسیدگی: امور مالی و اداری", defaultThirdTitle: "بازبینی مدیریت", showProformaOption: false },
+  { key: "MEETING_MINUTES", labelFa: "صورتجلسه رسمی", defaultSellerTitle: "تأیید و ابلاغ: مدیرعامل", defaultClientTitle: "دبیر جلسه / نماینده حاضرین", defaultThirdTitle: "مدیر پروژه", showProformaOption: false }
+];
+
+export const SEAL_ELEMENT_KEYS = [
+  { key: "SELLER_BOX", labelFa: "کادر اول (صادرکننده / مجری)", supportsCustomText: true, baseHalfW: 0.21, baseHalfH: 0.28 },
+  { key: "CLIENT_BOX", labelFa: "کادر دوم (کارفرما / مدرس / دریافت‌کننده)", supportsCustomText: true, baseHalfW: 0.21, baseHalfH: 0.28 },
+  { key: "THIRD_BOX", labelFa: "کادر سوم (امور مالی / نظارت / فنی)", supportsCustomText: true, baseHalfW: 0.16, baseHalfH: 0.27 },
+  { key: "COMPANY_STAMP", labelFa: "مهر شرکت (مستقل)", supportsCustomText: false, baseHalfW: 0.085, baseHalfH: 0.25 },
+  { key: "SELLER_SIG_IMG", labelFa: "امضای اول / مدیریت", supportsCustomText: false, baseHalfW: 0.115, baseHalfH: 0.18 },
+  { key: "TECH_SIG_IMG", labelFa: "امضای دوم / کارشناس یا مدیر فنی", supportsCustomText: false, baseHalfW: 0.115, baseHalfH: 0.18 }
+];
+
+function clampSealSpec(spec) {
+  return {
+    x: Math.min(0.94, Math.max(0.06, Number(spec.x) || 0.5)),
+    y: Math.min(0.90, Math.max(0.10, Number(spec.y) || 0.5)),
+    scale: Math.min(2.0, Math.max(0.45, Number(spec.scale) || 1.0)),
+    visible: spec.visible !== false,
+    customText: String(spec.customText ?? spec.text ?? "").slice(0, 80)
+  };
+}
+
+export function defaultSealConfigForScope(scopeKey = "INVOICE") {
+  const meta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === scopeKey) || DOCUMENT_SEAL_SCOPES[0];
+  const mk = (x, y, scale, visible, customText = "") => ({ x, y, scale, visible, customText });
+  const map = {
+    INVOICE: {
+      showSealsOnProforma: true,
+      sellerSigSource: "AUTO",
+      elements: {
+        SELLER_BOX: mk(0.65, 0.50, 1.0, true, meta.defaultSellerTitle),
+        CLIENT_BOX: mk(0.19, 0.50, 1.0, true, meta.defaultClientTitle),
+        THIRD_BOX: mk(0.50, 0.50, 1.0, false, meta.defaultThirdTitle),
+        COMPANY_STAMP: mk(0.84, 0.50, 1.0, true),
+        SELLER_SIG_IMG: mk(0.66, 0.54, 1.0, true),
+        TECH_SIG_IMG: mk(0.48, 0.54, 0.90, false)
+      }
+    },
+    SERVICE_CONTRACT: {
+      showSealsOnProforma: true,
+      sellerSigSource: "DIRECTOR",
+      elements: {
+        SELLER_BOX: mk(0.68, 0.50, 1.0, true, meta.defaultSellerTitle),
+        CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle),
+        THIRD_BOX: mk(0.50, 0.50, 1.0, false, meta.defaultThirdTitle),
+        COMPANY_STAMP: mk(0.86, 0.50, 1.0, true),
+        SELLER_SIG_IMG: mk(0.68, 0.55, 1.0, true),
+        TECH_SIG_IMG: mk(0.49, 0.55, 0.90, false)
+      }
+    },
+    INSPECTION_REPORT: {
+      showSealsOnProforma: true,
+      sellerSigSource: "EXPERT",
+      elements: {
+        SELLER_BOX: mk(0.66, 0.50, 1.0, true, meta.defaultSellerTitle),
+        CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle),
+        THIRD_BOX: mk(0.49, 0.50, 0.95, false, meta.defaultThirdTitle),
+        COMPANY_STAMP: mk(0.85, 0.50, 0.95, true),
+        SELLER_SIG_IMG: mk(0.66, 0.56, 0.95, true),
+        TECH_SIG_IMG: mk(0.49, 0.56, 0.85, false)
+      }
+    },
+    COURSE_ROSTER: {
+      showSealsOnProforma: true,
+      sellerSigSource: "DIRECTOR",
+      elements: {
+        SELLER_BOX: mk(0.68, 0.50, 1.0, true, meta.defaultSellerTitle),
+        CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle),
+        THIRD_BOX: mk(0.48, 0.50, 0.95, false, meta.defaultThirdTitle),
+        COMPANY_STAMP: mk(0.86, 0.50, 0.95, true),
+        SELLER_SIG_IMG: mk(0.68, 0.56, 0.95, true),
+        TECH_SIG_IMG: mk(0.48, 0.56, 0.85, false)
+      }
+    },
+    PROGRESS_STATEMENT: {
+      showSealsOnProforma: true,
+      sellerSigSource: "DIRECTOR",
+      elements: {
+        SELLER_BOX: mk(0.80, 0.50, 1.0, true, meta.defaultSellerTitle),
+        THIRD_BOX: mk(0.49, 0.50, 1.0, true, meta.defaultThirdTitle),
+        CLIENT_BOX: mk(0.18, 0.50, 1.0, true, meta.defaultClientTitle),
+        COMPANY_STAMP: mk(0.89, 0.50, 0.95, true),
+        SELLER_SIG_IMG: mk(0.79, 0.56, 0.90, true),
+        TECH_SIG_IMG: mk(0.49, 0.56, 0.85, false)
+      }
+    },
+    OFFICIAL_LETTER: {
+      showSealsOnProforma: true,
+      sellerSigSource: "DIRECTOR",
+      elements: {
+        SELLER_BOX: mk(0.24, 0.50, 1.0, true, meta.defaultSellerTitle),
+        CLIENT_BOX: mk(0.72, 0.50, 1.0, false, meta.defaultClientTitle),
+        THIRD_BOX: mk(0.50, 0.50, 0.95, false, meta.defaultThirdTitle),
+        COMPANY_STAMP: mk(0.45, 0.50, 1.0, true),
+        SELLER_SIG_IMG: mk(0.24, 0.56, 1.0, true),
+        TECH_SIG_IMG: mk(0.56, 0.56, 0.85, false)
+      }
+    },
+    PAYROLL_SLIP: {
+      showSealsOnProforma: true,
+      sellerSigSource: "DIRECTOR",
+      elements: {
+        SELLER_BOX: mk(0.74, 0.50, 0.95, false, meta.defaultSellerTitle),
+        CLIENT_BOX: mk(0.22, 0.50, 0.95, false, meta.defaultClientTitle),
+        THIRD_BOX: mk(0.50, 0.50, 0.95, false, meta.defaultThirdTitle),
+        COMPANY_STAMP: mk(0.16, 0.50, 0.92, true),
+        SELLER_SIG_IMG: mk(0.74, 0.56, 0.90, false),
+        TECH_SIG_IMG: mk(0.50, 0.56, 0.85, false)
+      }
+    },
+    PAYROLL_SUMMARY: {
+      showSealsOnProforma: true,
+      sellerSigSource: "DIRECTOR",
+      elements: {
+        SELLER_BOX: mk(0.72, 0.50, 1.0, true, meta.defaultSellerTitle),
+        CLIENT_BOX: mk(0.24, 0.50, 1.0, true, meta.defaultClientTitle),
+        THIRD_BOX: mk(0.49, 0.50, 0.95, false, meta.defaultThirdTitle),
+        COMPANY_STAMP: mk(0.86, 0.50, 0.95, true),
+        SELLER_SIG_IMG: mk(0.72, 0.56, 0.95, true),
+        TECH_SIG_IMG: mk(0.49, 0.56, 0.85, false)
+      }
+    },
+    MEETING_MINUTES: {
+      showSealsOnProforma: true,
+      sellerSigSource: "DIRECTOR",
+      elements: {
+        SELLER_BOX: mk(0.24, 0.50, 1.0, true, meta.defaultSellerTitle),
+        CLIENT_BOX: mk(0.72, 0.50, 1.0, false, meta.defaultClientTitle),
+        THIRD_BOX: mk(0.50, 0.50, 0.95, false, meta.defaultThirdTitle),
+        COMPANY_STAMP: mk(0.86, 0.50, 0.95, true),
+        SELLER_SIG_IMG: mk(0.24, 0.56, 0.95, true),
+        TECH_SIG_IMG: mk(0.55, 0.56, 0.85, false)
+      }
+    }
+  };
+  return map[scopeKey] || map.INVOICE;
+}
+
+function mergeSingleScopeObj(rawObj, fallback) {
+  if (!rawObj || typeof rawObj !== "object") return fallback;
+  const elements = {};
+  for (const kMeta of SEAL_ELEMENT_KEYS) {
+    const def = fallback.elements[kMeta.key];
+    const r = rawObj[kMeta.key];
+    elements[kMeta.key] = r && typeof r === "object"
+      ? clampSealSpec({
+          x: r.x ?? def.x,
+          y: r.y ?? def.y,
+          scale: r.scale ?? def.scale,
+          visible: r.visible !== undefined ? !!r.visible : def.visible,
+          text: r.text !== undefined ? r.text : (r.customText !== undefined ? r.customText : def.customText)
+        })
+      : { ...def };
+  }
+  return {
+    showSealsOnProforma: rawObj.showSealsOnProforma !== undefined ? !!rawObj.showSealsOnProforma : fallback.showSealsOnProforma,
+    sellerSigSource: rawObj.sellerSigSource || fallback.sellerSigSource || "AUTO",
+    elements
+  };
+}
+
+export function parseSealLayouts(jsonStr) {
+  const result = {};
+  let parsed = null;
+  try {
+    if (jsonStr && typeof jsonStr === "string" && jsonStr.trim()) {
+      parsed = JSON.parse(jsonStr);
+    }
+  } catch (_) {
+    parsed = null;
+  }
+  result.INVOICE = mergeSingleScopeObj(parsed, defaultSealConfigForScope("INVOICE"));
+  const docLayouts = parsed?.docLayouts && typeof parsed.docLayouts === "object" ? parsed.docLayouts : {};
+  for (const s of DOCUMENT_SEAL_SCOPES) {
+    if (s.key === "INVOICE") continue;
+    result[s.key] = mergeSingleScopeObj(docLayouts[s.key], defaultSealConfigForScope(s.key));
+  }
+  return result;
+}
+
+export function resolveSealConfig(workspace, scopeKey = "INVOICE") {
+  const all = parseSealLayouts(workspace?.invoiceLayoutJson || "");
+  return all[scopeKey] || defaultSealConfigForScope(scopeKey);
+}
+
+function scopeCfgToJsonObj(cfg) {
+  const out = {
+    showSealsOnProforma: cfg.showSealsOnProforma !== false,
+    sellerSigSource: cfg.sellerSigSource || "AUTO"
+  };
+  const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
+  for (const kMeta of SEAL_ELEMENT_KEYS) {
+    const s = clampSealSpec(cfg.elements?.[kMeta.key] || {});
+    const obj = { x: round3(s.x), y: round3(s.y), scale: round3(s.scale), visible: s.visible };
+    if (s.customText) obj.text = s.customText;
+    out[kMeta.key] = obj;
+  }
+  return out;
+}
+
+export function serializeSealLayouts(allLayouts) {
+  const invCfg = allLayouts?.INVOICE || defaultSealConfigForScope("INVOICE");
+  const root = scopeCfgToJsonObj(invCfg);
+  const docLayouts = {};
+  for (const s of DOCUMENT_SEAL_SCOPES) {
+    if (s.key === "INVOICE") continue;
+    const sub = allLayouts?.[s.key];
+    if (!sub) continue;
+    const subJson = scopeCfgToJsonObj(sub);
+    const defJson = scopeCfgToJsonObj(defaultSealConfigForScope(s.key));
+    if (JSON.stringify(subJson) !== JSON.stringify(defJson)) {
+      docLayouts[s.key] = subJson;
+    }
+  }
+  if (Object.keys(docLayouts).length > 0) {
+    root.docLayouts = docLayouts;
+  }
+  return JSON.stringify(root);
+}
+
+export const CERT_TEMPLATE_STYLES = [
+  { key: "BLACK_GOLD", labelFa: "کلاسیک مشکی و طلایی" },
+  { key: "ROYAL_NAVY", labelFa: "سرمه‌ای و طلایی رسمی" },
+  { key: "EMERALD_MODERN", labelFa: "سبز مدرن HSE" },
+  { key: "CRIMSON_PARCHMENT", labelFa: "زرشکی کلاسیک" }
+];
+
+export function defaultCertLayout() {
+  return {
+    bismillah: "باسمه تعالی",
+    headerTitle: "گواهینامه پایان دوره آموزشی تخصصی",
+    subTitle: "مرکز آموزش ایمنی، بهداشت و محیط زیست (HSE)",
+    bodyPrefix: "بدینوسیله گواهی می‌شود جناب آقای / سرکار خانم",
+    showQr: true,
+    showStamp: true,
+    showDirectorSig: true,
+    showInstructorSig: true,
+    showScore: true
+  };
+}
+
+export function parseCertLayout(jsonStr) {
+  const def = defaultCertLayout();
+  try {
+    if (!jsonStr) return def;
+    const parsed = typeof jsonStr === "string" ? JSON.parse(jsonStr) : jsonStr;
+    return { ...def, ...(parsed || {}) };
+  } catch (_) {
+    return def;
+  }
+}
+
+export function computeFinancialStatements(journals = []) {
+  const tb = computeTrialBalance(journals);
+  const revenues = tb.filter((r) => r.nature === "REVENUE");
+  const expenses = tb.filter((r) => r.nature === "EXPENSE");
+  const assets = tb.filter((r) => r.nature === "ASSET");
+  const liabilities = tb.filter((r) => r.nature === "LIABILITY");
+  const equities = tb.filter((r) => r.nature === "EQUITY");
+  const totalRevenue = revenues.reduce((s, r) => s + r.netBalance, 0);
+  const totalExpense = expenses.reduce((s, r) => s + r.netBalance, 0);
+  const netProfit = totalRevenue - totalExpense;
+  const totalAssets = assets.reduce((s, r) => s + r.netBalance, 0);
+  const totalLiabilities = liabilities.reduce((s, r) => s + r.netBalance, 0);
+  const baseEquity = equities.reduce((s, r) => s + (r.code === "3200" ? -r.netBalance : r.netBalance), 0);
+  return {
+    revenues,
+    expenses,
+    totalRevenue,
+    totalExpense,
+    netProfit,
+    assets,
+    liabilities,
+    equities,
+    totalAssets,
+    totalLiabilities,
+    totalEquity: baseEquity + netProfit
+  };
+}
+
+// ==================== PURE-JS SCANNABLE QR CODE SVG GENERATOR (Byte Mode, ECC L, v1-v5) ====================
+
+const QR_VERSIONS = [
+  null,
+  { size: 21, totalCodewords: 26, dataCodewords: 19, eccLen: 7, align: [] },
+  { size: 25, totalCodewords: 44, dataCodewords: 34, eccLen: 10, align: [6, 18] },
+  { size: 29, totalCodewords: 70, dataCodewords: 55, eccLen: 15, align: [6, 22] },
+  { size: 33, totalCodewords: 100, dataCodewords: 80, eccLen: 20, align: [6, 26] },
+  { size: 37, totalCodewords: 134, dataCodewords: 108, eccLen: 26, align: [6, 30] },
+  { size: 41, totalCodewords: 172, dataCodewords: 136, eccLen: 36, align: [6, 34] } // single-block L v6 fits up to 134 UTF-8 bytes
+];
+
+const QR_EXP = new Uint8Array(512);
+const QR_LOG = new Uint8Array(256);
+(() => {
+  let x = 1;
+  for (let i = 0; i < 255; i++) {
+    QR_EXP[i] = x;
+    QR_EXP[i + 255] = x;
+    QR_LOG[x] = i;
+    x <<= 1;
+    if (x & 0x100) x ^= 0x11d;
+  }
+})();
+
+function qrGfMul(a, b) {
+  if (a === 0 || b === 0) return 0;
+  return QR_EXP[QR_LOG[a] + QR_LOG[b]];
+}
+
+function qrRsGenPoly(deg) {
+  let poly = [1];
+  for (let i = 0; i < deg; i++) {
+    const next = new Array(poly.length + 1).fill(0);
+    const root = QR_EXP[i];
+    for (let j = 0; j < poly.length; j++) {
+      next[j] ^= poly[j];
+      next[j + 1] ^= qrGfMul(poly[j], root);
+    }
+    poly = next;
+  }
+  return poly;
+}
+
+function qrRsEcc(data, eccLen) {
+  const gen = qrRsGenPoly(eccLen);
+  const res = new Uint8Array(data.length + eccLen);
+  res.set(data, 0);
+  for (let i = 0; i < data.length; i++) {
+    const factor = res[i];
+    if (factor !== 0) {
+      for (let j = 0; j < gen.length; j++) {
+        res[i + j] ^= qrGfMul(gen[j], factor);
+      }
+    }
+  }
+  return Array.from(res.slice(data.length));
+}
+
+function qrUtf8Bytes(str) {
+  if (typeof TextEncoder !== "undefined") {
+    return Array.from(new TextEncoder().encode(String(str || "")));
+  }
+  const s = unescape(encodeURIComponent(String(str || "")));
+  return Array.from(s, (ch) => ch.charCodeAt(0));
+}
+
+export function generateQrSvg(text, pxSize = 96) {
+  const rawBytes = qrUtf8Bytes(text || "-").slice(0, 134);
+  let verIdx = 1;
+  while (verIdx < QR_VERSIONS.length && QR_VERSIONS[verIdx].dataCodewords - 2 < rawBytes.length) {
+    verIdx++;
+  }
+  if (verIdx >= QR_VERSIONS.length) verIdx = QR_VERSIONS.length - 1;
+  const spec = QR_VERSIONS[verIdx];
+  const maxBytes = spec.dataCodewords - 2;
+  const payload = rawBytes.slice(0, maxBytes);
+
+  const bits = [];
+  const pushBits = (val, count) => {
+    for (let i = count - 1; i >= 0; i--) bits.push((val >> i) & 1);
+  };
+  pushBits(0b0100, 4); // Byte mode
+  pushBits(payload.length, 8);
+  for (const b of payload) pushBits(b, 8);
+  const capBits = spec.dataCodewords * 8;
+  pushBits(0, Math.min(4, capBits - bits.length));
+  while (bits.length % 8 !== 0) bits.push(0);
+  const padBytes = [0xec, 0x11];
+  let pi = 0;
+  while (bits.length < capBits) {
+    pushBits(padBytes[pi % 2], 8);
+    pi++;
+  }
+
+  const dataWords = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let w = 0;
+    for (let b = 0; b < 8; b++) w = (w << 1) | bits[i + b];
+    dataWords.push(w);
+  }
+  const eccWords = qrRsEcc(dataWords, spec.eccLen);
+  const allWords = [...dataWords, ...eccWords];
+
+  const n = spec.size;
+  const mat = Array.from({ length: n }, () => Array(n).fill(null));
+  const reserved = Array.from({ length: n }, () => Array(n).fill(false));
+
+  const setFixed = (r, c, v) => {
+    if (r >= 0 && r < n && c >= 0 && c < n) {
+      mat[r][c] = v ? 1 : 0;
+      reserved[r][c] = true;
+    }
+  };
+  const placeFinder = (r0, c0) => {
+    for (let dr = -1; dr <= 7; dr++) {
+      for (let dc = -1; dc <= 7; dc++) {
+        const r = r0 + dr;
+        const c = c0 + dc;
+        if (r < 0 || r >= n || c < 0 || c >= n) continue;
+        const inOuter = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+        const onRing = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+        const inCenter = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+        setFixed(r, c, inOuter && (onRing || inCenter));
+      }
+    }
+  };
+  placeFinder(0, 0);
+  placeFinder(0, n - 7);
+  placeFinder(n - 7, 0);
+
+  // Timing patterns
+  for (let i = 8; i < n - 8; i++) {
+    setFixed(6, i, i % 2 === 0);
+    setFixed(i, 6, i % 2 === 0);
+  }
+  // Dark module & alignment pattern
+  setFixed(n - 8, 8, true);
+  if (spec.align.length >= 2) {
+    const ar = spec.align[1];
+    const ac = spec.align[1];
+    for (let dr = -2; dr <= 2; dr++) {
+      for (let dc = -2; dc <= 2; dc++) {
+        const onBox = Math.abs(dr) === 2 || Math.abs(dc) === 2 || (dr === 0 && dc === 0);
+        setFixed(ar + dr, ac + dc, onBox);
+      }
+    }
+  }
+  // Reserve format info cells
+  for (let i = 0; i < 9; i++) {
+    if (i !== 6) {
+      reserved[8][i] = true;
+      reserved[i][8] = true;
+    }
+  }
+  for (let i = 0; i < 8; i++) {
+    reserved[8][n - 1 - i] = true;
+    reserved[n - 1 - i][8] = true;
+  }
+
+  // Place data+ecc bits using mask 0 ((r + c) % 2 === 0)
+  const bitStream = [];
+  for (const w of allWords) {
+    for (let b = 7; b >= 0; b--) bitStream.push((w >> b) & 1);
+  }
+  let bi = 0;
+  let dirUp = true;
+  for (let col = n - 1; col > 0; col -= 2) {
+    if (col === 6) col--;
+    for (let rowStep = 0; rowStep < n; rowStep++) {
+      const r = dirUp ? n - 1 - rowStep : rowStep;
+      for (const dc of [0, -1]) {
+        const c = col + dc;
+        if (!reserved[r][c]) {
+          const bit = bi < bitStream.length ? bitStream[bi++] : 0;
+          mat[r][c] = bit ^ ((r + c) % 2 === 0 ? 1 : 0);
+        }
+      }
+    }
+    dirUp = !dirUp;
+  }
+
+  // Format bits for ECC Level L (01) + Mask 0 (000) -> 15-bit BCH(15,5) masked with 101010000010010 = 0x77c4
+  const fmtBits = 0x77c4;
+  const fCoords1 = [
+    [8, 0], [8, 1], [8, 2], [8, 3], [8, 4], [8, 5], [8, 7], [8, 8],
+    [7, 8], [5, 8], [4, 8], [3, 8], [2, 8], [1, 8], [0, 8]
+  ];
+  const fCoords2 = [
+    [n - 1, 8], [n - 2, 8], [n - 3, 8], [n - 4, 8], [n - 5, 8], [n - 6, 8], [n - 7, 8],
+    [8, n - 8], [8, n - 7], [8, n - 6], [8, n - 5], [8, n - 4], [8, n - 3], [8, n - 2], [8, n - 1]
+  ];
+  for (let i = 0; i < 15; i++) {
+    const bit = (fmtBits >> (14 - i)) & 1;
+    mat[fCoords1[i][0]][fCoords1[i][1]] = bit;
+    mat[fCoords2[i][0]][fCoords2[i][1]] = bit;
+  }
+
+  const quiet = 2;
+  const total = n + quiet * 2;
+  let paths = "";
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      if (mat[r][c] === 1) {
+        paths += `M${c + quiet},${r + quiet}h1v1h-1z`;
+      }
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${pxSize}" height="${pxSize}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#fff"/><path d="${paths}" fill="#0b1733"/></svg>`;
+}
+

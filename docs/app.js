@@ -11,6 +11,7 @@ import {
 import {
   arrayUnion,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -29,8 +30,12 @@ import {
   FIREBASE_CONFIG,
   FIRESTORE_DATABASE_ID,
   addMonthsShamsi,
+  buildPayrollDisbursementJournalLines,
   buildPayrollJournalLines,
+  buildRetentionReleaseJournalLines,
   buildStatementApprovalJournalLines,
+  buildSubcontractPaymentJournalLines,
+  buildSubcontractStatementJournalLines,
   computeCommission,
   computePayrollSlip,
   computePermissions,
@@ -39,13 +44,16 @@ import {
   isJournalBalanced,
   isValidFirestoreId,
   newDocId,
+  nextCaseNo,
   nextJournalEntryNo,
+  normalizeDocId,
   normalizeInviteCode,
   nowTimeStr,
   parseNum,
   roleMeta,
   rolesForUid,
   rolesLabelFa,
+  toLatinDigits,
   toPersianDigits,
   todayShamsi
 } from "./erp-math.mjs";
@@ -67,6 +75,7 @@ import {
   showContractDetailModal,
   showCourseDetailModal,
   showCreateCaseModal,
+  showCreateChequeModal,
   showCreateClientModal,
   showCreateContractModal,
   showCreateCourseModal,
@@ -74,9 +83,30 @@ import {
   showCreateLeaveModal,
   showCreateLetterModal,
   showCreateMeetingModal,
+  showCreateNcModal,
+  showCreatePettyCashModal,
+  showCreatePurchaseModal,
+  showCreateSupplierModal,
   showCreateTaskModal,
-  showEditStaffModal
+  showEditClientModal,
+  showEditEquipmentModal,
+  showEditLetterModal,
+  showEditMeetingModal,
+  showEditServiceTemplateModal,
+  showEditStaffModal,
+  showPayrollRunModal,
+  showSetLockDateModal
 } from "./erp-modals.js";
+
+import {
+  fileToCompressedPngOrJpegBase64,
+  printEquipmentQrSheet,
+  printMeetingMinutes,
+  printOfficialLetter,
+  printPayrollRunSummary,
+  showCertLayoutDesignerModal,
+  showSealLayoutStudioModal
+} from "./erp-docs-studio.js";
 
 // ==================== FIREBASE INITIALIZATION ====================
 
@@ -138,6 +168,8 @@ const state = {
     courseModeFilter: "ALL",
     adminSubTab: "LETTERS",
     accSubTab: "JOURNALS",
+    accSearch: "",
+    accCcFilter: "ALL",
     manageSubTab: "TEAM"
   },
   pendingInviteCode: "",
@@ -170,6 +202,7 @@ let wsUnsub = null;
 // ==================== UI UTILITIES ====================
 
 function toast(msg) {
+  if (!msg) return;
   const box = document.getElementById("toastContainer");
   if (!box) return;
   const el = document.createElement("div");
@@ -178,6 +211,11 @@ function toast(msg) {
   box.appendChild(el);
   setTimeout(() => el.remove(), 4200);
 }
+
+window.addEventListener("unhandledrejection", (ev) => {
+  const msg = ev?.reason?.message;
+  if (msg) toast(msg);
+});
 
 function setSyncStatus(mode, text) {
   const dot = document.getElementById("syncDot");
@@ -209,15 +247,23 @@ function memberUidsOf(ws) {
 
 function ensurePeriodUnlocked(dateShamsi) {
   const lock = state.workspace?.lockDateShamsi || "";
-  if (lock && dateShamsi <= lock) {
+  if (lock && dateShamsi && dateShamsi <= lock) {
     throw new Error(`دوره مالی تا تاریخ ${toPersianDigits(lock)} قفل شده است و ثبت سند در آن مجاز نیست.`);
   }
 }
 
 function stripUndefined(obj) {
   const out = {};
-  for (const [k, v] of Object.entries(obj)) {
+  for (const [k, v] of Object.entries(obj || {})) {
     if (v !== undefined) out[k] = v;
+  }
+  return out;
+}
+
+function pickKeys(obj, allowedKeys) {
+  const out = {};
+  for (const k of allowedKeys) {
+    if (obj[k] !== undefined) out[k] = obj[k];
   }
   return out;
 }
@@ -258,7 +304,6 @@ async function joinWorkspaceByInvite(rawCode) {
   try {
     wsSnap = await getDoc(wsRef);
   } catch (err) {
-    // Non-member permission denied before joining is expected
     wsSnap = null;
   }
 
@@ -417,7 +462,6 @@ function subscribeWorkspaceData() {
     state.invites = [];
   }
 
-  // Pick a valid initial nav tab for the user's role
   const allowedNavs = getNavItems(perm).map((n) => n.key);
   if (!allowedNavs.includes(state.activeNav)) {
     state.activeNav = allowedNavs[0] || "CASES";
@@ -426,24 +470,166 @@ function subscribeWorkspaceData() {
 
 // ==================== ACTIONS (STRICT FIRESTORE RULES PARITY) ====================
 
+const WS_ADMIN_UPDATABLE_KEYS = [
+  "name", "nid", "eco", "reg", "phone", "post", "addr", "lic", "email", "web",
+  "bankInfo", "terms", "vatPercent", "defaultCommPercent", "certPrefix", "certNextSeq",
+  "certIncludeYear", "lockDateShamsi", "directorName", "directorSignatureBase64",
+  "techDirectorName", "techDirectorSignatureBase64", "stampImageBase64",
+  "useDigitalStampOnPdf", "defaultCertLayoutJson", "invoiceLayoutJson", "examPortalBaseUrl"
+];
+
+const CASE_FINANCE_UPDATABLE_KEYS = [
+  "memberUids", "caseNo", "clientId", "clientName", "serviceCode", "serviceName",
+  "costCenter", "stage", "dateShamsi", "timeStr", "pfUntilShamsi",
+  "invoiceDateShamsi", "invoiceDueShamsi", "poNumber", "paymentTerms", "financialNote",
+  "description", "lineItems", "discount", "subTotal", "netAmount", "vatAmount",
+  "paidAmount", "payments", "expertId", "expertUid", "expertName", "projectAddress",
+  "visitDateShamsi", "gpsCoords", "kind", "equipTypeFilter", "equipmentId",
+  "specs", "instrumentIds", "testResults", "checklistAnswers", "checklistNotes",
+  "inspectorNote", "overallResult", "trackingCode", "issuedDateShamsi", "validUntilShamsi",
+  "commissionAmount", "fieldExpenseAmount", "hoursWorked", "inspectorSignature",
+  "clientSignature", "contractId", "contractCode", "contractTitle", "renewed"
+];
+
+const CASE_INSPECTOR_UPDATABLE_KEYS = [
+  "visitDateShamsi", "gpsCoords", "equipTypeFilter", "equipmentId",
+  "specs", "instrumentIds", "testResults", "checklistAnswers", "checklistNotes",
+  "inspectorNote", "overallResult", "hoursWorked", "inspectorSignature", "clientSignature"
+];
+
+const CONTRACT_UPDATABLE_KEYS = [
+  "contractCode", "title", "clientId", "clientName", "subject", "projectAddress", "gpsCoords",
+  "managerId", "managerName", "contractType", "serviceDomain", "costCenter", "setadTenderNo",
+  "signedDateShamsi", "startDateShamsi", "endDateShamsi", "status", "initialAmount", "boqCoefficient",
+  "prepaymentPercent", "prepaymentReceived", "performanceRetentionPercent", "insuranceRetentionPercent",
+  "withholdingTaxPercent", "vatSubject", "vatPercent", "boqItems", "addenda", "guarantees"
+];
+
+const COURSE_FINANCE_UPDATABLE_KEYS = [
+  "courseCode", "title", "durationHours", "periodShamsi", "location",
+  "instructorId", "instructorUid", "instructorName", "instructorSignatureBase64",
+  "minPassingScore", "maxAbsences", "validMonths", "requirePaymentForCert",
+  "totalSessions", "sessionDates", "attendees", "courseExpenses", "instructorFee",
+  "templateStyle", "certLayoutJson", "examDurationMinutes", "examQuestions", "sharedExamToken",
+  "status", "clientId", "clientName", "invoiceNo", "invoiceStage", "pfUntilShamsi",
+  "invoiceDateShamsi", "invoiceDueShamsi", "poNumber", "paymentTerms", "financialNote",
+  "lineItems", "discount", "subTotal", "netAmount", "vatAmount", "paidAmount", "payments",
+  "courseInvoices", "contractId", "contractCode", "contractTitle"
+];
+
 const actions = {
   toast,
 
+  // ---- Workspace Settings, Seal Studio & Backup ----
+  async saveSealLayouts(jsonStr) {
+    const clean = String(jsonStr || "").slice(0, 16000);
+    await updateDoc(doc(db, "workspaces", state.workspace.id), {
+      invoiceLayoutJson: clean,
+      updatedAt: serverTimestamp()
+    });
+    state.workspace.invoiceLayoutJson = clean;
+    toast("تنظیمات محل مهر و امضا ذخیره شد و در خروجی‌های PDF اعمال می‌شود ✓");
+  },
+
+  async updateWorkspaceAdmin(fields) {
+    const clean = pickKeys(fields || {}, WS_ADMIN_UPDATABLE_KEYS);
+    if (clean.certNextSeq !== undefined) {
+      clean.certNextSeq = Math.max(1, Math.min(10000000, Math.floor(Number(clean.certNextSeq) || 1001)));
+    }
+    if (clean.vatPercent !== undefined) {
+      clean.vatPercent = Math.max(0, Math.min(100, Number(clean.vatPercent) || 0));
+    }
+    if (clean.defaultCommPercent !== undefined) {
+      clean.defaultCommPercent = Math.max(0, Math.min(100, Number(clean.defaultCommPercent) || 0));
+    }
+    if (clean.certPrefix !== undefined) {
+      clean.certPrefix = String(clean.certPrefix || "PIP").trim().slice(0, 30) || "PIP";
+    }
+    if (clean.lockDateShamsi !== undefined) {
+      clean.lockDateShamsi = String(clean.lockDateShamsi || "").trim().slice(0, 20);
+    }
+    if (clean.examPortalBaseUrl !== undefined) {
+      clean.examPortalBaseUrl = String(clean.examPortalBaseUrl || "").trim().slice(0, 300);
+    }
+    if (clean.defaultCertLayoutJson !== undefined) {
+      clean.defaultCertLayoutJson = String(clean.defaultCertLayoutJson || "").slice(0, 16000);
+    }
+    if (clean.invoiceLayoutJson !== undefined) {
+      clean.invoiceLayoutJson = String(clean.invoiceLayoutJson || "").slice(0, 16000);
+    }
+    if (clean.stampImageBase64 !== undefined) {
+      clean.stampImageBase64 = String(clean.stampImageBase64 || "").slice(0, 250000);
+    }
+    if (clean.directorSignatureBase64 !== undefined) {
+      clean.directorSignatureBase64 = String(clean.directorSignatureBase64 || "").slice(0, 250000);
+    }
+    if (clean.techDirectorSignatureBase64 !== undefined) {
+      clean.techDirectorSignatureBase64 = String(clean.techDirectorSignatureBase64 || "").slice(0, 250000);
+    }
+    await updateDoc(doc(db, "workspaces", state.workspace.id), {
+      ...stripUndefined(clean),
+      updatedAt: serverTimestamp()
+    });
+    Object.assign(state.workspace, clean);
+    toast("تنظیمات شرکت با موفقیت ذخیره شد ✓");
+  },
+
+  async setLockDate(dateStr) {
+    const clean = toLatinDigits(String(dateStr || "")).trim().slice(0, 20);
+    await actions.updateWorkspaceAdmin({ lockDateShamsi: clean });
+    toast(clean ? `دوره مالی تا ${toPersianDigits(clean)} قفل شد.` : "قفل دوره مالی باز شد.");
+  },
+
+  exportJsonBackup() {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      exportedAtShamsi: todayShamsi(),
+      workspace: state.workspace,
+      clients: state.clients,
+      staff: state.staff,
+      services: state.services,
+      equipment: state.equipment,
+      cases: state.cases,
+      courses: state.courses,
+      nonConformities: state.nonConformities,
+      pettyCash: state.pettyCash,
+      contracts: state.contracts,
+      officeLetters: state.officeLetters,
+      leaveRequests: state.leaveRequests,
+      meetingMinutes: state.meetingMinutes,
+      officeTasks: state.officeTasks,
+      payrollRuns: state.payrollRuns,
+      journals: state.journals,
+      cheques: state.cheques,
+      suppliers: state.suppliers,
+      purchases: state.purchases
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `parham-backup-${todayShamsi().replace(/\//g, "-")}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast("فایل پشتیبان JSON دانلود شد ✓");
+  },
+
+  // ---- Cases ----
   async createCase(c) {
     const ws = state.workspace;
     const id = newDocId("case");
-    await setDoc(doc(db, "workspaces", ws.id, "cases", id), {
+    await setDoc(doc(db, "workspaces", ws.id, "cases", id), stripUndefined({
       workspaceId: ws.id,
       memberUids: memberUidsOf(ws),
       createdByUid: state.uid,
-      caseNo: c.caseNo || "P-CASE",
+      caseNo: (c.caseNo || nextCaseNo(state.cases)).slice(0, 60),
       clientId: c.clientId,
-      clientName: c.clientName,
-      serviceCode: c.serviceCode,
+      clientName: String(c.clientName || "").slice(0, 200),
+      serviceCode: String(c.serviceCode || "").slice(0, 64),
       serviceName: c.serviceName || c.serviceCode,
       costCenter: c.costCenter || "INSPECTION",
-      stage: c.stage || 0,
-      dateShamsi: c.dateShamsi || todayShamsi(),
+      stage: Number.isInteger(c.stage) ? c.stage : 0,
+      dateShamsi: (c.dateShamsi || todayShamsi()).slice(0, 20),
       timeStr: nowTimeStr(),
       pfUntilShamsi: addMonthsShamsi(todayShamsi(), 1),
       invoiceDateShamsi: "",
@@ -452,8 +638,8 @@ const actions = {
       paymentTerms: "",
       financialNote: "",
       description: c.description || "",
-      lineItems: c.lineItems || [],
-      discount: 0,
+      lineItems: (c.lineItems || []).slice(0, 100),
+      discount: Number(c.discount) || 0,
       subTotal: Number(c.subTotal) || 0,
       netAmount: Number(c.netAmount) || 0,
       vatAmount: Number(c.vatAmount) || 0,
@@ -462,18 +648,20 @@ const actions = {
       expertId: c.expertId || "",
       expertUid: c.expertUid || "",
       expertName: c.expertName || "",
-      projectAddress: c.projectAddress || "",
+      projectAddress: String(c.projectAddress || "").slice(0, 500),
       kind: "",
       equipTypeFilter: "",
       equipmentId: "",
-      testResults: c.testResults || [],
+      specs: c.specs || {},
+      instrumentIds: c.instrumentIds || [],
+      testResults: (c.testResults || []).slice(0, 200),
       renewed: false,
       contractId: c.contractId || "",
       contractCode: c.contractCode || "",
       contractTitle: c.contractTitle || "",
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
-    });
+    }));
     toast(`پرونده ${c.caseNo} ثبت شد.`);
   },
 
@@ -481,32 +669,67 @@ const actions = {
     const ws = state.workspace;
     const allowedStage = Number(originalCase.stage) < 3 ? 3 : Number(originalCase.stage);
     const updatePayload = state.perm.canEditCaseFinance
-      ? { ...payload, updatedAt: serverTimestamp() }
+      ? {
+          ...pickKeys(payload || {}, CASE_FINANCE_UPDATABLE_KEYS),
+          updatedAt: serverTimestamp()
+        }
       : {
           stage: allowedStage,
-          visitDateShamsi: payload.visitDateShamsi,
-          gpsCoords: payload.gpsCoords,
-          equipmentId: payload.equipmentId,
-          testResults: payload.testResults,
-          checklistAnswers: payload.checklistAnswers,
-          inspectorNote: payload.inspectorNote,
-          overallResult: payload.overallResult,
-          hoursWorked: payload.hoursWorked,
-          inspectorSignature: payload.inspectorSignature,
-          clientSignature: payload.clientSignature,
+          ...pickKeys(payload || {}, CASE_INSPECTOR_UPDATABLE_KEYS),
           updatedAt: serverTimestamp()
         };
-    await updateDoc(doc(db, "workspaces", ws.id, "cases", caseId), updatePayload);
+    await updateDoc(doc(db, "workspaces", ws.id, "cases", caseId), stripUndefined(updatePayload));
   },
 
   async updateCaseFinance(caseId, fields) {
+    const clean = pickKeys(fields || {}, CASE_FINANCE_UPDATABLE_KEYS);
     await updateDoc(doc(db, "workspaces", state.workspace.id, "cases", caseId), {
-      ...fields,
+      ...stripUndefined(clean),
       updatedAt: serverTimestamp()
     });
     toast("اطلاعات پرونده به‌روزرسانی شد.");
   },
 
+  async deleteCase(caseId) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "cases", caseId));
+    toast("پرونده حذف شد.");
+  },
+
+  async renewCase(caseItem) {
+    const newNo = nextCaseNo(state.cases);
+    await actions.createCase({
+      caseNo: newNo,
+      dateShamsi: todayShamsi(),
+      clientId: caseItem.clientId,
+      clientName: caseItem.clientName,
+      serviceCode: caseItem.serviceCode,
+      serviceName: caseItem.serviceName,
+      costCenter: caseItem.costCenter || "INSPECTION",
+      lineItems: caseItem.lineItems || [],
+      discount: Number(caseItem.discount) || 0,
+      subTotal: Number(caseItem.subTotal) || Number(caseItem.netAmount) || 0,
+      netAmount: Number(caseItem.netAmount) || 0,
+      vatAmount: Number(caseItem.vatAmount) || 0,
+      expertId: caseItem.expertId || "",
+      expertUid: caseItem.expertUid || "",
+      expertName: caseItem.expertName || "",
+      projectAddress: caseItem.projectAddress || "",
+      description: `تمدید سالانه پرونده ${caseItem.caseNo}`,
+      specs: caseItem.specs || {},
+      instrumentIds: caseItem.instrumentIds || [],
+      testResults: (caseItem.testResults || []).map((t) => ({ ...t, value: "", status: "" })),
+      contractId: caseItem.contractId || "",
+      contractCode: caseItem.contractCode || "",
+      contractTitle: caseItem.contractTitle || ""
+    });
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "cases", caseItem.id), {
+      renewed: true,
+      updatedAt: serverTimestamp()
+    });
+    toast(`پرونده تمدید با شماره ${newNo} ایجاد شد ✓`);
+  },
+
+  // ---- Accounting Journals ----
   async postJournalEntry({ dateShamsi, memo, costCenter, lines, refNo = "", contractId = "", contractCode = "" }) {
     const d = dateShamsi || todayShamsi();
     ensurePeriodUnlocked(d);
@@ -519,21 +742,21 @@ const actions = {
       financeUids: financeUidsOf(ws),
       createdByUid: state.uid,
       entryNo,
-      dateShamsi: d,
+      dateShamsi: d.slice(0, 20),
       timeStr: nowTimeStr(),
-      memo: String(memo || "").slice(0, 400),
+      memo: String(memo || "سند حسابداری").slice(0, 400),
       refNo: String(refNo || "").slice(0, 80),
-      costCenter: costCenter || "GENERAL",
+      costCenter: ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"].includes(costCenter) ? costCenter : "GENERAL",
       staffId: "",
       supplierId: "",
-      lines,
+      lines: lines.slice(0, 50),
       voided: false,
       closingEntry: false,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     };
-    if (contractId) payload.contractId = contractId;
-    if (contractCode) payload.contractCode = contractCode;
+    if (contractId) payload.contractId = String(contractId).slice(0, 128);
+    if (contractCode) payload.contractCode = String(contractCode).slice(0, 60);
     await setDoc(doc(db, "workspaces", ws.id, "journalEntries", id), payload);
     toast(`سند حسابداری #${toPersianDigits(entryNo)} ثبت شد.`);
     return id;
@@ -573,7 +796,7 @@ const actions = {
     }
   },
 
-  async recordCasePayment(caseItem, amount, method) {
+  async recordCasePayment(caseItem, amount, method, refNo = "") {
     try {
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
@@ -590,7 +813,7 @@ const actions = {
         contractCode: caseItem.contractCode || ""
       });
       const nextPaid = (Number(caseItem.paidAmount) || 0) + amount;
-      const payments = [...(caseItem.payments || []), { amount, dateShamsi: today, method, refNo: "" }];
+      const payments = [...(caseItem.payments || []), { amount, dateShamsi: today, method, refNo: String(refNo || "").slice(0, 80) }];
       await updateDoc(doc(db, "workspaces", state.workspace.id, "cases", caseItem.id), {
         paidAmount: nextPaid,
         payments,
@@ -607,7 +830,8 @@ const actions = {
       const ws = state.workspace;
       const seq = Number(ws.certNextSeq || 1001);
       const yearPrefix = ws.certIncludeYear ? `${currentShamsiYear()}-` : "";
-      const code = caseItem.trackingCode || `${ws.certPrefix || "PIP"}-${yearPrefix}${seq}`;
+      const rawCode = caseItem.trackingCode || `${ws.certPrefix || "PIP"}-${yearPrefix}${seq}`;
+      const code = normalizeDocId(rawCode, `PIP_${seq}`);
       const issued = todayShamsi();
       const validUntil = addMonthsShamsi(issued, 12);
 
@@ -617,13 +841,13 @@ const actions = {
         workspaceId: ws.id,
         workspaceName: ws.name,
         createdByUid: state.uid,
-        holderName: caseItem.serviceName || "بازرسی فنی",
-        clientName: caseItem.clientName,
-        title: `${caseItem.serviceName} (${caseItem.caseNo})`,
+        holderName: String(caseItem.serviceName || "بازرسی فنی").slice(0, 200),
+        clientName: String(caseItem.clientName || "").slice(0, 200),
+        title: `${caseItem.serviceName} (${caseItem.caseNo})`.slice(0, 240),
         issuedDateShamsi: issued,
         validUntilShamsi: validUntil,
         scoreOrResult: caseItem.overallResult || "PASS",
-        durationOrRef: caseItem.caseNo,
+        durationOrRef: String(caseItem.caseNo || "").slice(0, 120),
         revoked: false,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
@@ -640,10 +864,12 @@ const actions = {
         updatedAt: serverTimestamp()
       });
       if (!caseItem.trackingCode) {
+        const nextSeq = Math.floor(seq) + 1;
         await updateDoc(doc(db, "workspaces", ws.id), {
-          certNextSeq: Math.floor(seq) + 1,
+          certNextSeq: nextSeq,
           updatedAt: serverTimestamp()
         });
+        ws.certNextSeq = nextSeq;
       }
       toast(`گواهینامه QR با کد ${code} صادر و در استعلام آنلاین ثبت شد.`);
       return code;
@@ -682,6 +908,20 @@ const actions = {
     toast("عکس واترمارک‌دار در پرونده ذخیره شد.");
   },
 
+  async updateCasePhotoCaption(caseId, photoId, caption) {
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "cases", caseId, "photos", photoId), {
+      caption: String(caption || "").slice(0, 400),
+      updatedAt: serverTimestamp()
+    });
+    toast("شرح تصویر ذخیره شد.");
+  },
+
+  async deleteCasePhoto(caseId, photoId) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "cases", caseId, "photos", photoId));
+    toast("تصویر حذف شد.");
+  },
+
+  // ---- Contracting & Subcontracts ----
   async saveContract(ct) {
     const ws = state.workspace;
     const id = newDocId("cnt");
@@ -689,11 +929,20 @@ const actions = {
       workspaceId: ws.id,
       memberUids: memberUidsOf(ws),
       createdByUid: state.uid,
-      ...ct,
+      ...pickKeys(ct, CONTRACT_UPDATABLE_KEYS),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     }));
     toast(`پیمان ${ct.contractCode} ثبت شد.`);
+  },
+
+  async updateContract(contractId, upd) {
+    const clean = pickKeys(upd || {}, CONTRACT_UPDATABLE_KEYS);
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "contracts", contractId), {
+      ...stripUndefined(clean),
+      updatedAt: serverTimestamp()
+    });
+    toast("اطلاعات پیمان به‌روزرسانی شد.");
   },
 
   async loadContractSubcollections(contractId) {
@@ -728,21 +977,21 @@ const actions = {
       contractTitle: contract.title,
       clientId: contract.clientId || "",
       clientName: contract.clientName || "",
-      statementNo: stmt.statementNo,
+      statementNo: Math.max(1, Math.floor(Number(stmt.statementNo) || 1)),
       statementCode: stmt.statementCode,
       statementDateShamsi: stmt.statementDateShamsi || todayShamsi(),
-      boqLines: [],
+      boqLines: (stmt.boqLines || []).slice(0, 200),
       boqCoefficient: contract.boqCoefficient || 1,
       grossAmount: Number(stmt.grossAmount) || 0,
       prevCumulativeGross: Number(stmt.prevCumulativeGross) || 0,
-      adjustmentAmount: 0,
+      adjustmentAmount: Number(stmt.adjustmentAmount) || 0,
       vatPercent: contract.vatPercent || 10,
       vatAmount: Number(stmt.vatAmount) || 0,
       prepaymentDeduction: Number(stmt.prepaymentDeduction) || 0,
       performanceRetention: Number(stmt.performanceRetention) || 0,
       insuranceRetention: Number(stmt.insuranceRetention) || 0,
       taxDeduction: Number(stmt.taxDeduction) || 0,
-      penaltyDeduction: 0,
+      penaltyDeduction: Number(stmt.penaltyDeduction) || 0,
       netPayable: Number(stmt.netPayable) || 0,
       status: "DRAFT",
       journalPosted: false,
@@ -785,7 +1034,7 @@ const actions = {
     }
   },
 
-  async recordStatementPayment(contract, stmt, amount) {
+  async recordStatementPayment(contract, stmt, amount, method = "حواله کارفرما", refNo = "") {
     try {
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
@@ -802,13 +1051,140 @@ const actions = {
         contractCode: contract.contractCode
       });
       const nextPaid = (Number(stmt.paidAmount) || 0) + amount;
-      const payments = [...(stmt.payments || []), { amount, dateShamsi: today, method: "حواله کارفرما", refNo: "" }];
+      const payments = [...(stmt.payments || []), { amount, dateShamsi: today, method, refNo: String(refNo || "").slice(0, 80) }];
       await updateDoc(doc(db, "workspaces", state.workspace.id, "contracts", contract.id, "statements", stmt.id), {
         paidAmount: nextPaid,
         payments,
         updatedAt: serverTimestamp()
       });
       toast("دریافت وجه صورت‌وضعیت ثبت شد.");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async saveSubcontract(contract, sc) {
+    const ws = state.workspace;
+    const id = newDocId("sub");
+    await setDoc(doc(db, "workspaces", ws.id, "contracts", contract.id, "subcontracts", id), {
+      workspaceId: ws.id,
+      memberUids: memberUidsOf(ws),
+      createdByUid: state.uid,
+      contractId: contract.id,
+      contractCode: contract.contractCode,
+      supplierId: sc.supplierId,
+      supplierName: sc.supplierName || "",
+      scopeTitle: String(sc.scopeTitle || "").slice(0, 240),
+      contractAmount: Math.max(0, Number(sc.contractAmount) || 0),
+      retentionPercent: Math.max(0, Math.min(100, Number(sc.retentionPercent) || 0)),
+      status: sc.status || "ACTIVE",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    toast("قرارداد پیمانکار جزء ثبت شد.");
+  },
+
+  async saveSubcontractStatement(contract, sc, ss) {
+    try {
+      const d = ss.dateShamsi || todayShamsi();
+      ensurePeriodUnlocked(d);
+      const ws = state.workspace;
+      const id = newDocId("subst");
+      const gross = Math.max(0, Number(ss.grossAmount) || 0);
+      if (gross <= 0) throw new Error("مبلغ ناخالص کارکرد باید بزرگتر از صفر باشد.");
+      const subStmt = {
+        workspaceId: ws.id,
+        memberUids: memberUidsOf(ws),
+        createdByUid: state.uid,
+        contractId: contract.id,
+        contractCode: contract.contractCode,
+        subcontractId: sc.id,
+        supplierId: sc.supplierId,
+        supplierName: sc.supplierName || "",
+        statementNo: Math.max(1, Math.floor(Number(ss.statementNo) || 1)),
+        dateShamsi: d,
+        grossAmount: gross,
+        retentionAmount: Math.max(0, Number(ss.retentionAmount) || 0),
+        otherDeductions: Math.max(0, Number(ss.otherDeductions) || 0),
+        netPayable: Math.max(0, Number(ss.netPayable) || 0),
+        paidAmount: 0,
+        payments: [],
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      };
+      const lines = buildSubcontractStatementJournalLines(subStmt);
+      if (lines.length >= 2) {
+        await actions.postJournalEntry({
+          dateShamsi: d,
+          memo: `صورت‌وضعیت #${subStmt.statementNo} پیمانکار جزء ${sc.supplierName} (${contract.contractCode})`,
+          costCenter: contract.costCenter || "CONTRACTING",
+          lines,
+          refNo: `${contract.contractCode}-SUB-${subStmt.statementNo}`,
+          contractId: contract.id,
+          contractCode: contract.contractCode
+        });
+      }
+      await setDoc(doc(db, "workspaces", ws.id, "contracts", contract.id, "subcontractStatements", id), subStmt);
+      toast("کارکرد پیمانکار جزء و سند هزینه ۵۱۵۰ ثبت شد ✓");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async paySubcontractStatement(contract, ss, amount, method = "حواله بانکی", refNo = "") {
+    try {
+      const today = todayShamsi();
+      ensurePeriodUnlocked(today);
+      const lines = buildSubcontractPaymentJournalLines(ss, amount);
+      if (lines.length >= 2) {
+        await actions.postJournalEntry({
+          dateShamsi: today,
+          memo: `پرداخت به پیمانکار جزء ${ss.supplierName} (${contract.contractCode})`,
+          costCenter: contract.costCenter || "CONTRACTING",
+          lines,
+          refNo: `${contract.contractCode}-SUB-${ss.statementNo || 1}`,
+          contractId: contract.id,
+          contractCode: contract.contractCode
+        });
+      }
+      const nextPaid = (Number(ss.paidAmount) || 0) + amount;
+      const payments = [...(ss.payments || []), { amount, dateShamsi: today, method, refNo: String(refNo || "").slice(0, 80) }];
+      await updateDoc(doc(db, "workspaces", state.workspace.id, "contracts", contract.id, "subcontractStatements", ss.id), {
+        paidAmount: nextPaid,
+        payments,
+        updatedAt: serverTimestamp()
+      });
+      toast("پرداخت به پیمانکار جزء و سند حسابداری ثبت شد.");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async releaseContractRetention(contract, stmt, isInsurance, clearanceNo = "", overrideAmount = null) {
+    try {
+      const today = todayShamsi();
+      ensurePeriodUnlocked(today);
+      const relAmt = overrideAmount != null
+        ? Math.max(0, Number(overrideAmount) || 0)
+        : Math.max(0, Number(isInsurance ? stmt.insuranceRetention : stmt.performanceRetention) || 0);
+      if (relAmt <= 0) return toast("مبلغی برای آزادسازی وجود ندارد.");
+      const lines = buildRetentionReleaseJournalLines(stmt, isInsurance, relAmt, clearanceNo);
+      if (lines.length >= 2) {
+        await actions.postJournalEntry({
+          dateShamsi: today,
+          memo: `${isInsurance ? "آزادسازی سپرده بیمه ماده ۳۸" : "آزادسازی سپرده حسن انجام کار"} پیمان ${contract.contractCode}`,
+          costCenter: contract.costCenter || "CONTRACTING",
+          lines,
+          refNo: clearanceNo || stmt.statementCode || contract.contractCode,
+          contractId: contract.id,
+          contractCode: contract.contractCode
+        });
+      }
+      const upd = isInsurance
+        ? { insuranceRetentionReleased: true, insuranceReleasedAmount: relAmt, insuranceClearanceNo: String(clearanceNo || "").slice(0, 80), updatedAt: serverTimestamp() }
+        : { performanceRetentionReleased: true, performanceReleasedAmount: relAmt, updatedAt: serverTimestamp() };
+      await updateDoc(doc(db, "workspaces", state.workspace.id, "contracts", contract.id, "statements", stmt.id), upd);
+      toast("سپرده با موفقیت آزاد و به بانک واریز شد ✓");
     } catch (e) {
       toast(e.message);
     }
@@ -826,7 +1202,8 @@ const actions = {
       dateShamsi: lg.dateShamsi || todayShamsi(),
       supervisorName: state.user?.displayName || "",
       manpowerCount: lg.manpowerCount || 0,
-      workSummary: lg.workSummary,
+      workSummary: String(lg.workSummary || "").slice(0, 2000),
+      safetyNotes: String(lg.safetyNotes || "").slice(0, 1000),
       photos: [],
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
@@ -834,49 +1211,301 @@ const actions = {
     toast("گزارش روزانه کارگاه ثبت شد.");
   },
 
+  async escalateLogToNc(contract, log) {
+    const desc = [log.workSummary, log.safetyNotes].filter(Boolean).join(" — ").slice(0, 1000);
+    await actions.createNc({
+      caseId: contract.id,
+      caseNo: contract.contractCode,
+      clientName: contract.clientName || contract.title,
+      source: "گزارش روزانه پیمان",
+      dueDateShamsi: addMonthsShamsi(todayShamsi(), 1),
+      description: desc || "گزارش عدم انطباق کارگاهی"
+    });
+  },
+
+  async deleteDailyLog(contractId, logId) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "contracts", contractId, "dailyLogs", logId));
+    toast("گزارش روزانه حذف شد.");
+  },
+
+  // ---- Training Courses & Online Exam ----
   async saveCourse(crs) {
     const ws = state.workspace;
     const id = newDocId("crs");
-    await setDoc(doc(db, "workspaces", ws.id, "courses", id), {
+    await setDoc(doc(db, "workspaces", ws.id, "courses", id), stripUndefined({
       workspaceId: ws.id,
       memberUids: memberUidsOf(ws),
       createdByUid: state.uid,
-      ...crs,
+      ...pickKeys(crs, COURSE_FINANCE_UPDATABLE_KEYS),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
-    });
+    }));
     toast(`دوره ${crs.courseCode} ایجاد شد.`);
+  },
+
+  async updateCourseFinance(courseId, fields) {
+    const clean = pickKeys(fields || {}, COURSE_FINANCE_UPDATABLE_KEYS);
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "courses", courseId), {
+      ...stripUndefined(clean),
+      updatedAt: serverTimestamp()
+    });
+    toast("اطلاعات دوره به‌روزرسانی شد.");
   },
 
   async updateCourseAttendeesFinance(courseId, attendees) {
     await updateDoc(doc(db, "workspaces", state.workspace.id, "courses", courseId), {
-      attendees,
+      attendees: (attendees || []).slice(0, 300),
       updatedAt: serverTimestamp()
     });
     toast("فهرست فراگیران به‌روزرسانی شد.");
   },
 
-  async updateCourseAttendanceAndGrades(courseId, attendees) {
-    // Strictly updates ONLY ['attendees', 'updatedAt'] so INSTRUCTOR rule passes seamlessly!
+  async updateCourseAttendanceAndGrades(courseId, attendees, canManage = false) {
+    // When user is only INSTRUCTOR, rule requires updating ONLY ['attendees', 'updatedAt'] with same list length
     await updateDoc(doc(db, "workspaces", state.workspace.id, "courses", courseId), {
-      attendees,
+      attendees: (attendees || []).slice(0, 300),
       updatedAt: serverTimestamp()
     });
     toast("حضور و غیاب و نمرات فراگیران ثبت شد.");
   },
 
+  async issueCourseCertificate(course, attIdx) {
+    try {
+      const ws = state.workspace;
+      const attendees = JSON.parse(JSON.stringify(course.attendees || []));
+      const att = attendees[attIdx];
+      if (!att) return null;
+
+      const seq = Number(ws.certNextSeq || 1001);
+      const yearPrefix = ws.certIncludeYear ? `${currentShamsiYear()}-` : "";
+      const rawCode = att.certNumber || `${ws.certPrefix || "PIP"}-${yearPrefix}${seq}`;
+      const certCode = normalizeDocId(rawCode, `PIP_${seq}`);
+      const issued = todayShamsi();
+      const validUntil = addMonthsShamsi(issued, Number(course.validMonths) || 12);
+      const avg = Math.round((((Number(att.theoryScore) || 0) + (Number(att.practicalScore) || 0)) / 2) * 10) / 10;
+
+      await setDoc(doc(db, "publicCertificates", certCode), {
+        certCode,
+        certType: "TRAINING",
+        workspaceId: ws.id,
+        workspaceName: ws.name,
+        createdByUid: state.uid,
+        holderName: String(att.name || "").slice(0, 200),
+        clientName: String(att.clientName || course.clientName || "").slice(0, 200),
+        title: String(course.title || "").slice(0, 240),
+        issuedDateShamsi: issued,
+        validUntilShamsi: validUntil,
+        scoreOrResult: `${avg}`,
+        durationOrRef: String(course.courseCode || "").slice(0, 120),
+        revoked: false,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+
+      const isNew = !att.certNumber;
+      attendees[attIdx] = {
+        ...att,
+        certIssued: true,
+        certificateIssued: true,
+        certNumber: certCode,
+        issuedDate: issued
+      };
+      await updateDoc(doc(db, "workspaces", ws.id, "courses", course.id), {
+        attendees,
+        updatedAt: serverTimestamp()
+      });
+      if (isNew) {
+        const nextSeq = Math.floor(seq) + 1;
+        await updateDoc(doc(db, "workspaces", ws.id), {
+          certNextSeq: nextSeq,
+          updatedAt: serverTimestamp()
+        });
+        ws.certNextSeq = nextSeq;
+      }
+      toast(`گواهینامه ${att.name} با کد ${certCode} صادر و در استعلام آنلاین ثبت شد.`);
+      return attendees;
+    } catch (e) {
+      toast(e.message);
+      return null;
+    }
+  },
+
+  async syncPublicExam(course) {
+    try {
+      const ws = state.workspace;
+      const questions = (course.examQuestions || []).filter((q) => q.prompt && Array.isArray(q.options) && q.options.length >= 2);
+      if (!questions.length) {
+        toast("ابتدا حداقل یک سؤال در بانک سؤالات آزمون ثبت کنید.");
+        return null;
+      }
+      let token = normalizeDocId(course.sharedExamToken || "", "");
+      if (token.length < 6) {
+        token = `EXM_${newDocId("").replace(/^_/, "").toUpperCase()}`;
+      }
+      const durationMinutes = Math.max(1, Math.min(600, Math.floor(Number(course.examDurationMinutes) || 20)));
+      const minPassingScore = Math.max(0, Math.min(100, Number(course.minPassingScore) || 70));
+      const examRef = doc(db, "publicExams", token);
+      const exSnap = await getDoc(examRef);
+
+      if (!exSnap.exists()) {
+        await setDoc(examRef, {
+          examToken: token,
+          sessionMode: "SHARED",
+          workspaceId: ws.id,
+          workspaceName: ws.name,
+          memberUids: memberUidsOf(ws),
+          createdByUid: state.uid,
+          courseId: course.id,
+          courseCode: String(course.courseCode || "").slice(0, 60),
+          courseTitle: String(course.title || "").slice(0, 200),
+          attendeeId: "SHARED",
+          attendeeName: String(course.title || "").slice(0, 200),
+          attemptNumber: 1,
+          durationMinutes,
+          minPassingScore,
+          questions: questions.slice(0, 200),
+          status: "OPEN",
+          submitted: false,
+          answers: [],
+          score: 0,
+          correctCount: 0,
+          totalQuestions: questions.length,
+          createdAtShamsi: todayShamsi(),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        await updateDoc(examRef, {
+          status: "OPEN",
+          questions: questions.slice(0, 200),
+          totalQuestions: questions.length,
+          durationMinutes,
+          minPassingScore,
+          memberUids: memberUidsOf(ws),
+          updatedAt: serverTimestamp()
+        });
+      }
+
+      // Sync individual National-ID participant records for enrolled attendees
+      for (const att of course.attendees || []) {
+        const normNid = normalizeDocId(att.nationalId || "", "").slice(0, 40);
+        if (!normNid || !isValidFirestoreId(normNid)) continue;
+        const partRef = doc(db, "publicExams", token, "participants", normNid);
+        const pSnap = await getDoc(partRef);
+        if (!pSnap.exists()) {
+          await setDoc(partRef, {
+            examToken: token,
+            nationalId: normNid,
+            workspaceId: ws.id,
+            memberUids: memberUidsOf(ws),
+            createdByUid: state.uid,
+            courseId: course.id,
+            attendeeId: String(att.attendeeId || normNid).slice(0, 128),
+            attendeeName: String(att.name || "").slice(0, 200),
+            attemptNumber: 1,
+            status: "OPEN",
+            submitted: false,
+            answers: [],
+            score: 0,
+            correctCount: 0,
+            totalQuestions: questions.length,
+            createdAtShamsi: todayShamsi(),
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp()
+          });
+        }
+      }
+
+      await updateDoc(doc(db, "workspaces", ws.id, "courses", course.id), {
+        sharedExamToken: token,
+        examDurationMinutes: durationMinutes,
+        updatedAt: serverTimestamp()
+      });
+      toast(`آزمون آنلاین دوره با کد ${token} منتشر شد ✓`);
+      return token;
+    } catch (e) {
+      toast(e.message);
+      return null;
+    }
+  },
+
+  async pullExamSubmissions(course) {
+    try {
+      if (!course.sharedExamToken) return null;
+      const questions = course.examQuestions || [];
+      const totalQ = questions.length;
+      if (!totalQ) return null;
+      const q = query(
+        collection(db, "publicExams", course.sharedExamToken, "participants"),
+        where("memberUids", "array-contains", state.uid)
+      );
+      const snap = await getDocs(q);
+      const attendees = JSON.parse(JSON.stringify(course.attendees || []));
+      let updatedCount = 0;
+
+      for (const pDoc of snap.docs) {
+        const p = pDoc.data();
+        if (!p.submitted) continue;
+        const ans = Array.isArray(p.answers) ? p.answers : [];
+        let correctCount = 0;
+        questions.forEach((question, qi) => {
+          if (Number(ans[qi]) === Number(question.correctIndex)) correctCount++;
+        });
+        const score = Math.round((correctCount / totalQ) * 1000) / 10;
+
+        await updateDoc(doc(db, "publicExams", course.sharedExamToken, "participants", pDoc.id), {
+          status: "GRADED",
+          score,
+          correctCount,
+          totalQuestions: totalQ,
+          gradedByUid: state.uid,
+          updatedAt: serverTimestamp()
+        });
+
+        const idx = attendees.findIndex(
+          (a) => (a.attendeeId && a.attendeeId === p.attendeeId) || normalizeDocId(a.nationalId || "", "") === p.nationalId
+        );
+        if (idx >= 0) {
+          attendees[idx].theoryScore = score;
+          updatedCount++;
+        }
+      }
+
+      if (updatedCount > 0) {
+        await updateDoc(doc(db, "workspaces", state.workspace.id, "courses", course.id), {
+          attendees,
+          updatedAt: serverTimestamp()
+        });
+      }
+      toast(updatedCount > 0 ? `نمره تئوری ${toPersianDigits(updatedCount)} فراگیر همگام‌سازی و تصحیح شد ✓` : "پاسخ‌نامه جدیدی ثبت نشده است.");
+      return attendees;
+    } catch (e) {
+      toast(e.message);
+      return null;
+    }
+  },
+
+  // ---- Office Letters, Leave Requests, Meetings, Tasks & Payroll ----
   async createOfficeLetter(l) {
     const ws = state.workspace;
     const id = newDocId("let");
-    await setDoc(doc(db, "workspaces", ws.id, "officeLetters", id), {
+    await setDoc(doc(db, "workspaces", ws.id, "officeLetters", id), stripUndefined({
       workspaceId: ws.id,
       memberUids: memberUidsOf(ws),
       createdByUid: state.uid,
       ...l,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
-    });
+    }));
     toast(`نامه ${l.letterNo} در دبیرخانه ثبت شد.`);
+  },
+
+  async updateOfficeLetter(letterId, upd) {
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "officeLetters", letterId), {
+      ...stripUndefined(upd),
+      updatedAt: serverTimestamp()
+    });
+    toast("مکاتبه به‌روزرسانی شد.");
   },
 
   async createLeaveRequest(lv) {
@@ -915,28 +1544,36 @@ const actions = {
   async createMeetingMinutes(m) {
     const ws = state.workspace;
     const id = newDocId("mtg");
-    await setDoc(doc(db, "workspaces", ws.id, "meetingMinutes", id), {
+    await setDoc(doc(db, "workspaces", ws.id, "meetingMinutes", id), stripUndefined({
       workspaceId: ws.id,
       memberUids: memberUidsOf(ws),
       createdByUid: state.uid,
       ...m,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
-    });
+    }));
     toast("صورتجلسه ثبت شد.");
+  },
+
+  async updateMeetingMinutes(minuteId, upd) {
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "meetingMinutes", minuteId), {
+      ...stripUndefined(upd),
+      updatedAt: serverTimestamp()
+    });
+    toast("صورتجلسه و مصوبات ذخیره شد.");
   },
 
   async createOfficeTask(t) {
     const ws = state.workspace;
     const id = newDocId("tsk");
-    await setDoc(doc(db, "workspaces", ws.id, "officeTasks", id), {
+    await setDoc(doc(db, "workspaces", ws.id, "officeTasks", id), stripUndefined({
       workspaceId: ws.id,
       memberUids: memberUidsOf(ws),
       createdByUid: state.uid,
       ...t,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
-    });
+    }));
     toast("وظیفه اداری ثبت شد.");
   },
 
@@ -977,6 +1614,14 @@ const actions = {
     toast(`پیش‌نویس حقوق دوره ${toPersianDigits(periodLabel)} ساخته شد.`);
   },
 
+  async updatePayrollRun(runId, upd) {
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "payrollRuns", runId), {
+      ...stripUndefined(upd),
+      updatedAt: serverTimestamp()
+    });
+    toast("فیش‌های حقوق به‌روزرسانی شد.");
+  },
+
   async finalizePayrollRun(pr) {
     try {
       const today = todayShamsi();
@@ -1003,6 +1648,32 @@ const actions = {
     }
   },
 
+  async disbursePayrollRun(run) {
+    try {
+      const today = todayShamsi();
+      ensurePeriodUnlocked(today);
+      const lines = buildPayrollDisbursementJournalLines(run);
+      if (lines.length >= 2) {
+        await actions.postJournalEntry({
+          dateShamsi: today,
+          memo: `پرداخت بانکی حقوق پرسنل دوره ${run.periodLabel}`,
+          costCenter: run.defaultCostCenter || "GENERAL",
+          lines,
+          refNo: `PAY-BANK-${run.periodLabel}`
+        });
+      }
+      await updateDoc(doc(db, "workspaces", state.workspace.id, "payrollRuns", run.id), {
+        bankDisbursed: true,
+        disbursedDateShamsi: today,
+        updatedAt: serverTimestamp()
+      });
+      toast("پرداخت بانکی حقوق ثبت و سند تسویه صادر شد ✓");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  // ---- Journals, Cheques, Suppliers, Purchases & Petty Cash ----
   async voidAndReverseJournal(je) {
     try {
       const today = todayShamsi();
@@ -1030,18 +1701,420 @@ const actions = {
     }
   },
 
-  async createClient(cl) {
+  async createCheque(ch) {
+    try {
+      const today = todayShamsi();
+      ensurePeriodUnlocked(today);
+      const ws = state.workspace;
+      const id = newDocId("chq");
+      const amount = Math.max(0, Number(ch.amount) || 0);
+      if (amount <= 0) return toast("مبلغ چک باید بیشتر از صفر باشد.");
+      const dir = ch.direction === "OUT" ? "OUT" : "IN";
+      const lines = dir === "IN"
+        ? [
+            { accountCode: "1300", debit: amount, credit: 0, description: `دریافت چک #${ch.chequeNo} از ${ch.partyName}` },
+            { accountCode: "1200", debit: 0, credit: amount, description: `بابت طلب از ${ch.partyName}` }
+          ]
+        : [
+            { accountCode: "2200", debit: amount, credit: 0, description: `پرداخت چک #${ch.chequeNo} به ${ch.partyName}` },
+            { accountCode: "2500", debit: 0, credit: amount, description: `اسناد پرداختنی #${ch.chequeNo}` }
+          ];
+      await actions.postJournalEntry({
+        dateShamsi: today,
+        memo: `ثبت چک ${dir === "IN" ? "دریافتی" : "پرداختی"} #${ch.chequeNo} (${ch.partyName})`,
+        costCenter: "GENERAL",
+        lines,
+        refNo: `CHQ-${ch.chequeNo}`
+      });
+      await setDoc(doc(db, "workspaces", ws.id, "cheques", id), {
+        workspaceId: ws.id,
+        financeUids: financeUidsOf(ws),
+        createdByUid: state.uid,
+        direction: dir,
+        chequeNo: String(ch.chequeNo || "").slice(0, 60),
+        partyName: String(ch.partyName || "").slice(0, 200),
+        amount,
+        dueDateShamsi: String(ch.dueDateShamsi || today).slice(0, 20),
+        status: "PENDING",
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      toast("چک و سند انتظامی آن ثبت شد.");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async updateChequeStatus(chqId, status) {
+    try {
+      const chq = state.cheques.find((c) => c.id === chqId);
+      const today = todayShamsi();
+      if (chq && chq.status === "PENDING") {
+        ensurePeriodUnlocked(today);
+        const amt = Number(chq.amount) || 0;
+        let lines = [];
+        if (chq.direction === "IN" && status === "CASHED") {
+          lines = [
+            { accountCode: "1100", debit: amt, credit: 0, description: `وصول چک #${chq.chequeNo}` },
+            { accountCode: "1300", debit: 0, credit: amt, description: `تسویه اسناد دریافتنی #${chq.chequeNo}` }
+          ];
+        } else if (chq.direction === "IN" && status === "BOUNCED") {
+          lines = [
+            { accountCode: "1200", debit: amt, credit: 0, description: `برگشت چک #${chq.chequeNo}` },
+            { accountCode: "1300", debit: 0, credit: amt, description: `خروج از اسناد دریافتنی #${chq.chequeNo}` }
+          ];
+        } else if (chq.direction === "OUT" && status === "CASHED") {
+          lines = [
+            { accountCode: "2500", debit: amt, credit: 0, description: `پاس شدن چک پرداختی #${chq.chequeNo}` },
+            { accountCode: "1100", debit: 0, credit: amt, description: `برداشت از بانک بابت چک #${chq.chequeNo}` }
+          ];
+        }
+        if (lines.length === 2 && amt > 0) {
+          await actions.postJournalEntry({
+            dateShamsi: today,
+            memo: `تغییر وضعیت چک #${chq.chequeNo} به ${status}`,
+            costCenter: "GENERAL",
+            lines,
+            refNo: `CHQ-${chq.chequeNo}`
+          });
+        }
+      }
+      await updateDoc(doc(db, "workspaces", state.workspace.id, "cheques", chqId), {
+        status,
+        updatedAt: serverTimestamp()
+      });
+      toast("وضعیت چک و سند حسابداری به‌روزرسانی شد.");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async createSupplier(sp) {
     const ws = state.workspace;
-    const id = newDocId("cl");
-    await setDoc(doc(db, "workspaces", ws.id, "clients", id), {
+    const id = newDocId("sup");
+    await setDoc(doc(db, "workspaces", ws.id, "suppliers", id), {
       workspaceId: ws.id,
-      memberUids: memberUidsOf(ws),
+      financeUids: financeUidsOf(ws),
       createdByUid: state.uid,
-      ...cl,
+      name: String(sp.name || "").trim().slice(0, 200),
+      phone: String(sp.phone || "").trim().slice(0, 60),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     });
+    toast(`تأمین‌کننده «${sp.name}» ثبت شد.`);
+  },
+
+  async createPurchase(p) {
+    try {
+      const d = p.dateShamsi || todayShamsi();
+      ensurePeriodUnlocked(d);
+      const ws = state.workspace;
+      const id = newDocId("pur");
+      const amount = Math.max(0, Number(p.amount) || 0);
+      const vatAmount = Math.max(0, Number(p.vatAmount) || 0);
+      const total = amount + vatAmount;
+      const payNow = !!p.payImmediately;
+      const lines = [
+        { accountCode: p.accountCode || "5300", debit: amount, credit: 0, description: `خرید / هزینه ${p.invoiceNo || p.supplierName}` }
+      ];
+      if (vatAmount > 0) {
+        lines.push({ accountCode: "1400", debit: vatAmount, credit: 0, description: `مالیات ارزش افزوده خرید (${p.supplierName})` });
+      }
+      lines.push({
+        accountCode: payNow ? "1100" : "2200",
+        debit: 0,
+        credit: total,
+        description: payNow ? `پرداخت نقدی فاکتور خرید ${p.supplierName}` : `بدهی به ${p.supplierName}`
+      });
+      await actions.postJournalEntry({
+        dateShamsi: d,
+        memo: `ثبت فاکتور خرید ${p.invoiceNo || ""} از ${p.supplierName}`,
+        costCenter: p.costCenter || "GENERAL",
+        lines,
+        refNo: `PUR-${p.invoiceNo || id}`,
+        contractId: p.contractId || "",
+        contractCode: p.contractCode || ""
+      });
+      await setDoc(doc(db, "workspaces", ws.id, "purchases", id), stripUndefined({
+        workspaceId: ws.id,
+        financeUids: financeUidsOf(ws),
+        createdByUid: state.uid,
+        dateShamsi: d,
+        supplierId: p.supplierId,
+        supplierName: p.supplierName || "",
+        invoiceNo: String(p.invoiceNo || "").slice(0, 60),
+        accountCode: p.accountCode || "5300",
+        costCenter: p.costCenter || "GENERAL",
+        contractId: p.contractId || "",
+        contractCode: p.contractCode || "",
+        amount,
+        vatAmount,
+        paidAmount: payNow ? total : 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      }));
+      toast("فاکتور خرید و سند هزینه آن ثبت شد ✓");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async payPurchase(purId, due) {
+    try {
+      const p = state.purchases.find((x) => x.id === purId);
+      if (!p) return;
+      const today = todayShamsi();
+      ensurePeriodUnlocked(today);
+      const tot = (Number(p.amount) || 0) + (Number(p.vatAmount) || 0);
+      const payAmt = Math.max(0, Number(due) || tot - (Number(p.paidAmount) || 0));
+      if (payAmt > 0) {
+        await actions.postJournalEntry({
+          dateShamsi: today,
+          memo: `تسویه فاکتور خرید ${p.invoiceNo || ""} - ${p.supplierName}`,
+          costCenter: p.costCenter || "GENERAL",
+          lines: [
+            { accountCode: "2200", debit: payAmt, credit: 0, description: `تسویه حساب ${p.supplierName}` },
+            { accountCode: "1100", debit: 0, credit: payAmt, description: `پرداخت از بانک بابت خرید ${p.invoiceNo || ""}` }
+          ],
+          refNo: `PUR-PAY-${p.invoiceNo || purId}`,
+          contractId: p.contractId || "",
+          contractCode: p.contractCode || ""
+        });
+      }
+      await updateDoc(doc(db, "workspaces", state.workspace.id, "purchases", purId), {
+        paidAmount: tot,
+        updatedAt: serverTimestamp()
+      });
+      toast("تسویه فاکتور خرید و سند بانکی ثبت شد.");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async createPettyCash(tx) {
+    try {
+      const d = tx.dateShamsi || todayShamsi();
+      const ws = state.workspace;
+      const id = newDocId("pt");
+      const amount = Math.max(0, Number(tx.amount) || 0);
+      const approved = !!state.perm.isFinance;
+      if (approved && amount > 0) {
+        ensurePeriodUnlocked(d);
+        const lines = tx.txType === "ADVANCE"
+          ? [
+              { accountCode: "1500", debit: amount, credit: 0, description: `شارژ تنخواه ${tx.staffName}` },
+              { accountCode: "1100", debit: 0, credit: amount, description: `پرداخت از بانک به تنخواه ${tx.staffName}` }
+            ]
+          : tx.txType === "SETTLEMENT"
+            ? [
+                { accountCode: "1100", debit: amount, credit: 0, description: `بازگشت تنخواه ${tx.staffName}` },
+                { accountCode: "1500", debit: 0, credit: amount, description: `تسویه تنخواه ${tx.staffName}` }
+              ]
+            : [
+                { accountCode: "5500", debit: amount, credit: 0, description: tx.description || `هزینه تنخواه ${tx.staffName}` },
+                { accountCode: "1500", debit: 0, credit: amount, description: `کسر از تنخواه ${tx.staffName}` }
+              ];
+        await actions.postJournalEntry({
+          dateShamsi: d,
+          memo: `تنخواه (${tx.txType}) ${tx.staffName}: ${tx.description || ""}`,
+          costCenter: "GENERAL",
+          lines,
+          refNo: `PT-${id}`
+        });
+      }
+      await setDoc(doc(db, "workspaces", ws.id, "pettyCash", id), {
+        workspaceId: ws.id,
+        memberUids: memberUidsOf(ws),
+        createdByUid: state.uid,
+        staffId: tx.staffId,
+        staffUid: tx.staffUid || "",
+        staffName: tx.staffName,
+        txType: tx.txType || "EXPENSE",
+        amount,
+        description: String(tx.description || "").slice(0, 400),
+        dateShamsi: d,
+        approved,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      toast("تراکنش تنخواه ثبت شد.");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async approvePettyCash(tx) {
+    try {
+      const d = tx.dateShamsi || todayShamsi();
+      ensurePeriodUnlocked(d);
+      const amount = Math.max(0, Number(tx.amount) || 0);
+      if (amount > 0) {
+        const lines = tx.txType === "ADVANCE"
+          ? [
+              { accountCode: "1500", debit: amount, credit: 0, description: `شارژ تنخواه ${tx.staffName}` },
+              { accountCode: "1100", debit: 0, credit: amount, description: `پرداخت از بانک به ${tx.staffName}` }
+            ]
+          : tx.txType === "SETTLEMENT"
+            ? [
+                { accountCode: "1100", debit: amount, credit: 0, description: `بازگشت تنخواه ${tx.staffName}` },
+                { accountCode: "1500", debit: 0, credit: amount, description: `تسویه تنخواه ${tx.staffName}` }
+              ]
+            : [
+                { accountCode: "5500", debit: amount, credit: 0, description: tx.description || `هزینه تنخواه ${tx.staffName}` },
+                { accountCode: "1500", debit: 0, credit: amount, description: `کسر از تنخواه ${tx.staffName}` }
+              ];
+        await actions.postJournalEntry({
+          dateShamsi: d,
+          memo: `تأیید تنخواه ${tx.staffName}: ${tx.description || ""}`,
+          costCenter: "GENERAL",
+          lines,
+          refNo: `PT-${tx.id}`
+        });
+      }
+      await updateDoc(doc(db, "workspaces", state.workspace.id, "pettyCash", tx.id), {
+        approved: true,
+        updatedAt: serverTimestamp()
+      });
+      toast("تنخواه تأیید و سند آن ثبت شد.");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  // ---- Clients, Equipment, NC, Templates & Team ----
+  async createClient(cl) {
+    const ws = state.workspace;
+    const id = newDocId("cl");
+    await setDoc(doc(db, "workspaces", ws.id, "clients", id), stripUndefined({
+      workspaceId: ws.id,
+      memberUids: memberUidsOf(ws),
+      createdByUid: state.uid,
+      ...pickKeys(cl, ["name", "nid", "eco", "reg", "phone", "post", "addr", "contact"]),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    }));
     toast(`کارفرما «${cl.name}» ثبت شد.`);
+  },
+
+  async updateClient(clientId, cl) {
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "clients", clientId), {
+      ...stripUndefined(pickKeys(cl, ["name", "nid", "eco", "reg", "phone", "post", "addr", "contact"])),
+      updatedAt: serverTimestamp()
+    });
+    toast("اطلاعات کارفرما به‌روزرسانی شد.");
+  },
+
+  async deleteClient(clientId) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "clients", clientId));
+    toast("کارفرما حذف شد.");
+  },
+
+  async saveEquipment(eq) {
+    const ws = state.workspace;
+    const id = newDocId("eq");
+    await setDoc(doc(db, "workspaces", ws.id, "equipment", id), stripUndefined({
+      workspaceId: ws.id,
+      memberUids: memberUidsOf(ws),
+      createdByUid: state.uid,
+      ...pickKeys(eq, [
+        "qrCode", "name", "modelSerial", "equipmentKind", "serviceCode", "clientId", "clientName",
+        "locationTag", "calibrationExpiryShamsi", "assetTag", "custodianStaffId", "custodianName", "handoverDateShamsi"
+      ]),
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    }));
+    toast(`تجهیز / مال «${eq.name}» ثبت شد.`);
+  },
+
+  async updateEquipment(eqId, eq, onlyOffice = false) {
+    const allowed = onlyOffice
+      ? ["qrCode", "name", "modelSerial", "locationTag", "assetTag", "custodianStaffId", "custodianName", "handoverDateShamsi"]
+      : [
+          "qrCode", "name", "modelSerial", "equipmentKind", "serviceCode", "clientId", "clientName",
+          "locationTag", "calibrationExpiryShamsi", "assetTag", "custodianStaffId", "custodianName", "handoverDateShamsi"
+        ];
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "equipment", eqId), {
+      ...stripUndefined(pickKeys(eq, allowed)),
+      updatedAt: serverTimestamp()
+    });
+    toast("مشخصات تجهیز / مال به‌روزرسانی شد.");
+  },
+
+  async deleteEquipment(eqId) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "equipment", eqId));
+    toast("تجهیز / مال حذف شد.");
+  },
+
+  async createNc(nc) {
+    const ws = state.workspace;
+    const id = newDocId("nc");
+    await setDoc(doc(db, "workspaces", ws.id, "nonConformities", id), {
+      workspaceId: ws.id,
+      memberUids: memberUidsOf(ws),
+      createdByUid: state.uid,
+      caseId: nc.caseId,
+      caseNo: String(nc.caseNo || "").slice(0, 60),
+      clientName: String(nc.clientName || "").slice(0, 200),
+      source: String(nc.source || "گزارش بازرسی").slice(0, 160),
+      description: String(nc.description || "").slice(0, 1000),
+      dueDateShamsi: String(nc.dueDateShamsi || addMonthsShamsi(todayShamsi(), 1)).slice(0, 20),
+      status: "OPEN",
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    toast("عدم انطباق در کارتابل ثبت شد.");
+  },
+
+  async advanceNcStatus(nc) {
+    const next = nc.status === "OPEN" ? "FIXED" : "CLOSED";
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "nonConformities", nc.id), {
+      status: next,
+      updatedAt: serverTimestamp()
+    });
+    toast(`وضعیت عدم انطباق به ${next} تغییر یافت.`);
+  },
+
+  async saveServiceTemplate(svc) {
+    const ws = state.workspace;
+    const id = newDocId("svc");
+    await setDoc(doc(db, "workspaces", ws.id, "services", id), stripUndefined({
+      workspaceId: ws.id,
+      memberUids: memberUidsOf(ws),
+      createdByUid: state.uid,
+      code: String(svc.code || id).slice(0, 64),
+      name: String(svc.name || "خدمت جدید").slice(0, 160),
+      category: ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"].includes(svc.category) ? svc.category : "INSPECTION",
+      reportTitle: svc.reportTitle || "",
+      subItems: (svc.subItems || []).slice(0, 100),
+      specFields: svc.specFields || [],
+      tests: (svc.tests || []).slice(0, 200),
+      sections: (svc.sections || []).slice(0, 100),
+      customDefined: true,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    }));
+    toast(`قالب خدمت «${svc.name}» ایجاد شد.`);
+  },
+
+  async updateServiceTemplate(svcId, svc) {
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "services", svcId), {
+      code: String(svc.code || svcId).slice(0, 64),
+      name: String(svc.name || "خدمت").slice(0, 160),
+      category: ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"].includes(svc.category) ? svc.category : "INSPECTION",
+      reportTitle: svc.reportTitle || "",
+      subItems: (svc.subItems || []).slice(0, 100),
+      specFields: svc.specFields || [],
+      tests: (svc.tests || []).slice(0, 200),
+      sections: (svc.sections || []).slice(0, 100),
+      customDefined: true,
+      updatedAt: serverTimestamp()
+    });
+    toast(`قالب خدمت «${svc.name}» ذخیره شد ✓`);
+  },
+
+  async deleteServiceTemplate(svcId) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "services", svcId));
+    toast("قالب خدمت حذف شد.");
   },
 
   async createInvite(roleKey) {
@@ -1070,11 +2143,16 @@ const actions = {
 
   async updateStaffMember(st, upd) {
     const ws = state.workspace;
+    const allowedStaffKeys = [
+      "name", "email", "nid", "phone", "bankAccount", "role", "roles",
+      "commissionMode", "commissionRate", "partnerSharePercent", "pettyCashBalance", "active",
+      "personnelCode", "insuranceNo", "hireDateShamsi", "employmentType",
+      "baseSalary", "housingAllowance", "foodAllowance", "childAllowance", "annualLeaveDays", "insured"
+    ];
     await updateDoc(doc(db, "workspaces", ws.id, "staff", st.id), {
-      ...upd,
+      ...stripUndefined(pickKeys(upd, allowedStaffKeys)),
       updatedAt: serverTimestamp()
     });
-    // Also sync workspace role arrays if user has linked uid
     if (st.uid && upd.roles) {
       const wsUpdate = { updatedAt: serverTimestamp() };
       for (const r of ["ADMIN", "ACCOUNTANT", "PROJECT_MANAGER", "ADMIN_OFFICER", "INSPECTOR", "INSTRUCTOR"]) {
@@ -1086,34 +2164,7 @@ const actions = {
       }
       await updateDoc(doc(db, "workspaces", ws.id), wsUpdate);
     }
-    toast("مشخصات و نقش همکار به‌روزرسانی شد.");
-  },
-
-  async advanceNcStatus(nc) {
-    const next = nc.status === "OPEN" ? "FIXED" : "CLOSED";
-    await updateDoc(doc(db, "workspaces", state.workspace.id, "nonConformities", nc.id), {
-      status: next,
-      updatedAt: serverTimestamp()
-    });
-    toast(`وضعیت عدم انطباق به ${next} تغییر یافت.`);
-  },
-
-  async updateChequeStatus(chqId, status) {
-    await updateDoc(doc(db, "workspaces", state.workspace.id, "cheques", chqId), {
-      status,
-      updatedAt: serverTimestamp()
-    });
-    toast("وضعیت چک به‌روزرسانی شد.");
-  },
-
-  async payPurchase(purId, due) {
-    const p = state.purchases.find((x) => x.id === purId);
-    if (!p) return;
-    await updateDoc(doc(db, "workspaces", state.workspace.id, "purchases", purId), {
-      paidAmount: (Number(p.amount) || 0) + (Number(p.vatAmount) || 0),
-      updatedAt: serverTimestamp()
-    });
-    toast("تسویه فاکتور خرید ثبت شد.");
+    toast("مشخصات، حقوق و نقش همکار به‌روزرسانی شد.");
   }
 };
 
@@ -1127,8 +2178,32 @@ function getNavItems(perm) {
   if (perm.canAccessCourses) items.push({ key: "COURSES", label: "آموزش و آزمون", icon: "🎓" });
   if (perm.canAccessAdminOffice) items.push({ key: "ADMIN_HR", label: "اداری و پرسنل", icon: "📁" });
   if (perm.canAccessAccounting) items.push({ key: "ACCOUNTING", label: "مالی و حسابداری", icon: "💰" });
-  if (perm.canAccessManage) items.push({ key: "MANAGE", label: "مدیریت و دعوت", icon: "⚙️" });
+  if (perm.canAccessManage) items.push({ key: "MANAGE", label: "مدیریت و تنظیمات", icon: "⚙️" });
   return items;
+}
+
+function showJoinWorkspaceModal() {
+  openModal(
+    "اتصال به فضای کاری دیگر با کد دعوت",
+    `
+      <div class="field"><label>کد دعوت (مثال: PIP-A1B2C3) *</label>
+        <input class="input input-ltr" id="joinWsCodeInp" placeholder="PIP-XXXXXX" style="text-align:center;font-weight:700;" />
+      </div>
+    `,
+    `<button class="btn btn-outline" id="jwCancel">انصراف</button><button class="btn btn-primary" id="jwConfirm">اتصال به فضای کاری</button>`
+  );
+  document.getElementById("jwCancel").onclick = closeModal;
+  document.getElementById("jwConfirm").onclick = async () => {
+    const code = document.getElementById("joinWsCodeInp").value;
+    if (!code.trim()) return toast("کد دعوت را وارد کنید.");
+    try {
+      await joinWorkspaceByInvite(code);
+      closeModal();
+      toast("به فضای کاری جدید متصل شدید ✓");
+    } catch (e) {
+      toast(e.message);
+    }
+  };
 }
 
 function renderAuthOrOnboarding() {
@@ -1180,7 +2255,6 @@ function renderAuthOrOnboarding() {
     return;
   }
 
-  // Signed in, but needs workspace or wants to join with invite code
   setSyncStatus("online", "متصل به گوگل ✓");
   authBox.innerHTML = `
     <div class="card">
@@ -1237,7 +2311,6 @@ function renderApp() {
   document.getElementById("hdrWorkspaceName").textContent = ws.name || "پرهام ایمن پرداز جنوب";
   document.getElementById("hdrUserMeta").textContent = `${state.user.displayName || state.user.email} • ${rolesLabelFa(perm.roles, true)}`;
 
-  // Topbar actions (workspace switcher / invite join / logout)
   const topActions = document.getElementById("topbarActions");
   topActions.innerHTML = `
     <span class="sync-pill" id="syncStatusPill">
@@ -1254,14 +2327,7 @@ function renderApp() {
   `;
 
   document.getElementById("topbarSignOutBtn").onclick = () => signOut(auth);
-  document.getElementById("topbarJoinCodeBtn").onclick = () => {
-    const code = prompt("کد دعوت فضای کاری دیگر را وارد کنید (PIP-XXXXXX):");
-    if (code) {
-      joinWorkspaceByInvite(code)
-        .then(() => toast("به فضای کاری جدید متصل شدید."))
-        .catch((e) => toast(e.message));
-    }
-  };
+  document.getElementById("topbarJoinCodeBtn").onclick = showJoinWorkspaceModal;
   const sw = document.getElementById("wsSwitcher");
   if (sw) {
     sw.onchange = async () => {
@@ -1275,7 +2341,6 @@ function renderApp() {
     };
   }
 
-  // Navigation items
   const navItems = getNavItems(perm);
   if (!navItems.some((n) => n.key === state.activeNav)) {
     state.activeNav = navItems[0]?.key || "CASES";
@@ -1290,7 +2355,6 @@ function renderApp() {
     .map((n) => `<button class="bottom-nav-btn ${state.activeNav === n.key ? "active" : ""}" data-nav="${n.key}"><span>${n.icon}</span><span>${n.label}</span></button>`)
     .join("");
 
-  // Active Screen View
   const main = document.getElementById("mainView");
   switch (state.activeNav) {
     case "DASHBOARD":
@@ -1329,7 +2393,6 @@ function bindMainViewEvents() {
     };
   });
 
-  // Search inputs (preserve selection caret across re-render)
   const bindSearchInput = (id, setter) => {
     const inp = document.getElementById(id);
     if (!inp) return;
@@ -1350,6 +2413,7 @@ function bindMainViewEvents() {
   bindSearchInput("caseSearchInput", (v) => { state.ui.caseSearch = v; });
   bindSearchInput("contractSearchInput", (v) => { state.ui.contractSearch = v; });
   bindSearchInput("courseSearchInput", (v) => { state.ui.courseSearch = v; });
+  bindSearchInput("accSearchInput", (v) => { state.ui.accSearch = v; });
 
   // Filter chips
   document.querySelectorAll("[data-case-mode]").forEach((b) => { b.onclick = () => { state.ui.caseModeFilter = b.dataset.caseMode; renderApp(); }; });
@@ -1358,6 +2422,7 @@ function bindMainViewEvents() {
   document.querySelectorAll("[data-course-mode]").forEach((b) => { b.onclick = () => { state.ui.courseModeFilter = b.dataset.courseMode; renderApp(); }; });
   document.querySelectorAll("[data-admin-tab]").forEach((b) => { b.onclick = () => { state.ui.adminSubTab = b.dataset.adminTab; renderApp(); }; });
   document.querySelectorAll("[data-acc-tab]").forEach((b) => { b.onclick = () => { state.ui.accSubTab = b.dataset.accTab; renderApp(); }; });
+  document.querySelectorAll("[data-acc-cc]").forEach((b) => { b.onclick = () => { state.ui.accCcFilter = b.dataset.accCc; renderApp(); }; });
   document.querySelectorAll("[data-manage-tab]").forEach((b) => { b.onclick = () => { state.ui.manageSubTab = b.dataset.manageTab; renderApp(); }; });
 
   // Open Detail Modals
@@ -1380,7 +2445,12 @@ function bindMainViewEvents() {
     };
   });
 
-  // Action buttons
+  // Seal Layout Studio triggers
+  document.querySelectorAll("[data-open-seal-studio]").forEach((b) => {
+    b.onclick = () => showSealLayoutStudioModal(state, actions, b.dataset.openSealStudio || "INVOICE");
+  });
+
+  // Primary Action buttons
   document.querySelectorAll("[data-act]").forEach((btn) => {
     btn.onclick = async () => {
       switch (btn.dataset.act) {
@@ -1393,151 +2463,128 @@ function bindMainViewEvents() {
         case "new-task": return showCreateTaskModal(state, actions);
         case "new-payroll": return actions.createDraftPayrollRun();
         case "new-journal": return showCreateJournalModal(state, actions);
+        case "new-cheque": return showCreateChequeModal(state, actions);
+        case "new-supplier": return showCreateSupplierModal(state, actions);
+        case "new-purchase": return showCreatePurchaseModal(state, actions);
+        case "new-petty": return showCreatePettyCashModal(state, actions);
         case "new-client": return showCreateClientModal(actions);
+        case "new-equipment": return showEditEquipmentModal(null, state, actions);
+        case "new-nc": return showCreateNcModal(state, actions);
+        case "new-service-template": return showEditServiceTemplateModal(null, state, actions);
+        case "set-lock-date": return showSetLockDateModal(state, actions);
+        case "open-cert-designer": return showCertLayoutDesignerModal(state, actions, null);
+        case "export-json-backup": return actions.exportJsonBackup();
+        case "print-all-eq-qr": return printEquipmentQrSheet(state.equipment, state);
         case "create-invite": {
           const role = document.getElementById("inviteRoleSelect")?.value || "INSPECTOR";
           return actions.createInvite(role);
         }
         case "sync-team":
           return toast("تغییرات دسترسی همکاران فعال است.");
-        case "new-cheque": {
-          const chequeNo = prompt("شماره چک:");
-          const partyName = prompt("نام طرف حساب:");
-          const amount = parseNum(prompt("مبلغ چک (ریال):", "0"), 0);
-          if (!chequeNo || !partyName || amount <= 0) return;
-          const dir = confirm("آیا چک دریافتی است؟ (OK = دریافتی، Cancel = پرداختی)") ? "IN" : "OUT";
-          const id = newDocId("chq");
-          await setDoc(doc(db, "workspaces", state.workspace.id, "cheques", id), {
-            workspaceId: state.workspace.id,
-            financeUids: financeUidsOf(state.workspace),
-            createdByUid: state.uid,
-            direction: dir,
-            chequeNo,
-            partyName,
-            amount,
-            dueDateShamsi: todayShamsi(),
-            status: "PENDING",
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
+        case "save-ws-settings": {
+          return actions.updateWorkspaceAdmin({
+            name: document.getElementById("wsName")?.value?.trim() || state.workspace.name,
+            nid: document.getElementById("wsNid")?.value?.trim() || "",
+            reg: document.getElementById("wsReg")?.value?.trim() || "",
+            eco: document.getElementById("wsEco")?.value?.trim() || "",
+            phone: document.getElementById("wsPhone")?.value?.trim() || "",
+            post: document.getElementById("wsPost")?.value?.trim() || "",
+            lic: document.getElementById("wsLic")?.value?.trim() || "",
+            email: document.getElementById("wsEmail")?.value?.trim() || "",
+            web: document.getElementById("wsWeb")?.value?.trim() || "",
+            addr: document.getElementById("wsAddr")?.value?.trim() || "",
+            bankInfo: document.getElementById("wsBank")?.value?.trim() || "",
+            terms: document.getElementById("wsTerms")?.value?.trim() || "",
+            vatPercent: parseNum(document.getElementById("wsVat")?.value, 10),
+            defaultCommPercent: parseNum(document.getElementById("wsComm")?.value, 25),
+            certPrefix: document.getElementById("wsCertPrefix")?.value?.trim() || "PIP",
+            certNextSeq: parseInt(toLatinDigits(document.getElementById("wsCertSeq")?.value || "1001"), 10) || 1001,
+            lockDateShamsi: toLatinDigits(document.getElementById("wsLockDate")?.value?.trim() || ""),
+            examPortalBaseUrl: document.getElementById("wsExamUrl")?.value?.trim() || "",
+            directorName: document.getElementById("wsDirName")?.value?.trim() || "",
+            techDirectorName: document.getElementById("wsTechName")?.value?.trim() || "",
+            certIncludeYear: !!document.getElementById("wsCertYear")?.checked,
+            useDigitalStampOnPdf: !!document.getElementById("wsUseDigitalStamp")?.checked
           });
-          return toast("چک ثبت شد.");
-        }
-        case "new-supplier": {
-          const name = prompt("نام تأمین‌کننده / پیمانکار جزء:");
-          if (!name || !name.trim()) return;
-          const id = newDocId("sup");
-          await setDoc(doc(db, "workspaces", state.workspace.id, "suppliers", id), {
-            workspaceId: state.workspace.id,
-            financeUids: financeUidsOf(state.workspace),
-            createdByUid: state.uid,
-            name: name.trim(),
-            phone: prompt("شماره تماس:", "") || "",
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-          return toast("تأمین‌کننده ثبت شد.");
-        }
-        case "new-purchase": {
-          if (!state.suppliers.length) return toast("ابتدا یک تأمین‌کننده ثبت کنید.");
-          const sup = state.suppliers[0];
-          const amount = parseNum(prompt(`مبلغ خرید از ${sup.name} (ریال):`, "0"), 0);
-          if (amount <= 0) return;
-          const id = newDocId("pur");
-          await setDoc(doc(db, "workspaces", state.workspace.id, "purchases", id), {
-            workspaceId: state.workspace.id,
-            financeUids: financeUidsOf(state.workspace),
-            createdByUid: state.uid,
-            dateShamsi: todayShamsi(),
-            supplierId: sup.id,
-            supplierName: sup.name,
-            invoiceNo: "",
-            accountCode: "5300",
-            costCenter: "GENERAL",
-            amount,
-            vatAmount: 0,
-            paidAmount: 0,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-          return toast("فاکتور خرید ثبت شد.");
-        }
-        case "new-petty": {
-          const st = state.staff[0];
-          if (!st) return;
-          const amt = parseNum(prompt(`مبلغ هزینه تنخواه ${st.name} (ریال):`, "0"), 0);
-          if (amt <= 0) return;
-          const id = newDocId("pt");
-          await setDoc(doc(db, "workspaces", state.workspace.id, "pettyCash", id), {
-            workspaceId: state.workspace.id,
-            memberUids: memberUidsOf(state.workspace),
-            createdByUid: state.uid,
-            staffId: st.id,
-            staffUid: st.uid || "",
-            staffName: st.name,
-            txType: "EXPENSE",
-            amount: amt,
-            description: prompt("شرح هزینه:", "هزینه اداری / میدانی") || "",
-            dateShamsi: todayShamsi(),
-            approved: state.perm.isFinance,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-          return toast("تراکنش تنخواه ثبت شد.");
-        }
-        case "new-equipment": {
-          const name = prompt("نام تجهیز یا مال اداری:");
-          if (!name || !name.trim()) return;
-          const qr = prompt("کد اموال / QR:", `EQ-${Date.now().toString().slice(-4)}`) || "EQ-100";
-          const id = newDocId("eq");
-          await setDoc(doc(db, "workspaces", state.workspace.id, "equipment", id), {
-            workspaceId: state.workspace.id,
-            memberUids: memberUidsOf(state.workspace),
-            createdByUid: state.uid,
-            qrCode: qr,
-            name: name.trim(),
-            equipmentKind: state.perm.isFinance ? "LAB_INSTRUMENT" : "OFFICE_ASSET",
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-          return toast("تجهیز / مال اداری ثبت شد.");
-        }
-        case "new-nc": {
-          const c = state.cases[0];
-          if (!c) return toast("ابتدا حداقل یک پرونده بازرسی ثبت شده باشد.");
-          const desc = prompt(`شرح عدم انطباق برای پرونده ${c.caseNo}:`);
-          if (!desc || !desc.trim()) return;
-          const id = newDocId("nc");
-          await setDoc(doc(db, "workspaces", state.workspace.id, "nonConformities", id), {
-            workspaceId: state.workspace.id,
-            memberUids: memberUidsOf(state.workspace),
-            createdByUid: state.uid,
-            caseId: c.id,
-            caseNo: c.caseNo,
-            clientName: c.clientName,
-            source: "گزارش بازرسی",
-            description: desc.trim(),
-            dueDateShamsi: addMonthsShamsi(todayShamsi(), 1),
-            status: "OPEN",
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp()
-          });
-          return toast("عدم انطباق ثبت شد.");
         }
       }
     };
   });
 
+  // Workspace Stamp & Signatures Uploaders (Manage > Settings)
+  const bindWsImgUpload = (inputId, fieldKey, label) => {
+    const inp = document.getElementById(inputId);
+    if (!inp) return;
+    inp.onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const { base64 } = await fileToCompressedPngOrJpegBase64(f, { removeWhiteBg: true, maxDim: 520 });
+        await actions.updateWorkspaceAdmin({ [fieldKey]: base64 });
+        toast(`${label} ذخیره شد ✓`);
+        renderApp();
+      } catch (err) {
+        toast(err?.message || "خطا در پردازش تصویر");
+      }
+    };
+  };
+  bindWsImgUpload("wsUploadStamp", "stampImageBase64", "تصویر مهر شرکت");
+  bindWsImgUpload("wsUploadDirSig", "directorSignatureBase64", "امضای مدیرعامل");
+  bindWsImgUpload("wsUploadTechSig", "techDirectorSignatureBase64", "امضای مدیر فنی");
+
   // Inline row actions
+  document.querySelectorAll("[data-open-letter]").forEach((b) => {
+    b.onclick = () => {
+      const l = state.officeLetters.find((x) => x.id === b.dataset.openLetter);
+      if (l) showEditLetterModal({ ...l }, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-print-letter]").forEach((b) => {
+    b.onclick = () => {
+      const l = state.officeLetters.find((x) => x.id === b.dataset.printLetter);
+      if (l) printOfficialLetter(l, state, actions);
+    };
+  });
   document.querySelectorAll("[data-review-leave]").forEach((b) => {
     b.onclick = () => actions.reviewLeaveRequest(b.dataset.reviewLeave, b.dataset.decision);
   });
+  document.querySelectorAll("[data-open-meeting]").forEach((b) => {
+    b.onclick = () => {
+      const m = state.meetingMinutes.find((x) => x.id === b.dataset.openMeeting);
+      if (m) showEditMeetingModal({ ...m }, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-print-meeting]").forEach((b) => {
+    b.onclick = () => {
+      const m = state.meetingMinutes.find((x) => x.id === b.dataset.printMeeting);
+      if (m) printMeetingMinutes(m, state, actions);
+    };
+  });
   document.querySelectorAll("[data-cycle-task]").forEach((b) => {
     b.onclick = () => actions.cycleOfficeTask(b.dataset.cycleTask, b.dataset.next);
+  });
+  document.querySelectorAll("[data-open-payroll]").forEach((b) => {
+    b.onclick = () => {
+      const pr = state.payrollRuns.find((p) => p.id === b.dataset.openPayroll);
+      if (pr) showPayrollRunModal({ ...pr }, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-print-payroll]").forEach((b) => {
+    b.onclick = () => {
+      const pr = state.payrollRuns.find((p) => p.id === b.dataset.printPayroll);
+      if (pr) printPayrollRunSummary(pr, state, actions);
+    };
   });
   document.querySelectorAll("[data-finalize-payroll]").forEach((b) => {
     b.onclick = () => {
       const pr = state.payrollRuns.find((p) => p.id === b.dataset.finalizePayroll);
       if (pr) actions.finalizePayrollRun(pr);
+    };
+  });
+  document.querySelectorAll("[data-disburse-payroll]").forEach((b) => {
+    b.onclick = () => {
+      const pr = state.payrollRuns.find((p) => p.id === b.dataset.disbursePayroll);
+      if (pr) actions.disbursePayrollRun(pr);
     };
   });
   document.querySelectorAll("[data-void-journal]").forEach((b) => {
@@ -1552,10 +2599,55 @@ function bindMainViewEvents() {
   document.querySelectorAll("[data-pay-purchase]").forEach((b) => {
     b.onclick = () => actions.payPurchase(b.dataset.payPurchase, parseNum(b.dataset.due, 0));
   });
+  document.querySelectorAll("[data-approve-petty]").forEach((b) => {
+    b.onclick = () => {
+      const tx = state.pettyCash.find((x) => x.id === b.dataset.approvePetty);
+      if (tx) actions.approvePettyCash(tx);
+    };
+  });
+  document.querySelectorAll("[data-edit-client]").forEach((b) => {
+    b.onclick = () => {
+      const cl = state.clients.find((x) => x.id === b.dataset.editClient);
+      if (cl) showEditClientModal(cl, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-delete-client]").forEach((b) => {
+    b.onclick = () => {
+      if (confirm("آیا از حذف این کارفرما اطمینان دارید؟")) actions.deleteClient(b.dataset.deleteClient);
+    };
+  });
+  document.querySelectorAll("[data-edit-equipment]").forEach((b) => {
+    b.onclick = () => {
+      const eq = state.equipment.find((x) => x.id === b.dataset.editEquipment);
+      if (eq) showEditEquipmentModal(eq, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-delete-equipment]").forEach((b) => {
+    b.onclick = () => {
+      if (confirm("آیا از حذف این تجهیز / مال اطمینان دارید؟")) actions.deleteEquipment(b.dataset.deleteEquipment);
+    };
+  });
+  document.querySelectorAll("[data-print-eq-qr]").forEach((b) => {
+    b.onclick = () => {
+      const eq = state.equipment.find((x) => x.id === b.dataset.printEqQr);
+      if (eq) printEquipmentQrSheet([eq], state);
+    };
+  });
   document.querySelectorAll("[data-advance-nc]").forEach((b) => {
     b.onclick = () => {
       const nc = state.nonConformities.find((n) => n.id === b.dataset.advanceNc);
       if (nc) actions.advanceNcStatus(nc);
+    };
+  });
+  document.querySelectorAll("[data-edit-service]").forEach((b) => {
+    b.onclick = () => {
+      const svc = state.services.find((s) => s.id === b.dataset.editService);
+      if (svc) showEditServiceTemplateModal(svc, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-delete-service]").forEach((b) => {
+    b.onclick = () => {
+      if (confirm("آیا از حذف این قالب خدمت اطمینان دارید؟")) actions.deleteServiceTemplate(b.dataset.deleteService);
     };
   });
   document.querySelectorAll("[data-copy-invite-code]").forEach((b) => {
@@ -1583,30 +2675,6 @@ function bindMainViewEvents() {
     b.onclick = () => {
       const st = state.staff.find((s) => s.id === b.dataset.editStaff);
       if (st) showEditStaffModal(st, state, actions);
-    };
-  });
-  document.querySelectorAll("[data-open-letter]").forEach((b) => {
-    b.onclick = () => {
-      const l = state.officeLetters.find((x) => x.id === b.dataset.openLetter);
-      if (!l) return;
-      openModal(
-        `نامه ${l.letterNo} — ${l.subject}`,
-        `<p class="muted">تاریخ: ${toPersianDigits(l.dateShamsi)} • طرف: ${escHtml(l.partyName || "-")}</p><div style="white-space:pre-wrap;line-height:1.9;">${escHtml(l.bodyText || "-")}</div>`,
-        `<button class="btn btn-outline" id="ltPrClose">بستن</button><button class="btn btn-primary" onclick="window.print()">چاپ</button>`
-      );
-      document.getElementById("ltPrClose").onclick = closeModal;
-    };
-  });
-  document.querySelectorAll("[data-open-meeting]").forEach((b) => {
-    b.onclick = () => {
-      const m = state.meetingMinutes.find((x) => x.id === b.dataset.openMeeting);
-      if (!m) return;
-      openModal(
-        `${m.minuteNo} — ${m.title}`,
-        `<p class="muted">تاریخ: ${toPersianDigits(m.dateShamsi)} • حاضرین: ${escHtml(m.attendeesText || "-")}</p><div style="white-space:pre-wrap;line-height:1.9;">${escHtml(m.summaryNotes || "-")}</div>`,
-        `<button class="btn btn-outline" id="mtPrClose">بستن</button>`
-      );
-      document.getElementById("mtPrClose").onclick = closeModal;
     };
   });
 }

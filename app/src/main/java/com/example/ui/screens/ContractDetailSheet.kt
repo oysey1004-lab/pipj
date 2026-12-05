@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -87,6 +88,7 @@ import com.example.model.ContractGuarantee
 import com.example.model.ContractPnlSummary
 import com.example.model.ContractProject
 import com.example.model.DailySiteLog
+import com.example.model.DocumentSealScope
 import com.example.model.EquipmentItem
 import com.example.model.InspectionCase
 import com.example.model.ProgressStatement
@@ -98,6 +100,7 @@ import com.example.model.Supplier
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.FullScreenModalDialog
+import com.example.ui.components.InvoiceLayoutEditorDialog
 import com.example.ui.components.ShamsiDateField
 import com.example.ui.components.StageBadge
 import com.example.ui.theme.AmberSecondary
@@ -136,6 +139,7 @@ fun ContractDetailSheet(
     BackHandler(onBack = onDismiss)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var showSealLayoutEditor by remember { mutableStateOf(false) }
     val subcontracts by remember(contract.id) {
         viewModel.observeContractSubcontracts(contract.id)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -527,6 +531,16 @@ fun ContractDetailSheet(
                                 Icon(Icons.Default.Add, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
                                 Text("صدور صورت‌وضعیت جدید")
+                            }
+                            if (viewModel.isFinanceUser) {
+                                OutlinedButton(
+                                    onClick = { showSealLayoutEditor = true },
+                                    modifier = Modifier.fillMaxWidth().testTag("open_statement_seal_layout_button")
+                                ) {
+                                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تنظیم محل مهر و امضای صورت‌وضعیت")
+                                }
                             }
                         }
                         items(statements.sortedByDescending { it.statementNo }, key = { it.id }) { st ->
@@ -1129,6 +1143,22 @@ fun ContractDetailSheet(
                 ) { Text("حذف") }
             },
             dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (showSealLayoutEditor && viewModel.isFinanceUser) {
+        InvoiceLayoutEditorDialog(
+            workspace = workspace,
+            initialScope = DocumentSealScope.PROGRESS_STATEMENT,
+            isAdmin = viewModel.isAdmin,
+            onDismiss = { showSealLayoutEditor = false },
+            onSaveLayout = { json ->
+                viewModel.saveWorkspaceInvoiceLayout(json)
+                showSealLayoutEditor = false
+            },
+            onSaveSeals = { stampB64, dirSigB64, techName, techSigB64 ->
+                viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
+            }
         )
     }
 }

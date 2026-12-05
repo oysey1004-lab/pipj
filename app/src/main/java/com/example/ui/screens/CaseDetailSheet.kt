@@ -119,6 +119,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.DefaultTemplates
 import com.example.model.Client
 import com.example.model.ContractProject
+import com.example.model.DocumentSealScope
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
@@ -235,6 +236,7 @@ fun CaseDetailSheet(
     var showPaymentDialog by remember { mutableStateOf(false) }
     var showEditFinancialsDialog by remember { mutableStateOf(false) }
     var showInvoiceLayoutEditor by remember { mutableStateOf(false) }
+    var sealEditorInitialScope by remember { mutableStateOf(DocumentSealScope.INVOICE) }
     var showDispatchDialog by remember { mutableStateOf(false) }
     var sigTarget by remember { mutableStateOf<String?>(null) } // "inspector" or "client"
     var showQrModal by remember { mutableStateOf(false) }
@@ -795,14 +797,17 @@ fun CaseDetailSheet(
                                     }
                                     if (viewModel.isFinanceUser) {
                                         OutlinedButton(
-                                            onClick = { showInvoiceLayoutEditor = true },
+                                            onClick = {
+                                                sealEditorInitialScope = DocumentSealScope.INVOICE
+                                                showInvoiceLayoutEditor = true
+                                            },
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .testTag("open_case_invoice_layout_editor_button")
                                         ) {
                                             Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("تنظیم، جابجایی و اختیاری‌کردن مهر و امضای فاکتور")
+                                            Text("تنظیم محل مهر و امضا (فاکتور / قرارداد / گزارش)")
                                         }
                                     }
                                 }
@@ -1643,6 +1648,19 @@ fun CaseDetailSheet(
                                             ) { Text("ذخیره گزارش بازرسی میدانی") }
                                         }
                                     }
+                                    if (viewModel.isFinanceUser) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                sealEditorInitialScope = DocumentSealScope.INSPECTION_REPORT
+                                                showInvoiceLayoutEditor = true
+                                            },
+                                            modifier = Modifier.fillMaxWidth().testTag("open_case_report_seal_layout_button")
+                                        ) {
+                                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("تنظیم محل مهر و امضای گزارش فنی")
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1853,6 +1871,7 @@ fun CaseDetailSheet(
     if (showInvoiceLayoutEditor && viewModel.isFinanceUser) {
         InvoiceLayoutEditorDialog(
             workspace = workspace,
+            initialScope = sealEditorInitialScope,
             isProforma = caseItem.stage == 0,
             expertDigitalSigBase64 = expertDigitalSig,
             inspectorStrokeData = inspectorSig,

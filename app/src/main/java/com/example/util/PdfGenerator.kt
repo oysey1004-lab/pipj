@@ -25,6 +25,7 @@ import com.example.model.CasePhoto
 import com.example.model.Client
 import com.example.model.CourseAttendee
 import com.example.model.CoursePartyInvoice
+import com.example.model.DocumentSealScope
 import com.example.model.EquipmentItem
 import com.example.model.InspectionCase
 import com.example.model.InvoiceSealLayoutConfig
@@ -138,8 +139,8 @@ object PdfGenerator {
         val headerSub: String,
         val headerMeta: String,
         val footerRef: String,
-        val primaryColor: Int = Color.rgb(15, 118, 110),
-        val accentGold: Int = Color.rgb(180, 83, 9),
+        val primaryColor: Int = Color.rgb(6, 57, 138),
+        val accentGold: Int = Color.rgb(224, 109, 6),
         val dottedBackground: Boolean = false
     ) {
         var pageNum = 1
@@ -625,6 +626,66 @@ object PdfGenerator {
         canvas.restore()
     }
 
+    internal fun drawScopedSealFooter(
+        w: PortraitPdfWriter,
+        workspace: Workspace,
+        scope: DocumentSealScope,
+        isProforma: Boolean = false,
+        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        inspectorStrokeData: String = "",
+        clientStrokeData: String = "",
+        thirdStrokeData: String = "",
+        expertDigitalSigBase64: String = "",
+        clientDigitalSigBase64: String = "",
+        sellerTitleOverride: String? = null,
+        clientTitleOverride: String? = null,
+        thirdTitleOverride: String? = null,
+        allowStamp: Boolean = true,
+        allowSellerSig: Boolean = true,
+        stampFallbackColor: Int = Color.rgb(6, 57, 138)
+    ) {
+        val sealConfig = InvoiceSealLayoutConfig.fromJson(workspace.invoiceLayoutJson).forScope(scope)
+        val effectiveProforma = scope.showProformaOption && isProforma
+        val (sealTop, sealBottom) = InvoiceSealRenderer.measureVisibleVerticalBounds(
+            config = sealConfig,
+            workspace = workspace,
+            isProforma = effectiveProforma,
+            useDigitalStamp = useDigitalStamp,
+            expertDigitalSigBase64 = expertDigitalSigBase64,
+            allowStamp = allowStamp,
+            allowSellerSig = allowSellerSig
+        )
+        val visibleSealH = (sealBottom - sealTop).coerceAtLeast(0f)
+        if (visibleSealH > 0f) {
+            w.ensureSpace(visibleSealH + 8f)
+            val footerTop = w.y + 4f - sealTop
+            InvoiceSealRenderer.drawFooter(
+                canvas = w.canvas,
+                tf = w.tf,
+                originX = MARGIN,
+                originY = footerTop,
+                config = sealConfig,
+                workspace = workspace,
+                isProforma = effectiveProforma,
+                useDigitalStamp = useDigitalStamp,
+                inspectorStrokeData = inspectorStrokeData,
+                clientStrokeData = clientStrokeData,
+                thirdStrokeData = thirdStrokeData,
+                expertDigitalSigBase64 = expertDigitalSigBase64,
+                clientDigitalSigBase64 = clientDigitalSigBase64,
+                sellerFallbackTitle = sellerTitleOverride ?: scope.defaultSellerTitle,
+                clientFallbackTitle = clientTitleOverride ?: scope.defaultClientTitle,
+                thirdFallbackTitle = thirdTitleOverride ?: scope.defaultThirdTitle,
+                allowStamp = allowStamp,
+                allowSellerSig = allowSellerSig,
+                stampFallbackColor = stampFallbackColor,
+                selectedKey = null,
+                isEditorPreview = false
+            )
+            w.y = footerTop + sealBottom + 6f
+        }
+    }
+
     // ==================== 1. INVOICE / PROFORMA PDF ====================
 
     fun exportInvoicePdf(
@@ -751,35 +812,16 @@ object PdfGenerator {
             w.drawParagraphBox("شرایط و توضیحات:\n$combinedNotes", w.mutedPaint, fillBox = false)
         }
 
-        val sealConfig = InvoiceSealLayoutConfig.fromJson(workspace.invoiceLayoutJson)
-        val (sealTop, sealBottom) = InvoiceSealRenderer.measureVisibleVerticalBounds(
-            config = sealConfig,
+        drawScopedSealFooter(
+            w = w,
             workspace = workspace,
+            scope = DocumentSealScope.INVOICE,
             isProforma = isProforma,
             useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = caseItem.inspectorSignature,
+            clientStrokeData = caseItem.clientSignature,
             expertDigitalSigBase64 = inspectorSigBase64
         )
-        val visibleSealH = (sealBottom - sealTop).coerceAtLeast(0f)
-        if (visibleSealH > 0f) {
-            w.ensureSpace(visibleSealH + 6f)
-            val footerTop = w.y + 4f - sealTop
-            InvoiceSealRenderer.drawFooter(
-                canvas = w.canvas,
-                tf = tf,
-                originX = MARGIN,
-                originY = footerTop,
-                config = sealConfig,
-                workspace = workspace,
-                isProforma = isProforma,
-                useDigitalStamp = useDigitalStamp,
-                inspectorStrokeData = caseItem.inspectorSignature,
-                clientStrokeData = caseItem.clientSignature,
-                expertDigitalSigBase64 = inspectorSigBase64,
-                selectedKey = null,
-                isEditorPreview = false
-            )
-            w.y = footerTop + sealBottom + 4f
-        }
 
         val fileName = "${fileNamePrefix}_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
@@ -919,28 +961,15 @@ object PdfGenerator {
         )
         if (workspace.terms.isNotBlank()) w.drawParagraphBox(workspace.terms, w.mutedPaint)
 
-        w.ensureSpace(105f)
-        val boxY = w.y + 8f
-        w.drawSignatureBox("امضاء و مهر کارفرما", caseItem.clientSignature, RectF(MARGIN, boxY, PAGE_W / 2f - 8f, boxY + 86f))
-        val digSig = workspace.directorSignatureBase64.ifBlank { inspectorSigBase64 }
-        w.drawSignatureBox(
-            label = "امضاء و مهر مجری",
-            strokeData = caseItem.inspectorSignature,
-            boxRect = RectF(PAGE_W / 2f + 8f, boxY, PAGE_W - MARGIN - 86f, boxY + 86f),
-            digitalSigBase64 = digSig,
-            useDigitalSig = useDigitalStamp
-        )
-        drawCompanyStamp(
-            canvas = w.canvas,
-            tf = tf,
-            cx = PAGE_W - MARGIN - 42f,
-            cy = boxY + 43f,
-            radius = 38f,
-            companyName = workspace.name,
-            licenseNo = workspace.lic,
-            stampColor = Color.rgb(15, 118, 110),
-            stampImageBase64 = workspace.stampImageBase64,
-            useDigitalStamp = useDigitalStamp
+        drawScopedSealFooter(
+            w = w,
+            workspace = workspace,
+            scope = DocumentSealScope.SERVICE_CONTRACT,
+            isProforma = false,
+            useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = caseItem.inspectorSignature,
+            clientStrokeData = caseItem.clientSignature,
+            expertDigitalSigBase64 = inspectorSigBase64
         )
         val fileName = "contract_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
@@ -977,7 +1006,7 @@ object PdfGenerator {
     ): File? {
         val tf = loadTypeface(context)
         val isFailed = caseItem.overallResult.contains("عدم انطباق") || caseItem.overallResult.contains("مردود")
-        val primaryCol = if (isFailed) Color.rgb(153, 27, 27) else Color.rgb(15, 118, 110)
+        val primaryCol = if (isFailed) Color.rgb(153, 27, 27) else Color.rgb(6, 57, 138)
 
         val w = PortraitPdfWriter(
             doc = PdfDocument(),
@@ -1155,18 +1184,17 @@ object PdfGenerator {
             w.drawParagraphBox(workspace.terms, w.mutedPaint, fillBox = false)
         }
 
-        // QR Code + Stamp + Digital Signatures
-        w.ensureSpace(112f)
-        val boxY = w.y + 6f
+        // Protected QR Authenticity Verification Strip + Customizable Seal & Signature Footer
         val qrBmp = QrHelper.generateQrBitmap(
             QrHelper.buildCertificateVerifyPayload(caseItem.trackingCode.ifBlank { caseItem.caseNo }, caseItem.caseNo),
             200
         )
         if (qrBmp != null) {
-            val qrRect = RectF(MARGIN, boxY, MARGIN + 88f, boxY + 96f)
-            w.canvas.drawRoundRect(qrRect, 6f, 6f, w.lightBgPaint)
-            w.canvas.drawRoundRect(qrRect, 6f, 6f, w.borderPaint)
-            val qrBitmapRect = Rect((MARGIN + 8).toInt(), (boxY + 6).toInt(), (MARGIN + 80).toInt(), (boxY + 78).toInt())
+            w.ensureSpace(78f)
+            val qrStripRect = RectF(MARGIN, w.y + 4f, PAGE_W - MARGIN, w.y + 72f)
+            w.canvas.drawRoundRect(qrStripRect, 6f, 6f, w.lightBgPaint)
+            w.canvas.drawRoundRect(qrStripRect, 6f, 6f, w.borderPaint)
+            val qrBitmapRect = Rect((MARGIN + 8).toInt(), (w.y + 10).toInt(), (MARGIN + 64).toInt(), (w.y + 66).toInt())
             w.canvas.drawBitmap(qrBmp, null, qrBitmapRect, null)
             w.protectedQrRect = RectF(
                 qrBitmapRect.left - 2f,
@@ -1174,32 +1202,33 @@ object PdfGenerator {
                 qrBitmapRect.right + 2f,
                 qrBitmapRect.bottom + 2f
             )
-            w.drawStaticLtrOrCenter("استعلام اصالت QR", w.mutedPaint, 84f, MARGIN + 2f, boxY + 80f, center = true)
+            w.drawStaticRtl(
+                "تأیید اصالت گواهی / گزارش فنی با اسکن QR Code",
+                w.boldBodyPaint,
+                PAGE_W - MARGIN * 2 - 84f,
+                MARGIN + 74f,
+                w.y + 14f
+            )
+            w.drawStaticRtl(
+                "کد رهگیری: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}   |   شماره پرونده: ${caseItem.caseNo}   |   اعتبار تا: ${caseItem.validUntilShamsi.ifBlank { "-" }}",
+                w.mutedPaint,
+                PAGE_W - MARGIN * 2 - 84f,
+                MARGIN + 74f,
+                w.y + 34f
+            )
+            w.y += 76f
         }
-        val stampBox = RectF(PAGE_W - MARGIN - 88f, boxY, PAGE_W - MARGIN, boxY + 96f)
-        w.canvas.drawRoundRect(stampBox, 6f, 6f, w.lightBgPaint)
-        w.canvas.drawRoundRect(stampBox, 6f, 6f, w.borderPaint)
-        w.drawStaticRtl("مهر شرکت", w.mutedPaint, stampBox.width() - 12f, stampBox.left + 6f, stampBox.top + 5f)
-        drawCompanyStamp(
-            canvas = w.canvas,
-            tf = tf,
-            cx = stampBox.centerX(),
-            cy = boxY + 56f,
-            radius = 32f,
-            companyName = workspace.name,
-            licenseNo = workspace.lic,
-            stampColor = primaryCol,
-            stampImageBase64 = workspace.stampImageBase64,
-            useDigitalStamp = useDigitalStamp
+        drawScopedSealFooter(
+            w = w,
+            workspace = workspace,
+            scope = DocumentSealScope.INSPECTION_REPORT,
+            isProforma = false,
+            useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = caseItem.inspectorSignature,
+            clientStrokeData = caseItem.clientSignature,
+            expertDigitalSigBase64 = inspectorSigBase64,
+            stampFallbackColor = primaryCol
         )
-        w.drawSignatureBox(
-            label = "امضاء بازرس مسئول",
-            strokeData = caseItem.inspectorSignature,
-            boxRect = RectF(MARGIN + 96f, boxY, MARGIN + 275f, boxY + 96f),
-            digitalSigBase64 = inspectorSigBase64.ifBlank { workspace.directorSignatureBase64 },
-            useDigitalSig = useDigitalStamp
-        )
-        w.drawSignatureBox("تأیید نماینده کارفرما", caseItem.clientSignature, RectF(MARGIN + 283f, boxY, PAGE_W - MARGIN - 96f, boxY + 96f))
 
         val fileName = "report_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
@@ -1432,33 +1461,15 @@ object PdfGenerator {
         }
         w.drawRtlTable(headers, rows)
 
-        w.ensureSpace(105f)
-        val boxY = w.y + 8f
-        drawCompanyStamp(
-            canvas = w.canvas,
-            tf = tf,
-            cx = PAGE_W - MARGIN - 46f,
-            cy = boxY + 44f,
-            radius = 38f,
-            companyName = workspace.name,
-            licenseNo = workspace.lic,
-            stampColor = Color.rgb(15, 118, 110),
-            stampImageBase64 = workspace.stampImageBase64,
-            useDigitalStamp = useDigitalStamp
-        )
-        w.drawSignatureBox(
-            label = "امضاء مدرس دوره (${course.instructorName.ifBlank { "-" }})",
-            strokeData = "",
-            boxRect = RectF(MARGIN, boxY, MARGIN + 215f, boxY + 86f),
-            digitalSigBase64 = instructorSigBase64,
-            useDigitalSig = useDigitalStamp
-        )
-        w.drawSignatureBox(
-            label = "تأیید واحد آموزش و مدیریت",
-            strokeData = "",
-            boxRect = RectF(MARGIN + 225f, boxY, PAGE_W - MARGIN - 96f, boxY + 86f),
-            digitalSigBase64 = workspace.directorSignatureBase64,
-            useDigitalSig = useDigitalStamp
+        drawScopedSealFooter(
+            w = w,
+            workspace = workspace,
+            scope = DocumentSealScope.COURSE_ROSTER,
+            isProforma = false,
+            useDigitalStamp = useDigitalStamp,
+            expertDigitalSigBase64 = instructorSigBase64,
+            clientDigitalSigBase64 = instructorSigBase64,
+            clientTitleOverride = "امضاء مدرس دوره (${course.instructorName.ifBlank { "-" }})"
         )
 
         val fileName = "roster_${course.courseCode.replace("/", "-")}.pdf"
@@ -1510,9 +1521,9 @@ object PdfGenerator {
             color = Color.rgb(51, 65, 85); textSize = 8.2f; typeface = tf
         }
         val codePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.rgb(15, 118, 110); textSize = 8.4f; typeface = Typeface.create(tf, Typeface.BOLD)
+            color = Color.rgb(6, 57, 138); textSize = 8.4f; typeface = Typeface.create(tf, Typeface.BOLD)
         }
-        val headerBg = Paint().apply { color = Color.rgb(15, 118, 110); style = Paint.Style.FILL }
+        val headerBg = Paint().apply { color = Color.rgb(6, 57, 138); style = Paint.Style.FILL }
         val cardBg = Paint().apply { color = Color.WHITE; style = Paint.Style.FILL }
         val cardBorder = Paint().apply { color = Color.rgb(148, 163, 184); style = Paint.Style.STROKE; strokeWidth = 1f }
 

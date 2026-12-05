@@ -17,9 +17,11 @@ import com.example.model.CostCenter
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
 import com.example.model.CoursePartyInvoice
+import com.example.model.DocumentSealScope
 import com.example.model.ExamQuestion
 import com.example.model.InspectionCase
 import com.example.model.InspectionReportFilter
+import com.example.model.InvoiceSealElementKey
 import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.JournalEntry
 import com.example.model.JournalLine
@@ -1433,5 +1435,41 @@ class ExampleUnitTest {
     assertEquals(10_000_000.0, pnl.linkedCoursesCosts, 0.01)
     assertEquals(4_000_000.0, pnl.directContractExpenses, 0.01)
     assertEquals(29_000_000.0, pnl.totalCosts, 0.01)
+  }
+
+  @Test
+  fun `9-scope seal layout supports all 9 scopes, third box hit testing, and vertical bounds`() {
+    assertEquals(9, DocumentSealScope.entries.size)
+
+    val base = InvoiceSealLayoutConfig.default()
+    val stmtScope = base.forScope(DocumentSealScope.PROGRESS_STATEMENT)
+      .withUpdated(InvoiceSealElementKey.THIRD_BOX) {
+        it.copy(visible = true, x = 0.48f, customText = "امور مالی و ذی‌حسابی")
+      }
+    val letterScope = base.forScope(DocumentSealScope.OFFICIAL_LETTER)
+      .withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { it.copy(x = 0.36f, y = 0.55f) }
+    val updated = base
+      .withScope(DocumentSealScope.PROGRESS_STATEMENT, stmtScope)
+      .withScope(DocumentSealScope.OFFICIAL_LETTER, letterScope)
+
+    val rtStmt = updated.forScope(DocumentSealScope.PROGRESS_STATEMENT)
+    assertTrue(rtStmt.spec(InvoiceSealElementKey.THIRD_BOX).visible)
+    assertEquals("امور مالی و ذی‌حسابی", rtStmt.spec(InvoiceSealElementKey.THIRD_BOX).customText)
+    assertEquals(0.36f, updated.forScope(DocumentSealScope.OFFICIAL_LETTER).spec(InvoiceSealElementKey.COMPANY_STAMP).x, 0.001f)
+
+    // Hit testing recognizes compact 3-box mode
+    assertEquals(
+      InvoiceSealElementKey.THIRD_BOX,
+      InvoiceSealLayoutConfig.hitTestElement(0.48f, 0.50f, rtStmt)
+    )
+
+    // Vertical bounds remain valid with THIRD_BOX enabled
+    val (top, bottom) = InvoiceSealRenderer.measureVisibleVerticalBounds(
+      config = rtStmt,
+      workspace = Workspace(name = "پرهام"),
+      isProforma = false,
+      useDigitalStamp = true
+    )
+    assertTrue(bottom > top)
   }
 }

@@ -7,6 +7,7 @@ import android.graphics.pdf.PdfDocument
 import com.example.model.Client
 import com.example.model.ContractProject
 import com.example.model.DailySiteLog
+import com.example.model.DocumentSealScope
 import com.example.model.MeetingMinutes
 import com.example.model.OfficeLetter
 import com.example.model.PayrollRun
@@ -56,7 +57,7 @@ object ErpPdfGenerator {
             headerSub = kindTitle,
             headerMeta = "پیمان: ${contract.contractCode}   |   شماره صورت‌وضعیت: ${statement.statementCode}   |   $periodMeta",
             footerRef = "کد پیمان: ${contract.contractCode} | صورت‌وضعیت: ${statement.statementCode}",
-            primaryColor = Color.rgb(15, 118, 110)
+            primaryColor = Color.rgb(6, 57, 138)
         )
 
         w.drawSectionHeading("مشخصات پیمان و کارفرما")
@@ -182,32 +183,13 @@ object ErpPdfGenerator {
             w.drawParagraphBox("توضیحات صورت‌وضعیت: ${statement.note}", fillBox = true)
         }
 
-        w.ensureSpace(120f)
-        val totalW = PAGE_W - MARGIN * 2
-        val boxW = (totalW - 24f) / 3f
-        val ySig = w.y + 8f
-        w.drawSignatureBox("تأیید کارفرما / دستگاه نظارت", "", RectF(MARGIN, ySig, MARGIN + boxW, ySig + 86f))
-        w.drawSignatureBox("امور مالی / حسابداری", "", RectF(MARGIN + boxW + 12f, ySig, MARGIN + boxW * 2 + 12f, ySig + 86f))
-        w.drawSignatureBox(
-            "مدیرعامل / مجری: ${workspace.directorName}",
-            "",
-            RectF(MARGIN + boxW * 2 + 24f, ySig, PAGE_W - MARGIN, ySig + 86f),
-            digitalSigBase64 = workspace.directorSignatureBase64,
-            useDigitalSig = useDigitalStamp
+        PdfGenerator.drawScopedSealFooter(
+            w = w,
+            workspace = workspace,
+            scope = DocumentSealScope.PROGRESS_STATEMENT,
+            useDigitalStamp = useDigitalStamp,
+            sellerTitleOverride = "مدیرعامل / مجری: ${workspace.directorName}".trimEnd(':', ' ')
         )
-        PdfGenerator.drawCompanyStamp(
-            canvas = w.canvas,
-            tf = tf,
-            cx = MARGIN + boxW * 2.5f + 24f,
-            cy = ySig + 52f,
-            radius = 30f,
-            companyName = workspace.name,
-            licenseNo = workspace.lic,
-            stampColor = Color.rgb(15, 118, 110),
-            stampImageBase64 = workspace.stampImageBase64,
-            useDigitalStamp = useDigitalStamp
-        )
-        w.y = ySig + 98f
 
         val safeCode = statement.statementCode.replace("/", "-")
         val outFile = w.finishAndSave(context, "statement_${contract.contractCode}_$safeCode.pdf", silentOutputFile)
@@ -280,31 +262,16 @@ object ErpPdfGenerator {
             w.drawParagraphBox("هامش / دستور ارجاع دبیرخانه: ${letter.referralNote}", fillBox = true)
         }
 
-        w.ensureSpace(120f)
-        val ySig = w.y + 12f
-        val leftX = MARGIN + 10f
-        w.drawSignatureBox(
-            label = "با تقدیم احترام — ${workspace.directorName.ifBlank { "مدیرعامل" }}",
-            strokeData = "",
-            boxRect = RectF(leftX, ySig, leftX + 210f, ySig + 86f),
-            digitalSigBase64 = workspace.directorSignatureBase64,
-            useDigitalSig = letter.includeCeoSignature && useDigitalStamp
+        PdfGenerator.drawScopedSealFooter(
+            w = w,
+            workspace = workspace,
+            scope = DocumentSealScope.OFFICIAL_LETTER,
+            useDigitalStamp = useDigitalStamp,
+            sellerTitleOverride = "با تقدیم احترام — ${workspace.directorName.ifBlank { "مدیرعامل" }}",
+            allowStamp = letter.includeStamp,
+            allowSellerSig = letter.includeCeoSignature,
+            stampFallbackColor = Color.rgb(6, 57, 138)
         )
-        if (letter.includeStamp) {
-            PdfGenerator.drawCompanyStamp(
-                canvas = w.canvas,
-                tf = tf,
-                cx = leftX + 250f,
-                cy = ySig + 44f,
-                radius = 34f,
-                companyName = workspace.name,
-                licenseNo = workspace.lic,
-                stampColor = Color.rgb(30, 64, 175),
-                stampImageBase64 = workspace.stampImageBase64,
-                useDigitalStamp = useDigitalStamp
-            )
-        }
-        w.y = ySig + 98f
 
         val safeNo = letter.letterNo.replace("/", "-")
         val outFile = w.finishAndSave(context, "letter_$safeNo.pdf", silentOutputFile)
@@ -339,7 +306,7 @@ object ErpPdfGenerator {
             headerSub = "فیش حقوق و مزایای پرسنل",
             headerMeta = "دوره پرداخت: ${run.periodLabel}   |   نام همکار: ${slip.staffName}   |   کد پرسنلی: ${slip.personnelCode.ifBlank { "-" }}",
             footerRef = "فیش حقوق دوره ${run.periodLabel} | ${slip.staffName}",
-            primaryColor = Color.rgb(15, 118, 110)
+            primaryColor = Color.rgb(6, 57, 138)
         )
 
         w.drawTwoColumnInfoGrid(
@@ -408,22 +375,12 @@ object ErpPdfGenerator {
             )
         )
 
-        if (useDigitalStamp && workspace.stampImageBase64.isNotBlank()) {
-            w.ensureSpace(88f)
-            PdfGenerator.drawCompanyStamp(
-                canvas = w.canvas,
-                tf = tf,
-                cx = MARGIN + 70f,
-                cy = w.y + 42f,
-                radius = 30f,
-                companyName = workspace.name,
-                licenseNo = workspace.lic,
-                stampColor = Color.rgb(15, 118, 110),
-                stampImageBase64 = workspace.stampImageBase64,
-                useDigitalStamp = true
-            )
-            w.y += 88f
-        }
+        PdfGenerator.drawScopedSealFooter(
+            w = w,
+            workspace = workspace,
+            scope = DocumentSealScope.PAYROLL_SLIP,
+            useDigitalStamp = useDigitalStamp
+        )
 
         val outFile = w.finishAndSave(context, "payslip_${run.periodLabel.replace("/", "-")}_${slip.staffId}.pdf", silentOutputFile)
         if (silentOutputFile == null) {
@@ -454,7 +411,7 @@ object ErpPdfGenerator {
             headerSub = "خلاصه لیست ماهانه حقوق و دستمزد پرسنل",
             headerMeta = "دوره: ${run.periodLabel}   |   تاریخ صدور: ${run.issueDateShamsi}   |   تعداد پرسنل: ${run.slips.size} نفر",
             footerRef = "لیست حقوق دوره ${run.periodLabel} | وضعیت: ${run.statusEnum().labelFa}",
-            primaryColor = Color.rgb(15, 118, 110)
+            primaryColor = Color.rgb(6, 57, 138)
         )
 
         w.drawSectionHeading("جدول تفکیکی لیست حقوق ماهانه (${run.periodLabel})")
@@ -496,31 +453,13 @@ object ErpPdfGenerator {
         )
         w.drawRtlTable(headers, rows)
 
-        w.ensureSpace(105f)
-        val totalW = PAGE_W - MARGIN * 2
-        val boxW = (totalW - 14f) / 2f
-        val ySig = w.y + 8f
-        w.drawSignatureBox("تنظیم و رسیدگی: امور مالی و اداری", "", RectF(MARGIN, ySig, MARGIN + boxW, ySig + 80f))
-        w.drawSignatureBox(
-            "تأیید نهایی: ${workspace.directorName.ifBlank { "مدیرعامل" }}",
-            "",
-            RectF(MARGIN + boxW + 14f, ySig, PAGE_W - MARGIN, ySig + 80f),
-            digitalSigBase64 = workspace.directorSignatureBase64,
-            useDigitalSig = useDigitalStamp
+        PdfGenerator.drawScopedSealFooter(
+            w = w,
+            workspace = workspace,
+            scope = DocumentSealScope.PAYROLL_SUMMARY,
+            useDigitalStamp = useDigitalStamp,
+            sellerTitleOverride = "تأیید نهایی: ${workspace.directorName.ifBlank { "مدیرعامل" }}"
         )
-        PdfGenerator.drawCompanyStamp(
-            canvas = w.canvas,
-            tf = tf,
-            cx = MARGIN + boxW * 1.5f + 14f,
-            cy = ySig + 48f,
-            radius = 28f,
-            companyName = workspace.name,
-            licenseNo = workspace.lic,
-            stampColor = Color.rgb(15, 118, 110),
-            stampImageBase64 = workspace.stampImageBase64,
-            useDigitalStamp = useDigitalStamp
-        )
-        w.y = ySig + 92f
 
         val outFile = w.finishAndSave(context, "payroll_${run.periodLabel.replace("/", "-")}.pdf", silentOutputFile)
         if (silentOutputFile == null) {
@@ -602,28 +541,14 @@ object ErpPdfGenerator {
             w.drawRtlTable(headers, rows)
         }
 
-        w.ensureSpace(100f)
-        val ySig = w.y + 8f
-        w.drawSignatureBox(
-            "تأیید و ابلاغ: ${workspace.directorName.ifBlank { "مدیرعامل" }}",
-            "",
-            RectF(MARGIN, ySig, MARGIN + 220f, ySig + 78f),
-            digitalSigBase64 = workspace.directorSignatureBase64,
-            useDigitalSig = useDigitalStamp
+        PdfGenerator.drawScopedSealFooter(
+            w = w,
+            workspace = workspace,
+            scope = DocumentSealScope.MEETING_MINUTES,
+            useDigitalStamp = useDigitalStamp,
+            sellerTitleOverride = "تأیید و ابلاغ: ${workspace.directorName.ifBlank { "مدیرعامل" }}",
+            stampFallbackColor = Color.rgb(30, 41, 59)
         )
-        PdfGenerator.drawCompanyStamp(
-            canvas = w.canvas,
-            tf = tf,
-            cx = PAGE_W - MARGIN - 55f,
-            cy = ySig + 40f,
-            radius = 30f,
-            companyName = workspace.name,
-            licenseNo = workspace.lic,
-            stampColor = Color.rgb(30, 41, 59),
-            stampImageBase64 = workspace.stampImageBase64,
-            useDigitalStamp = useDigitalStamp
-        )
-        w.y = ySig + 90f
 
         val safeNo = minutes.minuteNo.replace("/", "-")
         val outFile = w.finishAndSave(context, "minutes_$safeNo.pdf", silentOutputFile)

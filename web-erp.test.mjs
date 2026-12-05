@@ -1,19 +1,29 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DOCUMENT_SEAL_SCOPES,
+  SEAL_ELEMENT_KEYS,
   addMonthsShamsi,
+  buildPayrollDisbursementJournalLines,
   buildPayrollJournalLines,
+  buildRetentionReleaseJournalLines,
   buildStatementApprovalJournalLines,
+  buildSubcontractPaymentJournalLines,
+  buildSubcontractStatementJournalLines,
   computeCommission,
   computeContractPnl,
+  computeFinancialStatements,
   computeFinancialSummary,
   computePayrollSlip,
   computePermissions,
   computeProgressStatementNumbers,
   computeTrialBalance,
+  defaultCertLayout,
+  defaultSealConfigForScope,
   effectiveContractTotal,
   evaluateTestValue,
   formatRial,
+  generateQrSvg,
   gregorianToJalali,
   isJournalBalanced,
   nextCaseNo,
@@ -21,9 +31,14 @@ import {
   nextCourseCode,
   nextJournalEntryNo,
   nextLetterNumber,
+  normalizeDocId,
   normalizeInviteCode,
+  parseCertLayout,
   parseNum,
+  parseSealLayouts,
+  resolveSealConfig,
   rolesForUid,
+  serializeSealLayouts,
   toLatinDigits,
   toPersianDigits
 } from "./docs/erp-math.mjs";
@@ -38,11 +53,15 @@ test("Shamsi calendar conversion, month addition, and digit helpers", () => {
   assert.equal(formatRial(1250000), "۱٬۲۵۰٬۰۰۰ ریال");
 });
 
-test("Invite code normalization handles Persian digits, RTL marks, and prefixes", () => {
+test("Invite code and Firestore doc ID normalization handle Persian digits and special chars", () => {
   assert.equal(normalizeInviteCode("  \u200Fpip - a1b2c3  "), "PIP-A1B2C3");
   assert.equal(normalizeInviteCode("کد دعوت: PIP-۱۲۳۴۵۶"), "PIP-123456");
   assert.equal(normalizeInviteCode("INV-xyz9"), "INV-XYZ9");
   assert.equal(normalizeInviteCode(""), "");
+
+  assert.equal(normalizeDocId("۰۰۱۲۳۴۵۶۷۸"), "0012345678");
+  assert.equal(normalizeDocId("PIP/1405-88 : تست!"), "PIP_1405-88");
+  assert.equal(normalizeDocId("   ", "fallback_id"), "fallback_id");
 });
 
 test("RBAC permissions enforce 6-role parity across Android & Web", () => {
@@ -90,7 +109,7 @@ test("RBAC permissions enforce 6-role parity across Android & Web", () => {
   assert.equal(pAcc.canAccessCases, true);
 });
 
-test("Double-entry accounting trial balance & 4-cost-center financial summary", () => {
+test("Double-entry accounting trial balance, financial statements & 4-cost-center summary", () => {
   const journals = [
     {
       entryNo: 1,
@@ -148,9 +167,15 @@ test("Double-entry accounting trial balance & 4-cost-center financial summary", 
   assert.equal(sum.performanceRetentionHeld, 1000000);
   assert.equal(sum.insuranceRetentionHeld, 500000);
   assert.equal(sum.netProfit, 17500000);
+
+  const stmts = computeFinancialStatements(journals);
+  assert.equal(stmts.totalRevenue, 20000000);
+  assert.equal(stmts.totalExpense, 2500000);
+  assert.equal(stmts.netProfit, 17500000);
+  assert.equal(stmts.totalAssets, stmts.totalLiabilities + stmts.totalEquity);
 });
 
-test("Contracting progress statements, approval journal balance, and P&L calculations", () => {
+test("Contracting progress statements, retention, subcontract journals, and P&L calculations", () => {
   const contract = {
     id: "cnt_1",
     contractCode: "CNT-1405-101",
@@ -188,6 +213,17 @@ test("Contracting progress statements, approval journal balance, and P&L calcula
   const lines = buildStatementApprovalJournalLines(stmt);
   assert.equal(isJournalBalanced(lines), true);
 
+  const perfRel = buildRetentionReleaseJournalLines(stmt, false, 5000000);
+  const insRel = buildRetentionReleaseJournalLines(stmt, true, 2500000, "MF-1405-11");
+  assert.equal(isJournalBalanced(perfRel), true);
+  assert.equal(isJournalBalanced(insRel), true);
+
+  const subStmt = { supplierName: "پیمانکار جزء جنوب", contractCode: contract.contractCode, statementNo: 1, grossAmount: 5000000, retentionAmount: 500000, otherDeductions: 100000 };
+  const subLines = buildSubcontractStatementJournalLines(subStmt);
+  const subPayLines = buildSubcontractPaymentJournalLines(subStmt, 4400000);
+  assert.equal(isJournalBalanced(subLines), true);
+  assert.equal(isJournalBalanced(subPayLines), true);
+
   const pnl = computeContractPnl(
     contract,
     [stmt],
@@ -208,7 +244,7 @@ test("Contracting progress statements, approval journal balance, and P&L calcula
   assert.equal(pnl.netProfit, 36500000);
 });
 
-test("Payroll slip and balanced journal entry generation", () => {
+test("Payroll slip and balanced accrual & disbursement journal entry generation", () => {
   const staff = {
     id: "st_1",
     name: "علی رضایی",
@@ -224,8 +260,53 @@ test("Payroll slip and balanced journal entry generation", () => {
   assert.equal(slip.employeeInsurance, Math.round(154000000 * 0.07));
   assert.equal(slip.employerInsurance, Math.round(154000000 * 0.23));
 
-  const lines = buildPayrollJournalLines({ periodLabel: "1405/01", slips: [slip] }, false);
+  const run = { periodLabel: "1405/01", slips: [slip] };
+  const lines = buildPayrollJournalLines(run, false);
+  const disbLines = buildPayrollDisbursementJournalLines(run);
   assert.equal(isJournalBalanced(lines), true);
+  assert.equal(isJournalBalanced(disbLines), true);
+});
+
+test("9-scope seal layout defaults, legacy JSON compatibility, serialization, cert layout, and QR SVG", () => {
+  assert.equal(DOCUMENT_SEAL_SCOPES.length, 9);
+  assert.equal(SEAL_ELEMENT_KEYS.length, 6);
+
+  // Legacy flat invoice-only JSON backward compatibility
+  const legacyJson = JSON.stringify({
+    showSealsOnProforma: false,
+    sellerSigSource: "TECH_DIRECTOR",
+    COMPANY_STAMP: { x: 0.25, y: 0.62, scale: 1.4, visible: true }
+  });
+  const parsedLegacy = parseSealLayouts(legacyJson);
+  assert.equal(parsedLegacy.INVOICE.showSealsOnProforma, false);
+  assert.equal(parsedLegacy.INVOICE.sellerSigSource, "TECH_DIRECTOR");
+  assert.equal(parsedLegacy.INVOICE.elements.COMPANY_STAMP.x, 0.25);
+  assert.equal(parsedLegacy.OFFICIAL_LETTER.elements.COMPANY_STAMP.x, defaultSealConfigForScope("OFFICIAL_LETTER").elements.COMPANY_STAMP.x);
+
+  // Multi-scope edit & round-trip fits under Firestore 16KB rule
+  parsedLegacy.OFFICIAL_LETTER.elements.COMPANY_STAMP.x = 0.333;
+  parsedLegacy.PROGRESS_STATEMENT.elements.THIRD_BOX.visible = true;
+  parsedLegacy.PROGRESS_STATEMENT.elements.THIRD_BOX.customText = "امور مالی و ذی‌حسابی";
+  const serialized = serializeSealLayouts(parsedLegacy);
+  assert.ok(serialized.length < 16000);
+  const roundTrip = resolveSealConfig({ invoiceLayoutJson: serialized }, "PROGRESS_STATEMENT");
+  assert.equal(roundTrip.elements.THIRD_BOX.visible, true);
+  assert.equal(roundTrip.elements.THIRD_BOX.customText, "امور مالی و ذی‌حسابی");
+  assert.equal(resolveSealConfig({ invoiceLayoutJson: serialized }, "OFFICIAL_LETTER").elements.COMPANY_STAMP.x, 0.333);
+
+  // Certificate layout defaults & merge
+  const certCfg = parseCertLayout(JSON.stringify({ showScore: false, headerTitle: "گواهینامه ویژه HSE" }));
+  assert.equal(certCfg.showScore, false);
+  assert.equal(certCfg.headerTitle, "گواهینامه ویژه HSE");
+  assert.equal(certCfg.showQr, defaultCertLayout().showQr);
+
+  // Scannable QR SVG generation (handles ASCII URLs and UTF-8 text safely)
+  const svg = generateQrSvg("https://oysey1004-lab.github.io/pipj/?verify=PIP-1405-101", 110);
+  assert.ok(svg.startsWith("<svg "));
+  assert.ok(svg.includes('width="110"'));
+  assert.ok(svg.includes("<path d="));
+  const faSvg = generateQrSvg("تجهیز EQ-101 پرهام");
+  assert.ok(faSvg.startsWith("<svg "));
 });
 
 test("Sequence generators, test evaluator, and commissions", () => {
@@ -238,3 +319,4 @@ test("Sequence generators, test evaluator, and commissions", () => {
   assert.equal(evaluateTestValue("8.5", "2", "6"), "FAIL");
   assert.equal(computeCommission({ commissionMode: "PERCENT_GROSS", commissionRate: 30 }, 10000000), 3000000);
 });
+

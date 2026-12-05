@@ -96,6 +96,7 @@ import com.example.model.ContractProject
 import com.example.model.CourseAttendee
 import com.example.model.CoursePartyInvoice
 import com.example.model.CourseStatus
+import com.example.model.DocumentSealScope
 import com.example.model.PublicExam
 import com.example.model.StaffMember
 import com.example.model.StaffSelector
@@ -629,6 +630,7 @@ private fun CourseDetailDialog(
     var editingPartyInvoice by remember { mutableStateOf<CoursePartyInvoice?>(null) }
     var preselectedInvoiceAttendee by remember { mutableStateOf<CourseAttendee?>(null) }
     var showInvoiceLayoutEditor by remember { mutableStateOf(false) }
+    var sealEditorInitialScope by remember { mutableStateOf(DocumentSealScope.INVOICE) }
     var paymentTargetInvoice by remember { mutableStateOf<CoursePartyInvoice?>(null) }
     var voidPaymentTarget by remember { mutableStateOf<Pair<CoursePartyInvoice, Int>?>(null) }
     var revertTargetInvoice by remember { mutableStateOf<CoursePartyInvoice?>(null) }
@@ -880,6 +882,17 @@ private fun CourseDetailDialog(
                                     Spacer(Modifier.width(6.dp))
                                     Text("چاپ PDF صورتجلسه حضور و نمرات دوره")
                                 }
+                                OutlinedButton(
+                                    onClick = {
+                                        sealEditorInitialScope = DocumentSealScope.COURSE_ROSTER
+                                        showInvoiceLayoutEditor = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth().testTag("open_course_roster_seal_layout_button")
+                                ) {
+                                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("تنظیم محل مهر و امضای صورتجلسه")
+                                }
                                 OutlinedButton(onClick = { showAddExpense = true }, modifier = Modifier.fillMaxWidth()) {
                                     Icon(Icons.Default.AttachMoney, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -1059,7 +1072,10 @@ private fun CourseDetailDialog(
                                     viewModel.archiveCoursePartyInvoiceNow(course, inv)
                                 }
                             },
-                            onOpenLayoutEditor = { showInvoiceLayoutEditor = true }
+                            onOpenLayoutEditor = {
+                                sealEditorInitialScope = DocumentSealScope.INVOICE
+                                showInvoiceLayoutEditor = true
+                            }
                         )
                     }
                 }
@@ -1911,6 +1927,7 @@ private fun CourseDetailDialog(
     if (showInvoiceLayoutEditor && viewModel.isFinanceUser) {
         InvoiceLayoutEditorDialog(
             workspace = workspace,
+            initialScope = sealEditorInitialScope,
             isProforma = course.allInvoices().none { it.invoiceStage >= 1 },
             expertDigitalSigBase64 = instructorSigBase64,
             isAdmin = viewModel.isAdmin,

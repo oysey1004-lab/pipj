@@ -2656,7 +2656,7 @@ private fun CompanySettingsTab(
                     ) {
                         Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("تنظیم، جابجایی و اختیاری‌کردن مهر و امضای پیش‌فاکتور و فاکتور")
+                        Text("طراح محل مهر و امضای همه مستندات (۹ قالب PDF)")
                     }
                 }
 

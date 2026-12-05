@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -73,6 +74,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.model.Client
 import com.example.model.ContractProject
+import com.example.model.DocumentSealScope
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
@@ -91,6 +93,7 @@ import com.example.model.Supplier
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.EmptyStateCard
+import com.example.ui.components.InvoiceLayoutEditorDialog
 import com.example.ui.components.QrDisplayDialog
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
@@ -153,6 +156,7 @@ fun AdminOfficeScreen(
     var editingTask by remember { mutableStateOf<OfficeTask?>(null) }
     var editingAsset by remember { mutableStateOf<EquipmentItem?>(null) }
     var qrAssetTarget by remember { mutableStateOf<EquipmentItem?>(null) }
+    var sealEditorScope by remember { mutableStateOf<DocumentSealScope?>(null) }
 
     val officeAssets = remember(equipment) {
         equipment.filter { it.kindEnum() == EquipmentKind.OFFICE_ASSET }
@@ -202,6 +206,16 @@ fun AdminOfficeScreen(
                             Icon(Icons.Default.Add, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text("ثبت نامه صادره / وارده / مکاتبه داخلی")
+                        }
+                        if (viewModel.isFinanceUser) {
+                            OutlinedButton(
+                                onClick = { sealEditorScope = DocumentSealScope.OFFICIAL_LETTER },
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("open_letter_seal_layout_button")
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("تنظیم محل مهر و امضای نامه رسمی")
+                            }
                         }
                     }
                     item {
@@ -316,6 +330,14 @@ fun AdminOfficeScreen(
                             Icon(Icons.Default.Add, contentDescription = null)
                             Spacer(Modifier.width(6.dp))
                             Text("محاسبه لیست حقوق ماهانه جدید")
+                        }
+                        OutlinedButton(
+                            onClick = { sealEditorScope = DocumentSealScope.PAYROLL_SUMMARY },
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("open_payroll_seal_layout_button")
+                        ) {
+                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("تنظیم محل مهر و امضای فیش و لیست حقوق")
                         }
                     }
                     if (payrollRuns.isEmpty()) {
@@ -557,6 +579,16 @@ fun AdminOfficeScreen(
                                     Icon(Icons.Default.Add, contentDescription = null)
                                     Spacer(Modifier.width(6.dp))
                                     Text("ثبت صورتجلسه جدید")
+                                }
+                                if (viewModel.isFinanceUser) {
+                                    OutlinedButton(
+                                        onClick = { sealEditorScope = DocumentSealScope.MEETING_MINUTES },
+                                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("open_minutes_seal_layout_button")
+                                    ) {
+                                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("تنظیم محل مهر و امضای صورتجلسه")
+                                    }
                                 }
                             }
                         }
@@ -861,6 +893,23 @@ fun AdminOfficeScreen(
             qrPayload = "PARHAM-ASSET|${asset.qrCode}",
             subtitle = "${asset.name} | پلاک: ${asset.assetTag.ifBlank { "-" }} | تحویل‌گیرنده: ${asset.custodianName.ifBlank { "-" }}",
             onDismiss = { qrAssetTarget = null }
+        )
+    }
+
+    val pickedSealScope = sealEditorScope
+    if (pickedSealScope != null && viewModel.isFinanceUser) {
+        InvoiceLayoutEditorDialog(
+            workspace = workspace,
+            initialScope = pickedSealScope,
+            isAdmin = viewModel.isAdmin,
+            onDismiss = { sealEditorScope = null },
+            onSaveLayout = { json ->
+                viewModel.saveWorkspaceInvoiceLayout(json)
+                sealEditorScope = null
+            },
+            onSaveSeals = { stampB64, dirSigB64, techName, techSigB64 ->
+                viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
+            }
         )
     }
 }

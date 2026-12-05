@@ -713,3 +713,165 @@ tr:last-child td {
     display: none;
   }
 }
+
+/* ==================== SEAL DESIGNER & PRINT A4 STUDIO ==================== */
+
+.seal-stage {
+  position: relative;
+  width: 100%;
+  max-width: 580px;
+  aspect-ratio: 535 / 165;
+  margin: 0 auto 12px;
+  background: #ffffff;
+  border: 1.5px dashed #94a3b8;
+  border-radius: 12px;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  direction: ltr;
+}
+
+.seal-stage::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.2) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.2) 1px, transparent 1px);
+  background-size: 50% 50%;
+  pointer-events: none;
+}
+
+.seal-item {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  cursor: grab;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: box-shadow 0.12s;
+}
+
+.seal-item:active {
+  cursor: grabbing;
+}
+
+.seal-item.selected {
+  outline: 2px dashed var(--primary);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.seal-box-card {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 5px 8px;
+  text-align: center;
+  direction: rtl;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  color: #334155;
+  font-weight: 700;
+}
+
+.seal-stamp-fallback {
+  border-radius: 50%;
+  border: 2.5px solid var(--primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 6px;
+  color: var(--primary);
+  font-weight: 800;
+  background: rgba(255, 255, 255, 0.72);
+  direction: rtl;
+}
+
+.print-a4-sheet {
+  background: #fff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 18px 22px;
+  font-size: 0.86rem;
+  direction: rtl;
+}
+
+.print-header-band {
+  background: linear-gradient(135deg, #021d66 0%, #06398a 100%);
+  color: #fff;
+  border-bottom: 3px solid #feb603;
+  border-radius: 8px;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+}
+
+.print-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+.print-grid-2 > div {
+  padding: 6px 10px;
+  border: 0.5px solid #cbd5e1;
+  font-size: 0.82rem;
+}
+
+.print-footer-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 535 / 165;
+  margin-top: 14px;
+  page-break-inside: avoid;
+  direction: ltr;
+}
+
+.cert-landscape-card {
+  width: 100%;
+  aspect-ratio: 842 / 595;
+  border-radius: 10px;
+  padding: 24px 32px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  position: relative;
+  text-align: center;
+  direction: rtl;
+  box-shadow: var(--shadow);
+}
+
+.cert-style-BLACK_GOLD {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  color: #f8fafc;
+  border: 6px double #f59e0b;
+}
+
+.cert-style-ROYAL_NAVY {
+  background: #ffffff;
+  color: #021d66;
+  border: 7px double #06398a;
+}
+
+.cert-style-EMERALD_MODERN {
+  background: #f0fdf4;
+  color: #064e3b;
+  border: 6px solid #158017;
+}
+
+.cert-style-CRIMSON_PARCHMENT {
+  background: #fffbeb;
+  color: #7f1d1d;
+  border: 6px double #991b1b;
+}
+

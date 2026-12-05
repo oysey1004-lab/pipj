@@ -6,6 +6,7 @@ import com.example.data.DefaultTemplates
 import com.example.model.CourseAttendee
 import com.example.model.CourseExpense
 import com.example.model.CoursePartyInvoice
+import com.example.model.DocumentSealScope
 import com.example.model.ExamQuestion
 import com.example.model.InvoiceSealElementKey
 import com.example.model.InvoiceSealLayoutConfig
@@ -125,6 +126,40 @@ class ExampleRobolectricTest {
     assertEquals(0.80f, stamp.y, 0.001f)
     assertEquals(1.4f, stamp.scale, 0.001f)
     assertEquals("مهر و تأیید واحد فروش", parsed.spec(InvoiceSealElementKey.SELLER_BOX).customText)
+  }
+
+  @Test
+  fun `9-scope seal layout preserves legacy json and round-trips third box settings cleanly`() {
+    assertEquals(9, DocumentSealScope.entries.size)
+    val legacyJson = """{"showSealsOnProforma":false,"sellerSigSource":"EXPERT","COMPANY_STAMP":{"x":0.25,"y":0.62,"scale":1.35,"visible":true}}"""
+    val parsedLegacy = InvoiceSealLayoutConfig.fromJson(legacyJson)
+    assertFalse(parsedLegacy.showSealsOnProforma)
+    assertEquals("EXPERT", parsedLegacy.sellerSigSource)
+    assertEquals(0.25f, parsedLegacy.spec(InvoiceSealElementKey.COMPANY_STAMP).x, 0.001f)
+    assertEquals(
+      InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.OFFICIAL_LETTER).spec(InvoiceSealElementKey.COMPANY_STAMP).x,
+      parsedLegacy.forScope(DocumentSealScope.OFFICIAL_LETTER).spec(InvoiceSealElementKey.COMPANY_STAMP).x,
+      0.001f
+    )
+
+    val stmtScope = parsedLegacy.forScope(DocumentSealScope.PROGRESS_STATEMENT)
+      .withUpdated(InvoiceSealElementKey.THIRD_BOX) {
+        it.copy(visible = true, x = 0.48f, customText = "امور مالی و ذی‌حسابی")
+      }
+    val letterScope = parsedLegacy.forScope(DocumentSealScope.OFFICIAL_LETTER)
+      .withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { it.copy(x = 0.36f, y = 0.55f) }
+    val updated = parsedLegacy
+      .withScope(DocumentSealScope.PROGRESS_STATEMENT, stmtScope)
+      .withScope(DocumentSealScope.OFFICIAL_LETTER, letterScope)
+
+    val json = updated.toJson()
+    assertTrue("Serialized invoiceLayoutJson (${json.length}) must fit Firestore 16KB limit", json.length < 16000)
+
+    val roundTrip = InvoiceSealLayoutConfig.fromJson(json)
+    val rtStmt = roundTrip.forScope(DocumentSealScope.PROGRESS_STATEMENT)
+    assertTrue(rtStmt.spec(InvoiceSealElementKey.THIRD_BOX).visible)
+    assertEquals("امور مالی و ذی‌حسابی", rtStmt.spec(InvoiceSealElementKey.THIRD_BOX).customText)
+    assertEquals(0.36f, roundTrip.forScope(DocumentSealScope.OFFICIAL_LETTER).spec(InvoiceSealElementKey.COMPANY_STAMP).x, 0.001f)
   }
 
   @Test
