@@ -1,12 +1,17 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   getAuth,
   getRedirectResult,
   onAuthStateChanged,
+  sendPasswordResetEmail,
+  signInWithCredential,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
-  signOut
+  signOut,
+  updateProfile
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
   arrayUnion,
@@ -29,6 +34,7 @@ import {
 import {
   FIREBASE_CONFIG,
   FIRESTORE_DATABASE_ID,
+  GOOGLE_WEB_CLIENT_ID,
   addMonthsShamsi,
   buildPayrollDisbursementJournalLines,
   buildPayrollJournalLines,
@@ -170,11 +176,15 @@ const state = {
     accSubTab: "JOURNALS",
     accSearch: "",
     accCcFilter: "ALL",
-    manageSubTab: "TEAM"
+    manageSubTab: "TEAM",
+    authTab: "GOOGLE",
+    emailAuthMode: "SIGNIN"
   },
   pendingInviteCode: "",
   authBusy: false,
-  authError: ""
+  authError: "",
+  authSuccessMsg: "",
+  authHandlerBlocked: false
 };
 
 let unsubscribers = [];
@@ -2206,6 +2216,100 @@ function showJoinWorkspaceModal() {
   };
 }
 
+async function isAuthHandlerReachable(timeoutMs = 3500) {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  try {
+    await fetch(`https://${FIREBASE_CONFIG.authDomain}/__/auth/handler`, {
+      mode: "no-cors",
+      cache: "no-store",
+      signal: ctrl?.signal
+    });
+    return true;
+  } catch (_) {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function mapAuthErrorFa(err) {
+  const code = err?.code || "";
+  switch (code) {
+    case "auth/operation-not-allowed":
+      return "روش ورود با ایمیل و رمز عبور در Firebase Authentication فعال نشده است. در کنسول فایربیس به Authentication ← Sign-in method رفته و Email/Password را فعال کنید.";
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "ایمیل یا رمز عبور اشتباه است یا هنوز حساب کاربری ساخته نشده است.";
+    case "auth/email-already-in-use":
+      return "این ایمیل قبلاً ثبت شده است؛ لطفاً از بخش «ورود همکار» وارد شوید یا رمز را بازیابی کنید.";
+    case "auth/weak-password":
+      return "رمز عبور باید حداقل ۶ کاراکتر باشد.";
+    case "auth/invalid-email":
+      return "فرمت ایمیل واردشده معتبر نیست.";
+    case "auth/too-many-requests":
+      return "تعداد تلاش‌های ناموفق زیاد بود؛ چند دقیقه دیگر دوباره تلاش کنید.";
+    case "auth/unauthorized-domain":
+      return `دامنه ${window.location.hostname} در Firebase Authentication ← Settings ← Authorized domains ثبت نشده است.`;
+    case "auth/network-request-failed":
+      return "خطا در برقراری ارتباط شبکه با سرور احراز هویت گوگل/فایربیس. اتصال اینترنت یا VPN را بررسی کنید.";
+    case "auth/popup-closed-by-user":
+    case "auth/cancelled-popup-request":
+      return "پنجره ورود گوگل قبل از تکمیل بسته شد.";
+    default:
+      return err?.message || "خطا در ورود به سامانه.";
+  }
+}
+
+function mountDirectGoogleButton() {
+  const wrap = document.getElementById("gisGoogleBtnWrap");
+  if (!wrap) return;
+  const initGis = () => {
+    const g = window.google?.accounts?.id;
+    if (!g || !GOOGLE_WEB_CLIENT_ID) return false;
+    try {
+      g.initialize({
+        client_id: GOOGLE_WEB_CLIENT_ID,
+        use_fedcm_for_prompt: false,
+        callback: async (response) => {
+          if (!response?.credential) return;
+          state.authBusy = true;
+          state.authError = "";
+          renderAuthOrOnboarding();
+          try {
+            const cred = GoogleAuthProvider.credential(response.credential);
+            await signInWithCredential(auth, cred);
+          } catch (err) {
+            state.authBusy = false;
+            state.authError = mapAuthErrorFa(err);
+            renderAuthOrOnboarding();
+          }
+        }
+      });
+      wrap.innerHTML = "";
+      g.renderButton(wrap, {
+        theme: "outline",
+        size: "large",
+        shape: "pill",
+        text: "signin_with",
+        locale: "fa",
+        width: 300
+      });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  };
+  if (!initGis()) {
+    let attempts = 0;
+    const t = setInterval(() => {
+      attempts += 1;
+      if (initGis() || attempts >= 10) clearInterval(t);
+    }, 500);
+  }
+}
+
 function renderAuthOrOnboarding() {
   document.getElementById("appShell").style.display = "none";
   const authBox = document.getElementById("authContainer");
@@ -2213,45 +2317,185 @@ function renderAuthOrOnboarding() {
 
   if (!state.user) {
     setSyncStatus("offline", "در انتظار ورود");
+    const authTab = state.ui.authTab || "GOOGLE";
+    const emailMode = state.ui.emailAuthMode || "SIGNIN";
+
     authBox.innerHTML = `
       <div class="card">
         <div class="badge badge-teal">نسخه تحت وب سامانه ERP شرکت</div>
         <h1 class="page-title" style="margin-top:10px;">ورود همکاران و مدیران</h1>
         <p class="muted">
-          برای استفاده از پنل تحت وب «پرهام ایمن پرداز جنوب»، با حساب گوگل خود وارد شوید و در صورت عضویت جدید، کد دعوت (مثلاً <strong style="direction:ltr;">PIP-XXXXXX</strong>) را وارد کنید.
+          برای استفاده از پنل تحت وب «پرهام ایمن پرداز جنوب»، وارد حساب خود شوید و در صورت عضویت جدید، کد دعوت (مثلاً <strong style="direction:ltr;">PIP-XXXXXX</strong>) را وارد کنید.
         </p>
         ${state.pendingInviteCode ? `
           <div class="alert alert-emerald">
-            کد دعوت <strong>${escHtml(state.pendingInviteCode)}</strong> شناسایی شد؛ بلافاصله پس از ورود با گوگل به شرکت متصل می‌شوید.
+            کد دعوت <strong>${escHtml(state.pendingInviteCode)}</strong> شناسایی شد؛ بلافاصله پس از ورود به شرکت متصل می‌شوید.
           </div>
         ` : ""}
         ${state.authError ? `<div class="alert alert-crimson">${escHtml(state.authError)}</div>` : ""}
-        <button class="btn btn-primary" id="googleLoginBtn" style="width:100%;" ${state.authBusy ? "disabled" : ""}>
-          ${state.authBusy ? "در حال انتقال به گوگل..." : "ورود با حساب گوگل (Google Sign-In)"}
-        </button>
+        ${state.authSuccessMsg ? `<div class="alert alert-emerald">${escHtml(state.authSuccessMsg)}</div>` : ""}
+
+        <div class="tabs-bar" style="margin:12px 0;">
+          <button class="tab-chip ${authTab === "GOOGLE" ? "active" : ""}" id="authTabGoogle">ورود با گوگل</button>
+          <button class="tab-chip ${authTab === "EMAIL" ? "active" : ""}" id="authTabEmail">ورود / ثبت‌نام با ایمیل</button>
+        </div>
+
+        ${authTab === "GOOGLE" ? `
+          <button class="btn btn-primary" id="googleLoginBtn" style="width:100%;" ${state.authBusy ? "disabled" : ""}>
+            ${state.authBusy ? "در حال اتصال به گوگل..." : "ورود با حساب گوگل (Google Sign-In)"}
+          </button>
+
+          <div style="margin-top:14px;padding-top:12px;border-top:1px dashed var(--border);text-align:center;">
+            <div class="muted" style="font-size:0.78rem;margin-bottom:8px;">
+              ورود مستقیم گوگل (جایگزین در صورت مسدود بودن firebaseapp.com):
+            </div>
+            <div id="gisGoogleBtnWrap" style="display:flex;justify-content:center;min-height:42px;"></div>
+          </div>
+
+          ${state.authHandlerBlocked ? `
+            <div class="alert alert-amber" style="margin-top:12px;font-size:0.8rem;line-height:1.8;">
+              <strong>راهنمای رفع خطای اتصال فایربیس در مرورگر موبایل:</strong><br/>
+              ۱) مرورگر فایرفاکس روی اینترنت/VPN فعلی اجازه اتصال به <code>${escHtml(FIREBASE_CONFIG.authDomain)}</code> را ندارد یا پنجره بازشو مسدود است.<br/>
+              ۲) می‌توانید از تب <strong>«ورود / ثبت‌نام با ایمیل»</strong> در بالا استفاده کنید، یا از مرورگر کروم (Chrome) با VPN کامل وارد شوید.<br/>
+              ۳) برای فعال‌سازی دائم دکمه مستقیم گوگل بالایی، آدرس <code>${escHtml(window.location.origin)}</code> را در Google Cloud Console ← Credentials ← Web Client (Authorized JavaScript origins) اضافه کنید.
+            </div>
+          ` : `
+            <p class="muted" style="font-size:0.76rem;margin-top:10px;text-align:center;">
+              اگر در مرورگر فایرفاکس اتصال به صفحه گوگل خطا داد، از تب <strong>«ورود / ثبت‌نام با ایمیل»</strong> استفاده کنید یا مسدودکننده پنجره بازشو را برای این سایت اجازه دهید.
+            </p>
+          `}
+        ` : `
+          <div style="display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap;">
+            <button class="btn btn-sm ${emailMode === "SIGNIN" ? "btn-primary" : "btn-outline"}" id="emailModeSignin">ورود همکار</button>
+            <button class="btn btn-sm ${emailMode === "SIGNUP" ? "btn-primary" : "btn-outline"}" id="emailModeSignup">ثبت‌نام با کد دعوت</button>
+            <button class="btn btn-sm ${emailMode === "RESET" ? "btn-primary" : "btn-outline"}" id="emailModeReset">فراموشی رمز</button>
+          </div>
+          <form id="emailAuthForm">
+            ${emailMode === "SIGNUP" ? `
+              <div class="field"><label>نام و نام خانوادگی *</label>
+                <input class="input" id="authEmailName" placeholder="مثلاً: مهندس علی رضایی" required />
+              </div>
+            ` : ""}
+            <div class="field"><label>ایمیل *</label>
+              <input class="input input-ltr" id="authEmailAddr" type="email" placeholder="name@example.com" required />
+            </div>
+            ${emailMode !== "RESET" ? `
+              <div class="field"><label>رمز عبور *</label>
+                <input class="input input-ltr" id="authEmailPass" type="password" placeholder="حداقل ۶ کاراکتر" required minlength="6" />
+              </div>
+            ` : ""}
+            ${emailMode === "SIGNUP" ? `
+              <div class="field"><label>کد دعوت شرکت (اختیاری)</label>
+                <input class="input input-ltr" id="authEmailInvite" placeholder="PIP-XXXXXX" value="${escHtml(state.pendingInviteCode || "")}" />
+              </div>
+            ` : ""}
+            <button type="submit" class="btn btn-primary" style="width:100%;" ${state.authBusy ? "disabled" : ""}>
+              ${state.authBusy ? "در حال پردازش..." : emailMode === "SIGNIN" ? "ورود به سامانه" : emailMode === "SIGNUP" ? "ساخت حساب و ورود به شرکت" : "ارسال لینک بازیابی رمز به ایمیل"}
+            </button>
+          </form>
+        `}
+
         <div style="margin-top:14px;text-align:center;">
           <a href="./index.html" class="muted" style="font-size:0.84rem;">فراگیر هستید؟ ورود به صفحه آزمون آنلاین ←</a>
         </div>
       </div>
     `;
-    document.getElementById("googleLoginBtn").onclick = async () => {
-      state.authBusy = true;
+
+    document.getElementById("authTabGoogle").onclick = () => {
+      state.ui.authTab = "GOOGLE";
       state.authError = "";
+      state.authSuccessMsg = "";
       renderAuthOrOnboarding();
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      try {
-        await signInWithPopup(auth, provider);
-      } catch (err) {
-        if (err?.code === "auth/popup-blocked" || err?.code === "auth/operation-not-supported-in-this-environment") {
-          await signInWithRedirect(auth, provider);
-          return;
-        }
-        state.authBusy = false;
-        state.authError = err?.message || "خطا در ورود با حساب گوگل. از فعال بودن دامنه در Firebase Authentication مطمئن شوید.";
-        renderAuthOrOnboarding();
-      }
     };
+    document.getElementById("authTabEmail").onclick = () => {
+      state.ui.authTab = "EMAIL";
+      state.authError = "";
+      state.authSuccessMsg = "";
+      renderAuthOrOnboarding();
+    };
+
+    if (authTab === "GOOGLE") {
+      mountDirectGoogleButton();
+      document.getElementById("googleLoginBtn").onclick = async () => {
+        // IMPORTANT: Do NOT replace DOM before signInWithPopup, so mobile browsers preserve user gesture!
+        const btn = document.getElementById("googleLoginBtn");
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = "در حال باز کردن پنجره گوگل...";
+        }
+        state.authBusy = true;
+        state.authError = "";
+        state.authSuccessMsg = "";
+        const provider = new GoogleAuthProvider();
+        provider.setCustomParameters({ prompt: "select_account" });
+        try {
+          await signInWithPopup(auth, provider);
+        } catch (err) {
+          const code = err?.code || "";
+          if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+            if (btn) btn.textContent = "در حال بررسی دسترسی سرور گوگل...";
+            const reachable = await isAuthHandlerReachable(3500);
+            if (reachable) {
+              try {
+                await signInWithRedirect(auth, provider);
+                return;
+              } catch (redErr) {
+                state.authError = mapAuthErrorFa(redErr);
+              }
+            } else {
+              state.authHandlerBlocked = true;
+              state.authError = `مرورگر نتوانست به سرور احراز هویت (${FIREBASE_CONFIG.authDomain}) متصل شود و پنجره بازشو نیز مسدود بود. از روش ایمیل و رمز عبور یا مرورگر کروم با VPN استفاده کنید.`;
+            }
+          } else {
+            state.authError = mapAuthErrorFa(err);
+          }
+          state.authBusy = false;
+          renderAuthOrOnboarding();
+        }
+      };
+    } else {
+      document.getElementById("emailModeSignin").onclick = () => { state.ui.emailAuthMode = "SIGNIN"; state.authError = ""; state.authSuccessMsg = ""; renderAuthOrOnboarding(); };
+      document.getElementById("emailModeSignup").onclick = () => { state.ui.emailAuthMode = "SIGNUP"; state.authError = ""; state.authSuccessMsg = ""; renderAuthOrOnboarding(); };
+      document.getElementById("emailModeReset").onclick = () => { state.ui.emailAuthMode = "RESET"; state.authError = ""; state.authSuccessMsg = ""; renderAuthOrOnboarding(); };
+
+      document.getElementById("emailAuthForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const email = document.getElementById("authEmailAddr")?.value?.trim() || "";
+        const pass = document.getElementById("authEmailPass")?.value || "";
+        const name = document.getElementById("authEmailName")?.value?.trim() || "";
+        const invite = normalizeInviteCode(document.getElementById("authEmailInvite")?.value || "");
+
+        state.authBusy = true;
+        state.authError = "";
+        state.authSuccessMsg = "";
+        if (invite) {
+          state.pendingInviteCode = invite;
+          try { sessionStorage.setItem("pip_pending_invite", invite); } catch (_) {}
+        }
+        renderAuthOrOnboarding();
+
+        try {
+          if (emailMode === "SIGNIN") {
+            await signInWithEmailAndPassword(auth, email, pass);
+          } else if (emailMode === "SIGNUP") {
+            const cred = await createUserWithEmailAndPassword(auth, email, pass);
+            if (name) {
+              await updateProfile(cred.user, { displayName: name.slice(0, 120) }).catch(() => {});
+            }
+          } else {
+            await sendPasswordResetEmail(auth, email);
+            state.authBusy = false;
+            state.authSuccessMsg = "لینک تغییر رمز عبور به ایمیل شما ارسال شد ✓";
+            state.ui.emailAuthMode = "SIGNIN";
+            renderAuthOrOnboarding();
+          }
+        } catch (err) {
+          state.authBusy = false;
+          state.authError = mapAuthErrorFa(err);
+          renderAuthOrOnboarding();
+        }
+      };
+    }
     return;
   }
 

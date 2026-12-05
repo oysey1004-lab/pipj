@@ -9,6 +9,9 @@ export const FIREBASE_CONFIG = {
   messagingSenderId: "58255693358"
 };
 
+export const GOOGLE_WEB_CLIENT_ID =
+  "58255693358-s1f89pt2ude6n3nkpc27l47q3eukqeng.apps.googleusercontent.com";
+
 export const FIRESTORE_DATABASE_ID = "ai-studio-android-59e6a630-f5d8-4876-bc03-49a655a6f5cb";
 
 export const PERSIAN_DIGITS = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
