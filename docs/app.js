@@ -39,10 +39,14 @@ import {
   buildSubcontractPaymentJournalLines,
   buildSubcontractStatementJournalLines,
   computeCommission,
+  computeFinanceUids,
+  computeFinancialStatements,
   computePayrollSlip,
   computePermissions,
+  computeTrialBalance,
   currentShamsiYear,
   escHtml,
+  exportTableToCsv,
   isJournalBalanced,
   isValidFirestoreId,
   newDocId,
@@ -59,6 +63,8 @@ import {
   toPersianDigits,
   todayShamsi
 } from "./erp-math.mjs";
+
+import { mergeWithInspectionDefaults } from "./erp-templates.mjs";
 
 import {
   renderAccountingView,
@@ -238,13 +244,17 @@ document.getElementById("modalBackdrop").addEventListener("click", (e) => {
 // ==================== WORKSPACE HELPERS ====================
 
 function financeUidsOf(ws) {
-  if (!ws) return [state.uid].filter(Boolean);
-  return Array.from(new Set([ws.ownerUid, ...(ws.adminUids || []), ...(ws.accountantUids || [])].filter(Boolean)));
+  return computeFinanceUids(ws, state.staff, state.uid);
 }
 
 function memberUidsOf(ws) {
   if (!ws) return [state.uid].filter(Boolean);
   return Array.from(new Set([...(ws.memberUids || []), state.uid].filter(Boolean))).slice(0, 100);
+}
+
+function refreshPermissions() {
+  state.perm = computePermissions(state.workspace, state.uid, state.staff);
+  return state.perm;
 }
 
 function ensurePeriodUnlocked(dateShamsi) {
@@ -382,6 +392,12 @@ function clearSubcollections() {
   unsubscribers = [];
 }
 
+let listenerModeKey = "";
+
+function listenerSignatureForPerm(perm) {
+  return `${perm.canAccessAccounting ? 1 : 0}:${perm.canManagePayroll ? 1 : 0}:${perm.isAdmin ? 1 : 0}`;
+}
+
 function subscribeWorkspaceData() {
   clearSubcollections();
   const ws = state.workspace;
@@ -389,16 +405,17 @@ function subscribeWorkspaceData() {
   if (!ws || !uid) return;
 
   const wsId = ws.id;
-  const perm = computePermissions(ws, uid);
-  state.perm = perm;
+  const perm = refreshPermissions();
+  listenerModeKey = listenerSignatureForPerm(perm);
 
-  const listenMemberCol = (colName, stateKey) => {
+  const listenMemberCol = (colName, stateKey, onLoaded = null) => {
     const q = query(collection(db, "workspaces", wsId, colName), where("memberUids", "array-contains", uid));
     const u = onSnapshot(
       q,
       { includeMetadataChanges: true },
       (snap) => {
         state[stateKey] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        if (onLoaded) onLoaded();
         const pending = snap.metadata.hasPendingWrites;
         if (!navigator.onLine) setSyncStatus("offline", "حالت آفلاین");
         else if (pending) setSyncStatus("pending", "در حال همگام‌سازی...");
@@ -425,7 +442,13 @@ function subscribeWorkspaceData() {
   };
 
   listenMemberCol("clients", "clients");
-  listenMemberCol("staff", "staff");
+  listenMemberCol("staff", "staff", () => {
+    const nextPerm = refreshPermissions();
+    const nextKey = listenerSignatureForPerm(nextPerm);
+    if (nextKey !== listenerModeKey) {
+      setTimeout(() => subscribeWorkspaceData(), 0);
+    }
+  });
   listenMemberCol("services", "services");
   listenMemberCol("equipment", "equipment");
   listenMemberCol("cases", "cases");
@@ -438,17 +461,21 @@ function subscribeWorkspaceData() {
   listenMemberCol("meetingMinutes", "meetingMinutes");
   listenMemberCol("officeTasks", "officeTasks");
 
-  if (perm.isFinance) {
+  if (perm.canAccessAccounting) {
     listenFinanceCol("journalEntries", "journals");
     listenFinanceCol("cheques", "cheques");
     listenFinanceCol("suppliers", "suppliers");
     listenFinanceCol("purchases", "purchases");
-    listenFinanceCol("payrollRuns", "payrollRuns");
   } else {
     state.journals = [];
     state.cheques = [];
     state.suppliers = [];
     state.purchases = [];
+  }
+
+  if (perm.canManagePayroll) {
+    listenFinanceCol("payrollRuns", "payrollRuns");
+  } else {
     state.payrollRuns = [];
   }
 
@@ -480,17 +507,14 @@ const WS_ADMIN_UPDATABLE_KEYS = [
   "useDigitalStampOnPdf", "defaultCertLayoutJson", "invoiceLayoutJson", "examPortalBaseUrl"
 ];
 
-const CASE_FINANCE_UPDATABLE_KEYS = [
+const CASE_FINANCE_ONLY_KEYS = [
   "memberUids", "caseNo", "clientId", "clientName", "serviceCode", "serviceName",
   "costCenter", "stage", "dateShamsi", "timeStr", "pfUntilShamsi",
   "invoiceDateShamsi", "invoiceDueShamsi", "poNumber", "paymentTerms", "financialNote",
   "description", "lineItems", "discount", "subTotal", "netAmount", "vatAmount",
-  "paidAmount", "payments", "expertId", "expertUid", "expertName", "projectAddress",
-  "visitDateShamsi", "gpsCoords", "kind", "equipTypeFilter", "equipmentId",
-  "specs", "instrumentIds", "testResults", "checklistAnswers", "checklistNotes",
-  "inspectorNote", "overallResult", "trackingCode", "issuedDateShamsi", "validUntilShamsi",
-  "commissionAmount", "fieldExpenseAmount", "hoursWorked", "inspectorSignature",
-  "clientSignature", "contractId", "contractCode", "contractTitle", "renewed"
+  "paidAmount", "payments", "expertId", "expertUid", "expertName", "projectAddress", "kind",
+  "trackingCode", "issuedDateShamsi", "validUntilShamsi", "commissionAmount",
+  "fieldExpenseAmount", "contractId", "contractCode", "contractTitle", "renewed"
 ];
 
 const CASE_INSPECTOR_UPDATABLE_KEYS = [
@@ -498,6 +522,8 @@ const CASE_INSPECTOR_UPDATABLE_KEYS = [
   "specs", "instrumentIds", "testResults", "checklistAnswers", "checklistNotes",
   "inspectorNote", "overallResult", "hoursWorked", "inspectorSignature", "clientSignature"
 ];
+
+const CASE_FINANCE_UPDATABLE_KEYS = Array.from(new Set([...CASE_FINANCE_ONLY_KEYS, ...CASE_INSPECTOR_UPDATABLE_KEYS]));
 
 const CONTRACT_UPDATABLE_KEYS = [
   "contractCode", "title", "clientId", "clientName", "subject", "projectAddress", "gpsCoords",
@@ -669,22 +695,36 @@ const actions = {
 
   async updateCaseField(caseId, payload, originalCase) {
     const ws = state.workspace;
+    const perm = state.perm;
+    if (!perm.canEditCaseField && !perm.canEditCaseFinance) {
+      throw new Error("شما مجوز ثبت نتایج فنی یا ویرایش این پرونده را ندارید.");
+    }
     const allowedStage = Number(originalCase.stage) < 3 ? 3 : Number(originalCase.stage);
-    const updatePayload = state.perm.canEditCaseFinance
-      ? {
-          ...pickKeys(payload || {}, CASE_FINANCE_UPDATABLE_KEYS),
-          updatedAt: serverTimestamp()
-        }
-      : {
-          stage: allowedStage,
-          ...pickKeys(payload || {}, CASE_INSPECTOR_UPDATABLE_KEYS),
-          updatedAt: serverTimestamp()
-        };
+    let updatePayload;
+    if (perm.canEditCaseFinance && perm.canEditCaseField) {
+      updatePayload = {
+        ...pickKeys(payload || {}, CASE_FINANCE_UPDATABLE_KEYS),
+        updatedAt: serverTimestamp()
+      };
+    } else if (perm.canEditCaseField) {
+      updatePayload = {
+        stage: allowedStage,
+        ...pickKeys(payload || {}, CASE_INSPECTOR_UPDATABLE_KEYS),
+        updatedAt: serverTimestamp()
+      };
+    } else {
+      throw new Error("برای ثبت نتایج میدانی و فنی پرونده، دسترسی «ثبت نتایج فنی و چک‌لیست بازرسی» لازم است.");
+    }
     await updateDoc(doc(db, "workspaces", ws.id, "cases", caseId), stripUndefined(updatePayload));
   },
 
   async updateCaseFinance(caseId, fields) {
-    const clean = pickKeys(fields || {}, CASE_FINANCE_UPDATABLE_KEYS);
+    const perm = state.perm;
+    if (!perm.canEditCaseFinance) {
+      throw new Error("شما مجوز ویرایش مالی یا صدور گواهینامه پرونده را ندارید.");
+    }
+    const allowedKeys = perm.canEditCaseField ? CASE_FINANCE_UPDATABLE_KEYS : CASE_FINANCE_ONLY_KEYS;
+    const clean = pickKeys(fields || {}, allowedKeys);
     await updateDoc(doc(db, "workspaces", state.workspace.id, "cases", caseId), {
       ...stripUndefined(clean),
       updatedAt: serverTimestamp()
@@ -2042,6 +2082,15 @@ const actions = {
     toast("مشخصات تجهیز / مال به‌روزرسانی شد.");
   },
 
+  async updateEquipmentInspectionStatus(eqId, lastInspectionDate, lastInspectionResult) {
+    if (!eqId) return;
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "equipment", eqId), {
+      lastInspectionDate: String(lastInspectionDate || todayShamsi()).slice(0, 20),
+      lastInspectionResult: String(lastInspectionResult || "PASS").slice(0, 40),
+      updatedAt: serverTimestamp()
+    });
+  },
+
   async deleteEquipment(eqId) {
     await deleteDoc(doc(db, "workspaces", state.workspace.id, "equipment", eqId));
     toast("تجهیز / مال حذف شد.");
@@ -2119,6 +2168,36 @@ const actions = {
     toast("قالب خدمت حذف شد.");
   },
 
+  async seedMissingDefaultServices() {
+    const ws = state.workspace;
+    const merged = mergeWithInspectionDefaults(state.services);
+    const existingCodes = new Set((state.services || []).map((s) => s.code));
+    let created = 0;
+    for (const svc of merged) {
+      if (!existingCodes.has(svc.code)) {
+        const id = newDocId("svc");
+        await setDoc(doc(db, "workspaces", ws.id, "services", id), stripUndefined({
+          workspaceId: ws.id,
+          memberUids: memberUidsOf(ws),
+          createdByUid: state.uid,
+          code: String(svc.code).slice(0, 64),
+          name: String(svc.name).slice(0, 160),
+          category: ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"].includes(svc.category) ? svc.category : "INSPECTION",
+          reportTitle: svc.reportTitle || "",
+          subItems: (svc.subItems || []).slice(0, 100),
+          specFields: svc.specFields || [],
+          tests: (svc.tests || []).slice(0, 200),
+          sections: (svc.sections || []).slice(0, 100),
+          customDefined: false,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        }));
+        created++;
+      }
+    }
+    toast(created > 0 ? `${toPersianDigits(created)} قالب استاندارد با موفقیت اضافه شد ✓` : "تمام ۹ قالب استاندارد از قبل موجود است.");
+  },
+
   async createInvite(roleKey) {
     const ws = state.workspace;
     const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
@@ -2145,28 +2224,68 @@ const actions = {
 
   async updateStaffMember(st, upd) {
     const ws = state.workspace;
-    const allowedStaffKeys = [
-      "name", "email", "nid", "phone", "bankAccount", "role", "roles",
-      "commissionMode", "commissionRate", "partnerSharePercent", "pettyCashBalance", "active",
-      "personnelCode", "insuranceNo", "hireDateShamsi", "employmentType",
-      "baseSalary", "housingAllowance", "foodAllowance", "childAllowance", "annualLeaveDays", "insured"
-    ];
+    const perm = state.perm;
+    const isSelf = st.uid && st.uid === state.uid;
+    let allowedStaffKeys = [];
+    if (perm.isAdmin) {
+      allowedStaffKeys = [
+        "name", "email", "nid", "phone", "bankAccount", "signatureImageBase64",
+        "role", "roles", "useCustomPermissions", "customPermissions",
+        "commissionMode", "commissionRate", "partnerSharePercent", "pettyCashBalance", "active",
+        "personnelCode", "insuranceNo", "hireDateShamsi", "employmentType",
+        "baseSalary", "housingAllowance", "foodAllowance", "childAllowance", "annualLeaveDays", "insured"
+      ];
+    } else if (perm.canManagePayroll) {
+      allowedStaffKeys = [
+        "bankAccount", "signatureImageBase64", "commissionMode", "commissionRate",
+        "pettyCashBalance", "personnelCode", "insuranceNo", "hireDateShamsi", "employmentType",
+        "baseSalary", "housingAllowance", "foodAllowance", "childAllowance", "annualLeaveDays", "insured"
+      ];
+    } else if (isSelf) {
+      allowedStaffKeys = ["name", "phone", "email", "signatureImageBase64"];
+    } else {
+      throw new Error("مجوز ویرایش مشخصات این همکار را ندارید.");
+    }
+
+    const cleanStaffUpd = pickKeys(upd, allowedStaffKeys);
+    if (cleanStaffUpd.customPermissions && Array.isArray(cleanStaffUpd.customPermissions)) {
+      cleanStaffUpd.customPermissions = cleanStaffUpd.customPermissions.slice(0, 30);
+    }
+    if (cleanStaffUpd.annualLeaveDays !== undefined) {
+      cleanStaffUpd.annualLeaveDays = Math.max(0, Math.min(365, Math.floor(Number(cleanStaffUpd.annualLeaveDays) || 0)));
+    }
+    if (cleanStaffUpd.signatureImageBase64 !== undefined) {
+      cleanStaffUpd.signatureImageBase64 = String(cleanStaffUpd.signatureImageBase64 || "").slice(0, 250000);
+    }
+
     await updateDoc(doc(db, "workspaces", ws.id, "staff", st.id), {
-      ...stripUndefined(pickKeys(upd, allowedStaffKeys)),
+      ...stripUndefined(cleanStaffUpd),
       updatedAt: serverTimestamp()
     });
-    if (st.uid && upd.roles) {
+
+    if (perm.isAdmin && st.uid && (upd.roles || upd.useCustomPermissions !== undefined)) {
       const wsUpdate = { updatedAt: serverTimestamp() };
-      for (const r of ["ADMIN", "ACCOUNTANT", "PROJECT_MANAGER", "ADMIN_OFFICER", "INSPECTOR", "INSTRUCTOR"]) {
-        const key = roleMeta(r).wsArrayKey;
-        const curr = new Set(ws[key] || []);
-        if (upd.roles.includes(r)) curr.add(st.uid);
-        else if (r !== "ADMIN" || st.uid !== ws.ownerUid) curr.delete(st.uid);
-        wsUpdate[key] = Array.from(curr);
+      if (upd.roles) {
+        for (const r of ["ADMIN", "ACCOUNTANT", "PROJECT_MANAGER", "ADMIN_OFFICER", "INSPECTOR", "INSTRUCTOR"]) {
+          const key = roleMeta(r).wsArrayKey;
+          const curr = new Set(ws[key] || []);
+          if (upd.roles.includes(r)) curr.add(st.uid);
+          else if (r !== "ADMIN" || st.uid !== ws.ownerUid) curr.delete(st.uid);
+          wsUpdate[key] = Array.from(curr);
+        }
+      }
+      if (upd.useCustomPermissions !== undefined) {
+        const nextMemberPerms = { ...(ws.memberPermissions || {}) };
+        if (upd.useCustomPermissions) {
+          nextMemberPerms[st.uid] = Array.isArray(upd.customPermissions) ? upd.customPermissions.slice(0, 30) : [];
+        } else {
+          delete nextMemberPerms[st.uid];
+        }
+        wsUpdate.memberPermissions = nextMemberPerms;
       }
       await updateDoc(doc(db, "workspaces", ws.id), wsUpdate);
     }
-    toast("مشخصات، حقوق و نقش همکار به‌روزرسانی شد.");
+    toast("مشخصات و سطح دسترسی همکار به‌روزرسانی شد ✓");
   }
 };
 
@@ -2179,7 +2298,7 @@ function getNavItems(perm) {
   if (perm.canAccessContracting) items.push({ key: "CONTRACTING", label: "پیمانکاری / ستاد", icon: "🏗️" });
   if (perm.canAccessCourses) items.push({ key: "COURSES", label: "آموزش و آزمون", icon: "🎓" });
   if (perm.canAccessAdminOffice) items.push({ key: "ADMIN_HR", label: "اداری و پرسنل", icon: "📁" });
-  if (perm.canAccessAccounting) items.push({ key: "ACCOUNTING", label: "مالی و حسابداری", icon: "💰" });
+  if (perm.canAccessAccountingOrSelfPettyCash) items.push({ key: "ACCOUNTING", label: "مالی و حسابداری", icon: "💰" });
   if (perm.canAccessManage) items.push({ key: "MANAGE", label: "مدیریت و تنظیمات", icon: "⚙️" });
   return items;
 }
@@ -2579,6 +2698,64 @@ function bindMainViewEvents() {
         case "set-lock-date": return showSetLockDateModal(state, actions);
         case "open-cert-designer": return showCertLayoutDesignerModal(state, actions, null);
         case "export-json-backup": return actions.exportJsonBackup();
+        case "seed-default-services": return actions.seedMissingDefaultServices();
+        case "export-cases-csv": {
+          exportTableToCsv(
+            ["شماره پرونده", "تاریخ", "کارفرما", "خدمت", "مرحله", "کارشناس", "خالص", "ارزش افزوده", "جمع کل", "دریافتی", "نتیجه"],
+            state.cases.map((c) => [
+              c.caseNo, c.dateShamsi, c.clientName, c.serviceName || c.serviceCode, c.stage,
+              c.expertName || "", Number(c.netAmount) || 0, Number(c.vatAmount) || 0,
+              (Number(c.netAmount) || 0) + (Number(c.vatAmount) || 0), Number(c.paidAmount) || 0, c.overallResult || ""
+            ]),
+            `cases-${todayShamsi().replace(/\//g, "-")}.csv`
+          );
+          return toast("فایل CSV پرونده‌ها دانلود شد ✓");
+        }
+        case "export-journals-csv": {
+          exportTableToCsv(
+            ["شماره سند", "تاریخ", "مرکز هزینه", "شرح", "عطف", "جمع بدهکار", "جمع بستانکار", "وضعیت"],
+            state.journals.map((j) => [
+              j.entryNo, j.dateShamsi, j.costCenter, j.memo, j.refNo || "",
+              (j.lines || []).reduce((s, l) => s + (Number(l.debit) || 0), 0),
+              (j.lines || []).reduce((s, l) => s + (Number(l.credit) || 0), 0),
+              j.voided ? "ابطال شده" : "قطعی"
+            ]),
+            `journals-${todayShamsi().replace(/\//g, "-")}.csv`
+          );
+          return toast("فایل CSV اسناد حسابداری دانلود شد ✓");
+        }
+        case "export-trial-csv": {
+          const tb = computeTrialBalance(state.journals);
+          exportTableToCsv(
+            ["کد حساب", "عنوان حساب", "طبیعت", "گردش بدهکار", "گردش بستانکار", "مانده بدهکار", "مانده بستانکار"],
+            tb.map((r) => [
+              r.code, r.name, r.nature, r.totalDebit, r.totalCredit,
+              r.netBalance > 0 ? r.netBalance : 0, r.netBalance < 0 ? Math.abs(r.netBalance) : 0
+            ]),
+            `trial-balance-${todayShamsi().replace(/\//g, "-")}.csv`
+          );
+          return toast("فایل CSV تراز آزمایشی دانلود شد ✓");
+        }
+        case "export-statements-csv": {
+          const fs = computeFinancialStatements(state.journals);
+          exportTableToCsv(
+            ["بخش", "کد حساب", "عنوان حساب", "مبلغ (ریال)"],
+            [
+              ...fs.revenues.map((r) => ["درآمد", r.code, r.name, r.netBalance]),
+              ["درآمد", "", "جمع درآمدها", fs.totalRevenue],
+              ...fs.expenses.map((r) => ["هزینه", r.code, r.name, r.netBalance]),
+              ["هزینه", "", "جمع هزینه‌ها", fs.totalExpense],
+              ["سود/زیان", "", "سود (زیان) خالص دوره", fs.netProfit],
+              ...fs.assets.map((r) => ["دارایی", r.code, r.name, r.netBalance]),
+              ["دارایی", "", "جمع دارایی‌ها", fs.totalAssets],
+              ...fs.liabilities.map((r) => ["بدهی", r.code, r.name, r.netBalance]),
+              ...fs.equities.map((r) => ["حقوق صاحبان سهام", r.code, r.name, r.netBalance]),
+              ["بدهی و سرمایه", "", "جمع بدهی‌ها و حقوق صاحبان سهام", fs.totalLiabilities + fs.totalEquity]
+            ],
+            `financial-statements-${todayShamsi().replace(/\//g, "-")}.csv`
+          );
+          return toast("فایل CSV صورت‌های مالی دانلود شد ✓");
+        }
         case "print-all-eq-qr": return printEquipmentQrSheet(state.equipment, state);
         case "create-invite": {
           const role = document.getElementById("inviteRoleSelect")?.value || "INSPECTOR";
@@ -2746,7 +2923,8 @@ function bindMainViewEvents() {
   });
   document.querySelectorAll("[data-edit-service]").forEach((b) => {
     b.onclick = () => {
-      const svc = state.services.find((s) => s.id === b.dataset.editService);
+      const allSvcs = mergeWithInspectionDefaults(state.services);
+      const svc = allSvcs.find((s) => (b.dataset.editServiceId && s.id === b.dataset.editServiceId) || s.code === b.dataset.editService);
       if (svc) showEditServiceTemplateModal(svc, state, actions);
     };
   });
@@ -2804,7 +2982,7 @@ onAuthStateChanged(auth, async (user) => {
   if (!user) {
     state.workspaces = [];
     state.workspace = null;
-    state.perm = computePermissions(null, "");
+    state.perm = computePermissions(null, "", []);
     renderApp();
     return;
   }
@@ -2841,13 +3019,14 @@ onAuthStateChanged(auth, async (user) => {
         const chosen = state.workspaces.find((w) => w.id === activeId) || state.workspaces[0];
         const prevId = state.workspace?.id;
         state.workspace = chosen;
-        if (chosen.id !== prevId) {
+        const nextPerm = refreshPermissions();
+        const nextSig = listenerSignatureForPerm(nextPerm);
+        if (chosen.id !== prevId || nextSig !== listenerModeKey) {
           subscribeWorkspaceData();
-        } else {
-          state.perm = computePermissions(chosen, user.uid);
         }
       } else {
         state.workspace = null;
+        state.perm = computePermissions(null, user.uid, []);
       }
       renderApp();
     },

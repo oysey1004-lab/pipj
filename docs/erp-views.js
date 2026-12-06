@@ -10,11 +10,13 @@ import {
   escHtml,
   formatPlainNumber,
   formatRial,
+  remainingAnnualLeaveDays,
   resolveAccountName,
   roleMeta,
   rolesLabelFa,
   toPersianDigits
 } from "./erp-math.mjs";
+import { mergeWithInspectionDefaults } from "./erp-templates.mjs";
 
 // ==================== SIGNATURE PAD (ANDROID STROKE COMPATIBLE) ====================
 
@@ -218,12 +220,12 @@ export function renderDashboardView(state, actions) {
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         ${perm.canEditCaseFinance ? `<button class="btn btn-primary btn-sm" data-act="new-case">+ پرونده بازرسی</button>` : ""}
-        ${perm.canAccessContracting ? `<button class="btn btn-outline btn-sm" data-act="new-contract">+ پیمان جدید</button>` : ""}
+        ${perm.canContractOps ? `<button class="btn btn-outline btn-sm" data-act="new-contract">+ پیمان جدید</button>` : ""}
         ${perm.canManageCourses ? `<button class="btn btn-outline btn-sm" data-act="new-course">+ دوره آموزشی</button>` : ""}
       </div>
     </div>
 
-    ${perm.isFinance ? `
+    ${perm.canAccessAccounting ? `
       <div class="kpi-grid">
         <div class="kpi-card">
           <div class="kpi-label">موجودی بانک و صندوق</div>
@@ -291,7 +293,7 @@ export function renderDashboardView(state, actions) {
             <span class="badge ${pendingLeaves > 0 ? "badge-amber" : "badge-slate"}">${toPersianDigits(pendingLeaves)} درخواست</span>
           </div>
         </div>
-        ${perm.isFinance ? `
+        ${perm.canAccessAccounting ? `
           <div class="list-card">
             <div class="list-row">
               <span>چک‌های در جریان</span>
@@ -331,7 +333,10 @@ export function renderCasesView(state) {
         <h1 class="page-title">${perm.canEditCaseFinance ? "پرونده‌های بازرسی و ارزیابی ایمنی" : "کارتابل بازرسی میدانی"}</h1>
         <div class="muted">${toPersianDigits(filtered.length)} پرونده نمایش داده می‌شود</div>
       </div>
-      ${perm.canEditCaseFinance ? `<button class="btn btn-primary" data-act="new-case">+ پرونده بازرسی جدید</button>` : ""}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${(perm.canEditCaseFinance || perm.canAccessAccounting) && cases.length ? `<button class="btn btn-outline btn-sm" data-act="export-cases-csv">خروجی CSV</button>` : ""}
+        ${perm.canEditCaseFinance ? `<button class="btn btn-primary" data-act="new-case">+ پرونده بازرسی جدید</button>` : ""}
+      </div>
     </div>
 
     <div class="card">
@@ -414,7 +419,7 @@ export function renderContractingView(state) {
         <h1 class="page-title">پیمانکاری، مناقصات ستاد و پروژه‌ها</h1>
         <div class="muted">${toPersianDigits(filtered.length)} پیمان ثبت‌شده</div>
       </div>
-      <button class="btn btn-primary" data-act="new-contract">+ ثبت پیمان / مناقصه جدید</button>
+      ${perm.canContractOps ? `<button class="btn btn-primary" data-act="new-contract">+ ثبت پیمان / مناقصه جدید</button>` : ""}
     </div>
 
     <div class="card">
@@ -527,15 +532,18 @@ export function renderCoursesView(state) {
 // ==================== ADMIN OFFICE, SECRETARIAT & HR VIEW ====================
 
 export function renderAdminOfficeView(state) {
-  const { officeLetters, leaveRequests, meetingMinutes, officeTasks, payrollRuns, perm, ui, uid } = state;
-  const subTab = ui.adminSubTab || (perm.canManageLettersAndMeetings ? "LETTERS" : "LEAVES");
+  const { officeLetters, leaveRequests, meetingMinutes, officeTasks, payrollRuns, staff, perm, ui, uid } = state;
 
   const tabs = [];
-  if (perm.canManageLettersAndMeetings) tabs.push(["LETTERS", "دبیرخانه و مکاتبات"]);
-  tabs.push(["LEAVES", "مرخصی و مأموریت"]);
-  if (perm.canManageLettersAndMeetings) tabs.push(["MEETINGS", "صورتجلسات"]);
+  if (perm.canLettersMeetings) tabs.push(["LETTERS", "دبیرخانه و مکاتبات"]);
+  if (perm.canRequestSelfLeave || perm.canReviewLeaves || perm.canLettersMeetings) tabs.push(["LEAVES", "مرخصی و مأموریت"]);
+  if (perm.canLettersMeetings) tabs.push(["MEETINGS", "صورتجلسات"]);
   tabs.push(["TASKS", "وظایف و کارتابل"]);
-  if (perm.canAccessPayroll) tabs.push(["PAYROLL", "حقوق و دستمزد"]);
+  if (perm.canManagePayroll) tabs.push(["PAYROLL", "حقوق و دستمزد"]);
+
+  const subTab = tabs.some(([k]) => k === ui.adminSubTab) ? ui.adminSubTab : (tabs[0]?.[0] || "TASKS");
+  const myStaff = (staff || []).find((s) => s.uid === uid) || null;
+  const leaveBalance = remainingAnnualLeaveDays(myStaff, leaveRequests);
 
   return `
     <div class="section-header">
@@ -549,12 +557,12 @@ export function renderAdminOfficeView(state) {
       ${tabs.map(([k, lbl]) => `<button class="chip ${subTab === k ? "active" : ""}" data-admin-tab="${k}">${lbl}</button>`).join("")}
     </div>
 
-    ${subTab === "LETTERS" ? `
+    ${subTab === "LETTERS" && perm.canLettersMeetings ? `
       <div class="card">
         <div class="section-header">
           <strong>ثبت و اندیکاتور نامه‌های دبیرخانه (${toPersianDigits(officeLetters.length)})</strong>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${perm.isFinance ? `<button class="btn btn-outline btn-sm" data-open-seal-studio="OFFICIAL_LETTER">محل مهر و امضای نامه</button>` : ""}
+            ${perm.canCustomizeSeals ? `<button class="btn btn-outline btn-sm" data-open-seal-studio="OFFICIAL_LETTER">محل مهر و امضای نامه</button>` : ""}
             <button class="btn btn-primary btn-sm" data-act="new-letter">+ نامه جدید</button>
           </div>
         </div>
@@ -580,7 +588,13 @@ export function renderAdminOfficeView(state) {
       <div class="card">
         <div class="section-header">
           <strong>درخواست‌های مرخصی و مأموریت (${toPersianDigits(leaveRequests.length)})</strong>
-          <button class="btn btn-primary btn-sm" data-act="new-leave">+ ثبت درخواست مرخصی / مأموریت</button>
+          ${(perm.canRequestSelfLeave || perm.canLettersMeetings || perm.canReviewLeaves) ? `<button class="btn btn-primary btn-sm" data-act="new-leave">+ ثبت درخواست مرخصی / مأموریت</button>` : ""}
+        </div>
+        <div class="alert alert-blue" style="margin-bottom:10px;">
+          مانده مرخصی استحقاقی سال جاری شما:
+          سهمیه سالانه <strong>${toPersianDigits(leaveBalance.quota)} روز</strong> •
+          استفاده‌شده <strong>${toPersianDigits(leaveBalance.used)} روز</strong> •
+          باقیمانده <strong>${toPersianDigits(leaveBalance.remaining)} روز</strong>
         </div>
         ${leaveRequests.length === 0 ? `<div class="muted">درخواستی ثبت نشده است.</div>` : leaveRequests.map((lv) => {
           const stCls = lv.status === "APPROVED" ? "badge-emerald" : lv.status === "REJECTED" ? "badge-crimson" : "badge-amber";
@@ -607,12 +621,12 @@ export function renderAdminOfficeView(state) {
       </div>
     ` : ""}
 
-    ${subTab === "MEETINGS" ? `
+    ${subTab === "MEETINGS" && perm.canLettersMeetings ? `
       <div class="card">
         <div class="section-header">
           <strong>صورتجلسات و مصوبات (${toPersianDigits(meetingMinutes.length)})</strong>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${perm.isFinance ? `<button class="btn btn-outline btn-sm" data-open-seal-studio="MEETING_MINUTES">محل مهر و امضا</button>` : ""}
+            ${perm.canCustomizeSeals ? `<button class="btn btn-outline btn-sm" data-open-seal-studio="MEETING_MINUTES">محل مهر و امضا</button>` : ""}
             <button class="btn btn-primary btn-sm" data-act="new-meeting">+ ثبت صورتجلسه</button>
           </div>
         </div>
@@ -637,10 +651,10 @@ export function renderAdminOfficeView(state) {
       <div class="card">
         <div class="section-header">
           <strong>وظایف و ارجاعات (${toPersianDigits(officeTasks.length)})</strong>
-          ${perm.canManageLettersAndMeetings || perm.isProjectManager ? `<button class="btn btn-primary btn-sm" data-act="new-task">+ تعریف وظیفه</button>` : ""}
+          ${perm.canManageTasks ? `<button class="btn btn-primary btn-sm" data-act="new-task">+ تعریف وظیفه</button>` : ""}
         </div>
         ${officeTasks.length === 0 ? `<div class="muted">وظیفه‌ای تعریف نشده است.</div>` : officeTasks.map((t) => {
-          const canToggle = perm.canManageLettersAndMeetings || perm.isProjectManager || t.assigneeUid === uid;
+          const canToggle = perm.canManageTasks || t.assigneeUid === uid;
           const nextSt = t.status === "TODO" ? "IN_PROGRESS" : t.status === "IN_PROGRESS" ? "DONE" : "TODO";
           const stTxt = t.status === "DONE" ? "انجام‌شده" : t.status === "IN_PROGRESS" ? "در حال پیگیری" : "در صف";
           const stCls = t.status === "DONE" ? "badge-emerald" : t.status === "IN_PROGRESS" ? "badge-amber" : "badge-slate";
@@ -662,13 +676,13 @@ export function renderAdminOfficeView(state) {
       </div>
     ` : ""}
 
-    ${subTab === "PAYROLL" && perm.canAccessPayroll ? `
+    ${subTab === "PAYROLL" && perm.canManagePayroll ? `
       <div class="card">
         <div class="section-header">
           <strong>لیست‌های حقوق و دستمزد (${toPersianDigits(payrollRuns.length)})</strong>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn btn-outline btn-sm" data-open-seal-studio="PAYROLL_SUMMARY">محل مهر لیست حقوق</button>
-            <button class="btn btn-outline btn-sm" data-open-seal-studio="PAYROLL_SLIP">محل مهر فیش</button>
+            ${perm.canCustomizeSeals ? `<button class="btn btn-outline btn-sm" data-open-seal-studio="PAYROLL_SUMMARY">محل مهر لیست حقوق</button>` : ""}
+            ${perm.canCustomizeSeals ? `<button class="btn btn-outline btn-sm" data-open-seal-studio="PAYROLL_SLIP">محل مهر فیش</button>` : ""}
             <button class="btn btn-primary btn-sm" data-act="new-payroll">+ محاسبه حقوق ماه جدید</button>
           </div>
         </div>
@@ -685,8 +699,8 @@ export function renderAdminOfficeView(state) {
                   <span class="badge ${pr.status === "FINALIZED" ? "badge-emerald" : "badge-amber"}">${pr.status === "FINALIZED" ? "سند خورده" : "پیش‌نویس"}</span>
                   <button class="btn btn-outline btn-sm" data-open-payroll="${escHtml(pr.id)}">فیش‌ها / ویرایش</button>
                   <button class="btn btn-outline btn-sm" data-print-payroll="${escHtml(pr.id)}">چاپ لیست</button>
-                  ${pr.status === "DRAFT" ? `<button class="btn btn-emerald btn-sm" data-finalize-payroll="${escHtml(pr.id)}">تأیید و ثبت سند</button>` : ""}
-                  ${pr.status === "FINALIZED" && !pr.bankDisbursed ? `<button class="btn btn-primary btn-sm" data-disburse-payroll="${escHtml(pr.id)}">پرداخت بانکی</button>` : ""}
+                  ${perm.canAccessAccounting && pr.status === "DRAFT" ? `<button class="btn btn-emerald btn-sm" data-finalize-payroll="${escHtml(pr.id)}">تأیید و ثبت سند</button>` : ""}
+                  ${perm.canAccessAccounting && pr.status === "FINALIZED" && !pr.bankDisbursed ? `<button class="btn btn-primary btn-sm" data-disburse-payroll="${escHtml(pr.id)}">پرداخت بانکی</button>` : ""}
                 </div>
               </div>
             </div>
@@ -700,7 +714,51 @@ export function renderAdminOfficeView(state) {
 // ==================== ACCOUNTING VIEW ====================
 
 export function renderAccountingView(state) {
-  const { journals, cheques, purchases, suppliers, pettyCash, ui, workspace, perm } = state;
+  const { journals, cheques, purchases, suppliers, pettyCash, staff, ui, workspace, perm, uid } = state;
+
+  if (!perm.canAccessAccounting && perm.canPettyCashSelf) {
+    const myStaff = (staff || []).find((s) => s.uid === uid);
+    const selfPetty = (pettyCash || []).filter(
+      (tx) => tx.staffUid === uid || tx.createdByUid === uid || (myStaff && tx.staffId === myStaff.id)
+    );
+    const advances = selfPetty.filter((t) => t.approved && t.txType === "ADVANCE").reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const expenses = selfPetty.filter((t) => t.approved && t.txType === "EXPENSE").reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const settlements = selfPetty.filter((t) => t.approved && t.txType === "SETTLEMENT").reduce((s, t) => s + (Number(t.amount) || 0), 0);
+    const balance = advances - expenses - settlements;
+    return `
+      <div class="section-header">
+        <div>
+          <h1 class="page-title">گردش تنخواه شخصی</h1>
+          <div class="muted">مشاهده مبالغ شارژ، هزینه‌ها و تسویه تنخواه شخصی (فقط خواندنی)</div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card"><div class="kpi-label">جمع تنخواه دریافتی</div><div class="kpi-value">${formatRial(advances)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">هزینه‌های ثبت‌شده</div><div class="kpi-value" style="color:var(--amber);">${formatRial(expenses)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">تسویه / عودت</div><div class="kpi-value" style="color:var(--blue);">${formatRial(settlements)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">مانده نزد شما</div><div class="kpi-value" style="color:${balance >= 0 ? "var(--primary)" : "var(--crimson)"};">${formatRial(balance)}</div></div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <strong>تراکنش‌های تنخواه شما (${toPersianDigits(selfPetty.length)})</strong>
+        </div>
+        ${selfPetty.map((tx) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(tx.staffName)} — ${tx.txType === "ADVANCE" ? "پرداخت تنخواه" : tx.txType === "SETTLEMENT" ? "تسویه/بازگشت" : "هزینه از تنخواه"}</strong>
+                <div class="muted">${toPersianDigits(tx.dateShamsi)} • ${formatRial(tx.amount)} • ${escHtml(tx.description || "")}</div>
+              </div>
+              <span class="badge ${tx.approved ? "badge-emerald" : "badge-amber"}">${tx.approved ? "تأییدشده" : "منتظر تأیید حسابدار"}</span>
+            </div>
+          </div>
+        `).join("") || `<div class="muted">تراکنش تنخواهی برای شما ثبت نشده است.</div>`}
+      </div>
+    `;
+  }
+
   const subTab = ui.accSubTab || "JOURNALS";
   const summary = computeFinancialSummary(journals);
   const tb = computeTrialBalance(journals);
@@ -751,6 +809,10 @@ export function renderAccountingView(state) {
 
     ${subTab === "JOURNALS" ? `
       <div class="card">
+        <div class="section-header" style="margin-bottom:10px;">
+          <strong>اسناد حسابداری (${toPersianDigits(filteredJournals.length)})</strong>
+          ${journals.length ? `<button class="btn btn-outline btn-sm" data-act="export-journals-csv">خروجی CSV اسناد</button>` : ""}
+        </div>
         <div class="grid-2" style="margin-bottom:12px;">
           <input class="input" id="accSearchInput" placeholder="جستجو در شرح سند، شماره سند یا عطف..." value="${escHtml(ui.accSearch || "")}" />
           <div class="chips-row" style="margin:0;">
@@ -794,6 +856,9 @@ export function renderAccountingView(state) {
     ` : ""}
 
     ${subTab === "STATEMENTS" ? `
+      <div style="display:flex;justify-content:flex-end;margin-bottom:8px;">
+        <button class="btn btn-outline btn-sm" data-act="export-statements-csv">خروجی CSV صورت‌های مالی</button>
+      </div>
       <div class="grid-2">
         <div class="card">
           <strong style="display:block;margin-bottom:8px;">صورت سود و زیان</strong>
@@ -831,6 +896,10 @@ export function renderAccountingView(state) {
 
     ${subTab === "TB" ? `
       <div class="card">
+        <div class="section-header" style="margin-bottom:8px;">
+          <strong>تراز آزمایشی کل حساب‌ها</strong>
+          <button class="btn btn-outline btn-sm" data-act="export-trial-csv">خروجی CSV تراز آزمایشی</button>
+        </div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>کد</th><th>حساب</th><th>ماهیت</th><th>گردش بدهکار</th><th>گردش بستانکار</th><th>مانده</th></tr></thead>
@@ -912,7 +981,7 @@ export function renderAccountingView(state) {
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
                 <span class="badge ${tx.approved ? "badge-emerald" : "badge-amber"}">${tx.approved ? "تأییدشده" : "منتظر تأیید"}</span>
-                ${perm.isFinance && !tx.approved ? `<button class="btn btn-emerald btn-sm" data-approve-petty="${escHtml(tx.id)}">تأیید و ثبت سند</button>` : ""}
+                ${perm.canAccessAccounting && !tx.approved ? `<button class="btn btn-emerald btn-sm" data-approve-petty="${escHtml(tx.id)}">تأیید و ثبت سند</button>` : ""}
               </div>
             </div>
           </div>
@@ -925,16 +994,22 @@ export function renderAccountingView(state) {
 // ==================== MANAGEMENT VIEW (CLIENTS, EQUIPMENT, NC, TEMPLATES, SETTINGS & TEAM) ====================
 
 export function renderManageView(state) {
-  const { clients, equipment, nonConformities, services, staff, invites, workspace, perm, ui } = state;
-  const subTab = ui.manageSubTab || (perm.isAdmin ? "TEAM" : "EQUIPMENT");
+  const { clients, equipment, nonConformities, services, staff, invites, workspace, perm, ui, uid } = state;
 
   const tabs = [];
-  if (perm.isAdmin || perm.isFinance) tabs.push(["CLIENTS", "کارفرمایان"]);
-  tabs.push(["EQUIPMENT", "تجهیزات و اموال"]);
-  if (perm.canEditCaseField || perm.isProjectManager) tabs.push(["NC", "عدم انطباق‌ها (NC)"]);
-  if (perm.isAdmin) tabs.push(["TEMPLATES", "فرم‌ساز و چک‌لیست‌ها"]);
-  if (perm.isAdmin || perm.isFinance) tabs.push(["SETTINGS", "تنظیمات، مهر و قالب‌ها"]);
-  if (perm.isAdmin || perm.isFinance) tabs.push(["TEAM", "پرسنل و کد دعوت وب"]);
+  if (perm.canManageClients) tabs.push(["CLIENTS", "کارفرمایان"]);
+  if (perm.canManageLabEquipment || perm.canManageOfficeEquipment || perm.canEditCaseField) tabs.push(["EQUIPMENT", "تجهیزات و اموال"]);
+  if (perm.canEditCaseField || perm.canContractOps) tabs.push(["NC", "عدم انطباق‌ها (NC)"]);
+  if (perm.canManageServicesAndSettings) tabs.push(["TEMPLATES", "فرم‌ساز و چک‌لیست‌ها"]);
+  if (perm.canManageServicesAndSettings || perm.canCustomizeSeals) tabs.push(["SETTINGS", "تنظیمات، مهر و قالب‌ها"]);
+  if (perm.canManageTeam || perm.isAdmin || perm.canManagePayroll || (staff || []).some((s) => s.uid === uid)) {
+    tabs.push(["TEAM", "پرسنل و سطح دسترسی"]);
+  }
+
+  const subTab = tabs.some(([k]) => k === ui.manageSubTab) ? ui.manageSubTab : (tabs[0]?.[0] || "EQUIPMENT");
+  const allServices = mergeWithInspectionDefaults(services);
+  const storedCodes = new Set((services || []).map((s) => s.code));
+  const hasMissingDefaults = allServices.some((s) => !storedCodes.has(s.code));
 
   return `
     <div class="section-header">
@@ -948,11 +1023,11 @@ export function renderManageView(state) {
       ${tabs.map(([k, lbl]) => `<button class="chip ${subTab === k ? "active" : ""}" data-manage-tab="${k}">${lbl}</button>`).join("")}
     </div>
 
-    ${subTab === "CLIENTS" ? `
+    ${subTab === "CLIENTS" && perm.canManageClients ? `
       <div class="card">
         <div class="section-header">
           <strong>فهرست کارفرمایان (${toPersianDigits(clients.length)})</strong>
-          ${perm.isFinance ? `<button class="btn btn-primary btn-sm" data-act="new-client">+ کارفرمای جدید</button>` : ""}
+          <button class="btn btn-primary btn-sm" data-act="new-client">+ کارفرمای جدید</button>
         </div>
         ${clients.map((cl) => `
           <div class="list-card">
@@ -962,7 +1037,7 @@ export function renderManageView(state) {
                 <div class="muted">تلفن: ${toPersianDigits(cl.phone || "-")} • شناسه ملی: ${toPersianDigits(cl.nid || "-")} • ${escHtml(cl.addr || "")}</div>
               </div>
               <div style="display:flex;gap:6px;">
-                ${perm.isFinance ? `<button class="btn btn-outline btn-sm" data-edit-client="${escHtml(cl.id)}">ویرایش</button>` : ""}
+                <button class="btn btn-outline btn-sm" data-edit-client="${escHtml(cl.id)}">ویرایش</button>
                 ${perm.isAdmin ? `<button class="btn btn-outline btn-sm" style="color:var(--crimson);" data-delete-client="${escHtml(cl.id)}">حذف</button>` : ""}
               </div>
             </div>
@@ -977,17 +1052,17 @@ export function renderManageView(state) {
           <strong>تجهیزات آزمایشگاهی، کارفرما و اموال اداری (${toPersianDigits(equipment.length)})</strong>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             ${equipment.length ? `<button class="btn btn-outline btn-sm" data-act="print-all-eq-qr">چاپ برچسب QR تجهیزات</button>` : ""}
-            ${perm.isFinance || perm.isAdminOfficer ? `<button class="btn btn-primary btn-sm" data-act="new-equipment">+ ثبت تجهیز / مال اداری</button>` : ""}
+            ${(perm.canManageLabEquipment || perm.canManageOfficeEquipment) ? `<button class="btn btn-primary btn-sm" data-act="new-equipment">+ ثبت تجهیز / مال اداری</button>` : ""}
           </div>
         </div>
         ${equipment.map((eq) => {
-          const canEditEq = perm.isFinance || (perm.isAdminOfficer && eq.equipmentKind === "OFFICE_ASSET");
+          const canEditEq = perm.canManageLabEquipment || (perm.canManageOfficeEquipment && eq.equipmentKind === "OFFICE_ASSET");
           return `
             <div class="list-card">
               <div class="list-row">
                 <div>
                   <strong>${escHtml(eq.name)} (${escHtml(eq.qrCode)})</strong>
-                  <div class="muted">${eq.equipmentKind === "OFFICE_ASSET" ? `اموال اداری • پلاک: ${escHtml(eq.assetTag || "-")} • تحویل‌گیرنده: ${escHtml(eq.custodianName || "-")}` : eq.equipmentKind === "LAB_INSTRUMENT" ? `تجهیز کالیبراسیون • انقضا: ${toPersianDigits(eq.calibrationExpiryShamsi || "-")}` : `تجهیز کارفرما: ${escHtml(eq.clientName || "-")}`}</div>
+                  <div class="muted">${eq.equipmentKind === "OFFICE_ASSET" ? `اموال اداری • پلاک: ${escHtml(eq.assetTag || "-")} • تحویل‌گیرنده: ${escHtml(eq.custodianName || "-")}` : eq.equipmentKind === "LAB_INSTRUMENT" ? `تجهیز کالیبراسیون • انقضا: ${toPersianDigits(eq.calibrationExpiryShamsi || "-")}` : `تجهیز کارفرما: ${escHtml(eq.clientName || "-")}`}${eq.lastInspectionDate ? ` • آخرین بازرسی: ${toPersianDigits(eq.lastInspectionDate)} (${escHtml(eq.lastInspectionResult || "-")})` : ""}</div>
                 </div>
                 <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
                   <span class="badge badge-slate">${escHtml(eq.equipmentKind)}</span>
@@ -1002,7 +1077,7 @@ export function renderManageView(state) {
       </div>
     ` : ""}
 
-    ${subTab === "NC" ? `
+    ${subTab === "NC" && (perm.canEditCaseField || perm.canContractOps) ? `
       <div class="card">
         <div class="section-header">
           <strong>کارتابل عدم انطباق‌ها (${toPersianDigits(nonConformities.length)})</strong>
@@ -1025,25 +1100,29 @@ export function renderManageView(state) {
       </div>
     ` : ""}
 
-    ${subTab === "TEMPLATES" && perm.isAdmin ? `
+    ${subTab === "TEMPLATES" && perm.canManageServicesAndSettings ? `
       <div class="card">
         <div class="section-header">
           <div>
-            <strong>فرم‌ساز و مدیریت قالب خدمات و چک‌لیست‌ها (${toPersianDigits(services.length)})</strong>
-            <div class="muted">افزودن یا ویرایش ردیف‌های تعرفه، تست‌های فنی، فیلدهای مشخصات و بخش‌های چک‌لیست استاندارد</div>
+            <strong>فرم‌ساز و مدیریت قالب خدمات و چک‌لیست‌ها (${toPersianDigits(allServices.length)})</strong>
+            <div class="muted">تمام ۹ قالب استاندارد HSE + قالب‌های سفارشی شرکت (تعرفه‌ها، تست‌های فنی، مشخصات و چک‌لیست‌ها)</div>
           </div>
-          <button class="btn btn-primary btn-sm" data-act="new-service-template">+ قالب خدمت جدید</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${hasMissingDefaults ? `<button class="btn btn-outline btn-sm" data-act="seed-default-services">+ همگام‌سازی قالب‌های پیش‌فرض در ابر</button>` : ""}
+            <button class="btn btn-primary btn-sm" data-act="new-service-template">+ قالب خدمت جدید</button>
+          </div>
         </div>
-        ${services.map((svc) => `
+        ${allServices.map((svc) => `
           <div class="list-card">
             <div class="list-row">
               <div>
                 <strong>${escHtml(svc.name)} (<span style="direction:ltr;">${escHtml(svc.code)}</span>)</strong>
+                ${svc.customDefined ? `<span class="badge badge-amber">سفارشی شرکت</span>` : `<span class="badge badge-teal">قالب استاندارد</span>`}
                 <div class="muted">دسته: ${escHtml(svc.category || "INSPECTION")} • تعرفه: ${toPersianDigits((svc.subItems || []).length)} • تست: ${toPersianDigits((svc.tests || []).length)} • چک‌لیست: ${toPersianDigits((svc.sections || []).length)} بخش</div>
               </div>
               <div style="display:flex;gap:6px;">
-                <button class="btn btn-outline btn-sm" data-edit-service="${escHtml(svc.id)}">ویرایش فرم و چک‌لیست</button>
-                <button class="btn btn-outline btn-sm" style="color:var(--crimson);" data-delete-service="${escHtml(svc.id)}">حذف</button>
+                <button class="btn btn-outline btn-sm" data-edit-service="${escHtml(svc.code)}" data-edit-service-id="${escHtml(svc.id || "")}">ویرایش فرم و چک‌لیست</button>
+                ${svc.id ? `<button class="btn btn-outline btn-sm" style="color:var(--crimson);" data-delete-service="${escHtml(svc.id)}">حذف</button>` : ""}
               </div>
             </div>
           </div>
@@ -1051,7 +1130,7 @@ export function renderManageView(state) {
       </div>
     ` : ""}
 
-    ${subTab === "SETTINGS" && (perm.isAdmin || perm.isFinance) ? `
+    ${subTab === "SETTINGS" && (perm.canManageServicesAndSettings || perm.canCustomizeSeals) ? `
       <div class="card" style="background:linear-gradient(135deg,#eef4fc,#ffffff);border-color:#bfdbfe;">
         <div class="section-header">
           <div>
@@ -1059,9 +1138,9 @@ export function renderManageView(state) {
             <div class="muted">تغییر جایگاه، مقیاس و عنوان کادرهای مهر و امضا برای فاکتور، قرارداد، گزارش بازرسی، صورت‌وضعیت، نامه‌ها، فیش و لیست حقوق و صورتجلسات</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn btn-primary" data-open-seal-studio="INVOICE">طراح محل مهر و امضای همه مستندات</button>
-            <button class="btn btn-outline" data-act="open-cert-designer">طراح قالب گواهینامه</button>
-            <button class="btn btn-outline" data-act="export-json-backup">خروجی پشتیبان JSON</button>
+            ${perm.canCustomizeSeals ? `<button class="btn btn-primary" data-open-seal-studio="INVOICE">طراح محل مهر و امضای همه مستندات</button>` : ""}
+            ${perm.canManageServicesAndSettings ? `<button class="btn btn-outline" data-act="open-cert-designer">طراح قالب گواهینامه</button>` : ""}
+            ${perm.canManageServicesAndSettings ? `<button class="btn btn-outline" data-act="export-json-backup">خروجی پشتیبان JSON</button>` : ""}
           </div>
         </div>
       </div>
@@ -1123,7 +1202,7 @@ export function renderManageView(state) {
       ` : ""}
     ` : ""}
 
-    ${subTab === "TEAM" && (perm.isAdmin || perm.isFinance) ? `
+    ${subTab === "TEAM" ? `
       ${perm.isAdmin ? `
         <div class="card" style="background:linear-gradient(135deg,#eef4fc,#ffffff);border-color:#bfdbfe;">
           <div class="section-header">
@@ -1166,22 +1245,30 @@ export function renderManageView(state) {
 
       <div class="card">
         <div class="section-header">
-          <strong>فهرست پرسنل و نقش‌ها (${toPersianDigits(staff.length)})</strong>
+          <strong>فهرست پرسنل، نقش‌ها و سطوح دسترسی (${toPersianDigits(staff.length)})</strong>
         </div>
-        ${staff.map((st) => `
-          <div class="list-card">
-            <div class="list-row">
-              <div>
-                <strong>${escHtml(st.name)}</strong>
-                <div class="muted">${escHtml(rolesLabelFa(st.roles && st.roles.length ? st.roles : [st.role]))} • ${escHtml(st.email || st.phone || "-")}</div>
-              </div>
-              <div style="display:flex;gap:6px;align-items:center;">
-                <span class="badge ${st.active ? "badge-emerald" : "badge-slate"}">${st.active ? "فعال" : "غیرفعال"}</span>
-                ${perm.isAdmin ? `<button class="btn btn-outline btn-sm" data-edit-staff="${escHtml(st.id)}">ویرایش نقش و حقوق</button>` : ""}
+        ${staff.map((st) => {
+          const isSelf = st.uid && st.uid === uid;
+          const canEditSt = perm.isAdmin || perm.canManagePayroll || isSelf;
+          const hasCustom = !!(st.useCustomPermissions || (workspace?.memberPermissions && st.uid && Array.isArray(workspace.memberPermissions[st.uid])));
+          const btnLabel = perm.isAdmin ? "نقش، ۲۱ مجوز و حقوق" : perm.canManagePayroll ? "ویرایش حقوق و کارمزد" : "ویرایش پروفایل و امضا";
+          return `
+            <div class="list-card">
+              <div class="list-row">
+                <div>
+                  <strong>${escHtml(st.name)}</strong>
+                  ${isSelf ? `<span class="badge badge-blue">شما</span>` : ""}
+                  ${hasCustom ? `<span class="badge badge-purple">دسترسی سفارشی</span>` : ""}
+                  <div class="muted">${escHtml(rolesLabelFa(st.roles && st.roles.length ? st.roles : [st.role]))} • ${escHtml(st.email || st.phone || "-")}</div>
+                </div>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="badge ${st.active ? "badge-emerald" : "badge-slate"}">${st.active ? "فعال" : "غیرفعال"}</span>
+                  ${canEditSt ? `<button class="btn btn-outline btn-sm" data-edit-staff="${escHtml(st.id)}">${btnLabel}</button>` : ""}
+                </div>
               </div>
             </div>
-          </div>
-        `).join("")}
+          `;
+        }).join("")}
       </div>
     ` : ""}
   `;

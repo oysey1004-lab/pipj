@@ -62,6 +62,7 @@ import com.example.model.PublicExamParticipant
 import com.example.model.PurchaseInvoice
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
+import com.example.model.StaffPermission
 import com.example.model.StatementStatus
 import com.example.model.SubcontractAgreement
 import com.example.model.SubcontractStatement
@@ -146,27 +147,65 @@ class MainAppViewModel(
     private val syncRestartTrigger = MutableStateFlow(0)
     private var networkObserverJob: Job? = null
 
+    fun hasPerm(perm: StaffPermission): Boolean = workspace.hasPermission(currentUserId, perm)
+
     val userRoles: Set<UserRole> = initialWorkspace.rolesForUid(currentUserId)
     val userRole: UserRole = initialWorkspace.roleForUid(currentUserId)
     val userRolesLabel: String = initialWorkspace.rolesLabelForUid(currentUserId)
     val isAdmin: Boolean = UserRole.ADMIN in userRoles
     val isAccountant: Boolean = UserRole.ACCOUNTANT in userRoles
-    val isFinanceUser: Boolean = isAdmin || isAccountant
     val isProjectManager: Boolean = UserRole.PROJECT_MANAGER in userRoles
     val isAdminOfficer: Boolean = UserRole.ADMIN_OFFICER in userRoles
     val isInspector: Boolean = UserRole.INSPECTOR in userRoles
     val isInstructor: Boolean = UserRole.INSTRUCTOR in userRoles
-    val canCreateOrManageCourses: Boolean = isFinanceUser
-    val canEditCourseAttendanceAndScores: Boolean = isFinanceUser || isInstructor
-    val canEditCaseFieldInspection: Boolean = isFinanceUser || isInspector
+
+    val canViewDashboard: Boolean = hasPerm(StaffPermission.DASHBOARD)
+    val canViewCases: Boolean = hasPerm(StaffPermission.CASES_VIEW) ||
+        hasPerm(StaffPermission.CASE_FINANCE) ||
+        hasPerm(StaffPermission.CASE_FIELD)
+    val canManageCaseFinance: Boolean = hasPerm(StaffPermission.CASE_FINANCE)
+    val canEditCaseFieldInspection: Boolean = hasPerm(StaffPermission.CASE_FIELD)
+    val canEditContractingOps: Boolean = hasPerm(StaffPermission.CONTRACTING_OPS)
+    val canManageContractFinancials: Boolean = hasPerm(StaffPermission.CONTRACTING_FINANCE)
+    val canAccessContracting: Boolean = canEditContractingOps || canManageContractFinancials
+    val canViewCourses: Boolean = hasPerm(StaffPermission.COURSES_VIEW) ||
+        hasPerm(StaffPermission.COURSE_MANAGE) ||
+        hasPerm(StaffPermission.COURSE_TEACH)
+    val canCreateOrManageCourses: Boolean = hasPerm(StaffPermission.COURSE_MANAGE)
     val canManageCourses: Boolean = canCreateOrManageCourses
-    val canAccessContracting: Boolean = isFinanceUser || isProjectManager
-    val canManageContractFinancials: Boolean = isFinanceUser
-    val canAccessAdminOffice: Boolean = isFinanceUser || isAdminOfficer || isProjectManager
-    val canManageLettersAndOfficeAssets: Boolean = isFinanceUser || isAdminOfficer
-    val canManagePayroll: Boolean = isFinanceUser
-    val canApproveLeaves: Boolean = isAdmin
-    val canAccessOperationsHub: Boolean = canEditCaseFieldInspection || canEditCourseAttendanceAndScores || canAccessContracting
+    val canEditCourseAttendanceAndScores: Boolean = hasPerm(StaffPermission.COURSE_TEACH) || canCreateOrManageCourses
+    val canManageLettersAndOfficeAssets: Boolean = hasPerm(StaffPermission.LETTERS_MEETINGS)
+    val canManageOfficeAssets: Boolean = hasPerm(StaffPermission.EQUIPMENT_OFFICE)
+    val canManageOfficeTasks: Boolean = hasPerm(StaffPermission.OFFICE_TASKS)
+    val canSubmitLeaveRequests: Boolean = hasPerm(StaffPermission.LEAVE_SELF) || hasPerm(StaffPermission.REVIEW_LEAVES)
+    val canApproveLeaves: Boolean = hasPerm(StaffPermission.REVIEW_LEAVES)
+    val canManagePayroll: Boolean = hasPerm(StaffPermission.PAYROLL)
+    val canAccessAccounting: Boolean = hasPerm(StaffPermission.ACCOUNTING)
+    val canViewPettyCash: Boolean = canAccessAccounting || hasPerm(StaffPermission.PETTY_CASH_SELF)
+    val canManageClients: Boolean = hasPerm(StaffPermission.CLIENTS_MANAGE)
+    val canManageLabEquipment: Boolean = hasPerm(StaffPermission.EQUIPMENT_LAB)
+    val canManageServicesAndSettings: Boolean = hasPerm(StaffPermission.SERVICES_SETTINGS)
+    val canManageTeam: Boolean = hasPerm(StaffPermission.TEAM_MANAGE)
+
+    val isFinanceUser: Boolean = canAccessAccounting ||
+        canManageCaseFinance ||
+        canManageContractFinancials ||
+        canCreateOrManageCourses ||
+        canManagePayroll
+    val canAccessOperationsHub: Boolean = canViewCases || canAccessContracting || canViewCourses
+    val canAccessAdminOffice: Boolean = canManageLettersAndOfficeAssets ||
+        canManagePayroll ||
+        canSubmitLeaveRequests ||
+        canApproveLeaves ||
+        canManageOfficeTasks ||
+        canManageOfficeAssets
+    val canAccessManageScreen: Boolean = canManageClients ||
+        canManageLabEquipment ||
+        canManageOfficeAssets ||
+        canEditCaseFieldInspection ||
+        canEditContractingOps ||
+        canManageServicesAndSettings ||
+        canManageTeam
 
     private var attachedAppContext: Context? = null
 
@@ -949,21 +988,21 @@ class MainAppViewModel(
         }
     }
 
-    // Finance streams strictly gated by role so Inspectors/Instructors never query finance collections
+    // Finance streams strictly gated by role/permission so unauthorized members never query finance collections
     val journalsState: StateFlow<UiState<List<JournalEntry>>> =
-        if (isFinanceUser) acctRepo.observeJournalEntries(wsId, currentUserId).asSafeState("journals")
+        if (canAccessAccounting) acctRepo.observeJournalEntries(wsId, currentUserId).asSafeState("journals")
         else flowOf<List<JournalEntry>>(emptyList()).asSafeState("journals-disabled")
 
     val chequesState: StateFlow<UiState<List<ChequeItem>>> =
-        if (isFinanceUser) acctRepo.observeCheques(wsId, currentUserId).asSafeState("cheques")
+        if (canAccessAccounting) acctRepo.observeCheques(wsId, currentUserId).asSafeState("cheques")
         else flowOf<List<ChequeItem>>(emptyList()).asSafeState("cheques-disabled")
 
     val suppliersState: StateFlow<UiState<List<Supplier>>> =
-        if (isFinanceUser) acctRepo.observeSuppliers(wsId, currentUserId).asSafeState("suppliers")
+        if (canAccessAccounting) acctRepo.observeSuppliers(wsId, currentUserId).asSafeState("suppliers")
         else flowOf<List<Supplier>>(emptyList()).asSafeState("suppliers-disabled")
 
     val purchasesState: StateFlow<UiState<List<PurchaseInvoice>>> =
-        if (isFinanceUser) acctRepo.observePurchases(wsId, currentUserId).asSafeState("purchases")
+        if (canAccessAccounting) acctRepo.observePurchases(wsId, currentUserId).asSafeState("purchases")
         else flowOf<List<PurchaseInvoice>>(emptyList()).asSafeState("purchases-disabled")
 
     // ==================== CONTRACTING & ADMIN OFFICE STREAMS ====================
@@ -1073,7 +1112,7 @@ class MainAppViewModel(
         observeAllContractSubcollections { repo, cid -> repo.observeSubcontractStatements(wsId, cid, currentUserId) }
 
     val officeLettersState: StateFlow<UiState<List<OfficeLetter>>> =
-        if (canAccessAdminOffice && adminOfficeRepo != null) {
+        if (canManageLettersAndOfficeAssets && adminOfficeRepo != null) {
             adminOfficeRepo.observeOfficeLetters(wsId, currentUserId).asSafeState("officeLetters")
         } else {
             flowOf<List<OfficeLetter>>(emptyList()).asSafeState("officeLetters-disabled")
@@ -1087,7 +1126,7 @@ class MainAppViewModel(
         }
 
     val payrollRunsState: StateFlow<UiState<List<PayrollRun>>> =
-        if (isFinanceUser && adminOfficeRepo != null) {
+        if (canManagePayroll && adminOfficeRepo != null) {
             adminOfficeRepo.observePayrollRuns(wsId, currentUserId).asSafeState("payrollRuns")
         } else {
             flowOf<List<PayrollRun>>(emptyList()).asSafeState("payrollRuns-disabled")
@@ -1143,7 +1182,7 @@ class MainAppViewModel(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyMap())
 
     val meetingMinutesState: StateFlow<UiState<List<MeetingMinutes>>> =
-        if (canAccessAdminOffice && adminOfficeRepo != null) {
+        if (canManageLettersAndOfficeAssets && adminOfficeRepo != null) {
             adminOfficeRepo.observeMeetingMinutes(wsId, currentUserId).asSafeState("meetingMinutes")
         } else {
             flowOf<List<MeetingMinutes>>(emptyList()).asSafeState("meetingMinutes-disabled")
@@ -1211,8 +1250,8 @@ class MainAppViewModel(
         projectAddress: String = "",
         linkedContract: ContractProject? = null
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ایجاد پرونده جدید فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "ایجاد پرونده جدید نیازمند دسترسی مالی بازرسی است."
             return
         }
         viewModelScope.launch {
@@ -1296,8 +1335,8 @@ class MainAppViewModel(
         invoiceDueShamsi: String,
         financialNote: String
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ویرایش اقلام مالی فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "ویرایش اقلام مالی فقط با دسترسی مالی پرونده مجاز است."
             return
         }
         val liveCase = casesState.value.items().firstOrNull { it.id == caseItem.id } ?: caseItem
@@ -1354,8 +1393,8 @@ class MainAppViewModel(
     }
 
     fun confirmAndInvoiceCase(caseItem: InspectionCase) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "صدور فاکتور قطعی فقط توسط مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "صدور فاکتور قطعی نیازمند دسترسی مالی پرونده است."
             return
         }
         val liveCase = casesState.value.items().firstOrNull { it.id == caseItem.id } ?: caseItem
@@ -1414,8 +1453,8 @@ class MainAppViewModel(
     }
 
     fun recordCasePayment(caseItem: InspectionCase, amount: Double, method: String, refNo: String) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت دریافت مالی فقط برای حسابدار یا مدیر مجاز است."
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "ثبت دریافت مالی نیازمند دسترسی مالی پرونده است."
             return
         }
         if (amount <= 0.0) {
@@ -1470,8 +1509,8 @@ class MainAppViewModel(
     }
 
     fun voidCasePayment(caseItem: InspectionCase, paymentIndex: Int) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ابطال دریافت مالی فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "ابطال دریافت مالی نیازمند دسترسی مالی پرونده است."
             return
         }
         val today = effectiveDateShamsi()
@@ -1519,8 +1558,8 @@ class MainAppViewModel(
     }
 
     fun revertCaseInvoiceToProforma(caseItem: InspectionCase) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "برگشت فاکتور فقط توسط مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "برگشت فاکتور نیازمند دسترسی مالی پرونده است."
             return
         }
         val liveCase = casesState.value.items().firstOrNull { it.id == caseItem.id } ?: caseItem
@@ -1600,8 +1639,8 @@ class MainAppViewModel(
     }
 
     fun assignInspectorAndDispatch(caseItem: InspectionCase, expert: StaffMember?, visitDate: String) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "اعزام یا تغییر کارشناس فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "اعزام یا تغییر کارشناس نیازمند دسترسی مالی/مدیریت پرونده است."
             return
         }
         viewModelScope.launch {
@@ -1609,7 +1648,7 @@ class MainAppViewModel(
                 "stage" to maxOf(caseItem.stage, 2),
                 "visitDateShamsi" to visitDate.ifBlank { effectiveDateShamsi() }
             )
-            if (isFinanceUser && expert != null) {
+            if (expert != null) {
                 fields["expertId"] = expert.id
                 fields["expertUid"] = expert.uid
                 fields["expertName"] = expert.name
@@ -1640,29 +1679,29 @@ class MainAppViewModel(
         projectAddress: String = caseItem.projectAddress
     ) {
         if (!canEditCaseFieldInspection) {
-            _toastMessage.value = "دسترسی ثبت گزارش بازرسی میدانی فقط برای کارشناس، مدیر یا حسابدار مجاز است."
+            _toastMessage.value = "دسترسی ثبت گزارش بازرسی میدانی فعال نیست."
             return
         }
         viewModelScope.launch {
-            val canIssueCert = issueCertificate && isFinanceUser
+            val canIssueCert = issueCertificate && canManageCaseFinance
             val hasTestFail = testResults.any { it.evaluate() == "مردود" }
             val hasCheckFail = checklistAnswers.values.any { it == "نامنطبق" }
             val resultStr = if (hasTestFail || hasCheckFail) "عدم انطباق / نیازمند اصلاح" else "تأیید و منطبق با استاندارد"
             val today = effectiveDateShamsi()
             var trackingCode = caseItem.trackingCode
-            var validUntil = if (isFinanceUser) {
+            var validUntil = if (canManageCaseFinance) {
                 validUntilShamsi.trim().ifBlank { caseItem.validUntilShamsi }
             } else {
                 caseItem.validUntilShamsi
             }
             var issuedDate = caseItem.issuedDateShamsi
             var targetStage = if (caseItem.stage >= 4) 4 else maxOf(caseItem.stage, 3)
-            val cleanProjectAddress = if (isFinanceUser) {
+            val cleanProjectAddress = if (canManageCaseFinance) {
                 projectAddress.trim().take(500)
             } else {
                 caseItem.projectAddress
             }
-            val effectiveFieldExpense = if (isFinanceUser) fieldExpense else caseItem.fieldExpenseAmount
+            val effectiveFieldExpense = if (canManageCaseFinance) fieldExpense else caseItem.fieldExpenseAmount
 
             if (canIssueCert) {
                 targetStage = 4
@@ -1700,7 +1739,7 @@ class MainAppViewModel(
                 hoursWorked = hoursWorked,
                 defaultCommPercent = workspace.defaultCommPercent
             )
-            if (isFinanceUser) {
+            if (canManageCaseFinance) {
                 updates["fieldExpenseAmount"] = effectiveFieldExpense
                 updates["trackingCode"] = trackingCode
                 updates["issuedDateShamsi"] = issuedDate
@@ -1835,8 +1874,8 @@ class MainAppViewModel(
                     }
                 }
 
-                // Post commission accrual when certificate issued & finance user
-                if (canIssueCert && isFinanceUser && comm > 0 && caseItem.commissionAmount == 0.0) {
+                // Post commission accrual when certificate issued & accounting access
+                if (canIssueCert && canAccessAccounting && comm > 0 && caseItem.commissionAmount == 0.0) {
                     acctRepo.postJournalEntry(
                         wsId = wsId,
                         financeUids = workspace.financeUids(),
@@ -1856,8 +1895,8 @@ class MainAppViewModel(
                     )
                 }
 
-                // Publish to public certificate registry for online verification (Finance/Admin only)
-                if ((canIssueCert || targetStage >= 4) && isFinanceUser && trackingCode.isNotBlank()) {
+                // Publish to public certificate registry for online verification
+                if ((canIssueCert || targetStage >= 4) && canManageCaseFinance && trackingCode.isNotBlank()) {
                     opsRepo.publishPublicCertificate(
                         PublicCertificate(
                             certCode = trackingCode,
@@ -1921,8 +1960,8 @@ class MainAppViewModel(
         newValidUntilShamsi: String,
         newProjectAddress: String? = null
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ویرایش مشخصات اعتبار گواهینامه فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "ویرایش مشخصات اعتبار گواهینامه نیازمند دسترسی امور مالی بازرسی است."
             return
         }
         val cleanValidUntil = newValidUntilShamsi.trim()
@@ -1971,8 +2010,8 @@ class MainAppViewModel(
     }
 
     fun renewInspectionCase(oldCase: InspectionCase) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تمدید دوره‌ای پرونده فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "تمدید دوره‌ای پرونده نیازمند دسترسی امور مالی بازرسی است."
             return
         }
         if (oldCase.renewed) {
@@ -2079,8 +2118,8 @@ class MainAppViewModel(
     // ==================== TRAINING COURSES ====================
 
     fun saveCourse(course: TrainingCourse) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تعریف یا ویرایش ساختار دوره فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "تعریف یا ویرایش ساختار دوره نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         viewModelScope.launch {
@@ -2098,8 +2137,8 @@ class MainAppViewModel(
         instructor: StaffMember?,
         instructorFee: Double
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تغییر مدرس یا حق‌التدریس دوره فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "تغییر مدرس یا حق‌التدریس دوره نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         viewModelScope.launch {
@@ -2134,8 +2173,8 @@ class MainAppViewModel(
         updatedAttendees: List<CourseAttendee>,
         issueForAttendeeId: String? = null
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "مدیریت فهرست فراگیران و صدور گواهینامه فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "مدیریت فهرست فراگیران و صدور گواهینامه نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         viewModelScope.launch {
@@ -2227,8 +2266,8 @@ class MainAppViewModel(
         importedAttendees: List<CourseAttendee>,
         companyLabel: String
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "بارگذاری فهرست فراگیران فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "بارگذاری فهرست فراگیران نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         if (importedAttendees.isEmpty()) {
@@ -2288,8 +2327,8 @@ class MainAppViewModel(
     }
 
     fun issueAllEligibleCertificates(course: TrainingCourse) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "صدور گروهی گواهینامه‌ها فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "صدور گروهی گواهینامه‌ها نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         viewModelScope.launch {
@@ -2447,8 +2486,8 @@ class MainAppViewModel(
     }
 
     fun syncAllCertificatesOnline() {
-        if (!isFinanceUser) {
-            _toastMessage.value = "همگام‌سازی گواهینامه‌ها فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance && !canCreateOrManageCourses) {
+            _toastMessage.value = "همگام‌سازی گواهینامه‌ها فقط برای مدیران بازرسی یا آموزش مجاز است."
             return
         }
         viewModelScope.launch {
@@ -2498,8 +2537,8 @@ class MainAppViewModel(
     }
 
     fun updateCourseTemplateStyle(course: TrainingCourse, style: String) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تغییر قالب گواهینامه فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "تغییر قالب گواهینامه نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         viewModelScope.launch {
@@ -2522,8 +2561,8 @@ class MainAppViewModel(
         certLayoutJson: String,
         instructorSignatureBase64: String? = null
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تغییر چیدمان گواهینامه فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "تغییر چیدمان گواهینامه نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         viewModelScope.launch {
@@ -2552,7 +2591,7 @@ class MainAppViewModel(
     }
 
     fun saveWorkspaceDefaultCertLayout(certLayoutJson: String) {
-        if (!isAdmin) {
+        if (!canManageServicesAndSettings) {
             _toastMessage.value = "تغییر چیدمان پیش‌فرض شرکت فقط برای مدیر مجاز است."
             return
         }
@@ -2572,7 +2611,7 @@ class MainAppViewModel(
         techDirectorName: String,
         techDirectorSignatureBase64: String
     ) {
-        if (!isAdmin) return
+        if (!canManageServicesAndSettings) return
         viewModelScope.launch {
             val res = workspaceRepo.updateWorkspaceSettings(
                 wsId,
@@ -2594,8 +2633,8 @@ class MainAppViewModel(
     }
 
     fun saveWorkspaceInvoiceLayout(invoiceLayoutJson: String) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تغییر تنظیمات مهر و امضای پیش‌فاکتور و فاکتور فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageServicesAndSettings) {
+            _toastMessage.value = "تغییر تنظیمات مهر و امضای پیش‌فاکتور و فاکتور فقط در بخش تنظیمات شرکت مجاز است."
             return
         }
         viewModelScope.launch {
@@ -2609,8 +2648,8 @@ class MainAppViewModel(
     }
 
     fun upgradeInspectionTemplatesOnly(forceOverwrite: Boolean = true) {
-        if (!isAdmin) {
-            _toastMessage.value = "به‌روزرسانی تست‌ها و چک‌لیست‌های ارزیابی ایمنی فقط برای مدیر مجاز است."
+        if (!canManageServicesAndSettings) {
+            _toastMessage.value = "به‌روزرسانی تست‌ها و چک‌لیست‌های ارزیابی ایمنی نیازمند دسترسی تنظیمات و خدمات است."
             return
         }
         viewModelScope.launch {
@@ -3103,8 +3142,8 @@ class MainAppViewModel(
         attendeeId: String,
         newNationalId: String
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ویرایش کد ملی فراگیر فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "ویرایش کد ملی فراگیر نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         viewModelScope.launch {
@@ -3144,8 +3183,8 @@ class MainAppViewModel(
         attendeeId: String,
         newPhone: String
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ویرایش شماره تماس فراگیر فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "ویرایش شماره تماس فراگیر نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         viewModelScope.launch {
@@ -3177,8 +3216,8 @@ class MainAppViewModel(
         feePaid: Boolean,
         phone: String? = null
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ویرایش کامل مشخصات مالی و تماس فراگیر فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "ویرایش کامل مشخصات مالی و تماس فراگیر نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         viewModelScope.launch {
@@ -3194,7 +3233,7 @@ class MainAppViewModel(
                         phone = cleanPhone,
                         theoryScore = cleanTheory,
                         practicalScore = cleanPractical,
-                        feePaid = if (isFinanceUser) feePaid else att.feePaid,
+                        feePaid = feePaid,
                         examScoreEditedManually = att.examScoreEditedManually || theoryChanged
                     )
                 } else att
@@ -3227,8 +3266,8 @@ class MainAppViewModel(
         practicalScore: Double,
         feePaid: Boolean
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ویرایش مشخصات هویتی و مالی فراگیر فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "ویرایش مشخصات هویتی و مالی فراگیر نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         viewModelScope.launch {
@@ -3255,7 +3294,7 @@ class MainAppViewModel(
                         tuitionFee = cleanTuition,
                         theoryScore = cleanTheory,
                         practicalScore = cleanPractical,
-                        feePaid = if (isFinanceUser) feePaid else att.feePaid,
+                        feePaid = feePaid,
                         examScoreEditedManually = att.examScoreEditedManually || theoryChanged
                     )
                 } else att
@@ -3287,7 +3326,7 @@ class MainAppViewModel(
     }
 
     fun updateExamPortalBaseUrl(newUrl: String) {
-        if (!isAdmin) {
+        if (!canManageServicesAndSettings) {
             _toastMessage.value = "تغییر نشانی پورتال آزمون فقط توسط مدیر مجاز است."
             return
         }
@@ -3303,8 +3342,8 @@ class MainAppViewModel(
     }
 
     fun addCourseExpense(course: TrainingCourse, title: String, amount: Double) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت هزینه دوره فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "ثبت هزینه دوره نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         if (title.isBlank() || amount <= 0.0) {
@@ -3404,8 +3443,8 @@ class MainAppViewModel(
         invoiceDueShamsi: String,
         financialNote: String
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تنظیم پیش‌فاکتور دوره فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "تنظیم پیش‌فاکتور دوره نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
@@ -3501,8 +3540,8 @@ class MainAppViewModel(
         paymentTerms: String,
         financialNote: String
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تقسیم مبلغ و صدور پیش‌فاکتور فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "تقسیم مبلغ و صدور پیش‌فاکتور نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         val validAllocs = allocations.filter { it.partyName.isNotBlank() && it.amount > 0.0 }
@@ -3615,7 +3654,7 @@ class MainAppViewModel(
     }
 
     fun deleteCoursePartyInvoice(course: TrainingCourse, invoiceId: String) {
-        if (!isFinanceUser) return
+        if (!canCreateOrManageCourses) return
         val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
         val list = liveCourse.allInvoices().toMutableList()
         val target = list.firstOrNull { it.id == invoiceId } ?: return
@@ -3636,8 +3675,8 @@ class MainAppViewModel(
     }
 
     fun confirmAndInvoiceCourseParty(course: TrainingCourse, invoiceId: String) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "صدور فاکتور قطعی دوره فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "صدور فاکتور قطعی دوره نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         val today = effectiveDateShamsi()
@@ -3704,8 +3743,8 @@ class MainAppViewModel(
     }
 
     fun confirmAllDraftCourseInvoices(course: TrainingCourse) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "صدور فاکتور قطعی دوره فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "صدور فاکتور قطعی دوره نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         val today = effectiveDateShamsi()
@@ -3783,8 +3822,8 @@ class MainAppViewModel(
         refNo: String,
         autoMarkLinkedAttendeesPaid: Boolean = true
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت دریافت مالی دوره فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses) {
+            _toastMessage.value = "ثبت دریافت مالی دوره نیازمند دسترسی مدیریت دوره‌ها است."
             return
         }
         if (amount <= 0.0) {
@@ -3853,7 +3892,7 @@ class MainAppViewModel(
     }
 
     fun voidCoursePartyPayment(course: TrainingCourse, invoiceId: String, paymentIndex: Int) {
-        if (!isFinanceUser) return
+        if (!canCreateOrManageCourses) return
         val today = effectiveDateShamsi()
         if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
             _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
@@ -3914,7 +3953,7 @@ class MainAppViewModel(
     }
 
     fun revertCoursePartyInvoiceToProforma(course: TrainingCourse, invoiceId: String) {
-        if (!isFinanceUser) return
+        if (!canCreateOrManageCourses) return
         val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
         val list = liveCourse.allInvoices().toMutableList()
         val idx = list.indexOfFirst { it.id == invoiceId }
@@ -4032,8 +4071,8 @@ class MainAppViewModel(
     // ==================== NON-CONFORMITIES, EQUIPMENT, CLIENTS, STAFF, SERVICES ====================
 
     fun updateNcStatus(nc: NonConformity, newStatus: NcStatus, fixNote: String, fixThumb: String = nc.fixPhotoThumb) {
-        if (!canEditCaseFieldInspection) {
-            _toastMessage.value = "تغییر وضعیت عدم انطباق فقط برای کارشناس، مدیر یا حسابدار مجاز است."
+        if (!canEditCaseFieldInspection && !canEditContractingOps) {
+            _toastMessage.value = "تغییر وضعیت عدم انطباق نیازمند دسترسی بازرسی یا عملیات پیمان است."
             return
         }
         viewModelScope.launch {
@@ -4107,8 +4146,8 @@ class MainAppViewModel(
     }
 
     fun saveClient(client: Client) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت یا ویرایش کارفرما فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageClients) {
+            _toastMessage.value = "ثبت یا ویرایش کارفرما نیازمند دسترسی مدیریت کارفرمایان است."
             return
         }
         viewModelScope.launch {
@@ -4119,8 +4158,8 @@ class MainAppViewModel(
     }
 
     fun saveStaff(staff: StaffMember) {
-        if (!isAdmin && !isFinanceUser) {
-            _toastMessage.value = "مدیریت پرسنل فقط برای مدیر یا حسابدار مجاز است."
+        if (!isAdmin && !canManageTeam && !canManagePayroll && !canAccessAccounting) {
+            _toastMessage.value = "مدیریت پرسنل فقط برای مدیر، مسئول تیم یا حسابدار مجاز است."
             return
         }
         viewModelScope.launch {
@@ -4132,7 +4171,9 @@ class MainAppViewModel(
                     val syncRes = workspaceRepo.syncLinkedUserRoles(
                         workspace = workspace,
                         targetUid = normalized.uid,
-                        roles = normalized.roleEnums()
+                        roles = normalized.roleEnums(),
+                        useCustomPermissions = normalized.useCustomPermissions,
+                        customPermissions = normalized.customPermissionEnums()
                     )
                     syncRes.onSuccess { updatedWs -> _workspace.value = updatedWs }
                     syncRes.onFailure { roleSyncFailed = true }
@@ -4196,8 +4237,8 @@ class MainAppViewModel(
     }
 
     fun saveServiceTemplate(svc: ServiceTemplate) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ویرایش خدمات و چک‌لیست‌ها فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageServicesAndSettings) {
+            _toastMessage.value = "ویرایش خدمات و چک‌لیست‌ها نیازمند دسترسی تنظیمات و خدمات است."
             return
         }
         viewModelScope.launch {
@@ -4208,9 +4249,13 @@ class MainAppViewModel(
     }
 
     fun saveEquipment(item: EquipmentItem) {
-        val canSaveOfficeAsset = isAdminOfficer && item.kindEnum() == EquipmentKind.OFFICE_ASSET
-        if (!isFinanceUser && !canSaveOfficeAsset) {
-            _toastMessage.value = "ثبت یا ویرایش این تجهیز فقط برای مدیر یا حسابدار مجاز است."
+        val canSaveThisEquip = if (item.kindEnum() == EquipmentKind.OFFICE_ASSET) {
+            canManageOfficeAssets || canManageLabEquipment
+        } else {
+            canManageLabEquipment
+        }
+        if (!canSaveThisEquip) {
+            _toastMessage.value = "ثبت یا ویرایش این تجهیز خارج از سطح دسترسی شماست."
             return
         }
         viewModelScope.launch {
@@ -4230,15 +4275,15 @@ class MainAppViewModel(
     // ==================== PETTY CASH & ACCOUNTING ====================
 
     fun submitPettyCash(staff: StaffMember, txType: PettyCashType, amount: Double, description: String) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت تراکنش تنخواه فقط برای مدیر یا حسابدار مجاز است."
+        if (!canAccessAccounting) {
+            _toastMessage.value = "ثبت تراکنش تنخواه فقط برای واحد حسابداری و مدیر مجاز است."
             return
         }
         if (amount <= 0.0) {
             _toastMessage.value = "مبلغ تنخواه باید بیشتر از صفر باشد."
             return
         }
-        val autoApproved = isFinanceUser && txType != PettyCashType.EXPENSE
+        val autoApproved = canAccessAccounting && txType != PettyCashType.EXPENSE
         val today = effectiveDateShamsi()
         if (autoApproved && workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
             _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است و ثبت سند تنخواه مجاز نیست."
@@ -4259,7 +4304,7 @@ class MainAppViewModel(
                     approved = autoApproved
                 )
             )
-            if (res.isSuccess && autoApproved && isFinanceUser) {
+            if (res.isSuccess && autoApproved && canAccessAccounting) {
                 val lines = when (txType) {
                     PettyCashType.ADVANCE -> listOf(
                         JournalLine("1500", amount, 0.0, "تنخواه ${staff.name}"),
@@ -4284,7 +4329,7 @@ class MainAppViewModel(
     }
 
     fun approvePettyCashExpense(tx: PettyCashTx) {
-        if (!isFinanceUser || tx.approved) return
+        if (!canAccessAccounting || tx.approved) return
         if (workspace.lockDateShamsi.isNotBlank() && tx.dateShamsi <= workspace.lockDateShamsi) {
             _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است و تأیید هزینه این تاریخ مجاز نیست."
             return
@@ -4320,8 +4365,8 @@ class MainAppViewModel(
         contractId: String = "",
         contractCode: String = ""
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت سند دستی فقط برای مدیر یا حسابدار مجاز است."
+        if (!canAccessAccounting) {
+            _toastMessage.value = "ثبت سند دستی فقط برای حسابداری و مدیر مجاز است."
             return
         }
         if (memo.isBlank() || amount <= 0.0) {
@@ -4354,8 +4399,8 @@ class MainAppViewModel(
     }
 
     fun voidJournal(entry: JournalEntry) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ابطال سند فقط برای مدیر یا حسابدار مجاز است."
+        if (!canAccessAccounting) {
+            _toastMessage.value = "ابطال سند فقط برای حسابداری و مدیر مجاز است."
             return
         }
         viewModelScope.launch {
@@ -4368,8 +4413,8 @@ class MainAppViewModel(
     }
 
     fun createCheque(direction: ChequeDirection, chequeNo: String, partyName: String, amount: Double, dueDateShamsi: String) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت چک فقط برای مدیر یا حسابدار مجاز است."
+        if (!canAccessAccounting) {
+            _toastMessage.value = "ثبت چک فقط برای حسابداری و مدیر مجاز است."
             return
         }
         if (chequeNo.isBlank() || partyName.isBlank() || amount <= 0.0) {
@@ -4417,8 +4462,8 @@ class MainAppViewModel(
     }
 
     fun changeChequeStatus(chq: ChequeItem, newStatus: ChequeStatus, endorsedTo: String = "") {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تغییر وضعیت چک فقط برای مدیر یا حسابدار مجاز است."
+        if (!canAccessAccounting) {
+            _toastMessage.value = "تغییر وضعیت چک فقط برای حسابداری و مدیر مجاز است."
             return
         }
         val today = effectiveDateShamsi()
@@ -4463,8 +4508,8 @@ class MainAppViewModel(
     }
 
     fun saveSupplier(name: String, phone: String) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت تأمین‌کننده فقط برای مدیر یا حسابدار مجاز است."
+        if (!canAccessAccounting) {
+            _toastMessage.value = "ثبت تأمین‌کننده فقط برای حسابداری و مدیر مجاز است."
             return
         }
         if (name.isBlank()) {
@@ -4489,8 +4534,8 @@ class MainAppViewModel(
         contractId: String = "",
         contractCode: String = ""
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت فاکتور خرید فقط برای مدیر یا حسابدار مجاز است."
+        if (!canAccessAccounting) {
+            _toastMessage.value = "ثبت فاکتور خرید فقط برای حسابداری و مدیر مجاز است."
             return
         }
         if (amount <= 0.0 || vatAmount < 0.0) {
@@ -4594,7 +4639,7 @@ class MainAppViewModel(
     }
 
     fun voidChequeWithReversal(chq: ChequeItem) {
-        if (!isFinanceUser) return
+        if (!canAccessAccounting) return
         val today = effectiveDateShamsi()
         val lines = when {
             chq.directionEnum() == ChequeDirection.IN && chq.statusEnum() == ChequeStatus.PENDING -> listOf(
@@ -4668,7 +4713,7 @@ class MainAppViewModel(
     }
 
     fun reverseOrDeletePettyCash(tx: PettyCashTx) {
-        if (!isFinanceUser) return
+        if (!canAccessAccounting) return
         viewModelScope.launch {
             if (!tx.approved) {
                 val res = opsRepo.deletePettyCashTx(wsId, tx.id)
@@ -5216,8 +5261,8 @@ class MainAppViewModel(
         dateShamsi: String = effectiveDateShamsi(),
         refNo: String = ""
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت دریافت پیش‌پرداخت فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageContractFinancials) {
+            _toastMessage.value = "ثبت دریافت پیش‌پرداخت نیازمند دسترسی امور مالی پیمان‌ها است."
             return
         }
         if (amount <= 0.0) {
@@ -5264,7 +5309,7 @@ class MainAppViewModel(
             _toastMessage.value = "ثبت صورت‌وضعیت مجاز نیست."
             return
         }
-        if (statement.statusEnum() == StatementStatus.APPROVED && !isFinanceUser) {
+        if (statement.statusEnum() == StatementStatus.APPROVED && !canManageContractFinancials) {
             _toastMessage.value = "صورت‌وضعیت تأییدشده قابل ویرایش نیست."
             return
         }
@@ -5304,8 +5349,8 @@ class MainAppViewModel(
         approvalDateShamsi: String = effectiveDateShamsi(),
         onApproved: (ProgressStatement) -> Unit = {}
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تأیید نهایی صورت‌وضعیت و صدور سند فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageContractFinancials) {
+            _toastMessage.value = "تأیید نهایی صورت‌وضعیت و صدور سند نیازمند دسترسی امور مالی پیمان‌ها است."
             return
         }
         if (statement.statusEnum() == StatementStatus.APPROVED) {
@@ -5394,8 +5439,8 @@ class MainAppViewModel(
         refNo: String = "",
         paymentDateShamsi: String = effectiveDateShamsi()
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت دریافت وجه صورت‌وضعیت فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageContractFinancials) {
+            _toastMessage.value = "ثبت دریافت وجه صورت‌وضعیت نیازمند دسترسی امور مالی پیمان‌ها است."
             return
         }
         if (statement.statusEnum() != StatementStatus.APPROVED) {
@@ -5447,8 +5492,8 @@ class MainAppViewModel(
         statement: ProgressStatement,
         releaseDateShamsi: String = effectiveDateShamsi()
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "آزادسازی سپرده فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageContractFinancials) {
+            _toastMessage.value = "آزادسازی سپرده نیازمند دسترسی امور مالی پیمان‌ها است."
             return
         }
         if (statement.statusEnum() != StatementStatus.APPROVED || statement.performanceRetentionReleased || statement.performanceRetention <= 0.0) {
@@ -5495,8 +5540,8 @@ class MainAppViewModel(
         clearanceNo: String,
         releaseDateShamsi: String = effectiveDateShamsi()
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "آزادسازی سپرده بیمه فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageContractFinancials) {
+            _toastMessage.value = "آزادسازی سپرده بیمه نیازمند دسترسی امور مالی پیمان‌ها است."
             return
         }
         if (clearanceNo.isBlank()) {
@@ -5569,8 +5614,8 @@ class MainAppViewModel(
         retentionAmount: Double,
         otherDeductions: Double
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "ثبت صورت‌وضعیت پیمانکار جزء (صدور سند حسابداری) فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageContractFinancials) {
+            _toastMessage.value = "ثبت صورت‌وضعیت پیمانکار جزء نیازمند دسترسی امور مالی پیمان‌ها است."
             return
         }
         if (grossAmount <= 0.0) {
@@ -5634,8 +5679,8 @@ class MainAppViewModel(
         refNo: String = "",
         dateShamsi: String = effectiveDateShamsi()
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "پرداخت به پیمانکار جزء فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageContractFinancials) {
+            _toastMessage.value = "پرداخت به پیمانکار جزء نیازمند دسترسی امور مالی پیمان‌ها است."
             return
         }
         if (amount <= 0.0 || amount > stmt.balanceDue() + 1.0) {
@@ -5677,7 +5722,7 @@ class MainAppViewModel(
     }
 
     fun saveDailySiteLog(log: DailySiteLog, onSaved: (String) -> Unit = {}) {
-        if (!canAccessContracting && !isInspector) return
+        if (!canAccessContracting && !canEditCaseFieldInspection) return
         val repo = contractingRepo ?: return
         viewModelScope.launch {
             val res = repo.saveDailyLog(wsId, workspace.memberUids, log)
@@ -5695,7 +5740,7 @@ class MainAppViewModel(
         description: String,
         dueDateShamsi: String
     ) {
-        if (!canAccessContracting && !isInspector) return
+        if (!canAccessContracting && !canEditCaseFieldInspection) return
         val repo = contractingRepo ?: return
         viewModelScope.launch {
             val nc = NonConformity(
@@ -5731,8 +5776,8 @@ class MainAppViewModel(
         )
 
     fun linkCaseToContract(caseItem: InspectionCase, contract: ContractProject?) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تغییر وضعیت پیمان پرونده فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance && !canManageContractFinancials) {
+            _toastMessage.value = "تغییر وضعیت پیمان پرونده نیازمند دسترسی امور مالی بازرسی یا پیمان‌ها است."
             return
         }
         viewModelScope.launch {
@@ -5761,8 +5806,8 @@ class MainAppViewModel(
         setadTenderNo: String = "",
         onCreated: (String) -> Unit = {}
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تبدیل پرونده به پیمان فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManageCaseFinance && !canManageContractFinancials) {
+            _toastMessage.value = "تبدیل پرونده به پیمان نیازمند دسترسی امور مالی بازرسی یا پیمان‌ها است."
             return
         }
         val repo = contractingRepo ?: return
@@ -5827,8 +5872,8 @@ class MainAppViewModel(
     }
 
     fun linkCourseToContract(course: TrainingCourse, contract: ContractProject?) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تغییر وضعیت پیمان دوره فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses && !canManageContractFinancials) {
+            _toastMessage.value = "تغییر وضعیت پیمان دوره نیازمند دسترسی مدیریت دوره‌ها یا پیمان‌ها است."
             return
         }
         viewModelScope.launch {
@@ -5858,8 +5903,8 @@ class MainAppViewModel(
         setadTenderNo: String = "",
         onCreated: (String) -> Unit = {}
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تبدیل دوره به پیمان فقط برای مدیر یا حسابدار مجاز است."
+        if (!canCreateOrManageCourses && !canManageContractFinancials) {
+            _toastMessage.value = "تبدیل دوره به پیمان نیازمند دسترسی مدیریت دوره‌ها یا پیمان‌ها است."
             return
         }
         val repo = contractingRepo ?: return
@@ -5966,7 +6011,7 @@ class MainAppViewModel(
     }
 
     fun submitLeaveRequest(req: LeaveMissionRequest) {
-        if (!canAccessAdminOffice) return
+        if (!canSubmitLeaveRequests) return
         val repo = adminOfficeRepo ?: return
         viewModelScope.launch {
             val clean = req.copy(
@@ -5980,8 +6025,8 @@ class MainAppViewModel(
     }
 
     fun reviewLeaveRequest(req: LeaveMissionRequest, approve: Boolean, note: String = "") {
-        if (!isAdmin) {
-            _toastMessage.value = "تأیید یا رد مرخصی و مأموریت فقط توسط مدیرعامل مجاز است."
+        if (!canApproveLeaves) {
+            _toastMessage.value = "تأیید یا رد مرخصی و مأموریت فقط برای مدیرعامل یا مسئول مجاز است."
             return
         }
         val repo = adminOfficeRepo ?: return
@@ -6048,8 +6093,8 @@ class MainAppViewModel(
     }
 
     fun savePayrollDraft(run: PayrollRun, onSaved: (String) -> Unit = {}) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "محاسبه حقوق فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManagePayroll) {
+            _toastMessage.value = "محاسبه حقوق نیازمند دسترسی حقوق و دستمزد است."
             return
         }
         val repo = adminOfficeRepo ?: return
@@ -6068,8 +6113,8 @@ class MainAppViewModel(
         payDirectlyFromBank: Boolean,
         onFinalized: (PayrollRun) -> Unit = {}
     ) {
-        if (!isFinanceUser) {
-            _toastMessage.value = "تأیید نهایی حقوق فقط برای مدیر یا حسابدار مجاز است."
+        if (!canManagePayroll) {
+            _toastMessage.value = "تأیید نهایی حقوق نیازمند دسترسی حقوق و دستمزد است."
             return
         }
         if (run.statusEnum() == PayrollStatus.FINALIZED) {
@@ -6161,7 +6206,7 @@ class MainAppViewModel(
     }
 
     fun disbursePayrollRun(run: PayrollRun, dateShamsi: String = effectiveDateShamsi()) {
-        if (!isFinanceUser || run.statusEnum() != PayrollStatus.FINALIZED || run.bankDisbursed) return
+        if (!canManagePayroll || run.statusEnum() != PayrollStatus.FINALIZED || run.bankDisbursed) return
         if (workspace.lockDateShamsi.isNotBlank() && dateShamsi <= workspace.lockDateShamsi) {
             _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
             return
@@ -6245,7 +6290,7 @@ class MainAppViewModel(
     }
 
     fun saveOfficeTask(task: OfficeTask, onSaved: (String) -> Unit = {}) {
-        if (!canAccessAdminOffice) return
+        if (!canManageOfficeTasks) return
         val repo = adminOfficeRepo ?: return
         viewModelScope.launch {
             val res = repo.saveOfficeTask(wsId, workspace.memberUids, task)
@@ -6258,7 +6303,7 @@ class MainAppViewModel(
     }
 
     fun updateOfficeTaskStatus(task: OfficeTask, newStatus: OfficeTaskStatus) {
-        if (!canAccessAdminOffice && task.assigneeUid != currentUserId) return
+        if (!canManageOfficeTasks && task.assigneeUid != currentUserId) return
         val repo = adminOfficeRepo ?: return
         viewModelScope.launch {
             val res = repo.saveOfficeTask(wsId, workspace.memberUids, task.copy(status = newStatus.name))

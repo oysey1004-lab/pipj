@@ -161,7 +161,7 @@ fun ContractingScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (viewModel.canAccessContracting) {
+            if (viewModel.canEditContractingOps || viewModel.canManageContractFinancials) {
                 FloatingActionButton(
                     onClick = {
                         editingContract = ContractProject(
@@ -204,7 +204,7 @@ fun ContractingScreen(
                                 ShamsiCalendar.toPersianDigits("پیمان‌های فعال: ${contracts.count { it.statusEnum() == ContractStatus.ACTIVE }} از ${contracts.size}"),
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            if (viewModel.isFinanceUser) {
+                            if (viewModel.canManageContractFinancials) {
                                 Text(
                                     "حجم کل قراردادها: ${ShamsiCalendar.formatRial(totalEffectiveVolume)}",
                                     style = MaterialTheme.typography.bodySmall,
@@ -437,7 +437,7 @@ fun ContractingScreen(
                                         color = MaterialTheme.colorScheme.secondary
                                     )
                                 }
-                                if (viewModel.isFinanceUser) {
+                                if (viewModel.canManageContractFinancials) {
                                     Text(
                                         "سود ناخالص فعلی: ${ShamsiCalendar.formatRial(pnl.netProfit)}",
                                         style = MaterialTheme.typography.labelSmall,

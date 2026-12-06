@@ -71,13 +71,13 @@ fun OperationsHubScreen(
     suppliers: List<Supplier>
 ) {
     val segments = buildList {
-        if (viewModel.canEditCaseFieldInspection) {
+        if (viewModel.canViewCases) {
             add(OpsSegmentOption(0, "بازرسی", Icons.Default.Assignment, "ops_seg_cases"))
         }
         if (viewModel.canAccessContracting) {
             add(OpsSegmentOption(1, "پیمانکاری", Icons.Default.Engineering, "ops_seg_contracting"))
         }
-        if (viewModel.canEditCourseAttendanceAndScores) {
+        if (viewModel.canViewCourses) {
             add(OpsSegmentOption(2, "آموزش", Icons.Default.School, "ops_seg_courses"))
         }
     }

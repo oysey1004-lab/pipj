@@ -135,7 +135,7 @@ fun CasesScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (viewModel.isFinanceUser) {
+            if (viewModel.canManageCaseFinance) {
                 FloatingActionButton(
                     onClick = {
                         preselectedContract = null
@@ -196,7 +196,7 @@ fun CasesScreen(
                 EmptyStateCard(
                     icon = Icons.Default.Assignment,
                     title = "پرونده‌ای یافت نشد",
-                    subtitle = if (viewModel.isFinanceUser) {
+                    subtitle = if (viewModel.canManageCaseFinance) {
                         "برای شروع، از دکمه + پرونده بازرسی جدید بسازید."
                     } else {
                         "پرونده‌ای برای ثبت بازرسی میدانی یافت نشد."
@@ -259,7 +259,7 @@ fun CasesScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (viewModel.isFinanceUser) {
+                                    if (viewModel.canManageCaseFinance) {
                                         Text(
                                             if (item.isContractMode() && item.totalAmount() <= 0.0) {
                                                 "صورت‌حساب در قالب صورت‌وضعیت پیمان (${item.contractCode})"
@@ -287,7 +287,7 @@ fun CasesScreen(
         }
     }
 
-    if (showCreateDialog && viewModel.isFinanceUser) {
+    if (showCreateDialog && viewModel.canManageCaseFinance) {
         CreateCaseDialog(
             workspace = workspace,
             clients = clients,

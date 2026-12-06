@@ -317,7 +317,8 @@ private fun AuthenticatedRoot(
                     onSignOut = onSignOut
                 )
             } else {
-                val activeRoleKey = activeWs.rolesForUid(user.uid).sortedBy { it.ordinal }.joinToString(",") { it.name }
+                val activePermKey = activeWs.permissionsForUid(user.uid).sortedBy { it.ordinal }.joinToString(",") { it.name }
+                val activeRoleKey = activeWs.rolesForUid(user.uid).sortedBy { it.ordinal }.joinToString(",") { it.name } + "|" + activePermKey
                 key("${user.uid}_${activeWs.id}_$activeRoleKey") {
                     MainWorkspaceShell(
                         user = user,
@@ -364,7 +365,8 @@ private fun MainWorkspaceShell(
     onSignOut: () -> Unit
 ) {
     val context = LocalContext.current
-    val roleKey = workspace.rolesForUid(user.uid).sortedBy { it.ordinal }.joinToString(",") { it.name }
+    val permKey = workspace.permissionsForUid(user.uid).sortedBy { it.ordinal }.joinToString(",") { it.name }
+    val roleKey = workspace.rolesForUid(user.uid).sortedBy { it.ordinal }.joinToString(",") { it.name } + "|" + permKey
     val mainViewModel: MainAppViewModel = viewModel(
         key = "main_${user.uid}_${workspace.id}_$roleKey",
         factory = object : ViewModelProvider.Factory {
@@ -414,9 +416,10 @@ private fun MainWorkspaceShell(
         workspace.projectManagerUids,
         workspace.adminOfficerUids,
         workspace.inspectorUids,
-        workspace.instructorUids
+        workspace.instructorUids,
+        workspace.memberPermissions
     ) {
-        if (mainViewModel.isAdmin || mainViewModel.isFinanceUser) {
+        if (mainViewModel.isAdmin) {
             sessionViewModel.syncTeamAccessSilently(workspace)
         }
     }
@@ -473,25 +476,25 @@ private fun MainWorkspaceShell(
     val officeTasks = (officeTasksState as? UiState.Success)?.data ?: emptyList()
 
     val navItems = remember(
-        mainViewModel.isFinanceUser,
+        mainViewModel.canViewDashboard,
         mainViewModel.canAccessOperationsHub,
         mainViewModel.canAccessAdminOffice,
-        mainViewModel.canEditCaseFieldInspection,
+        mainViewModel.canAccessAccounting,
+        mainViewModel.canViewPettyCash,
+        mainViewModel.canAccessManageScreen,
+        mainViewModel.canViewCases,
         mainViewModel.canAccessContracting,
-        mainViewModel.canEditCourseAttendanceAndScores
+        mainViewModel.canViewCourses
     ) {
         buildList {
-            if (mainViewModel.isFinanceUser) {
+            if (mainViewModel.canViewDashboard) {
                 add(NavTabItem(0, "داشبورد", Icons.Default.Dashboard, "nav_dashboard"))
             }
             if (mainViewModel.canAccessOperationsHub) {
                 val opsLabel = when {
-                    !mainViewModel.isFinanceUser && !mainViewModel.canAccessContracting &&
-                        mainViewModel.canEditCaseFieldInspection && !mainViewModel.canEditCourseAttendanceAndScores -> "پرونده‌ها"
-                    !mainViewModel.isFinanceUser && !mainViewModel.canAccessContracting &&
-                        !mainViewModel.canEditCaseFieldInspection && mainViewModel.canEditCourseAttendanceAndScores -> "آموزش"
-                    !mainViewModel.isFinanceUser && mainViewModel.canAccessContracting &&
-                        !mainViewModel.canEditCaseFieldInspection && !mainViewModel.canEditCourseAttendanceAndScores -> "پیمانکاری"
+                    mainViewModel.canViewCases && !mainViewModel.canAccessContracting && !mainViewModel.canViewCourses -> "پرونده‌ها"
+                    !mainViewModel.canViewCases && !mainViewModel.canAccessContracting && mainViewModel.canViewCourses -> "آموزش"
+                    !mainViewModel.canViewCases && mainViewModel.canAccessContracting && !mainViewModel.canViewCourses -> "پیمانکاری"
                     else -> "عملیات"
                 }
                 add(NavTabItem(1, opsLabel, Icons.Default.Engineering, "nav_operations"))
@@ -499,8 +502,12 @@ private fun MainWorkspaceShell(
             if (mainViewModel.canAccessAdminOffice) {
                 add(NavTabItem(2, "اداری", Icons.Default.Badge, "nav_admin_office"))
             }
-            if (mainViewModel.isFinanceUser) {
+            if (mainViewModel.canAccessAccounting) {
                 add(NavTabItem(3, "مالی", Icons.Default.AccountBalance, "nav_finance"))
+            } else if (mainViewModel.canViewPettyCash) {
+                add(NavTabItem(3, "تنخواه من", Icons.Default.AccountBalance, "nav_finance"))
+            }
+            if (mainViewModel.canAccessManageScreen) {
                 add(NavTabItem(4, "مدیریت", Icons.Default.Settings, "nav_manage"))
             }
         }
@@ -547,42 +554,64 @@ private fun MainWorkspaceShell(
     var notifiedOnce by remember { mutableStateOf(false) }
 
     val today = remember { ShamsiCalendar.todayShamsi() }
-    val alertCount = remember(mainViewModel.isFinanceUser, mainViewModel.isAdmin, cases, nonConformities, equipment, cheques, contracts, leaveRequests, officeTasks) {
-        if (!mainViewModel.isFinanceUser) 0
+    val canReceiveOperationalAlerts = mainViewModel.canViewDashboard || mainViewModel.isFinanceUser || mainViewModel.canApproveLeaves
+    val alertCount = remember(
+        canReceiveOperationalAlerts,
+        mainViewModel.canManageLabEquipment,
+        mainViewModel.canEditCaseFieldInspection,
+        mainViewModel.canAccessAccounting,
+        mainViewModel.canAccessContracting,
+        mainViewModel.canApproveLeaves,
+        mainViewModel.canManageOfficeTasks,
+        cases, nonConformities, equipment, cheques, contracts, leaveRequests, officeTasks
+    ) {
+        if (!canReceiveOperationalAlerts) 0
         else {
-            val ncCount = nonConformities.count { it.statusEnum() == NcStatus.OPEN && it.dueDateShamsi <= today }
-            val calCount = equipment.count {
-                it.kindEnum() == EquipmentKind.LAB_INSTRUMENT &&
-                    it.calibrationExpiryShamsi.isNotBlank() &&
-                    ShamsiCalendar.daysBetweenShamsi(today, it.calibrationExpiryShamsi) <= 30
-            }
-            val chqCount = cheques.count {
-                it.statusEnum() == ChequeStatus.PENDING &&
-                    ShamsiCalendar.daysBetweenShamsi(today, it.dueDateShamsi) <= 7
-            }
-            val certCount = cases.count {
-                it.stage == 4 && !it.renewed && it.validUntilShamsi.isNotBlank() &&
-                    ShamsiCalendar.daysBetweenShamsi(today, it.validUntilShamsi) <= 30
-            }
-            val guaranteeCount = contracts.sumOf { c ->
-                c.guarantees.count { g ->
-                    g.expiryDateShamsi.isNotBlank() &&
-                        ShamsiCalendar.daysBetweenShamsi(today, g.expiryDateShamsi) <= 30
+            val ncCount = if (mainViewModel.canEditCaseFieldInspection || mainViewModel.canViewDashboard) {
+                nonConformities.count { it.statusEnum() == NcStatus.OPEN && it.dueDateShamsi <= today }
+            } else 0
+            val calCount = if (mainViewModel.canManageLabEquipment || mainViewModel.canEditCaseFieldInspection) {
+                equipment.count {
+                    it.kindEnum() == EquipmentKind.LAB_INSTRUMENT &&
+                        it.calibrationExpiryShamsi.isNotBlank() &&
+                        ShamsiCalendar.daysBetweenShamsi(today, it.calibrationExpiryShamsi) <= 30
                 }
-            }
-            val leaveCount = if (mainViewModel.isAdmin) {
+            } else 0
+            val chqCount = if (mainViewModel.canAccessAccounting) {
+                cheques.count {
+                    it.statusEnum() == ChequeStatus.PENDING &&
+                        ShamsiCalendar.daysBetweenShamsi(today, it.dueDateShamsi) <= 7
+                }
+            } else 0
+            val certCount = if (mainViewModel.canViewDashboard || mainViewModel.canManageCaseFinance) {
+                cases.count {
+                    it.stage == 4 && !it.renewed && it.validUntilShamsi.isNotBlank() &&
+                        ShamsiCalendar.daysBetweenShamsi(today, it.validUntilShamsi) <= 30
+                }
+            } else 0
+            val guaranteeCount = if (mainViewModel.canAccessContracting) {
+                contracts.sumOf { c ->
+                    c.guarantees.count { g ->
+                        g.expiryDateShamsi.isNotBlank() &&
+                            ShamsiCalendar.daysBetweenShamsi(today, g.expiryDateShamsi) <= 30
+                    }
+                }
+            } else 0
+            val leaveCount = if (mainViewModel.canApproveLeaves) {
                 leaveRequests.count { it.statusEnum() == LeaveApprovalStatus.PENDING }
             } else 0
-            val taskCount = officeTasks.count {
-                it.statusEnum() != OfficeTaskStatus.DONE &&
-                    it.dueDateShamsi.isNotBlank() && it.dueDateShamsi < today
-            }
+            val taskCount = if (mainViewModel.canManageOfficeTasks) {
+                officeTasks.count {
+                    it.statusEnum() != OfficeTaskStatus.DONE &&
+                        it.dueDateShamsi.isNotBlank() && it.dueDateShamsi < today
+                }
+            } else 0
             ncCount + calCount + chqCount + certCount + guaranteeCount + leaveCount + taskCount
         }
     }
 
-    LaunchedEffect(mainViewModel.isFinanceUser, alertCount, hasNotifPerm) {
-        if (mainViewModel.isFinanceUser && !notifiedOnce && alertCount > 0 && hasNotifPerm) {
+    LaunchedEffect(canReceiveOperationalAlerts, alertCount, hasNotifPerm) {
+        if (canReceiveOperationalAlerts && !notifiedOnce && alertCount > 0 && hasNotifPerm) {
             notifiedOnce = true
             NotificationHelper.postSummaryAlertIfPermitted(
                 context = context,
@@ -659,7 +688,7 @@ private fun MainWorkspaceShell(
                                 )
                             }
                         }
-                        if (mainViewModel.isFinanceUser) {
+                        if (mainViewModel.canViewDashboard || mainViewModel.canManageCaseFinance || mainViewModel.canCreateOrManageCourses) {
                             IconButton(
                                 onClick = { showCertVerifyDialog = true },
                                 modifier = Modifier.testTag("topbar_verify_cert_button")
@@ -670,6 +699,8 @@ private fun MainWorkspaceShell(
                                     tint = MaterialTheme.colorScheme.primary
                                 )
                             }
+                        }
+                        if (mainViewModel.isFinanceUser) {
                             IconButton(onClick = { showGlobalDatePicker = true }) {
                                 Icon(
                                     Icons.Default.CalendarMonth,
@@ -677,12 +708,13 @@ private fun MainWorkspaceShell(
                                     tint = if (customDateOverride != null) AmberSecondary else MaterialTheme.colorScheme.onSurface
                                 )
                             }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
-                                IconButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
-                                    Icon(Icons.Default.Notifications, contentDescription = "فعال‌سازی یادآورها")
-                                }
+                        }
+                        if (canReceiveOperationalAlerts && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotifPerm) {
+                            IconButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                                Icon(Icons.Default.Notifications, contentDescription = "فعال‌سازی یادآورها")
                             }
-                        } else {
+                        }
+                        if (!mainViewModel.canManageServicesAndSettings) {
                             IconButton(
                                 onClick = { showAccountMenuDialog = true },
                                 modifier = Modifier.testTag("topbar_account_menu_button")
@@ -816,7 +848,7 @@ private fun MainWorkspaceShell(
 
                     Box(modifier = Modifier.weight(1f).fillMaxSize()) {
                         when {
-                            selectedNavTab == 0 && mainViewModel.isFinanceUser -> DashboardScreen(
+                            selectedNavTab == 0 && mainViewModel.canViewDashboard -> DashboardScreen(
                                 db = db,
                                 workspace = workspace,
                                 userRole = mainViewModel.userRole,
@@ -881,7 +913,7 @@ private fun MainWorkspaceShell(
                                 courses = courses,
                                 equipment = equipment
                             )
-                            selectedNavTab == 3 && mainViewModel.isFinanceUser -> FinanceScreen(
+                            selectedNavTab == 3 && mainViewModel.canViewPettyCash -> FinanceScreen(
                                 viewModel = mainViewModel,
                                 workspace = workspace,
                                 cases = cases,
@@ -894,7 +926,7 @@ private fun MainWorkspaceShell(
                                 purchases = purchases,
                                 contracts = contracts
                             )
-                            selectedNavTab == 4 && mainViewModel.isFinanceUser -> ManageScreen(
+                            selectedNavTab == 4 && mainViewModel.canAccessManageScreen -> ManageScreen(
                                 viewModel = mainViewModel,
                                 sessionViewModel = sessionViewModel,
                                 workspace = workspace,
@@ -952,7 +984,7 @@ private fun MainWorkspaceShell(
         )
     }
 
-    if (showCertVerifyDialog && mainViewModel.isFinanceUser) {
+    if (showCertVerifyDialog && (mainViewModel.canViewDashboard || mainViewModel.canManageCaseFinance || mainViewModel.canCreateOrManageCourses)) {
         CertificateVerifyDialog(
             db = db,
             localCases = cases,

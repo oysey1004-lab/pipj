@@ -4,6 +4,7 @@ import android.os.SystemClock
 import com.example.R
 import com.example.model.CommissionMode
 import com.example.model.ServiceTemplate
+import com.example.model.StaffPermission
 import com.example.model.UserProfile
 import com.example.model.UserRole
 import com.example.model.Workspace
@@ -932,7 +933,9 @@ class WorkspaceRepository(
     suspend fun syncLinkedUserRoles(
         workspace: Workspace,
         targetUid: String,
-        roles: Collection<UserRole>
+        roles: Collection<UserRole>,
+        useCustomPermissions: Boolean = false,
+        customPermissions: Collection<StaffPermission> = emptySet()
     ): Result<Workspace> {
         if (targetUid.isBlank()) return Result.success(workspace)
         val path = "workspaces/${workspace.id}"
@@ -959,6 +962,13 @@ class WorkspaceRepository(
             val newInstructors = (workspace.instructorUids.filter { it != targetUid } +
                 if (UserRole.INSTRUCTOR in cleanRoles) listOf(targetUid) else emptyList()).distinct()
 
+            val newMemberPermissions = workspace.memberPermissions.toMutableMap()
+            if (useCustomPermissions && UserRole.ADMIN !in cleanRoles && targetUid != workspace.ownerUid) {
+                newMemberPermissions[targetUid] = customPermissions.map { it.name }.distinct().sorted()
+            } else {
+                newMemberPermissions.remove(targetUid)
+            }
+
             val updatedWs = workspace.copy(
                 memberUids = newMembers,
                 adminUids = newAdmins,
@@ -966,7 +976,8 @@ class WorkspaceRepository(
                 projectManagerUids = newProjectManagers,
                 adminOfficerUids = newAdminOfficers,
                 inspectorUids = newInspectors,
-                instructorUids = newInstructors
+                instructorUids = newInstructors,
+                memberPermissions = newMemberPermissions
             )
             awaitWrite(
                 db.collection("workspaces").document(workspace.id).update(
@@ -978,6 +989,7 @@ class WorkspaceRepository(
                         "adminOfficerUids" to newAdminOfficers,
                         "inspectorUids" to newInspectors,
                         "instructorUids" to newInstructors,
+                        "memberPermissions" to newMemberPermissions,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )

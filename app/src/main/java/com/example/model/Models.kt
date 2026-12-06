@@ -23,6 +23,60 @@ enum class UserRole(val labelFa: String, val shortLabelFa: String) {
     INSTRUCTOR("مدرس دوره آموزشی", "مدرس")
 }
 
+enum class StaffPermission(val labelFa: String, val groupFa: String) {
+    DASHBOARD("داشبورد و استعلام گواهینامه", "عمومی"),
+    CASES_VIEW("مشاهده پرونده‌های بازرسی", "بازرسی فنی"),
+    CASE_FINANCE("ایجاد پرونده، فاکتور و دریافت‌ها", "بازرسی فنی"),
+    CASE_FIELD("نتایج میدانی، چک‌لیست و عدم انطباق", "بازرسی فنی"),
+    CONTRACTING_OPS("قراردادها، فهرست‌بها و گزارش روزانه", "پیمانکاری"),
+    CONTRACTING_FINANCE("تأیید مالی صورت‌وضعیت و سپرده‌ها", "پیمانکاری"),
+    COURSES_VIEW("مشاهده دوره‌های آموزشی", "آموزش"),
+    COURSE_MANAGE("مدیریت دوره، ثبت‌نام، فاکتور و گواهینامه", "آموزش"),
+    COURSE_TEACH("حضور و غیاب و نمرات تئوری/عملی", "آموزش"),
+    LETTERS_MEETINGS("دبیرخانه، نامه‌ها و صورتجلسات", "اداری و منابع انسانی"),
+    OFFICE_TASKS("مدیریت کارتابل وظایف اداری", "اداری و منابع انسانی"),
+    LEAVE_SELF("ثبت و پیگیری مرخصی شخصی", "اداری و منابع انسانی"),
+    REVIEW_LEAVES("تأیید / رد مرخصی همکاران", "اداری و منابع انسانی"),
+    PAYROLL("محاسبه و صدور لیست حقوق", "مالی و حسابداری"),
+    ACCOUNTING("حسابداری دوبل، چک، خرید و تنخواه‌داری", "مالی و حسابداری"),
+    PETTY_CASH_SELF("مشاهده گردش تنخواه شخصی", "مالی و حسابداری"),
+    CLIENTS_MANAGE("افزودن و ویرایش کارفرمایان", "پایه و تنظیمات"),
+    EQUIPMENT_LAB("مدیریت تجهیزات کالیبره و کارفرما", "پایه و تنظیمات"),
+    EQUIPMENT_OFFICE("مدیریت اموال و تحویل تجهیزات اداری", "پایه و تنظیمات"),
+    SERVICES_SETTINGS("فرم‌ساز، تنظیمات شرکت، مهر و پشتیبان", "پایه و تنظیمات"),
+    TEAM_MANAGE("مدیریت پرسنل، نقش‌ها و کد دعوت", "پایه و تنظیمات");
+
+    companion object {
+        fun defaultsForRole(role: UserRole): Set<StaffPermission> = when (role) {
+            UserRole.ADMIN -> entries.toSet()
+            UserRole.ACCOUNTANT -> setOf(
+                DASHBOARD, CASES_VIEW, CASE_FINANCE, CONTRACTING_FINANCE,
+                COURSES_VIEW, COURSE_MANAGE, PAYROLL, ACCOUNTING,
+                CLIENTS_MANAGE, LEAVE_SELF, PETTY_CASH_SELF
+            )
+            UserRole.PROJECT_MANAGER -> setOf(
+                CONTRACTING_OPS, OFFICE_TASKS, LEAVE_SELF, PETTY_CASH_SELF
+            )
+            UserRole.ADMIN_OFFICER -> setOf(
+                LETTERS_MEETINGS, OFFICE_TASKS, EQUIPMENT_OFFICE, LEAVE_SELF
+            )
+            UserRole.INSPECTOR -> setOf(
+                CASES_VIEW, CASE_FIELD, PETTY_CASH_SELF, LEAVE_SELF
+            )
+            UserRole.INSTRUCTOR -> setOf(
+                COURSES_VIEW, COURSE_TEACH, PETTY_CASH_SELF, LEAVE_SELF
+            )
+        }
+
+        fun defaultsForRoles(roles: Collection<UserRole>): Set<StaffPermission> {
+            if (roles.isEmpty()) return defaultsForRole(UserRole.INSPECTOR)
+            val acc = linkedSetOf<StaffPermission>()
+            roles.forEach { acc += defaultsForRole(it) }
+            return acc
+        }
+    }
+}
+
 enum class CommissionMode(val labelFa: String) {
     PERCENT_GROSS("درصد از مبلغ ناخالص"),
     PERCENT_NET("درصد از خالص پس از کسر هزینه"),
@@ -505,6 +559,7 @@ data class Workspace(
     val adminOfficerUids: List<String> = emptyList(),
     val inspectorUids: List<String> = emptyList(),
     val instructorUids: List<String> = emptyList(),
+    val memberPermissions: Map<String, List<String>> = emptyMap(),
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -539,6 +594,21 @@ data class Workspace(
         return set
     }
 
+    fun permissionsForUid(uid: String): Set<StaffPermission> {
+        if (uid.isBlank()) return emptySet()
+        val roles = rolesForUid(uid)
+        if (uid == ownerUid || UserRole.ADMIN in roles) return StaffPermission.entries.toSet()
+        val customRaw = memberPermissions[uid]
+        if (customRaw != null) {
+            return customRaw.mapNotNull { key ->
+                StaffPermission.entries.firstOrNull { it.name.equals(key.trim(), ignoreCase = true) }
+            }.toSet()
+        }
+        return StaffPermission.defaultsForRoles(roles)
+    }
+
+    fun hasPermission(uid: String, perm: StaffPermission): Boolean = perm in permissionsForUid(uid)
+
     fun roleForUid(uid: String): UserRole =
         UserRole.entries.firstOrNull { it in rolesForUid(uid) } ?: UserRole.INSPECTOR
 
@@ -548,8 +618,21 @@ data class Workspace(
         return list.joinToString(" • ") { if (compact) it.shortLabelFa else it.labelFa }
     }
 
-    fun financeUids(): List<String> =
-        (listOf(ownerUid) + adminUids + accountantUids).filter { it.isNotBlank() }.distinct()
+    fun financeUids(): List<String> {
+        val base = (listOf(ownerUid) + adminUids).toMutableSet()
+        val allCandidates = (accountantUids + memberPermissions.keys).distinct()
+        allCandidates.forEach { uid ->
+            if (uid.isBlank()) return@forEach
+            val custom = memberPermissions[uid]
+            val hasFinLedgers = if (custom != null) {
+                StaffPermission.ACCOUNTING.name in custom || StaffPermission.PAYROLL.name in custom
+            } else {
+                uid in accountantUids
+            }
+            if (hasFinLedgers) base += uid
+        }
+        return base.filter { it.isNotBlank() }.distinct()
+    }
 }
 
 @Keep
@@ -601,6 +684,8 @@ data class StaffMember(
     val bankAccount: String = "",
     val role: String = UserRole.INSPECTOR.name,
     val roles: List<String> = emptyList(),
+    val useCustomPermissions: Boolean = false,
+    val customPermissions: List<String> = emptyList(),
     val commissionMode: String = CommissionMode.PERCENT_GROSS.name,
     val commissionRate: Double = 25.0,
     val partnerSharePercent: Double = 0.0,
@@ -627,6 +712,17 @@ data class StaffMember(
         }.distinct()
         val base = parsed.ifEmpty { listOf(safeEnumOf(role, UserRole.INSPECTOR)) }
         return UserRole.entries.filter { it in base }
+    }
+
+    fun customPermissionEnums(): Set<StaffPermission> =
+        customPermissions.mapNotNull { raw ->
+            StaffPermission.entries.firstOrNull { it.name.equals(raw.trim(), ignoreCase = true) }
+        }.toSet()
+
+    fun effectivePermissionEnums(): Set<StaffPermission> {
+        val r = roleEnums()
+        if (UserRole.ADMIN in r) return StaffPermission.entries.toSet()
+        return if (useCustomPermissions) customPermissionEnums() else StaffPermission.defaultsForRoles(r)
     }
 
     fun roleEnum(): UserRole = roleEnums().firstOrNull() ?: safeEnumOf(role, UserRole.INSPECTOR)

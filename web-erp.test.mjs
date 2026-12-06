@@ -1,9 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  ALL_PERMISSION_KEYS,
   DOCUMENT_SEAL_SCOPES,
+  PERMISSION_DEFS,
+  ROLE_DEFAULT_PERMISSIONS,
   SEAL_ELEMENT_KEYS,
   addMonthsShamsi,
+  buildCsvContent,
   buildPayrollDisbursementJournalLines,
   buildPayrollJournalLines,
   buildRetentionReleaseJournalLines,
@@ -12,15 +16,20 @@ import {
   buildSubcontractStatementJournalLines,
   computeCommission,
   computeContractPnl,
+  computeFinanceUids,
   computeFinancialStatements,
   computeFinancialSummary,
+  computeInvoiceTotals,
   computePayrollSlip,
   computePermissions,
   computeProgressStatementNumbers,
   computeTrialBalance,
   defaultCertLayout,
+  defaultPermissionsForRoles,
   defaultSealConfigForScope,
+  distributeAmountExact,
   effectiveContractTotal,
+  evaluateTestItem,
   evaluateTestValue,
   formatRial,
   generateQrSvg,
@@ -35,13 +44,26 @@ import {
   normalizeInviteCode,
   parseCertLayout,
   parseNum,
+  parseRosterCsv,
   parseSealLayouts,
+  permissionsForUid,
+  remainingAnnualLeaveDays,
   resolveSealConfig,
   rolesForUid,
   serializeSealLayouts,
+  syncAttendeesWithInvoices,
   toLatinDigits,
   toPersianDigits
 } from "./docs/erp-math.mjs";
+import {
+  INSPECTION_SERVICE_CODES,
+  defaultServices,
+  filterOptionsForService,
+  matchesUsageFilter,
+  mergeWithInspectionDefaults,
+  resolveEffectiveService,
+  usageGuidanceFor
+} from "./docs/erp-templates.mjs";
 
 test("Shamsi calendar conversion, month addition, and digit helpers", () => {
   assert.deepEqual(gregorianToJalali(2026, 3, 21), [1405, 1, 1]);
@@ -319,4 +341,196 @@ test("Sequence generators, test evaluator, and commissions", () => {
   assert.equal(evaluateTestValue("8.5", "2", "6"), "FAIL");
   assert.equal(computeCommission({ commissionMode: "PERCENT_GROSS", commissionRate: 30 }, 10000000), 3000000);
 });
+
+test("21-permission granular RBAC, custom per-user overrides, and financeUids computation", () => {
+  assert.equal(PERMISSION_DEFS.length, 21);
+  assert.equal(ALL_PERMISSION_KEYS.length, 21);
+  assert.equal(ROLE_DEFAULT_PERMISSIONS.ADMIN.length, 21);
+
+  const combined = defaultPermissionsForRoles(["INSPECTOR", "ADMIN_OFFICER"]);
+  assert.ok(combined.includes("CASE_FIELD"));
+  assert.ok(combined.includes("LETTERS_MEETINGS"));
+  assert.ok(combined.includes("EQUIPMENT_OFFICE"));
+  assert.equal(combined.includes("ACCOUNTING"), false);
+
+  const ws = {
+    ownerUid: "u_owner",
+    adminUids: ["u_owner"],
+    accountantUids: ["u_acc"],
+    inspectorUids: ["u_insp", "u_custom_fin"],
+    memberUids: ["u_owner", "u_acc", "u_insp", "u_custom_fin", "u_staff_custom"],
+    memberPermissions: {
+      u_custom_fin: ["DASHBOARD", "CASES_VIEW", "CASE_FINANCE", "ACCOUNTING"]
+    }
+  };
+  const staff = [
+    {
+      id: "st_c",
+      uid: "u_staff_custom",
+      useCustomPermissions: true,
+      customPermissions: ["COURSES_VIEW", "COURSE_MANAGE", "PAYROLL", "REVIEW_LEAVES"]
+    }
+  ];
+
+  // workspace.memberPermissions overrides role defaults
+  const customPerms = permissionsForUid(ws, "u_custom_fin", staff);
+  assert.deepEqual(customPerms, ["DASHBOARD", "CASES_VIEW", "CASE_FINANCE", "ACCOUNTING"]);
+  const compCustom = computePermissions(ws, "u_custom_fin", staff);
+  assert.equal(compCustom.hasCustomPermissions, true);
+  assert.equal(compCustom.canEditCaseFinance, true);
+  assert.equal(compCustom.canEditCaseField, false);
+  assert.equal(compCustom.canAccessAccounting, true);
+  assert.equal(compCustom.canCustomizeSeals, true);
+
+  // staff.useCustomPermissions fallback when workspace.memberPermissions has no entry
+  const compStaff = computePermissions(ws, "u_staff_custom", staff);
+  assert.equal(compStaff.hasCustomPermissions, true);
+  assert.equal(compStaff.canManageCourses, true);
+  assert.equal(compStaff.canManagePayroll, true);
+  assert.equal(compStaff.canReviewLeaves, true);
+  assert.equal(compStaff.canEditCaseField, false);
+
+  // computeFinanceUids includes owner, admin, accountant, and any custom ACCOUNTING/PAYROLL user
+  const finUids = computeFinanceUids(ws, staff);
+  assert.ok(finUids.includes("u_owner"));
+  assert.ok(finUids.includes("u_acc"));
+  assert.ok(finUids.includes("u_custom_fin"));
+  assert.ok(finUids.includes("u_staff_custom"));
+  assert.equal(finUids.includes("u_insp"), false);
+});
+
+test("9 built-in HSE service templates, usage filters, and effective resolution", () => {
+  const defs = defaultServices();
+  assert.equal(defs.length, 9);
+  for (const code of INSPECTION_SERVICE_CODES) {
+    const svc = defs.find((s) => s.code === code);
+    assert.ok(svc, `missing built-in service ${code}`);
+    assert.ok(Array.isArray(svc.sections) && svc.sections.length > 0);
+    assert.ok(Array.isArray(svc.specFields) && svc.specFields.length > 0);
+    assert.ok(Array.isArray(svc.tests) && svc.tests.length > 0);
+  }
+  assert.ok(defs.some((s) => s.code === "training"));
+
+  // Legacy workspace doc (only custom tariff price, customDefined != true) inherits built-in checklist/tests
+  const wsServices = [
+    { id: "svc_earth", code: "earthing", name: "تست ارتینگ سفارشی", subItems: [{ name: "چاه ارت", price: 99000000 }] },
+    {
+      id: "svc_custom",
+      code: "earthing_ignored_test",
+      name: "قالب اختصاصی"
+    }
+  ];
+  const resolvedEarth = resolveEffectiveService("earthing", wsServices);
+  assert.equal(resolvedEarth.subItems[0].price, 99000000);
+  assert.ok(resolvedEarth.sections.length >= 3);
+  assert.ok(resolvedEarth.tests.length >= 2);
+
+  // Explicit customDefined template overrides built-in sections completely
+  const overrideWs = [
+    {
+      id: "svc_lift",
+      code: "lifting",
+      name: "جرثقیل اختصاصی",
+      customDefined: true,
+      sections: [{ title: "فقط یک بخش", items: [{ code: "X1", text: "بند آزمایشی" }] }],
+      tests: [],
+      specFields: []
+    }
+  ];
+  const resolvedLift = resolveEffectiveService("lifting", overrideWs);
+  assert.equal(resolvedLift.sections.length, 1);
+
+  const merged = mergeWithInspectionDefaults(wsServices);
+  assert.equal(merged.length, 10); // 1 custom + 9 built-ins (earthing deduplicated)
+
+  assert.ok(filterOptionsForService("earthing").length >= 10);
+  assert.ok(usageGuidanceFor("earthing", "hosp").includes("IEC 60364-7-710"));
+  assert.equal(matchesUsageFilter("hosp,ind", "hosp", false), true);
+  assert.equal(matchesUsageFilter("proc,term", "hosp", false), false);
+  assert.equal(matchesUsageFilter("proc,term", "hosp", true), true);
+  assert.equal(matchesUsageFilter("", "", false), true);
+  assert.equal(matchesUsageFilter("", "hosp", false), false);
+});
+
+test("Operator-based test evaluation, itemized VAT math, exact splitting, CSV & annual leave", () => {
+  assert.equal(evaluateTestValue("۱.۸", "<=", "2"), "PASS");
+  assert.equal(evaluateTestValue("2.5", "<=", "2"), "FAIL");
+  assert.equal(evaluateTestValue("4.9", "<", "5"), "PASS");
+  assert.equal(evaluateTestValue("75", ">=", "70"), "PASS");
+  assert.equal(evaluateTestValue("65", ">=", "70"), "FAIL");
+  assert.equal(evaluateTestValue("10", ">", "10"), "FAIL");
+  assert.equal(evaluateTestValue("220", "=", "220"), "PASS");
+  assert.equal(evaluateTestValue("مطلوب", "manual", ""), "مطلوب");
+
+  assert.deepEqual(evaluateTestItem({ operator: "<=", limit: "2", measured: "1.5" }), { status: "PASS", labelFa: "قبول" });
+  assert.deepEqual(evaluateTestItem({ operator: ">=", limit: "1", measured: "0.4" }), { status: "FAIL", labelFa: "مردود" });
+  assert.deepEqual(evaluateTestItem({ operator: "manual", manualResult: "عایق سالم است" }), { status: "MANUAL", labelFa: "عایق سالم است" });
+
+  // Mixed VATable & VAT-exempt lines with discount proportionally allocated
+  const totals = computeInvoiceTotals(
+    [
+      { qty: 1, unitPrice: 10000000, vatApplicable: true },
+      { qty: 2, unitPrice: 5000000, vatApplicable: false }
+    ],
+    2000000,
+    10
+  );
+  assert.equal(totals.subTotal, 20000000);
+  assert.equal(totals.netAmount, 18000000);
+  assert.equal(totals.taxableNet, 9000000);
+  assert.equal(totals.exemptNet, 9000000);
+  assert.equal(totals.vatAmount, 900000);
+  assert.equal(totals.grandTotal, 18900000);
+
+  // Exact proportional split sum invariant
+  const shares = distributeAmountExact([1, 1, 1], 10000);
+  assert.deepEqual(shares, [3334, 3333, 3333]);
+  assert.equal(shares.reduce((a, b) => a + b, 0), 10000);
+
+  // Sync attendees with course invoices (supports both id and attendeeId)
+  const synced = syncAttendeesWithInvoices(
+    [
+      { id: "a1", fullName: "نفر اول", feePaid: false },
+      { attendeeId: "a2", fullName: "نفر دوم", feePaid: true }
+    ],
+    [
+      { attendeeIds: ["a1"], netAmount: 1000000, vatAmount: 100000, paidAmount: 1100000 },
+      { attendeeIds: ["a2"], netAmount: 1000000, vatAmount: 100000, paidAmount: 500000 }
+    ]
+  );
+  assert.equal(synced[0].feePaid, true);
+  assert.equal(synced[1].feePaid, false);
+
+  // CSV roster parse & export build
+  const csvSample = "\uFEFFنام و نام خانوادگی,کدملی,تلفن,سازمان,پرداخت,غیبت,تئوری,عملی\nزهرا کریمی,۰۰۱۲۳۴۵۶۷۸,۰۹۱۲۱۱۱۲۲۳۳,فولاد,بله,۱,۹۲,۸۸\n";
+  const parsed = parseRosterCsv(csvSample);
+  assert.equal(parsed.length, 1);
+  assert.equal(parsed[0].fullName, "زهرا کریمی");
+  assert.equal(parsed[0].nationalId, "0012345678");
+  assert.equal(parsed[0].feePaid, true);
+  assert.equal(parsed[0].absentSessions, 1);
+  assert.equal(parsed[0].theoryScore, 92);
+  assert.equal(parsed[0].practicalScore, 88);
+
+  const builtCsv = buildCsvContent(["ستون ۱", "ستون ۲"], [["الف, ب", "۱۲۳"]]);
+  assert.ok(builtCsv.startsWith("\uFEFF"));
+  assert.ok(builtCsv.includes('"الف, ب",۱۲۳'));
+
+  // Annual leave remaining days calculation
+  const leaveRes = remainingAnnualLeaveDays(
+    { id: "st_1", uid: "u_1", annualLeaveDays: 26 },
+    [
+      { staffId: "st_1", requestType: "ANNUAL_LEAVE", status: "APPROVED", startDateShamsi: "1405/02/10", durationDays: 3 },
+      { staffUid: "u_1", leaveType: "استحقاقی", status: "APPROVED", fromDate: "1405/03/01", days: 2 },
+      { staffId: "st_1", requestType: "SICK_LEAVE", status: "APPROVED", startDateShamsi: "1405/03/05", durationDays: 5 },
+      { staffId: "st_1", requestType: "ANNUAL_LEAVE", status: "PENDING", startDateShamsi: "1405/04/01", durationDays: 4 },
+      { staffId: "st_1", requestType: "ANNUAL_LEAVE", status: "APPROVED", startDateShamsi: "1404/11/01", durationDays: 6 }
+    ],
+    1405
+  );
+  assert.equal(leaveRes.quota, 26);
+  assert.equal(leaveRes.used, 5);
+  assert.equal(leaveRes.remaining, 21);
+});
+
 

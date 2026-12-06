@@ -190,7 +190,7 @@ export function normalizeDocId(raw, fallback = "") {
   return ascii || fallback;
 }
 
-// ==================== ROLES & PERMISSIONS ====================
+// ==================== ROLES & GRANULAR 21 PERMISSIONS ====================
 
 export const USER_ROLES = [
   { key: "ADMIN", labelFa: "مدیر سیستم / مدیرعامل", shortLabelFa: "مدیر", wsArrayKey: "adminUids" },
@@ -200,6 +200,53 @@ export const USER_ROLES = [
   { key: "INSPECTOR", labelFa: "بازرس / کارشناس فنی", shortLabelFa: "بازرس", wsArrayKey: "inspectorUids" },
   { key: "INSTRUCTOR", labelFa: "مدرس دوره آموزشی", shortLabelFa: "مدرس", wsArrayKey: "instructorUids" }
 ];
+
+export const PERMISSION_DEFS = [
+  { key: "DASHBOARD", labelFa: "داشبورد و استعلام گواهینامه", groupFa: "عمومی" },
+  { key: "CASES_VIEW", labelFa: "مشاهده پرونده‌های بازرسی", groupFa: "بازرسی فنی" },
+  { key: "CASE_FINANCE", labelFa: "ایجاد پرونده، فاکتور و دریافت‌ها", groupFa: "بازرسی فنی" },
+  { key: "CASE_FIELD", labelFa: "نتایج میدانی، چک‌لیست و عدم انطباق", groupFa: "بازرسی فنی" },
+  { key: "CONTRACTING_OPS", labelFa: "قراردادها، فهرست‌بها و گزارش روزانه", groupFa: "پیمانکاری" },
+  { key: "CONTRACTING_FINANCE", labelFa: "تأیید مالی صورت‌وضعیت و سپرده‌ها", groupFa: "پیمانکاری" },
+  { key: "COURSES_VIEW", labelFa: "مشاهده دوره‌های آموزشی", groupFa: "آموزش" },
+  { key: "COURSE_MANAGE", labelFa: "مدیریت دوره، ثبت‌نام، فاکتور و گواهینامه", groupFa: "آموزش" },
+  { key: "COURSE_TEACH", labelFa: "حضور و غیاب و نمرات تئوری/عملی", groupFa: "آموزش" },
+  { key: "LETTERS_MEETINGS", labelFa: "دبیرخانه، نامه‌ها و صورتجلسات", groupFa: "اداری و منابع انسانی" },
+  { key: "OFFICE_TASKS", labelFa: "مدیریت کارتابل وظایف اداری", groupFa: "اداری و منابع انسانی" },
+  { key: "LEAVE_SELF", labelFa: "ثبت و پیگیری مرخصی شخصی", groupFa: "اداری و منابع انسانی" },
+  { key: "REVIEW_LEAVES", labelFa: "تأیید / رد مرخصی همکاران", groupFa: "اداری و منابع انسانی" },
+  { key: "PAYROLL", labelFa: "محاسبه و صدور لیست حقوق", groupFa: "مالی و حسابداری" },
+  { key: "ACCOUNTING", labelFa: "حسابداری دوبل، چک، خرید و تنخواه‌داری", groupFa: "مالی و حسابداری" },
+  { key: "PETTY_CASH_SELF", labelFa: "مشاهده گردش تنخواه شخصی", groupFa: "مالی و حسابداری" },
+  { key: "CLIENTS_MANAGE", labelFa: "افزودن و ویرایش کارفرمایان", groupFa: "پایه و تنظیمات" },
+  { key: "EQUIPMENT_LAB", labelFa: "مدیریت تجهیزات کالیبره و کارفرما", groupFa: "پایه و تنظیمات" },
+  { key: "EQUIPMENT_OFFICE", labelFa: "مدیریت اموال و تحویل تجهیزات اداری", groupFa: "پایه و تنظیمات" },
+  { key: "SERVICES_SETTINGS", labelFa: "فرم‌ساز، تنظیمات شرکت، مهر و پشتیبان", groupFa: "پایه و تنظیمات" },
+  { key: "TEAM_MANAGE", labelFa: "مدیریت پرسنل، نقش‌ها و کد دعوت", groupFa: "پایه و تنظیمات" }
+];
+
+export const ALL_PERMISSION_KEYS = PERMISSION_DEFS.map((p) => p.key);
+
+export const ROLE_DEFAULT_PERMISSIONS = {
+  ADMIN: [...ALL_PERMISSION_KEYS],
+  ACCOUNTANT: [
+    "DASHBOARD", "CASES_VIEW", "CASE_FINANCE", "CONTRACTING_FINANCE",
+    "COURSES_VIEW", "COURSE_MANAGE", "PAYROLL", "ACCOUNTING",
+    "CLIENTS_MANAGE", "LEAVE_SELF", "PETTY_CASH_SELF"
+  ],
+  PROJECT_MANAGER: [
+    "CONTRACTING_OPS", "OFFICE_TASKS", "LEAVE_SELF", "PETTY_CASH_SELF"
+  ],
+  ADMIN_OFFICER: [
+    "LETTERS_MEETINGS", "OFFICE_TASKS", "EQUIPMENT_OFFICE", "LEAVE_SELF"
+  ],
+  INSPECTOR: [
+    "CASES_VIEW", "CASE_FIELD", "PETTY_CASH_SELF", "LEAVE_SELF"
+  ],
+  INSTRUCTOR: [
+    "COURSES_VIEW", "COURSE_TEACH", "PETTY_CASH_SELF", "LEAVE_SELF"
+  ]
+};
 
 export function roleMeta(roleKey) {
   return USER_ROLES.find((r) => r.key === roleKey) || USER_ROLES[4];
@@ -227,40 +274,153 @@ export function rolesLabelFa(roles, compact = false) {
   return roles.map((r) => (compact ? roleMeta(r).shortLabelFa : roleMeta(r).labelFa)).join(" • ");
 }
 
-export function computePermissions(workspace, uid) {
+export function defaultPermissionsForRoles(roles = []) {
+  if (!Array.isArray(roles) || roles.length === 0) {
+    return [...ROLE_DEFAULT_PERMISSIONS.INSPECTOR];
+  }
+  const set = new Set();
+  for (const r of roles) {
+    const defs = ROLE_DEFAULT_PERMISSIONS[r] || ROLE_DEFAULT_PERMISSIONS.INSPECTOR;
+    for (const p of defs) set.add(p);
+  }
+  return ALL_PERMISSION_KEYS.filter((k) => set.has(k));
+}
+
+export function permissionsForUid(workspace, uid, staffList = []) {
+  if (!workspace || !uid) return [];
   const roles = rolesForUid(workspace, uid);
+  if (uid === workspace.ownerUid || roles.includes("ADMIN")) {
+    return [...ALL_PERMISSION_KEYS];
+  }
+  const mp = workspace.memberPermissions;
+  if (mp && typeof mp === "object" && Array.isArray(mp[uid])) {
+    const valid = new Set(mp[uid].map((x) => String(x || "").trim().toUpperCase()));
+    return ALL_PERMISSION_KEYS.filter((k) => valid.has(k));
+  }
+  const staffMatch = Array.isArray(staffList) ? staffList.find((s) => s.uid === uid && s.useCustomPermissions) : null;
+  if (staffMatch && Array.isArray(staffMatch.customPermissions)) {
+    const valid = new Set(staffMatch.customPermissions.map((x) => String(x || "").trim().toUpperCase()));
+    return ALL_PERMISSION_KEYS.filter((k) => valid.has(k));
+  }
+  return defaultPermissionsForRoles(roles);
+}
+
+export function computeFinanceUids(workspace, staffList = []) {
+  if (!workspace) return [];
+  const set = new Set([
+    ...(workspace.ownerUid ? [workspace.ownerUid] : []),
+    ...(Array.isArray(workspace.adminUids) ? workspace.adminUids : []),
+    ...(Array.isArray(workspace.accountantUids) ? workspace.accountantUids : [])
+  ]);
+  const memberList = Array.isArray(workspace.memberUids) ? workspace.memberUids : [];
+  for (const uid of memberList) {
+    const perms = permissionsForUid(workspace, uid, staffList);
+    if (perms.includes("ACCOUNTING") || perms.includes("PAYROLL")) set.add(uid);
+  }
+  const mp = workspace.memberPermissions || {};
+  for (const [uid, list] of Object.entries(mp)) {
+    if (Array.isArray(list) && (list.includes("ACCOUNTING") || list.includes("PAYROLL"))) set.add(uid);
+  }
+  return Array.from(set).filter(Boolean);
+}
+
+export function computePermissions(workspace, uid, staffList = []) {
+  const roles = rolesForUid(workspace, uid);
+  const perms = permissionsForUid(workspace, uid, staffList);
+  const permSet = new Set(perms);
+  const has = (k) => permSet.has(k);
+
   const isAdmin = roles.includes("ADMIN");
   const isAccountant = roles.includes("ACCOUNTANT");
-  const isFinance = isAdmin || isAccountant;
   const isProjectManager = isAdmin || roles.includes("PROJECT_MANAGER");
   const isAdminOfficer = isAdmin || roles.includes("ADMIN_OFFICER");
   const isInspector = isAdmin || roles.includes("INSPECTOR");
   const isInstructor = isAdmin || roles.includes("INSTRUCTOR");
+  const hasCustomPermissions = Boolean(
+    !isAdmin &&
+      uid &&
+      ((workspace?.memberPermissions && Array.isArray(workspace.memberPermissions[uid])) ||
+        (Array.isArray(staffList) && staffList.some((s) => s.uid === uid && s.useCustomPermissions)))
+  );
+
+  const canViewDashboard = has("DASHBOARD");
+  const canViewCases = has("CASES_VIEW") || has("CASE_FINANCE") || has("CASE_FIELD");
+  const canEditCaseFinance = has("CASE_FINANCE");
+  const canEditCaseField = has("CASE_FIELD");
+  const canContractOps = has("CONTRACTING_OPS");
+  const canContractFinance = has("CONTRACTING_FINANCE");
+  const canViewCourses = has("COURSES_VIEW") || has("COURSE_MANAGE") || has("COURSE_TEACH");
+  const canManageCourses = has("COURSE_MANAGE");
+  const canTeachCourses = has("COURSE_TEACH");
+  const canLettersMeetings = has("LETTERS_MEETINGS");
+  const canManageTasks = has("OFFICE_TASKS");
+  const canRequestSelfLeave = has("LEAVE_SELF");
+  const canReviewLeaves = has("REVIEW_LEAVES");
+  const canManagePayroll = has("PAYROLL");
+  const canAccessAccounting = has("ACCOUNTING");
+  const canPettyCashSelf = has("PETTY_CASH_SELF");
+  const canManageClients = has("CLIENTS_MANAGE");
+  const canManageLabEquipment = has("EQUIPMENT_LAB");
+  const canManageOfficeEquipment = has("EQUIPMENT_OFFICE");
+  const canManageServicesAndSettings = has("SERVICES_SETTINGS");
+  const canManageTeam = has("TEAM_MANAGE");
 
   return {
     roles,
+    permissions: perms,
+    permSet,
+    has,
+    hasCustomPermissions,
     isAdmin,
     isAccountant,
-    isFinance,
+    isFinance: isAdmin || canAccessAccounting || canEditCaseFinance || canContractFinance,
     isProjectManager,
     isAdminOfficer,
     isInspector,
     isInstructor,
-    canAccessDashboard: isFinance || isProjectManager || isAdminOfficer,
-    canAccessCases: isFinance || isInspector,
-    canEditCaseFinance: isFinance,
-    canEditCaseField: isFinance || isInspector,
-    canAccessContracting: isFinance || isProjectManager,
-    canApproveStatements: isFinance,
-    canAccessCourses: isFinance || isInstructor,
-    canManageCourses: isFinance,
-    canGradeAndTakeAttendance: isFinance || isInstructor,
-    canAccessAdminOffice: true, // Everyone can submit leave requests & view assigned office tasks
-    canManageLettersAndMeetings: isFinance || isAdminOfficer,
-    canReviewLeaves: isAdmin,
-    canAccessPayroll: isFinance,
-    canAccessAccounting: isFinance,
-    canAccessManage: isFinance || isProjectManager || isAdminOfficer || isInspector
+
+    // Granular flags (all 21 capabilities)
+    canViewDashboard,
+    canViewCases,
+    canEditCaseFinance,
+    canEditCaseField,
+    canContractOps,
+    canContractFinance,
+    canViewCourses,
+    canManageCourses,
+    canTeachCourses,
+    canLettersMeetings,
+    canManageTasks,
+    canRequestSelfLeave,
+    canReviewLeaves,
+    canManagePayroll,
+    canAccessAccounting,
+    canPettyCashSelf,
+    canManageClients,
+    canManageLabEquipment,
+    canManageOfficeEquipment,
+    canManageServicesAndSettings,
+    canManageTeam,
+
+    // Composite navigation & compatibility flags
+    canAccessDashboard: canViewDashboard,
+    canAccessCases: canViewCases,
+    canAccessContracting: canContractOps || canContractFinance,
+    canApproveStatements: canContractFinance,
+    canAccessCourses: canViewCourses,
+    canGradeAndTakeAttendance: canManageCourses || canTeachCourses,
+    canAccessAdminOffice: canLettersMeetings || canManageTasks || canRequestSelfLeave || canReviewLeaves,
+    canManageLettersAndMeetings: canLettersMeetings,
+    canAccessPayroll: canManagePayroll,
+    canAccessAccountingOrSelfPettyCash: canAccessAccounting || canPettyCashSelf,
+    canCustomizeSeals: canManageServicesAndSettings || canEditCaseFinance,
+    canAccessManage:
+      canManageClients ||
+      canManageLabEquipment ||
+      canManageOfficeEquipment ||
+      canManageServicesAndSettings ||
+      canManageTeam ||
+      canEditCaseField
   };
 }
 
@@ -348,15 +508,47 @@ export function computeCommission(staff, netAmount, fieldExpenses = 0, hoursWork
   }
 }
 
-export function evaluateTestValue(rawValue, minLimit, maxLimit) {
+export function evaluateTestValue(rawValue, operatorOrMin, limitOrMax) {
+  const op = String(operatorOrMin || "").trim();
+  const isOp = ["<=", "<", ">=", ">", "=", "==", "manual"].includes(op);
+  if (isOp) {
+    if (op === "manual") {
+      const s = String(rawValue == null ? "" : rawValue).trim();
+      return s ? s : null;
+    }
+    const m = parseNum(rawValue, NaN);
+    const l = parseNum(limitOrMax, NaN);
+    if (!Number.isFinite(m) || !Number.isFinite(l)) return null;
+    if (op === "<=") return m <= l ? "PASS" : "FAIL";
+    if (op === "<") return m < l ? "PASS" : "FAIL";
+    if (op === ">=") return m >= l ? "PASS" : "FAIL";
+    if (op === ">") return m > l ? "PASS" : "FAIL";
+    if (op === "=" || op === "==") return m === l ? "PASS" : "FAIL";
+    return null;
+  }
   const num = parseNum(rawValue, NaN);
-  const minN = parseNum(minLimit, NaN);
-  const maxN = parseNum(maxLimit, NaN);
+  const minN = parseNum(operatorOrMin, NaN);
+  const maxN = parseNum(limitOrMax, NaN);
   if (!Number.isFinite(num)) return null;
   if (Number.isFinite(minN) && num < minN) return "FAIL";
   if (Number.isFinite(maxN) && num > maxN) return "FAIL";
   if (Number.isFinite(minN) || Number.isFinite(maxN)) return "PASS";
   return null;
+}
+
+export function evaluateTestItem(testItem) {
+  if (!testItem) return { status: null, labelFa: "" };
+  const op = String(testItem.operator || "").trim();
+  if (op === "manual") {
+    const manual = String(testItem.manualResult || "").trim();
+    return { status: manual ? "MANUAL" : null, labelFa: manual };
+  }
+  const res = op
+    ? evaluateTestValue(testItem.measured ?? testItem.value, op, testItem.limit ?? testItem.maxLimit)
+    : evaluateTestValue(testItem.measured ?? testItem.value, testItem.minLimit, testItem.maxLimit);
+  if (res === "PASS") return { status: "PASS", labelFa: "قبول" };
+  if (res === "FAIL") return { status: "FAIL", labelFa: "مردود" };
+  return { status: null, labelFa: "" };
 }
 
 // ==================== ACCOUNTING & TRIAL BALANCE ====================
@@ -1305,4 +1497,153 @@ export function generateQrSvg(text, pxSize = 96) {
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${pxSize}" height="${pxSize}" viewBox="0 0 ${total} ${total}" shape-rendering="crispEdges"><rect width="${total}" height="${total}" fill="#fff"/><path d="${paths}" fill="#0b1733"/></svg>`;
 }
+
+// ==================== INVOICING, SPLITTING, CSV & LEAVE HELPERS ====================
+
+export function computeInvoiceTotals(items = [], discount = 0, vatPercent = 10, defaultVatApplicable = true) {
+  let subTotal = 0;
+  let taxableGross = 0;
+  for (const it of items || []) {
+    const rowTot = Math.max(0, Number(it.qty) || 0) * Math.max(0, Number(it.unitPrice) || 0);
+    subTotal += rowTot;
+    const lineVat = it.vatApplicable !== undefined ? Boolean(it.vatApplicable) : Boolean(defaultVatApplicable);
+    if (lineVat) taxableGross += rowTot;
+  }
+  const effDisc = Math.max(0, Math.min(subTotal, Number(discount) || 0));
+  const netAmount = Math.max(0, subTotal - effDisc);
+  const factor = subTotal > 0 ? netAmount / subTotal : 0;
+  const taxableNet = Math.round(taxableGross * factor);
+  const exemptNet = Math.max(0, netAmount - taxableNet);
+  const vp = Math.max(0, Number(vatPercent) || 0);
+  const vatAmount = vp > 0 && taxableNet > 0 ? Math.round((taxableNet * vp) / 100) : 0;
+  return {
+    subTotal,
+    discount: effDisc,
+    netAmount,
+    taxableNet,
+    exemptNet,
+    vatAmount,
+    grandTotal: netAmount + vatAmount
+  };
+}
+
+export function distributeAmountExact(weights = [], total = 0) {
+  const cleanWeights = weights.map((w) => Math.max(0, Number(w) || 0));
+  const sumW = cleanWeights.reduce((a, b) => a + b, 0);
+  const t = Math.round(Number(total) || 0);
+  if (!cleanWeights.length || sumW <= 0 || t <= 0) {
+    return cleanWeights.map(() => 0);
+  }
+  const exact = cleanWeights.map((w) => (w / sumW) * t);
+  const floors = exact.map((x) => Math.floor(x));
+  let rem = t - floors.reduce((a, b) => a + b, 0);
+  const order = exact
+    .map((x, idx) => ({ idx, frac: x - floors[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+  for (let i = 0; i < rem; i++) {
+    floors[order[i % order.length].idx] += 1;
+  }
+  return floors;
+}
+
+export function syncAttendeesWithInvoices(attendees = [], courseInvoices = []) {
+  const paidByAttendee = new Map();
+  for (const inv of courseInvoices || []) {
+    const ids = Array.isArray(inv.attendeeIds) ? inv.attendeeIds : [];
+    const total = Math.max(0, Number(inv.netAmount || 0) + Number(inv.vatAmount || 0));
+    const paid = Math.max(0, Number(inv.paidAmount || 0));
+    const isSettled = total > 0 && paid >= total;
+    for (const aid of ids) {
+      if (isSettled) paidByAttendee.set(aid, true);
+      else if (!paidByAttendee.has(aid)) paidByAttendee.set(aid, false);
+    }
+  }
+  return (attendees || []).map((a) => {
+    const aid = a.attendeeId || a.id;
+    if (!aid || !paidByAttendee.has(aid)) return a;
+    return { ...a, feePaid: Boolean(paidByAttendee.get(aid)) };
+  });
+}
+
+export function parseRosterCsv(text = "") {
+  const cleaned = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const lines = cleaned.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return [];
+  const splitLine = (line) => {
+    const sep = line.includes(";") && !line.includes(",") ? ";" : line.includes("\t") ? "\t" : ",";
+    return line.split(sep).map((c) => c.trim().replace(/^"|"$/g, ""));
+  };
+  const firstCols = splitLine(lines[0]);
+  const hasHeader = /نام|name|national|کد/i.test(firstCols[0] || "");
+  const start = hasHeader ? 1 : 0;
+  const rows = [];
+  for (let i = start; i < lines.length; i++) {
+    const cols = splitLine(lines[i]);
+    const fullName = (cols[0] || "").trim();
+    if (!fullName) continue;
+    rows.push({
+      id: newDocId("att"),
+      fullName,
+      nationalId: toLatinDigits(cols[1] || "").trim(),
+      phone: toLatinDigits(cols[2] || "").trim(),
+      company: (cols[3] || "").trim(),
+      feePaid: ["1", "true", "yes", "بله", "پرداخت", "تسویه"].includes(String(cols[4] || "").trim().toLowerCase()),
+      absentSessions: Math.max(0, parseInt(toLatinDigits(cols[5] || "0"), 10) || 0),
+      theoryScore: Number(toLatinDigits(cols[6] || "0")) || 0,
+      practicalScore: Number(toLatinDigits(cols[7] || "0")) || 0
+    });
+  }
+  return rows;
+}
+
+export function buildCsvContent(headers = [], rows = []) {
+  const esc = (v) => {
+    const s = String(v == null ? "" : v);
+    return /[",\n\r;]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const lines = [headers.map(esc).join(",")];
+  for (const r of rows) {
+    lines.push((Array.isArray(r) ? r : []).map(esc).join(","));
+  }
+  return "\uFEFF" + lines.join("\r\n");
+}
+
+export function exportTableToCsv(headers = [], rows = [], filename = "export.csv") {
+  const csv = buildCsvContent(headers, rows);
+  if (typeof document === "undefined" || typeof Blob === "undefined") return csv;
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, 100);
+  return csv;
+}
+
+export function remainingAnnualLeaveDays(staffMember, leaveRequests = [], shamsiYear = currentShamsiYear()) {
+  const quota = Math.max(0, Number(staffMember?.annualLeaveDays ?? 26));
+  const yPrefix = `${shamsiYear}/`;
+  const used = (leaveRequests || [])
+    .filter((l) => {
+      const sameStaff =
+        (staffMember?.id && l.staffId === staffMember.id) ||
+        (staffMember?.uid && l.staffUid === staffMember.uid);
+      const isAnnual = l.requestType
+        ? l.requestType === "ANNUAL_LEAVE"
+        : (l.leaveType || "استحقاقی") === "استحقاقی";
+      const approved = l.status === "APPROVED";
+      const startD = String(l.startDateShamsi || l.fromDate || "");
+      const endD = String(l.endDateShamsi || l.toDate || "");
+      const inYear = !shamsiYear || startD.startsWith(yPrefix) || endD.startsWith(yPrefix);
+      return sameStaff && isAnnual && approved && inYear;
+    })
+    .reduce((sum, l) => sum + Math.max(0, Number(l.durationDays ?? l.days) || 0), 0);
+  return { quota, used, remaining: Math.max(0, quota - used) };
+}
+
 

@@ -275,27 +275,31 @@ fun ContractDetailSheet(
                             Card(shape = MaterialTheme.shapes.medium) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Text("پرونده‌های ارزیابی و دوره‌های آموزشی ذیل پیمان", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                    if (viewModel.isFinanceUser) {
+                                    if (viewModel.canManageCaseFinance || viewModel.canCreateOrManageCourses) {
                                         FlowRow(
                                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             verticalArrangement = Arrangement.spacedBy(8.dp),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
-                                            OutlinedButton(
-                                                onClick = { onCreateLinkedCase(contract) },
-                                                modifier = Modifier.weight(1f).widthIn(min = 140.dp).testTag("contract_create_linked_case_button")
-                                            ) {
-                                                Icon(Icons.Default.Assignment, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("+ پرونده بازرسی ذیل پیمان")
+                                            if (viewModel.canManageCaseFinance) {
+                                                OutlinedButton(
+                                                    onClick = { onCreateLinkedCase(contract) },
+                                                    modifier = Modifier.weight(1f).widthIn(min = 140.dp).testTag("contract_create_linked_case_button")
+                                                ) {
+                                                    Icon(Icons.Default.Assignment, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("+ پرونده بازرسی ذیل پیمان")
+                                                }
                                             }
-                                            OutlinedButton(
-                                                onClick = { onCreateLinkedCourse(contract) },
-                                                modifier = Modifier.weight(1f).widthIn(min = 140.dp).testTag("contract_create_linked_course_button")
-                                            ) {
-                                                Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                Spacer(Modifier.width(4.dp))
-                                                Text("+ دوره آموزشی ذیل پیمان")
+                                            if (viewModel.canCreateOrManageCourses) {
+                                                OutlinedButton(
+                                                    onClick = { onCreateLinkedCourse(contract) },
+                                                    modifier = Modifier.weight(1f).widthIn(min = 140.dp).testTag("contract_create_linked_course_button")
+                                                ) {
+                                                    Icon(Icons.Default.School, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("+ دوره آموزشی ذیل پیمان")
+                                                }
                                             }
                                         }
                                     }
@@ -401,7 +405,7 @@ fun ContractDetailSheet(
                                     if (contract.projectAddress.isNotBlank()) {
                                         Text("محل اجرا: ${contract.projectAddress}", style = MaterialTheme.typography.bodySmall)
                                     }
-                                    if (viewModel.isFinanceUser) {
+                                    if (viewModel.canManageContractFinancials) {
                                         OutlinedButton(
                                             onClick = { showPrepaymentDialog = true },
                                             modifier = Modifier.fillMaxWidth()
@@ -532,7 +536,7 @@ fun ContractDetailSheet(
                                 Spacer(Modifier.width(6.dp))
                                 Text("صدور صورت‌وضعیت جدید")
                             }
-                            if (viewModel.isFinanceUser) {
+                            if (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance) {
                                 OutlinedButton(
                                     onClick = { showSealLayoutEditor = true },
                                     modifier = Modifier.fillMaxWidth().testTag("open_statement_seal_layout_button")
@@ -603,7 +607,7 @@ fun ContractDetailSheet(
                                                     Text("ارسال به کارفرما")
                                                 }
                                             }
-                                            if (viewModel.isFinanceUser) {
+                                            if (viewModel.canManageContractFinancials) {
                                                 Button(
                                                     onClick = { viewModel.approveProgressStatement(contract, st) },
                                                     modifier = Modifier.testTag("approve_statement_${st.statementCode}")
@@ -614,21 +618,21 @@ fun ContractDetailSheet(
                                                 }
                                             }
                                         } else {
-                                            if (viewModel.isFinanceUser && st.balanceDue() > 0.0) {
+                                            if (viewModel.canManageContractFinancials && st.balanceDue() > 0.0) {
                                                 Button(onClick = { payStatementTarget = st }) {
                                                     Icon(Icons.Default.Payment, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.width(4.dp))
                                                     Text("دریافت وجه")
                                                 }
                                             }
-                                            if (viewModel.isFinanceUser && !st.performanceRetentionReleased && st.performanceRetention > 0.0) {
+                                            if (viewModel.canManageContractFinancials && !st.performanceRetentionReleased && st.performanceRetention > 0.0) {
                                                 OutlinedButton(onClick = { viewModel.releasePerformanceRetention(contract, st) }) {
                                                     Text("آزادسازی سپرده حسن انجام کار")
                                                 }
                                             } else if (st.performanceRetentionReleased) {
                                                 Text("سپرده حسن انجام کار آزاد شد ✓", style = MaterialTheme.typography.labelSmall, color = PassEmerald)
                                             }
-                                            if (viewModel.isFinanceUser && !st.insuranceRetentionReleased && st.insuranceRetention > 0.0) {
+                                            if (viewModel.canManageContractFinancials && !st.insuranceRetentionReleased && st.insuranceRetention > 0.0) {
                                                 OutlinedButton(onClick = { releaseInsTarget = st }) {
                                                     Text("آزادسازی سپرده بیمه م۳۸")
                                                 }
@@ -679,7 +683,7 @@ fun ContractDetailSheet(
                                         ShamsiCalendar.toPersianDigits("کد: ${sub.subcontractCode} | مبلغ کل: ${ShamsiCalendar.formatRial(sub.totalAmount)} | سپرده: ${sub.retentionPercent}٪"),
                                         style = MaterialTheme.typography.bodySmall
                                     )
-                                    if (viewModel.isFinanceUser) {
+                                    if (viewModel.canManageContractFinancials) {
                                         OutlinedButton(onClick = { newSubStmtTarget = sub }) {
                                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
@@ -698,7 +702,7 @@ fun ContractDetailSheet(
                                                     "کارکرد: ${ShamsiCalendar.formatRial(ss.grossAmount)} | خالص پرداختنی: ${ShamsiCalendar.formatRial(ss.netPayable)} | پرداخت‌شده: ${ShamsiCalendar.formatRial(ss.paidAmount)}",
                                                     style = MaterialTheme.typography.labelSmall
                                                 )
-                                                if (viewModel.isFinanceUser && ss.balanceDue() > 0.0) {
+                                                if (viewModel.canManageContractFinancials && ss.balanceDue() > 0.0) {
                                                     Button(onClick = { paySubStmtTarget = ss }) {
                                                         Text("پرداخت بانکی (${ShamsiCalendar.formatRial(ss.balanceDue())})")
                                                     }
@@ -938,10 +942,10 @@ fun ContractDetailSheet(
             initial = st,
             existingStatements = statements,
             defaultDateShamsi = viewModel.effectiveDateShamsi(),
-            canApproveImmediately = viewModel.isFinanceUser,
+            canApproveImmediately = viewModel.canManageContractFinancials,
             onDismiss = { editingStatement = null },
             onSave = { built, submit, approveNow ->
-                if (approveNow && viewModel.isFinanceUser) {
+                if (approveNow && viewModel.canManageContractFinancials) {
                     viewModel.saveProgressStatement(contract, built, submitToClient = true) { savedId ->
                         viewModel.approveProgressStatement(contract, built.copy(id = savedId, statementCode = built.statementCode.ifBlank { "${contract.contractCode}-PS-${(statements.maxOfOrNull { it.statementNo } ?: 0) + 1}" }))
                     }
@@ -1146,7 +1150,7 @@ fun ContractDetailSheet(
         )
     }
 
-    if (showSealLayoutEditor && viewModel.isFinanceUser) {
+    if (showSealLayoutEditor && (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance)) {
         InvoiceLayoutEditorDialog(
             workspace = workspace,
             initialScope = DocumentSealScope.PROGRESS_STATEMENT,

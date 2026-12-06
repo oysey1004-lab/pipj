@@ -126,20 +126,43 @@ fun AdminOfficeScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val availableTabs = remember(viewModel.isFinanceUser, viewModel.canManageLettersAndOfficeAssets) {
+    val availableTabs = remember(
+        viewModel.canManageLettersAndOfficeAssets,
+        viewModel.canManagePayroll,
+        viewModel.canSubmitLeaveRequests,
+        viewModel.canApproveLeaves,
+        viewModel.canManageOfficeTasks,
+        viewModel.canManageOfficeAssets
+    ) {
         buildList {
             if (viewModel.canManageLettersAndOfficeAssets) add(0 to "دبیرخانه و نامه‌ها")
-            if (viewModel.isFinanceUser || viewModel.canManageLettersAndOfficeAssets) {
-                add(1 to if (viewModel.isFinanceUser) "پرسنل و حقوق" else "پرسنل و مرخصی")
+            if (viewModel.canManagePayroll || viewModel.canManageLettersAndOfficeAssets) {
+                add(1 to if (viewModel.canManagePayroll) "پرسنل و حقوق" else "پرسنل و مرخصی")
             }
-            add(2 to "مرخصی و مأموریت")
-            add(3 to "صورتجلسات، وظایف و اموال")
+            if (viewModel.canSubmitLeaveRequests || viewModel.canApproveLeaves) {
+                add(2 to "مرخصی و مأموریت")
+            }
+            if (viewModel.canManageLettersAndOfficeAssets || viewModel.canManageOfficeTasks || viewModel.canManageOfficeAssets) {
+                add(3 to "صورتجلسات، وظایف و اموال")
+            }
         }
     }
-    var selectedTabId by remember { mutableIntStateOf(availableTabs.first().first) }
+    var selectedTabId by remember { mutableIntStateOf(availableTabs.firstOrNull()?.first ?: 0) }
     LaunchedEffect(availableTabs) {
-        if (availableTabs.none { it.first == selectedTabId }) {
+        if (availableTabs.isNotEmpty() && availableTabs.none { it.first == selectedTabId }) {
             selectedTabId = availableTabs.first().first
+        }
+    }
+
+    val availableSubTabs = remember(
+        viewModel.canManageLettersAndOfficeAssets,
+        viewModel.canManageOfficeTasks,
+        viewModel.canManageOfficeAssets
+    ) {
+        buildList {
+            if (viewModel.canManageLettersAndOfficeAssets) add(0)
+            if (viewModel.canManageOfficeTasks) add(1)
+            if (viewModel.canManageOfficeAssets) add(2)
         }
     }
 
@@ -151,7 +174,12 @@ fun AdminOfficeScreen(
     var finalizeConfirmRun by remember { mutableStateOf<PayrollRun?>(null) }
     var showNewLeaveDialog by remember { mutableStateOf(false) }
     var reviewLeaveTarget by remember { mutableStateOf<Pair<LeaveMissionRequest, Boolean>?>(null) }
-    var adminSubTab by remember { mutableIntStateOf(0) } // 0: Minutes, 1: Tasks, 2: Office Assets
+    var adminSubTab by remember { mutableIntStateOf(availableSubTabs.firstOrNull() ?: 0) } // 0: Minutes, 1: Tasks, 2: Office Assets
+    LaunchedEffect(availableSubTabs) {
+        if (availableSubTabs.isNotEmpty() && adminSubTab !in availableSubTabs) {
+            adminSubTab = availableSubTabs.first()
+        }
+    }
     var editingMinutes by remember { mutableStateOf<MeetingMinutes?>(null) }
     var editingTask by remember { mutableStateOf<OfficeTask?>(null) }
     var editingAsset by remember { mutableStateOf<EquipmentItem?>(null) }
@@ -207,7 +235,7 @@ fun AdminOfficeScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("ثبت نامه صادره / وارده / مکاتبه داخلی")
                         }
-                        if (viewModel.isFinanceUser) {
+                        if (viewModel.canManageServicesAndSettings) {
                             OutlinedButton(
                                 onClick = { sealEditorScope = DocumentSealScope.OFFICIAL_LETTER },
                                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("open_letter_seal_layout_button")
@@ -321,7 +349,7 @@ fun AdminOfficeScreen(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (viewModel.isFinanceUser) {
+                if (viewModel.canManagePayroll) {
                     item {
                         Button(
                             onClick = { showCreatePayroll = true },
@@ -331,13 +359,15 @@ fun AdminOfficeScreen(
                             Spacer(Modifier.width(6.dp))
                             Text("محاسبه لیست حقوق ماهانه جدید")
                         }
-                        OutlinedButton(
-                            onClick = { sealEditorScope = DocumentSealScope.PAYROLL_SUMMARY },
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("open_payroll_seal_layout_button")
-                        ) {
-                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("تنظیم محل مهر و امضای فیش و لیست حقوق")
+                        if (viewModel.canManageServicesAndSettings) {
+                            OutlinedButton(
+                                onClick = { sealEditorScope = DocumentSealScope.PAYROLL_SUMMARY },
+                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("open_payroll_seal_layout_button")
+                            ) {
+                                Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("تنظیم محل مهر و امضای فیش و لیست حقوق")
+                            }
                         }
                     }
                     if (payrollRuns.isEmpty()) {
@@ -535,7 +565,7 @@ fun AdminOfficeScreen(
                                 if (req.reviewNote.isNotBlank()) {
                                     Text("نظر مدیریت (${req.reviewedByName}): ${req.reviewNote}", style = MaterialTheme.typography.labelSmall, color = stColor)
                                 }
-                                if (viewModel.isAdmin && req.statusEnum() == LeaveApprovalStatus.PENDING) {
+                                if (viewModel.canApproveLeaves && req.statusEnum() == LeaveApprovalStatus.PENDING) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(onClick = { reviewLeaveTarget = req to true }) {
                                             Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -565,9 +595,15 @@ fun AdminOfficeScreen(
             ) {
                 item {
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = adminSubTab == 0, onClick = { adminSubTab = 0 }, label = { Text("صورتجلسات (${meetingMinutes.size})") })
-                        FilterChip(selected = adminSubTab == 1, onClick = { adminSubTab = 1 }, label = { Text("کارتابل وظایف (${officeTasks.size})") })
-                        FilterChip(selected = adminSubTab == 2, onClick = { adminSubTab = 2 }, label = { Text("اموال اداری (${officeAssets.size})") })
+                        if (viewModel.canManageLettersAndOfficeAssets) {
+                            FilterChip(selected = adminSubTab == 0, onClick = { adminSubTab = 0 }, label = { Text("صورتجلسات (${meetingMinutes.size})") })
+                        }
+                        if (viewModel.canManageOfficeTasks) {
+                            FilterChip(selected = adminSubTab == 1, onClick = { adminSubTab = 1 }, label = { Text("کارتابل وظایف (${officeTasks.size})") })
+                        }
+                        if (viewModel.canManageOfficeAssets) {
+                            FilterChip(selected = adminSubTab == 2, onClick = { adminSubTab = 2 }, label = { Text("اموال اداری (${officeAssets.size})") })
+                        }
                     }
                 }
 
@@ -580,7 +616,7 @@ fun AdminOfficeScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Text("ثبت صورتجلسه جدید")
                                 }
-                                if (viewModel.isFinanceUser) {
+                                if (viewModel.canManageServicesAndSettings) {
                                     OutlinedButton(
                                         onClick = { sealEditorScope = DocumentSealScope.MEETING_MINUTES },
                                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp).testTag("open_minutes_seal_layout_button")
@@ -670,7 +706,7 @@ fun AdminOfficeScreen(
                     }
 
                     else -> {
-                        if (viewModel.canManageLettersAndOfficeAssets) {
+                        if (viewModel.canManageOfficeAssets) {
                             item {
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(onClick = { editingAsset = EquipmentItem(equipmentKind = EquipmentKind.OFFICE_ASSET.name) }, modifier = Modifier.fillMaxWidth()) {
@@ -713,7 +749,7 @@ fun AdminOfficeScreen(
                                             IconButton(onClick = { qrAssetTarget = asset }) {
                                                 Icon(Icons.Default.QrCode2, contentDescription = "QR اموال")
                                             }
-                                            if (viewModel.canManageLettersAndOfficeAssets) {
+                                            if (viewModel.canManageOfficeAssets) {
                                                 IconButton(onClick = { editingAsset = asset }) {
                                                     Icon(Icons.Default.Edit, contentDescription = "ویرایش اموال")
                                                 }
@@ -897,7 +933,7 @@ fun AdminOfficeScreen(
     }
 
     val pickedSealScope = sealEditorScope
-    if (pickedSealScope != null && viewModel.isFinanceUser) {
+    if (pickedSealScope != null && viewModel.canManageServicesAndSettings) {
         InvoiceLayoutEditorDialog(
             workspace = workspace,
             initialScope = pickedSealScope,

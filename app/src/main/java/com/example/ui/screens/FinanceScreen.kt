@@ -34,6 +34,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -104,7 +105,7 @@ fun FinanceScreen(
     purchases: List<PurchaseInvoice>,
     contracts: List<ContractProject> = emptyList()
 ) {
-    if (!viewModel.isFinanceUser) {
+    if (!viewModel.canAccessAccounting) {
         FieldPettyCashOnlyView(
             viewModel = viewModel,
             staff = staff,
@@ -783,42 +784,56 @@ private fun FieldPettyCashOnlyView(
     staff: List<StaffMember>,
     pettyCash: List<PettyCashTx>
 ) {
-    var showSubmit by remember { mutableStateOf(false) }
+    val myStaffIds = remember(staff, viewModel.currentUserId) {
+        staff.filter { it.uid == viewModel.currentUserId }.map { it.id }.toSet()
+    }
+    val myPettyCash = remember(pettyCash, myStaffIds, viewModel.currentUserId) {
+        pettyCash.filter {
+            it.createdByUid == viewModel.currentUserId || it.staffId in myStaffIds
+        }.sortedByDescending { it.dateShamsi }
+    }
     Column(
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Spacer(Modifier.height(4.dp))
         Text("تنخواه و هزینه‌های میدانی من", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        Button(onClick = { showSubmit = true }, enabled = staff.isNotEmpty(), modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Default.Add, contentDescription = null)
-            Spacer(Modifier.width(6.dp))
-            Text("ثبت هزینه میدانی (ایاب‌ذهاب / ملزومات)")
-        }
-        LazyColumn(
-            contentPadding = PaddingValues(bottom = 48.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)),
+            shape = MaterialTheme.shapes.medium
         ) {
-            items(pettyCash.sortedByDescending { it.dateShamsi }, key = { it.id }) { tx ->
-                Card(shape = MaterialTheme.shapes.small) {
-                    Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("${tx.staffName} • ${tx.typeEnum().labelFa}", fontWeight = FontWeight.Bold)
-                            Text(tx.description, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(ShamsiCalendar.formatRial(tx.amount), fontWeight = FontWeight.Bold)
-                            Text(if (tx.approved) "تأییدشده" else "در انتظار مالی", style = MaterialTheme.typography.labelSmall, color = if (tx.approved) PassEmerald else AmberSecondary)
+            Text(
+                "پرداخت، ثبت اسناد هزینه میدانی و تسویه تنخواه توسط واحد مالی (حسابدار یا مدیرعامل) انجام و تایید می‌شود. در این بخش وضعیت تنخواه‌های ثبت‌شده برای شما نمایش داده می‌شود.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(12.dp)
+            )
+        }
+        if (myPettyCash.isEmpty()) {
+            EmptyStateCard(
+                icon = Icons.Default.AccountBalance,
+                title = "تراکنش تنخواهی برای شما ثبت نشده است",
+                subtitle = "تنخواه‌های پرداختی یا هزینه‌های میدانی پس از ثبت توسط واحد مالی اینجا نمایش داده می‌شوند."
+            )
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 48.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(myPettyCash, key = { it.id }) { tx ->
+                    Card(shape = MaterialTheme.shapes.small) {
+                        Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${tx.staffName} • ${tx.typeEnum().labelFa}", fontWeight = FontWeight.Bold)
+                                Text(tx.description, style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(ShamsiCalendar.formatRial(tx.amount), fontWeight = FontWeight.Bold)
+                                Text(if (tx.approved) "تأییدشده" else "در انتظار مالی", style = MaterialTheme.typography.labelSmall, color = if (tx.approved) PassEmerald else AmberSecondary)
+                            }
                         }
                     }
                 }
             }
-        }
-    }
-    if (showSubmit && staff.isNotEmpty()) {
-        PettyCashSubmitDialog(staff = staff, allowAdvance = false, onDismiss = { showSubmit = false }) { st, tp, amt, desc ->
-            viewModel.submitPettyCash(st, tp, amt, desc)
-            showSubmit = false
         }
     }
 }

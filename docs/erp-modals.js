@@ -1,14 +1,21 @@
 import {
+  ALL_PERMISSION_KEYS,
   CASE_STAGES,
   CHART_OF_ACCOUNTS,
   COST_CENTERS,
+  PERMISSION_DEFS,
   USER_ROLES,
   computeContractPnl,
+  computeInvoiceTotals,
   computePayrollSlip,
   computeProgressStatementNumbers,
+  defaultPermissionsForRoles,
+  distributeAmountExact,
   effectiveContractTotal,
   escHtml,
+  evaluateTestItem,
   evaluateTestValue,
+  exportTableToCsv,
   formatPlainNumber,
   formatRial,
   isJournalBalanced,
@@ -19,10 +26,19 @@ import {
   nextLetterNumber,
   nextMinuteNumber,
   parseNum,
+  parseRosterCsv,
+  syncAttendeesWithInvoices,
   toLatinDigits,
   toPersianDigits,
   todayShamsi
 } from "./erp-math.mjs";
+import {
+  filterOptionsForService,
+  matchesUsageFilter,
+  mergeWithInspectionDefaults,
+  resolveEffectiveService,
+  usageGuidanceFor
+} from "./erp-templates.mjs";
 import { createSignaturePad, processWatermarkedImageFile } from "./erp-views.js";
 import {
   fileToCompressedPngOrJpegBase64,
@@ -68,7 +84,7 @@ export function closeModal() {
 export function showCreateCaseModal(state, actions, preselectedContractId = "") {
   const { clients, services, contracts, cases, staff, workspace } = state;
   const activeClients = clients || [];
-  const inspServices = (services || []).filter((s) => s.category === "INSPECTION" || !s.category);
+  const inspServices = mergeWithInspectionDefaults(services || []).filter((s) => s.category === "INSPECTION" || !s.category);
   const activeContracts = (contracts || []).filter((c) => ["ACTIVE", "DRAFT"].includes(c.status));
   const nextNo = nextCaseNo(cases);
 
@@ -93,6 +109,10 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
             ${inspServices.map((s) => `<option value="${escHtml(s.code)}">${escHtml(s.name)}</option>`).join("")}
           </select>
         </div>
+      </div>
+      <div class="field" id="mcFilterWrap" style="display:none;">
+        <label>کاربری / زیرگروه تخصصی چک‌لیست (اختیاری)</label>
+        <select class="select" id="mcEquipFilter"></select>
       </div>
       <div class="grid-2">
         <div class="field">
@@ -121,15 +141,25 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
 
   const svcSelect = document.getElementById("mcService");
   const amtInput = document.getElementById("mcAmount");
-  const syncDefaultPrice = () => {
+  const filterWrap = document.getElementById("mcFilterWrap");
+  const filterSel = document.getElementById("mcEquipFilter");
+  const syncServiceMeta = () => {
     const svc = inspServices.find((s) => s.code === svcSelect.value);
     if (svc && Array.isArray(svc.subItems)) {
       const def = svc.subItems.reduce((s, it) => s + (Number(it.price) || 0), 0);
       amtInput.value = String(def);
     }
+    const fOpts = filterOptionsForService(svcSelect.value);
+    if (fOpts.length) {
+      filterWrap.style.display = "block";
+      filterSel.innerHTML = fOpts.map(([k, lbl]) => `<option value="${escHtml(k)}">${escHtml(lbl)}</option>`).join("");
+    } else {
+      filterWrap.style.display = "none";
+      filterSel.innerHTML = "";
+    }
   };
-  svcSelect.onchange = syncDefaultPrice;
-  syncDefaultPrice();
+  svcSelect.onchange = syncServiceMeta;
+  syncServiceMeta();
 
   document.getElementById("mcCancel").onclick = closeModal;
   document.getElementById("mcSave").onclick = async () => {
@@ -143,17 +173,14 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
     const exp = (staff || []).find((s) => s.id === expId);
     const netAmount = Math.max(0, parseNum(amtInput.value, 0));
     const vatPct = ct ? 0 : Number(workspace.vatPercent ?? 10);
-    const vatAmount = Math.round((netAmount * vatPct) / 100);
     const lineItems = (svc.subItems && svc.subItems.length)
-      ? svc.subItems.map((si) => ({
-          title: si.title || svc.name,
-          description: si.title || svc.name,
-          qty: 1,
-          unit: "مورد",
-          unitPrice: svc.subItems.length === 1 ? netAmount : (Number(si.price) || 0),
-          total: svc.subItems.length === 1 ? netAmount : (Number(si.price) || 0)
-        }))
-      : [{ title: svc.name || "خدمات بازرسی", description: svc.name || "خدمات بازرسی", qty: 1, unit: "مورد", unitPrice: netAmount, total: netAmount }];
+      ? svc.subItems.map((si) => {
+          const tName = si.name || si.title || svc.name || "خدمات بازرسی";
+          const uPrice = svc.subItems.length === 1 ? netAmount : (Number(si.price) || 0);
+          return { title: tName, description: tName, qty: 1, unit: "مورد", unitPrice: uPrice, total: uPrice, vatApplicable: !ct };
+        })
+      : [{ title: svc.name || "خدمات بازرسی", description: svc.name || "خدمات بازرسی", qty: 1, unit: "مورد", unitPrice: netAmount, total: netAmount, vatApplicable: !ct }];
+    const totals = computeInvoiceTotals(lineItems, 0, vatPct, !ct);
     const specs = {};
     (svc.specFields || []).forEach((sf) => { if (sf.key) specs[sf.key] = ""; });
 
@@ -164,13 +191,14 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
       clientName: activeClients.find((c) => c.id === clientId)?.name || "",
       serviceCode: svc.code,
       serviceName: svc.name || svc.code,
+      equipTypeFilter: filterSel ? filterSel.value : "",
       costCenter: ct ? (ct.costCenter || "CONTRACTING") : "INSPECTION",
       stage: 0,
       lineItems,
-      subTotal: netAmount,
+      subTotal: totals.subTotal,
       discount: 0,
-      netAmount,
-      vatAmount,
+      netAmount: totals.netAmount,
+      vatAmount: totals.vatAmount,
       paidAmount: 0,
       payments: [],
       expertId: exp ? exp.id : "",
@@ -184,10 +212,14 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
         key: t.key || t.label,
         label: t.label,
         unit: t.unit || "",
-        minLimit: t.minLimit || t.defaultLimit || "",
+        operator: t.operator || "",
+        defaultLimit: t.defaultLimit || t.limit || "",
+        limit: t.limit || t.defaultLimit || "",
+        minLimit: t.minLimit || "",
         maxLimit: t.maxLimit || "",
         value: "",
         status: "",
+        manualResult: "",
         note: "",
         equipTypeFilter: t.equipTypeFilter || ""
       })),
@@ -201,18 +233,19 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
 
 export function showEditCaseInvoiceModal(caseItem, state, actions, backCb = null) {
   const { workspace } = state;
+  const defaultVat = !caseItem.contractId;
   let items = Array.isArray(caseItem.lineItems) && caseItem.lineItems.length
-    ? JSON.parse(JSON.stringify(caseItem.lineItems))
-    : [{ title: caseItem.serviceName || "خدمات بازرسی", description: caseItem.serviceName || "", qty: 1, unit: "مورد", unitPrice: Number(caseItem.netAmount) || 0, total: Number(caseItem.netAmount) || 0 }];
+    ? JSON.parse(JSON.stringify(caseItem.lineItems)).map((it) => ({
+        ...it,
+        vatApplicable: it.vatApplicable !== undefined ? Boolean(it.vatApplicable) : defaultVat
+      }))
+    : [{ title: caseItem.serviceName || "خدمات بازرسی", description: caseItem.serviceName || "", qty: 1, unit: "مورد", unitPrice: Number(caseItem.netAmount) || 0, total: Number(caseItem.netAmount) || 0, vatApplicable: defaultVat }];
   let discount = Number(caseItem.discount) || 0;
   let applyVat = (Number(caseItem.vatAmount) || 0) > 0 || !caseItem.contractId;
   const vatRate = Number(workspace?.vatPercent ?? 10);
 
   const renderInv = () => {
-    const subTotal = items.reduce((s, it) => s + Math.round((Number(it.qty) || 1) * (Number(it.unitPrice) || 0)), 0);
-    const netAmount = Math.max(0, subTotal - Math.max(0, discount));
-    const vatAmount = applyVat ? Math.round((netAmount * vatRate) / 100) : 0;
-    const grandTotal = netAmount + vatAmount;
+    const totals = computeInvoiceTotals(items, discount, applyVat ? vatRate : 0, defaultVat);
 
     openModal(
       `ویرایش فاکتور / ردیف‌های پرونده ${caseItem.caseNo}`,
@@ -223,16 +256,17 @@ export function showEditCaseInvoiceModal(caseItem, state, actions, backCb = null
         </div>
         <div class="table-wrap" style="margin-bottom:10px;">
           <table>
-            <thead><tr><th>شرح خدمت</th><th>تعداد</th><th>واحد</th><th>فی (ریال)</th><th>جمع</th><th></th></tr></thead>
+            <thead><tr><th>شرح خدمت</th><th>تعداد</th><th>واحد</th><th>فی (ریال)</th><th>مالیات</th><th>جمع</th><th></th></tr></thead>
             <tbody>
               ${items.map((it, i) => {
                 const lineTot = Math.round((Number(it.qty) || 1) * (Number(it.unitPrice) || 0));
                 return `
                   <tr>
                     <td><input class="input ci-desc" data-idx="${i}" value="${escHtml(it.description || it.title || "")}" /></td>
-                    <td><input class="input input-ltr ci-qty" data-idx="${i}" style="width:70px;" value="${escHtml(it.qty || 1)}" /></td>
-                    <td><input class="input ci-unit" data-idx="${i}" style="width:76px;" value="${escHtml(it.unit || "مورد")}" /></td>
-                    <td><input class="input input-ltr ci-price" data-idx="${i}" style="width:120px;" value="${escHtml(it.unitPrice || 0)}" /></td>
+                    <td><input class="input input-ltr ci-qty" data-idx="${i}" style="width:68px;" value="${escHtml(it.qty || 1)}" /></td>
+                    <td><input class="input ci-unit" data-idx="${i}" style="width:72px;" value="${escHtml(it.unit || "مورد")}" /></td>
+                    <td><input class="input input-ltr ci-price" data-idx="${i}" style="width:116px;" value="${escHtml(it.unitPrice || 0)}" /></td>
+                    <td style="text-align:center;"><input type="checkbox" class="ci-vat" data-idx="${i}" ${it.vatApplicable !== false ? "checked" : ""} title="مشمول ارزش افزوده" /></td>
                     <td><strong>${formatRial(lineTot, "")}</strong></td>
                     <td><button type="button" class="btn btn-outline btn-sm ci-del" data-idx="${i}" style="color:var(--crimson);">✕</button></td>
                   </tr>
@@ -258,7 +292,7 @@ export function showEditCaseInvoiceModal(caseItem, state, actions, backCb = null
           <div class="field"><label>توضیحات مالی</label><input class="input" id="ciFinNote" value="${escHtml(caseItem.financialNote || "")}" /></div>
         </div>
         <div class="alert alert-blue">
-          جمع ناخالص: <strong>${formatRial(subTotal)}</strong> • خالص پس از تخفیف: <strong>${formatRial(netAmount)}</strong> • مالیات: <strong>${formatRial(vatAmount)}</strong> • جمع کل: <strong>${formatRial(grandTotal)}</strong>
+          جمع ناخالص: <strong>${formatRial(totals.subTotal)}</strong> • خالص: <strong>${formatRial(totals.netAmount)}</strong> (مشمول: ${formatRial(totals.taxableNet, "")} / معاف: ${formatRial(totals.exemptNet, "")}) • مالیات: <strong>${formatRial(totals.vatAmount)}</strong> • جمع کل: <strong>${formatRial(totals.grandTotal)}</strong>
         </div>
       `,
       `
@@ -270,11 +304,12 @@ export function showEditCaseInvoiceModal(caseItem, state, actions, backCb = null
 
     const syncRows = () => {
       items = items.map((it, i) => {
-        const desc = document.querySelector(`.ci-desc[data-idx="${i}"]`)?.value ?? it.description;
+        const desc = document.querySelector(`.ci-desc[data-idx="${i}"]`)?.value ?? (it.description || it.title);
         const qty = Math.max(0.01, parseNum(document.querySelector(`.ci-qty[data-idx="${i}"]`)?.value, 1));
         const unit = document.querySelector(`.ci-unit[data-idx="${i}"]`)?.value || "مورد";
         const unitPrice = Math.max(0, parseNum(document.querySelector(`.ci-price[data-idx="${i}"]`)?.value, 0));
-        return { title: desc, description: desc, qty, unit, unitPrice, total: Math.round(qty * unitPrice) };
+        const vatApplicable = !!document.querySelector(`.ci-vat[data-idx="${i}"]`)?.checked;
+        return { title: desc, description: desc, qty, unit, unitPrice, total: Math.round(qty * unitPrice), vatApplicable };
       });
       discount = Math.max(0, parseNum(document.getElementById("ciDiscount")?.value, 0));
       applyVat = !!document.getElementById("ciVatChk")?.checked;
@@ -282,7 +317,7 @@ export function showEditCaseInvoiceModal(caseItem, state, actions, backCb = null
 
     document.getElementById("ciAddRow").onclick = () => {
       syncRows();
-      items.push({ title: "خدمت تکمیلی", description: "خدمت تکمیلی", qty: 1, unit: "مورد", unitPrice: 0, total: 0 });
+      items.push({ title: "خدمت تکمیلی", description: "خدمت تکمیلی", qty: 1, unit: "مورد", unitPrice: 0, total: 0, vatApplicable: defaultVat });
       renderInv();
     };
     document.querySelectorAll(".ci-del").forEach((b) => {
@@ -293,20 +328,21 @@ export function showEditCaseInvoiceModal(caseItem, state, actions, backCb = null
         renderInv();
       };
     });
+    document.querySelectorAll(".ci-vat").forEach((chk) => {
+      chk.onchange = () => { syncRows(); renderInv(); };
+    });
     document.getElementById("ciVatChk").onchange = () => { syncRows(); renderInv(); };
     document.getElementById("ciDiscount").onchange = () => { syncRows(); renderInv(); };
     document.getElementById("ciCancel").onclick = () => { if (backCb) backCb(); else closeModal(); };
     document.getElementById("ciSave").onclick = async () => {
       syncRows();
-      const sTot = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
-      const net = Math.max(0, sTot - discount);
-      const vat = applyVat ? Math.round((net * vatRate) / 100) : 0;
+      const finalTotals = computeInvoiceTotals(items, discount, applyVat ? vatRate : 0, defaultVat);
       const upd = {
         lineItems: items,
-        subTotal: sTot,
-        discount,
-        netAmount: net,
-        vatAmount: vat,
+        subTotal: finalTotals.subTotal,
+        discount: finalTotals.discount,
+        netAmount: finalTotals.netAmount,
+        vatAmount: finalTotals.vatAmount,
         poNumber: document.getElementById("ciPo").value.trim().slice(0, 120),
         pfUntilShamsi: document.getElementById("ciPfUntil").value.trim(),
         invoiceDateShamsi: document.getElementById("ciInvDate").value.trim(),
@@ -362,36 +398,122 @@ function showRecordPaymentModal({ title, maxDue, history = [], onConfirm, onBack
 }
 
 export async function showCaseDetailModal(caseItem, state, actions) {
-  const { services, equipment, staff, contracts, perm, workspace } = state;
-  const template = (services || []).find((s) => s.code === caseItem.serviceCode) || null;
+  const { services, equipment, staff, contracts, perm } = state;
+  const template = resolveEffectiveService(caseItem.serviceCode, services);
   let photos = await actions.loadCasePhotos(caseItem.id);
-  let activeTab = perm.canEditCaseFinance ? (Number(caseItem.stage) <= 1 ? "FINANCE" : "FIELD") : "FIELD";
+  const canField = Boolean(perm.canEditCaseField);
+  const canFin = Boolean(perm.canEditCaseFinance);
+  const canSeal = Boolean(perm.canCustomizeSeals);
+  const canNc = canField || Boolean(perm.canContractOps);
+
+  let activeTab = !canField && canFin
+    ? "FINANCE"
+    : (canFin && Number(caseItem.stage) <= 1 ? "FINANCE" : "FIELD");
+
+  let usageFilter = caseItem.equipTypeFilter || "";
+  let showAllSections = false;
+  let draftVisitDate = caseItem.visitDateShamsi || todayShamsi();
+  let draftGps = caseItem.gpsCoords || "";
+  let draftOverall = caseItem.overallResult || "";
+  let draftEquipmentId = caseItem.equipmentId || "";
+  let draftHours = caseItem.hoursWorked || 4;
+  let draftNote = caseItem.inspectorNote || "";
+  let draftInstrumentSet = new Set(Array.isArray(caseItem.instrumentIds) ? caseItem.instrumentIds : []);
+  let draftSpecs = { ...(caseItem.specs || {}) };
+  let draftChecklist = { ...(caseItem.checklistAnswers || {}) };
+  let draftChecklistNotes = { ...(caseItem.checklistNotes || {}) };
+  let draftInspSig = caseItem.inspectorSignature || "";
+  let draftClientSig = caseItem.clientSignature || "";
+
+  const tplTests = template?.tests || [];
+  let draftTests = (Array.isArray(caseItem.testResults) && caseItem.testResults.length)
+    ? caseItem.testResults.map((t) => {
+        const match = tplTests.find((bt) => bt.label === t.label || bt.key === t.key);
+        return {
+          ...match,
+          ...t,
+          operator: t.operator || match?.operator || "",
+          defaultLimit: t.defaultLimit || t.limit || match?.defaultLimit || "",
+          limit: t.limit || t.defaultLimit || match?.defaultLimit || t.maxLimit || t.minLimit || "",
+          equipTypeFilter: t.equipTypeFilter || match?.equipTypeFilter || ""
+        };
+      })
+    : tplTests.map((t) => ({
+        key: t.key || t.label,
+        label: t.label,
+        unit: t.unit || "",
+        operator: t.operator || "",
+        defaultLimit: t.defaultLimit || t.limit || "",
+        limit: t.limit || t.defaultLimit || "",
+        minLimit: t.minLimit || "",
+        maxLimit: t.maxLimit || "",
+        value: "",
+        status: "",
+        manualResult: "",
+        note: "",
+        equipTypeFilter: t.equipTypeFilter || ""
+      }));
+
   let inspPad = null;
   let clientPad = null;
+
+  const captureFieldDraft = () => {
+    const vEl = document.getElementById("cfVisitDate");
+    if (!vEl) return;
+    draftVisitDate = vEl.value.trim();
+    draftGps = document.getElementById("cfGps")?.value?.trim() ?? draftGps;
+    draftOverall = document.getElementById("cfOverall")?.value ?? draftOverall;
+    draftEquipmentId = document.getElementById("cfEquipId")?.value ?? draftEquipmentId;
+    draftHours = document.getElementById("cfHours")?.value ?? draftHours;
+    draftNote = document.getElementById("cfNote")?.value?.trim() ?? draftNote;
+    draftInstrumentSet = new Set(Array.from(document.querySelectorAll(".cf-inst-chk:checked")).map((c) => c.value));
+    document.querySelectorAll(".cf-spec-val").forEach((inp) => {
+      draftSpecs[inp.dataset.specKey] = inp.value;
+    });
+    document.querySelectorAll(".cf-test-val").forEach((inp) => {
+      const idx = Number(inp.dataset.idx);
+      if (draftTests[idx]) {
+        draftTests[idx].value = inp.value;
+        draftTests[idx].measured = inp.value;
+      }
+    });
+    document.querySelectorAll(".cf-test-manual").forEach((inp) => {
+      const idx = Number(inp.dataset.idx);
+      if (draftTests[idx]) draftTests[idx].manualResult = inp.value;
+    });
+    document.querySelectorAll(".cf-test-st").forEach((sel) => {
+      const idx = Number(sel.dataset.idx);
+      if (draftTests[idx]) draftTests[idx].status = sel.value;
+    });
+    document.querySelectorAll(".cf-chk-ans").forEach((sel) => {
+      if (sel.value) draftChecklist[sel.dataset.key] = sel.value;
+      else delete draftChecklist[sel.dataset.key];
+    });
+    document.querySelectorAll(".cf-chk-note").forEach((inp) => {
+      const val = inp.value.trim();
+      if (val) draftChecklistNotes[inp.dataset.key] = val;
+      else delete draftChecklistNotes[inp.dataset.key];
+    });
+    if (inspPad) draftInspSig = inspPad.serialize();
+    if (clientPad) draftClientSig = clientPad.serialize();
+  };
 
   const renderModal = () => {
     const st = CASE_STAGES.find((s) => s.step === Number(caseItem.stage)) || CASE_STAGES[0];
     const total = (Number(caseItem.netAmount) || 0) + (Number(caseItem.vatAmount) || 0);
     const balance = Math.max(0, total - (Number(caseItem.paidAmount) || 0));
-    const tests = Array.isArray(caseItem.testResults) && caseItem.testResults.length
-      ? caseItem.testResults
-      : (template?.tests || []).map((t) => ({
-          key: t.key || t.label,
-          label: t.label,
-          unit: t.unit || "",
-          minLimit: t.minLimit || t.defaultLimit || "",
-          maxLimit: t.maxLimit || "",
-          value: "",
-          status: "",
-          note: ""
-        }));
     const sections = template?.sections || [];
     const specDefs = template?.specFields || [];
-    const specsObj = caseItem.specs || {};
-    const selectedInstSet = new Set(Array.isArray(caseItem.instrumentIds) ? caseItem.instrumentIds : []);
+    const filterOpts = filterOptionsForService(caseItem.serviceCode);
+    const guidance = usageGuidanceFor(caseItem.serviceCode, usageFilter);
+    const visibleTests = draftTests
+      .map((t, idx) => ({ t, idx }))
+      .filter(({ t }) => matchesUsageFilter(t.equipTypeFilter, usageFilter, showAllSections));
+    const visibleSections = sections.filter((sec) => matchesUsageFilter(sec.equipTypeFilter, usageFilter, showAllSections));
     const labInstruments = (equipment || []).filter((e) => e.equipmentKind === "LAB_INSTRUMENT");
+    const roAttr = canField ? "" : "disabled";
 
-    const tabsBar = perm.canEditCaseFinance
+    const tabsBar = canFin
       ? `
         <div class="chips-row">
           <button class="chip ${activeTab === "FIELD" ? "active" : ""}" id="tabFieldBtn">۱. بازرسی میدانی، عکس و امضا</button>
@@ -400,23 +522,66 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       `
       : `<div class="alert alert-blue">حالت دسترسی بازرس: ثبت اطلاعات بازرسی میدانی، عکس واترمارک‌دار، مشخصات فنی و امضا</div>`;
 
+    const renderSpecInput = (sf, idx) => {
+      const curVal = draftSpecs[sf.key] ?? "";
+      const fType = sf.fieldType || "text";
+      const opts = Array.isArray(sf.options) ? sf.options : [];
+      if (fType === "sel" && opts.length) {
+        const hasCur = curVal && opts.includes(curVal);
+        return `
+          <select class="select cf-spec-val" data-spec-key="${escHtml(sf.key)}" ${roAttr}>
+            <option value="">-- انتخاب --</option>
+            ${!hasCur && curVal ? `<option value="${escHtml(curVal)}" selected>${escHtml(curVal)}</option>` : ""}
+            ${opts.map((o) => `<option value="${escHtml(o)}" ${o === curVal ? "selected" : ""}>${escHtml(o)}</option>`).join("")}
+          </select>
+        `;
+      }
+      if (fType === "combo" && opts.length) {
+        const dlId = `dl_spec_${idx}`;
+        return `
+          <input class="input cf-spec-val" list="${dlId}" data-spec-key="${escHtml(sf.key)}" value="${escHtml(curVal)}" ${roAttr} />
+          <datalist id="${dlId}">${opts.map((o) => `<option value="${escHtml(o)}"></option>`).join("")}</datalist>
+        `;
+      }
+      return `<input class="input cf-spec-val" data-spec-key="${escHtml(sf.key)}" value="${escHtml(curVal)}" ${roAttr} />`;
+    };
+
     const fieldHtml = `
+      ${!canField ? `<div class="alert alert-amber">حالت مشاهده گزارش میدانی (ویرایش نیازمند دسترسی بازرسی فنی است)</div>` : ""}
+
+      ${filterOpts.length ? `
+        <div class="card" style="background:var(--surface-alt);">
+          <div class="grid-2" style="align-items:end;">
+            <div class="field" style="margin-bottom:0;">
+              <label>فیلتر کاربری / نوع سیستم (استاندارد)</label>
+              <select class="select" id="cfUsageFilter" ${roAttr}>
+                ${filterOpts.map(([k, lbl]) => `<option value="${escHtml(k)}" ${k === usageFilter ? "selected" : ""}>${escHtml(lbl)}</option>`).join("")}
+              </select>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;margin-bottom:8px;">
+              <input type="checkbox" id="cfShowAllSec" ${showAllSections ? "checked" : ""} /> نمایش همه بخش‌ها و تست‌ها (${toPersianDigits(sections.length)} بخش)
+            </label>
+          </div>
+          ${guidance ? `<div class="alert alert-blue" style="margin-top:8px;margin-bottom:0;font-size:0.8rem;">${escHtml(guidance)}</div>` : ""}
+        </div>
+      ` : ""}
+
       <div class="grid-3">
-        <div class="field"><label>تاریخ بازدید میدانی</label><input class="input input-ltr" id="cfVisitDate" value="${escHtml(caseItem.visitDateShamsi || todayShamsi())}" /></div>
+        <div class="field"><label>تاریخ بازدید میدانی</label><input class="input input-ltr" id="cfVisitDate" value="${escHtml(draftVisitDate)}" ${roAttr} /></div>
         <div class="field">
           <label>مختصات GPS</label>
           <div style="display:flex;gap:6px;">
-            <input class="input input-ltr" id="cfGps" value="${escHtml(caseItem.gpsCoords || "")}" placeholder="29.61,52.53" />
-            <button class="btn btn-outline btn-sm" id="cfGpsBtn" type="button">GPS</button>
+            <input class="input input-ltr" id="cfGps" value="${escHtml(draftGps)}" placeholder="29.61,52.53" ${roAttr} />
+            ${canField ? `<button class="btn btn-outline btn-sm" id="cfGpsBtn" type="button">GPS</button>` : ""}
           </div>
         </div>
         <div class="field">
           <label>نتیجه کلی بازرسی</label>
-          <select class="select" id="cfOverall">
+          <select class="select" id="cfOverall" ${roAttr}>
             <option value="">-- انتخاب نتیجه --</option>
-            <option value="PASS" ${caseItem.overallResult === "PASS" ? "selected" : ""}>تأیید و منطبق (PASS)</option>
-            <option value="CONDITIONAL" ${caseItem.overallResult === "CONDITIONAL" ? "selected" : ""}>مشروط به رفع نقص</option>
-            <option value="FAIL" ${caseItem.overallResult === "FAIL" ? "selected" : ""}>عدم انطباق (FAIL)</option>
+            <option value="PASS" ${draftOverall === "PASS" ? "selected" : ""}>تأیید و منطبق (PASS)</option>
+            <option value="CONDITIONAL" ${draftOverall === "CONDITIONAL" ? "selected" : ""}>مشروط به رفع نقص</option>
+            <option value="FAIL" ${draftOverall === "FAIL" ? "selected" : ""}>عدم انطباق (FAIL)</option>
           </select>
         </div>
       </div>
@@ -424,12 +589,12 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       <div class="grid-2">
         <div class="field">
           <label>تجهیز اصلی مورد بازرسی</label>
-          <select class="select" id="cfEquipId">
+          <select class="select" id="cfEquipId" ${roAttr}>
             <option value="">-- انتخاب تجهیز --</option>
-            ${(equipment || []).map((eq) => `<option value="${escHtml(eq.id)}" ${eq.id === caseItem.equipmentId ? "selected" : ""}>${escHtml(eq.name)} (${escHtml(eq.qrCode)})</option>`).join("")}
+            ${(equipment || []).map((eq) => `<option value="${escHtml(eq.id)}" ${eq.id === draftEquipmentId ? "selected" : ""}>${escHtml(eq.name)} (${escHtml(eq.qrCode)})</option>`).join("")}
           </select>
         </div>
-        <div class="field"><label>ساعت کار میدانی</label><input class="input input-ltr" id="cfHours" value="${escHtml(caseItem.hoursWorked || 4)}" /></div>
+        <div class="field"><label>ساعت کار میدانی</label><input class="input input-ltr" id="cfHours" value="${escHtml(draftHours)}" ${roAttr} /></div>
       </div>
 
       ${labInstruments.length ? `
@@ -438,7 +603,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           <div class="chips-row" style="margin-bottom:0;">
             ${labInstruments.map((inst) => `
               <label class="chip" style="display:inline-flex;align-items:center;gap:6px;">
-                <input type="checkbox" class="cf-inst-chk" value="${escHtml(inst.id)}" ${selectedInstSet.has(inst.id) ? "checked" : ""} />
+                <input type="checkbox" class="cf-inst-chk" value="${escHtml(inst.id)}" ${draftInstrumentSet.has(inst.id) ? "checked" : ""} ${roAttr} />
                 ${escHtml(inst.name)} (${escHtml(inst.qrCode)})
               </label>
             `).join("")}
@@ -450,82 +615,110 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         <div class="card" style="background:var(--surface-alt);">
           <strong style="display:block;margin-bottom:8px;">مشخصات فنی سیستم / تجهیز مورد ارزیابی</strong>
           <div class="grid-2">
-            ${specDefs.map((sf) => `
+            ${specDefs.map((sf, i) => `
               <div class="field" style="margin-bottom:6px;">
                 <label>${escHtml(sf.label)}</label>
-                <input class="input cf-spec-val" data-spec-key="${escHtml(sf.key)}" value="${escHtml(specsObj[sf.key] || "")}" />
+                ${renderSpecInput(sf, i)}
               </div>
             `).join("")}
           </div>
         </div>
       ` : ""}
 
-      ${tests.length ? `
+      ${visibleTests.length ? `
         <div class="card" style="background:var(--surface-alt);">
-          <strong style="display:block;margin-bottom:8px;">اندازه‌گیری‌ها و تست‌های فنی (${toPersianDigits(tests.length)})</strong>
-          ${tests.map((t, idx) => `
-            <div class="grid-3" style="border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:8px;">
-              <div>
-                <strong style="font-size:0.86rem;">${escHtml(t.label)}</strong>
-                <div class="muted" style="font-size:0.76rem;">حد مجاز: ${escHtml(t.minLimit || t.limit || "-")} تا ${escHtml(t.maxLimit || "-")} ${escHtml(t.unit || "")}</div>
+          <strong style="display:block;margin-bottom:8px;">اندازه‌گیری‌ها و تست‌های فنی (${toPersianDigits(visibleTests.length)})</strong>
+          ${visibleTests.map(({ t, idx }) => {
+            const isManual = t.operator === "manual";
+            const limText = isManual
+              ? `کنترل چشمی / دستی: ${t.defaultLimit || "-"}`
+              : (t.operator && (t.defaultLimit || t.limit || t.maxLimit || t.minLimit))
+                ? `حد مجاز: ${t.operator} ${t.defaultLimit || t.limit || t.maxLimit || t.minLimit} ${t.unit || ""}`
+                : `حد مجاز: ${t.minLimit || t.limit || "-"} تا ${t.maxLimit || "-"} ${t.unit || ""}`;
+            return `
+              <div class="grid-3" style="border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:8px;align-items:center;">
+                <div>
+                  <strong style="font-size:0.86rem;">${escHtml(t.label)}</strong>
+                  <div class="muted" style="font-size:0.76rem;">${escHtml(limText)}</div>
+                </div>
+                ${isManual
+                  ? `<input class="input cf-test-manual" data-idx="${idx}" placeholder="شرح نتیجه مشاهده / تایید" value="${escHtml(t.manualResult || t.value || "")}" ${roAttr} />`
+                  : `<input class="input input-ltr cf-test-val" data-idx="${idx}" placeholder="مقدار (${escHtml(t.unit || "-")})" value="${escHtml(t.value ?? t.measured ?? "")}" ${roAttr} />`}
+                <select class="select cf-test-st" data-idx="${idx}" ${roAttr}>
+                  <option value="" ${!t.status ? "selected" : ""}>وضعیت تست</option>
+                  <option value="PASS" ${t.status === "PASS" ? "selected" : ""}>PASS (تأیید)</option>
+                  <option value="FAIL" ${t.status === "FAIL" ? "selected" : ""}>FAIL (مردود)</option>
+                  <option value="NA" ${t.status === "NA" ? "selected" : ""}>غیرمرتبط</option>
+                </select>
               </div>
-              <input class="input input-ltr cf-test-val" data-idx="${idx}" placeholder="مقدار" value="${escHtml(t.value || "")}" />
-              <select class="select cf-test-st" data-idx="${idx}">
-                <option value="" ${!t.status ? "selected" : ""}>وضعیت تست</option>
-                <option value="PASS" ${t.status === "PASS" ? "selected" : ""}>PASS (تأیید)</option>
-                <option value="FAIL" ${t.status === "FAIL" ? "selected" : ""}>FAIL (مردود)</option>
-              </select>
-            </div>
-          `).join("")}
+            `;
+          }).join("")}
         </div>
       ` : ""}
 
-      ${sections.length ? `
+      ${visibleSections.length ? `
         <div class="card" style="background:var(--surface-alt);">
-          <strong style="display:block;margin-bottom:8px;">چک‌لیست استاندارد بازرسی</strong>
-          ${sections.map((sec) => `
-            <div style="margin-bottom:10px;">
-              <div style="font-weight:700;color:var(--primary-dark);margin-bottom:6px;">${escHtml(sec.title)}</div>
-              ${(sec.items || []).map((it) => {
-                const ans = (caseItem.checklistAnswers || {})[it.key || it.code] || "";
-                const k = it.key || it.code;
-                return `
-                  <div class="list-row" style="padding:6px 0;border-bottom:1px dashed var(--border);">
-                    <span style="font-size:0.85rem;flex:1;">${escHtml(it.text)}</span>
-                    <select class="select cf-chk-ans" data-key="${escHtml(k)}" style="width:140px;min-height:36px;">
-                      <option value="" ${!ans ? "selected" : ""}>--</option>
-                      <option value="PASS" ${ans === "PASS" ? "selected" : ""}>انطباق (✓)</option>
-                      <option value="FAIL" ${ans === "FAIL" ? "selected" : ""}>عدم انطباق (✕)</option>
-                      <option value="NA" ${ans === "NA" ? "selected" : ""}>غیرمرتبط</option>
-                    </select>
-                  </div>
-                `;
-              }).join("")}
-            </div>
-          `).join("")}
+          <strong style="display:block;margin-bottom:8px;">چک‌لیست استاندارد بازرسی (${toPersianDigits(visibleSections.length)} بخش)</strong>
+          ${visibleSections.map((sec) => {
+            const secItems = sec.items || [];
+            const passCnt = secItems.filter((it) => draftChecklist[it.key || it.code] === "PASS").length;
+            const failCnt = secItems.filter((it) => draftChecklist[it.key || it.code] === "FAIL").length;
+            return `
+              <div style="margin-bottom:12px;">
+                <div class="list-row" style="margin-bottom:6px;">
+                  <div style="font-weight:700;color:var(--primary-dark);">${escHtml(sec.title)}</div>
+                  <span class="badge badge-teal">✓ ${toPersianDigits(passCnt)} / ✕ ${toPersianDigits(failCnt)}</span>
+                </div>
+                ${secItems.map((it) => {
+                  const k = it.key || it.code;
+                  const ans = draftChecklist[k] || "";
+                  const noteVal = draftChecklistNotes[k] || "";
+                  return `
+                    <div style="padding:6px 0;border-bottom:1px dashed var(--border);">
+                      <div class="list-row" style="gap:8px;">
+                        <div style="flex:1;">
+                          <div style="font-size:0.85rem;">${it.code ? `<span class="muted" style="font-size:0.75rem;">[${escHtml(it.code)}]</span> ` : ""}${escHtml(it.text)}</div>
+                          ${it.standardRef ? `<div class="muted" style="font-size:0.73rem;">مرجع: ${escHtml(it.standardRef)}</div>` : ""}
+                        </div>
+                        <select class="select cf-chk-ans" data-key="${escHtml(k)}" style="width:140px;min-height:36px;" ${roAttr}>
+                          <option value="" ${!ans ? "selected" : ""}>--</option>
+                          <option value="PASS" ${ans === "PASS" ? "selected" : ""}>انطباق (✓)</option>
+                          <option value="FAIL" ${ans === "FAIL" ? "selected" : ""}>عدم انطباق (✕)</option>
+                          <option value="NA" ${ans === "NA" ? "selected" : ""}>غیرمرتبط</option>
+                        </select>
+                      </div>
+                      <input class="input cf-chk-note" data-key="${escHtml(k)}" style="margin-top:4px;min-height:32px;font-size:0.78rem;padding:4px 8px;" placeholder="مشاهده / توضیح بند (اختیاری)..." value="${escHtml(noteVal)}" ${roAttr} />
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            `;
+          }).join("")}
         </div>
       ` : ""}
 
-      <div class="field"><label>توضیحات فنی کارشناس</label><textarea class="textarea" id="cfNote">${escHtml(caseItem.inspectorNote || "")}</textarea></div>
+      <div class="field"><label>توضیحات فنی کارشناس</label><textarea class="textarea" id="cfNote" ${roAttr}>${escHtml(draftNote)}</textarea></div>
 
       <div class="card" style="background:var(--surface-alt);">
         <div class="section-header" style="margin-bottom:8px;">
           <strong>عکس‌های واترمارک‌دار پرونده (${toPersianDigits(photos.length)})</strong>
-          <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-            + افزودن عکس / دوربین
-            <input type="file" accept="image/*" capture="environment" id="cfPhotoInput" style="display:none;" />
-          </label>
+          ${canField ? `
+            <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+              + افزودن عکس / دوربین
+              <input type="file" accept="image/*" capture="environment" id="cfPhotoInput" style="display:none;" />
+            </label>
+          ` : ""}
         </div>
         <div class="photo-grid" id="cfPhotoGrid">
           ${photos.map((ph) => {
-            const canDelPh = perm.isAdmin || ph.createdByUid === state.uid;
+            const canDelPh = perm.isAdmin || (canField && ph.createdByUid === state.uid);
             return `
               <div class="photo-card">
                 <img src="data:image/jpeg;base64,${escHtml(ph.thumbnailBase64)}" alt="${escHtml(ph.caption)}" />
                 <div class="photo-meta">
                   <div style="display:flex;gap:4px;align-items:center;margin-bottom:4px;">
-                    <input class="input cf-ph-cap" data-ph-id="${escHtml(ph.id)}" style="min-height:32px;font-size:0.78rem;padding:4px 6px;" value="${escHtml(ph.caption || "مستندات")}" />
-                    <button type="button" class="btn btn-outline btn-sm cf-ph-save" data-ph-id="${escHtml(ph.id)}" style="min-height:32px;padding:2px 8px;">ثبت</button>
+                    <input class="input cf-ph-cap" data-ph-id="${escHtml(ph.id)}" style="min-height:32px;font-size:0.78rem;padding:4px 6px;" value="${escHtml(ph.caption || "مستندات")}" ${roAttr} />
+                    ${canField ? `<button type="button" class="btn btn-outline btn-sm cf-ph-save" data-ph-id="${escHtml(ph.id)}" style="min-height:32px;padding:2px 8px;">ثبت</button>` : ""}
                     ${canDelPh ? `<button type="button" class="btn btn-outline btn-sm cf-ph-del" data-ph-id="${escHtml(ph.id)}" style="min-height:32px;padding:2px 8px;color:var(--crimson);">✕</button>` : ""}
                   </div>
                   <div class="muted">${toPersianDigits(ph.capturedAtShamsi || "")}</div>
@@ -538,19 +731,19 @@ export async function showCaseDetailModal(caseItem, state, actions) {
 
       <div class="grid-2" style="margin-bottom:10px;">
         <div>
-          <div class="list-row" style="margin-bottom:6px;"><strong style="font-size:0.86rem;">امضای دیجیتال کارشناس / بازرس</strong><button class="btn btn-outline btn-sm" type="button" id="clearInspSig">پاک کردن</button></div>
+          <div class="list-row" style="margin-bottom:6px;"><strong style="font-size:0.86rem;">امضای دیجیتال کارشناس / بازرس</strong>${canField ? `<button class="btn btn-outline btn-sm" type="button" id="clearInspSig">پاک کردن</button>` : ""}</div>
           <div class="sig-box"><canvas class="sig-canvas" id="inspSigCanvas"></canvas></div>
         </div>
         <div>
-          <div class="list-row" style="margin-bottom:6px;"><strong style="font-size:0.86rem;">امضای دیجیتال نماینده کارفرما</strong><button class="btn btn-outline btn-sm" type="button" id="clearClientSig">پاک کردن</button></div>
+          <div class="list-row" style="margin-bottom:6px;"><strong style="font-size:0.86rem;">امضای دیجیتال نماینده کارفرما</strong>${canField ? `<button class="btn btn-outline btn-sm" type="button" id="clearClientSig">پاک کردن</button>` : ""}</div>
           <div class="sig-box"><canvas class="sig-canvas" id="clientSigCanvas"></canvas></div>
         </div>
       </div>
 
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn btn-outline btn-sm" id="cfPrintFieldRepBtn">چاپ گزارش فنی A4</button>
-        ${perm.isFinance ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealFieldRepBtn">تنظیم محل مهر گزارش</button>` : ""}
-        <button type="button" class="btn btn-outline btn-sm" id="cfQuickNcBtn">+ ثبت عدم انطباق (NC)</button>
+        ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealFieldRepBtn">تنظیم محل مهر گزارش</button>` : ""}
+        ${canNc ? `<button type="button" class="btn btn-outline btn-sm" id="cfQuickNcBtn">+ ثبت عدم انطباق (NC)</button>` : ""}
       </div>
     `;
 
@@ -595,14 +788,14 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           ${balance > 0 && Number(caseItem.stage) >= 1 ? `<button class="btn btn-emerald" id="cfRecordPayBtn">ثبت دریافت وجه</button>` : ""}
           ${Number(caseItem.stage) >= 3 ? `<button class="btn btn-amber" id="cfIssueCertBtn">صدور گواهینامه آنلاین QR</button>` : ""}
           ${Number(caseItem.stage) >= 4 ? `<button class="btn btn-outline" id="cfRenewBtn">تمدید سالانه پرونده</button>` : ""}
-          <button class="btn btn-outline" id="cfQuickNcBtn2">+ عدم انطباق (NC)</button>
+          ${canNc ? `<button class="btn btn-outline" id="cfQuickNcBtn2">+ عدم انطباق (NC)</button>` : ""}
         </div>
 
         <div class="chips-row" style="margin-top:12px;margin-bottom:0;">
           <button type="button" class="btn btn-primary btn-sm" id="cfPrintInvBtn">چاپ پیش‌فاکتور / فاکتور</button>
-          <button type="button" class="btn btn-outline btn-sm" id="cfSealInvBtn">محل مهر فاکتور</button>
+          ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealInvBtn">محل مهر فاکتور</button>` : ""}
           <button type="button" class="btn btn-outline btn-sm" id="cfPrintCtrBtn">چاپ قرارداد خدمات</button>
-          <button type="button" class="btn btn-outline btn-sm" id="cfSealCtrBtn">محل مهر قرارداد</button>
+          ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealCtrBtn">محل مهر قرارداد</button>` : ""}
           <button type="button" class="btn btn-outline btn-sm" id="cfPrintBtn">چاپ گزارش فنی QR</button>
           ${perm.isAdmin ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);" id="cfDelCaseBtn">حذف پرونده</button>` : ""}
         </div>
@@ -614,7 +807,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     openModal(
       `پرونده ${caseItem.caseNo} — ${caseItem.clientName}`,
       `${tabsBar}${activeTab === "FIELD" ? fieldHtml : financeHtml}`,
-      activeTab === "FIELD"
+      activeTab === "FIELD" && canField
         ? `<button class="btn btn-outline" id="cfClose">بستن</button><button class="btn btn-primary" id="cfSaveField">ذخیره اطلاعات بازرسی میدانی</button>`
         : `<button class="btn btn-outline" id="cfClose">بستن</button>`,
       true
@@ -624,60 +817,90 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     const fBtn = document.getElementById("tabFieldBtn");
     const finBtn = document.getElementById("tabFinBtn");
     if (fBtn) fBtn.onclick = () => { activeTab = "FIELD"; renderModal(); };
-    if (finBtn) finBtn.onclick = () => { activeTab = "FINANCE"; renderModal(); };
+    if (finBtn) finBtn.onclick = () => { captureFieldDraft(); activeTab = "FINANCE"; renderModal(); };
 
     if (activeTab === "FIELD") {
-      inspPad = createSignaturePad(document.getElementById("inspSigCanvas"), caseItem.inspectorSignature || "");
-      clientPad = createSignaturePad(document.getElementById("clientSigCanvas"), caseItem.clientSignature || "");
-      document.getElementById("clearInspSig").onclick = () => inspPad.clear();
-      document.getElementById("clearClientSig").onclick = () => clientPad.clear();
+      inspPad = createSignaturePad(document.getElementById("inspSigCanvas"), draftInspSig);
+      clientPad = createSignaturePad(document.getElementById("clientSigCanvas"), draftClientSig);
+      const clrInsp = document.getElementById("clearInspSig");
+      if (clrInsp) clrInsp.onclick = () => { inspPad.clear(); draftInspSig = ""; };
+      const clrCli = document.getElementById("clearClientSig");
+      if (clrCli) clrCli.onclick = () => { clientPad.clear(); draftClientSig = ""; };
 
-      document.getElementById("cfGpsBtn").onclick = () => {
-        if (!navigator.geolocation) return actions.toast("مرورگر از GPS پشتیبانی نمی‌کند.");
-        navigator.geolocation.getCurrentPosition(
-          (pos) => { document.getElementById("cfGps").value = `${pos.coords.latitude.toFixed(5)},${pos.coords.longitude.toFixed(5)}`; },
-          () => actions.toast("دسترسی موقعیت مکانی داده نشد.")
-        );
-      };
+      const filterEl = document.getElementById("cfUsageFilter");
+      if (filterEl) {
+        filterEl.onchange = () => {
+          captureFieldDraft();
+          usageFilter = filterEl.value;
+          renderModal();
+        };
+      }
+      const showAllEl = document.getElementById("cfShowAllSec");
+      if (showAllEl) {
+        showAllEl.onchange = () => {
+          captureFieldDraft();
+          showAllSections = showAllEl.checked;
+          renderModal();
+        };
+      }
+
+      const gpsBtn = document.getElementById("cfGpsBtn");
+      if (gpsBtn) {
+        gpsBtn.onclick = () => {
+          if (!navigator.geolocation) return actions.toast("مرورگر از GPS پشتیبانی نمی‌کند.");
+          navigator.geolocation.getCurrentPosition(
+            (pos) => { document.getElementById("cfGps").value = `${pos.coords.latitude.toFixed(5)},${pos.coords.longitude.toFixed(5)}`; },
+            () => actions.toast("دسترسی موقعیت مکانی داده نشد.")
+          );
+        };
+      }
 
       document.querySelectorAll(".cf-test-val").forEach((inp) => {
         inp.addEventListener("input", () => {
           const i = Number(inp.dataset.idx);
-          const t = tests[i];
-          const autoSt = evaluateTestValue(inp.value, t.minLimit || t.limit, t.maxLimit);
+          const t = draftTests[i];
+          if (!t) return;
+          const evaluated = evaluateTestItem({ ...t, measured: inp.value, value: inp.value });
           const stSel = document.querySelector(`.cf-test-st[data-idx="${i}"]`);
-          if (autoSt && stSel) stSel.value = autoSt;
+          if ((evaluated.status === "PASS" || evaluated.status === "FAIL") && stSel) {
+            stSel.value = evaluated.status;
+          }
         });
       });
 
-      document.getElementById("cfPhotoInput").onchange = async (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        try {
-          actions.toast("در حال آماده‌سازی و واترمارک عکس...");
-          const processed = await processWatermarkedImageFile(file, {
-            caseNo: caseItem.caseNo,
-            itemLabel: caseItem.serviceName,
-            dateShamsi: todayShamsi(),
-            timeStr: new Date().toTimeString().slice(0, 5),
-            gpsCoords: document.getElementById("cfGps").value.trim()
-          });
-          await actions.addCasePhoto(caseItem.id, {
-            itemKey: "field",
-            caption: `بازرسی ${caseItem.caseNo}`,
-            gpsCoords: document.getElementById("cfGps").value.trim(),
-            capturedAtShamsi: todayShamsi(),
-            thumbnailBase64: processed.base64
-          });
-          photos = await actions.loadCasePhotos(caseItem.id);
-          renderModal();
-        } catch (err) {
-          actions.toast(err.message || "خطا در آپلود تصویر");
-        }
-      };
+      const photoInp = document.getElementById("cfPhotoInput");
+      if (photoInp) {
+        photoInp.onchange = async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try {
+            captureFieldDraft();
+            actions.toast("در حال آماده‌سازی و واترمارک عکس...");
+            const processed = await processWatermarkedImageFile(file, {
+              caseNo: caseItem.caseNo,
+              itemLabel: caseItem.serviceName,
+              dateShamsi: todayShamsi(),
+              timeStr: new Date().toTimeString().slice(0, 5),
+              gpsCoords: document.getElementById("cfGps")?.value?.trim() || ""
+            });
+            await actions.addCasePhoto(caseItem.id, {
+              itemKey: "field",
+              caption: `بازرسی ${caseItem.caseNo}`,
+              gpsCoords: document.getElementById("cfGps")?.value?.trim() || "",
+              capturedAtShamsi: todayShamsi(),
+              thumbnailBase64: processed.base64
+            });
+            photos = await actions.loadCasePhotos(caseItem.id);
+            renderModal();
+          } catch (err) {
+            actions.toast(err.message || "خطا در آپلود تصویر");
+          }
+        };
+      }
 
       document.querySelectorAll(".cf-ph-save").forEach((b) => {
         b.onclick = async () => {
+          captureFieldDraft();
           const phId = b.dataset.phId;
           const cap = document.querySelector(`.cf-ph-cap[data-ph-id="${phId}"]`)?.value?.trim() || "";
           await actions.updateCasePhotoCaption(caseItem.id, phId, cap);
@@ -687,6 +910,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       });
       document.querySelectorAll(".cf-ph-del").forEach((b) => {
         b.onclick = async () => {
+          captureFieldDraft();
           await actions.deleteCasePhoto(caseItem.id, b.dataset.phId);
           photos = await actions.loadCasePhotos(caseItem.id);
           renderModal();
@@ -694,50 +918,47 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       });
 
       document.getElementById("cfPrintFieldRepBtn").onclick = () => {
-        printCaseInspectionReport(caseItem, photos, state, actions, () => renderModal());
+        captureFieldDraft();
+        printCaseInspectionReport({ ...caseItem, specs: draftSpecs, testResults: draftTests, checklistAnswers: draftChecklist, checklistNotes: draftChecklistNotes, equipTypeFilter: usageFilter }, photos, state, actions, () => renderModal());
       };
       const sealFieldRepBtn = document.getElementById("cfSealFieldRepBtn");
       if (sealFieldRepBtn) {
         sealFieldRepBtn.onclick = () => showSealLayoutStudioModal(state, actions, "INSPECTION_REPORT", () => renderModal());
       }
-      document.getElementById("cfQuickNcBtn").onclick = () => showCreateNcModal(state, actions, caseItem);
+      const quickNcBtn = document.getElementById("cfQuickNcBtn");
+      if (quickNcBtn) quickNcBtn.onclick = () => showCreateNcModal(state, actions, caseItem);
 
-      document.getElementById("cfSaveField").onclick = async () => {
-        const updatedTests = tests.map((t, idx) => ({
-          ...t,
-          value: document.querySelector(`.cf-test-val[data-idx="${idx}"]`)?.value || "",
-          status: document.querySelector(`.cf-test-st[data-idx="${idx}"]`)?.value || ""
-        }));
-        const checklistAnswers = { ...(caseItem.checklistAnswers || {}) };
-        document.querySelectorAll(".cf-chk-ans").forEach((sel) => {
-          if (sel.value) checklistAnswers[sel.dataset.key] = sel.value;
-          else delete checklistAnswers[sel.dataset.key];
-        });
-        const specsUpdated = { ...(caseItem.specs || {}) };
-        document.querySelectorAll(".cf-spec-val").forEach((inp) => {
-          specsUpdated[inp.dataset.specKey] = inp.value.trim();
-        });
-        const instrumentIds = Array.from(document.querySelectorAll(".cf-inst-chk:checked")).map((c) => c.value);
-        const newStage = Number(caseItem.stage) < 3 ? 3 : Number(caseItem.stage);
-        const payload = {
-          stage: newStage,
-          visitDateShamsi: document.getElementById("cfVisitDate").value.trim() || todayShamsi(),
-          gpsCoords: document.getElementById("cfGps").value.trim(),
-          equipmentId: document.getElementById("cfEquipId").value,
-          instrumentIds,
-          specs: specsUpdated,
-          testResults: updatedTests,
-          checklistAnswers,
-          inspectorNote: document.getElementById("cfNote").value.trim(),
-          overallResult: document.getElementById("cfOverall").value,
-          hoursWorked: Math.max(0, parseNum(document.getElementById("cfHours").value, 0)),
-          inspectorSignature: inspPad.serialize(),
-          clientSignature: clientPad.serialize()
+      const saveFieldBtn = document.getElementById("cfSaveField");
+      if (saveFieldBtn) {
+        saveFieldBtn.onclick = async () => {
+          captureFieldDraft();
+          const updatedTests = draftTests.map((t) => ({ ...t }));
+          const newStage = Number(caseItem.stage) < 3 ? 3 : Number(caseItem.stage);
+          const payload = {
+            stage: newStage,
+            visitDateShamsi: draftVisitDate || todayShamsi(),
+            gpsCoords: draftGps,
+            equipTypeFilter: usageFilter,
+            equipmentId: draftEquipmentId,
+            instrumentIds: Array.from(draftInstrumentSet),
+            specs: draftSpecs,
+            testResults: updatedTests,
+            checklistAnswers: draftChecklist,
+            checklistNotes: draftChecklistNotes,
+            inspectorNote: draftNote,
+            overallResult: draftOverall,
+            hoursWorked: Math.max(0, parseNum(draftHours, 0)),
+            inspectorSignature: draftInspSig,
+            clientSignature: draftClientSig
+          };
+          await actions.updateCaseField(caseItem.id, payload, caseItem);
+          if (payload.equipmentId && payload.overallResult) {
+            await actions.updateEquipmentInspectionStatus(payload.equipmentId, payload.visitDateShamsi, payload.overallResult).catch(() => {});
+          }
+          Object.assign(caseItem, payload);
+          actions.toast("اطلاعات بازرسی میدانی ثبت شد.");
         };
-        await actions.updateCaseField(caseItem.id, payload, caseItem);
-        Object.assign(caseItem, payload);
-        actions.toast("اطلاعات بازرسی میدانی ثبت شد.");
-      };
+      }
     } else {
       document.getElementById("cfEditInvBtn").onclick = () => showEditCaseInvoiceModal(caseItem, state, actions, () => renderModal());
 
@@ -815,11 +1036,14 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         };
       }
 
-      document.getElementById("cfQuickNcBtn2").onclick = () => showCreateNcModal(state, actions, caseItem);
+      const quickNcBtn2 = document.getElementById("cfQuickNcBtn2");
+      if (quickNcBtn2) quickNcBtn2.onclick = () => showCreateNcModal(state, actions, caseItem);
       document.getElementById("cfPrintInvBtn").onclick = () => printCaseInvoice(caseItem, state, actions, renderModal);
-      document.getElementById("cfSealInvBtn").onclick = () => showSealLayoutStudioModal(state, actions, "INVOICE", renderModal);
+      const sealInvBtn = document.getElementById("cfSealInvBtn");
+      if (sealInvBtn) sealInvBtn.onclick = () => showSealLayoutStudioModal(state, actions, "INVOICE", renderModal);
       document.getElementById("cfPrintCtrBtn").onclick = () => printCaseContract(caseItem, state, actions, renderModal);
-      document.getElementById("cfSealCtrBtn").onclick = () => showSealLayoutStudioModal(state, actions, "SERVICE_CONTRACT", renderModal);
+      const sealCtrBtn = document.getElementById("cfSealCtrBtn");
+      if (sealCtrBtn) sealCtrBtn.onclick = () => showSealLayoutStudioModal(state, actions, "SERVICE_CONTRACT", renderModal);
       document.getElementById("cfPrintBtn").onclick = () => printCaseInspectionReport(caseItem, photos, state, actions, renderModal);
 
       const delBtn = document.getElementById("cfDelCaseBtn");
@@ -1098,6 +1322,10 @@ function showCreateStatementModal(contract, prevStatements, actions, onDone) {
 
 export async function showContractDetailModal(contract, state, actions) {
   const { cases, courses, purchases, payrollRuns, journals, suppliers, perm } = state;
+  const canOps = Boolean(perm.canContractOps);
+  const canFin = Boolean(perm.canContractFinance);
+  const canSeal = Boolean(perm.canCustomizeSeals);
+  const canAddLog = canOps || Boolean(perm.canEditCaseField);
   let sub = await actions.loadContractSubcollections(contract.id);
   let activeTab = "PNL";
 
@@ -1121,9 +1349,9 @@ export async function showContractDetailModal(contract, state, actions) {
           <button class="chip ${activeTab === "LOGS" ? "active" : ""}" data-ct-tab="LOGS">گزارش روزانه (${toPersianDigits(sub.dailyLogs.length)})</button>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="btn btn-outline btn-sm" id="ctEditBtn">ویرایش پیمان</button>
+          ${canOps ? `<button type="button" class="btn btn-outline btn-sm" id="ctEditBtn">ویرایش پیمان</button>` : ""}
           <button type="button" class="btn btn-outline btn-sm" id="ctPrintContractBtn">چاپ قرارداد</button>
-          ${perm.isFinance ? `<button type="button" class="btn btn-outline btn-sm" id="ctSealStmtBtn">محل مهر</button>` : ""}
+          ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="ctSealStmtBtn">محل مهر</button>` : ""}
         </div>
       </div>
     `;
@@ -1150,7 +1378,7 @@ export async function showContractDetailModal(contract, state, actions) {
       body = `
         <div class="section-header">
           <strong>صورت‌وضعیت‌های کارکرد</strong>
-          <button class="btn btn-primary btn-sm" id="addStmtBtn">+ ثبت صورت‌وضعیت جدید</button>
+          ${canOps ? `<button class="btn btn-primary btn-sm" id="addStmtBtn">+ ثبت صورت‌وضعیت جدید</button>` : ""}
         </div>
         ${sub.statements.map((st) => {
           const due = Math.max(0, (Number(st.netPayable) || 0) - (Number(st.paidAmount) || 0));
@@ -1164,8 +1392,8 @@ export async function showContractDetailModal(contract, state, actions) {
                 <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                   <span class="badge ${st.status === "APPROVED" ? "badge-emerald" : "badge-amber"}">${st.status === "APPROVED" ? "تأیید و سند خورده" : "پیش‌نویس"}</span>
                   <button class="btn btn-outline btn-sm" data-print-stmt="${escHtml(st.id)}">چاپ PDF</button>
-                  ${perm.canApproveStatements && st.status !== "APPROVED" ? `<button class="btn btn-emerald btn-sm" data-approve-stmt="${escHtml(st.id)}">تأیید و ثبت سند</button>` : ""}
-                  ${perm.canApproveStatements && st.status === "APPROVED" && due > 0 ? `<button class="btn btn-primary btn-sm" data-pay-stmt="${escHtml(st.id)}" data-due="${due}">دریافت وجه</button>` : ""}
+                  ${canFin && st.status !== "APPROVED" ? `<button class="btn btn-emerald btn-sm" data-approve-stmt="${escHtml(st.id)}">تأیید و ثبت سند</button>` : ""}
+                  ${canFin && st.status === "APPROVED" && due > 0 ? `<button class="btn btn-primary btn-sm" data-pay-stmt="${escHtml(st.id)}" data-due="${due}">دریافت وجه</button>` : ""}
                 </div>
               </div>
             </div>
@@ -1177,7 +1405,7 @@ export async function showContractDetailModal(contract, state, actions) {
         <div class="card" style="background:var(--surface-alt);">
           <div class="section-header" style="margin-bottom:8px;">
             <strong>ردیف‌های فهرست‌بها / برآورد مقادیر (BOQ)</strong>
-            <button type="button" class="btn btn-primary btn-sm" id="ctAddBoqBtn">+ ردیف BOQ</button>
+            ${canOps ? `<button type="button" class="btn btn-primary btn-sm" id="ctAddBoqBtn">+ ردیف BOQ</button>` : ""}
           </div>
           ${boqItems.length === 0 ? `<div class="muted">ردیف فهرست‌بهایی ثبت نشده است.</div>` : `
             <div class="table-wrap">
@@ -1191,7 +1419,7 @@ export async function showContractDetailModal(contract, state, actions) {
                       <td>${formatPlainNumber(b.quantity)}</td>
                       <td>${escHtml(b.unit || "واحد")}</td>
                       <td>${formatRial(b.unitPrice, "")}</td>
-                      <td><button type="button" class="btn btn-outline btn-sm ct-del-boq" data-idx="${i}" style="color:var(--crimson);">✕</button></td>
+                      <td>${canOps ? `<button type="button" class="btn btn-outline btn-sm ct-del-boq" data-idx="${i}" style="color:var(--crimson);">✕</button>` : ""}</td>
                     </tr>
                   `).join("")}
                 </tbody>
@@ -1202,14 +1430,14 @@ export async function showContractDetailModal(contract, state, actions) {
         <div class="card" style="background:var(--surface-alt);">
           <div class="section-header" style="margin-bottom:8px;">
             <strong>الحاقیه‌ها و تغییرات مبلغ پیمان (${toPersianDigits(addenda.length)})</strong>
-            <button type="button" class="btn btn-outline btn-sm" id="ctAddAddendumBtn">+ ثبت الحاقیه</button>
+            ${canOps ? `<button type="button" class="btn btn-outline btn-sm" id="ctAddAddendumBtn">+ ثبت الحاقیه</button>` : ""}
           </div>
           ${addenda.map((a, i) => `
             <div class="list-row" style="border-bottom:1px dashed var(--border);padding:6px 0;">
               <div><strong>${escHtml(a.title)}</strong> <span class="muted">(${toPersianDigits(a.dateShamsi || "")})</span></div>
               <div style="display:flex;gap:8px;align-items:center;">
                 <strong>${formatRial(a.amountDelta)}</strong>
-                <button type="button" class="btn btn-outline btn-sm ct-del-add" data-idx="${i}" style="color:var(--crimson);">✕</button>
+                ${canOps ? `<button type="button" class="btn btn-outline btn-sm ct-del-add" data-idx="${i}" style="color:var(--crimson);">✕</button>` : ""}
               </div>
             </div>
           `).join("") || `<div class="muted">الحاقیه‌ای ثبت نشده است.</div>`}
@@ -1219,7 +1447,7 @@ export async function showContractDetailModal(contract, state, actions) {
       body = `
         <div class="section-header">
           <strong>قراردادها و کارکرد پیمانکاران جزء</strong>
-          <button class="btn btn-primary btn-sm" id="ctAddSubBtn">+ قرارداد پیمانکار جزء</button>
+          ${canOps ? `<button class="btn btn-primary btn-sm" id="ctAddSubBtn">+ قرارداد پیمانکار جزء</button>` : ""}
         </div>
         ${sub.subcontracts.map((sc) => {
           const scStmts = sub.subcontractStatements.filter((ss) => ss.subcontractId === sc.id);
@@ -1230,14 +1458,14 @@ export async function showContractDetailModal(contract, state, actions) {
                   <strong>${escHtml(sc.scopeTitle)} — ${escHtml(sc.supplierName)}</strong>
                   <div class="muted">مبلغ پیمان جزء: ${formatRial(sc.contractAmount)} • حسن انجام کار: ${toPersianDigits(sc.retentionPercent || 10)}٪</div>
                 </div>
-                ${perm.isFinance ? `<button class="btn btn-outline btn-sm" data-add-sub-stmt="${escHtml(sc.id)}">+ ثبت کارکرد پیمانکار</button>` : ""}
+                ${canFin ? `<button class="btn btn-outline btn-sm" data-add-sub-stmt="${escHtml(sc.id)}">+ ثبت کارکرد پیمانکار</button>` : ""}
               </div>
               ${scStmts.map((ss) => {
                 const sDue = Math.max(0, (Number(ss.netPayable) || 0) - (Number(ss.paidAmount) || 0));
                 return `
                   <div class="list-row" style="background:var(--surface-alt);padding:8px 10px;border-radius:10px;margin-top:4px;">
                     <span>کارکرد #${toPersianDigits(ss.statementNo)} (${toPersianDigits(ss.dateShamsi)}) — خالص: <strong>${formatRial(ss.netPayable)}</strong> • مانده: ${formatRial(sDue)}</span>
-                    ${perm.isFinance && sDue > 0 ? `<button class="btn btn-emerald btn-sm" data-pay-sub-stmt="${escHtml(ss.id)}" data-due="${sDue}">پرداخت بانکی</button>` : `<span class="badge badge-emerald">تسویه ✓</span>`}
+                    ${sDue > 0 ? (canFin ? `<button class="btn btn-emerald btn-sm" data-pay-sub-stmt="${escHtml(ss.id)}" data-due="${sDue}">پرداخت بانکی</button>` : `<span class="badge badge-amber">در انتظار پرداخت مالی</span>`) : `<span class="badge badge-emerald">تسویه ✓</span>`}
                   </div>
                 `;
               }).join("")}
@@ -1260,12 +1488,12 @@ export async function showContractDetailModal(contract, state, actions) {
                   ${(Number(st.performanceRetention) || 0) > 0 ? (
                     st.performanceRetentionReleased
                       ? `<span class="badge badge-emerald">حسن انجام کار آزاد شد ✓</span>`
-                      : (perm.isFinance ? `<button class="btn btn-outline btn-sm" data-rel-perf="${escHtml(st.id)}">آزادسازی حسن انجام کار (${formatRial(st.performanceRetention)})</button>` : `<span class="badge badge-amber">حسن انجام کار: ${formatRial(st.performanceRetention)}</span>`)
+                      : (canFin ? `<button class="btn btn-outline btn-sm" data-rel-perf="${escHtml(st.id)}">آزادسازی حسن انجام کار (${formatRial(st.performanceRetention)})</button>` : `<span class="badge badge-amber">حسن انجام کار: ${formatRial(st.performanceRetention)}</span>`)
                   ) : ""}
                   ${(Number(st.insuranceRetention) || 0) > 0 ? (
                     st.insuranceRetentionReleased
                       ? `<span class="badge badge-emerald">بیمه ۳۸ آزاد شد ✓</span>`
-                      : (perm.isFinance ? `<button class="btn btn-primary btn-sm" data-rel-ins="${escHtml(st.id)}">آزادسازی بیمه ۳۸ (${formatRial(st.insuranceRetention)})</button>` : `<span class="badge badge-amber">بیمه ۳۸: ${formatRial(st.insuranceRetention)}</span>`)
+                      : (canFin ? `<button class="btn btn-primary btn-sm" data-rel-ins="${escHtml(st.id)}">آزادسازی بیمه ۳۸ (${formatRial(st.insuranceRetention)})</button>` : `<span class="badge badge-amber">بیمه ۳۸: ${formatRial(st.insuranceRetention)}</span>`)
                   ) : ""}
                 </div>
               </div>
@@ -1275,12 +1503,12 @@ export async function showContractDetailModal(contract, state, actions) {
         <div class="card" style="background:var(--surface-alt);">
           <div class="section-header" style="margin-bottom:8px;">
             <strong>ضمانت‌نامه‌های بانکی پیمان (${toPersianDigits(guarantees.length)})</strong>
-            <button class="btn btn-outline btn-sm" id="ctAddGuarBtn">+ ضمانت‌نامه بانکی</button>
+            ${canOps ? `<button class="btn btn-outline btn-sm" id="ctAddGuarBtn">+ ضمانت‌نامه بانکی</button>` : ""}
           </div>
           ${guarantees.map((g, i) => `
             <div class="list-row" style="border-bottom:1px dashed var(--border);padding:6px 0;">
               <div><strong>${escHtml(g.typeLabel || g.type)}</strong> — بانک ${escHtml(g.bankName || "-")} • مبلغ: ${formatRial(g.amount)} • سررسید: ${toPersianDigits(g.expiryDateShamsi || "-")}</div>
-              <button class="btn btn-outline btn-sm ct-del-guar" data-idx="${i}" style="color:var(--crimson);">✕</button>
+              ${canOps ? `<button class="btn btn-outline btn-sm ct-del-guar" data-idx="${i}" style="color:var(--crimson);">✕</button>` : ""}
             </div>
           `).join("") || `<div class="muted">ضمانت‌نامه‌ای ثبت نشده است.</div>`}
         </div>
@@ -1302,7 +1530,7 @@ export async function showContractDetailModal(contract, state, actions) {
       body = `
         <div class="section-header">
           <strong>گزارش روزانه کارگاه و پیشرفت فیزیکی</strong>
-          <button class="btn btn-primary btn-sm" id="addLogBtn">+ گزارش روزانه جدید</button>
+          ${canAddLog ? `<button class="btn btn-primary btn-sm" id="addLogBtn">+ گزارش روزانه جدید</button>` : ""}
         </div>
         ${sub.dailyLogs.map((lg) => `
           <div class="list-card">
@@ -1310,7 +1538,7 @@ export async function showContractDetailModal(contract, state, actions) {
               <strong>${toPersianDigits(lg.dateShamsi)} — ${escHtml(lg.supervisorName || "")}</strong>
               <div style="display:flex;gap:6px;align-items:center;">
                 <span class="badge badge-teal">نیرو: ${toPersianDigits(lg.manpowerCount || 0)} نفر</span>
-                <button class="btn btn-outline btn-sm" data-log-nc="${escHtml(lg.id)}">ارسال به NC</button>
+                ${canAddLog ? `<button class="btn btn-outline btn-sm" data-log-nc="${escHtml(lg.id)}">ارسال به NC</button>` : ""}
                 ${perm.isAdmin ? `<button class="btn btn-outline btn-sm" style="color:var(--crimson);" data-del-log="${escHtml(lg.id)}">✕</button>` : ""}
               </div>
             </div>
@@ -1323,7 +1551,8 @@ export async function showContractDetailModal(contract, state, actions) {
 
     openModal(`پیمان ${contract.contractCode} — ${contract.title}`, `${tabsHtml}${body}`, `<button class="btn btn-outline" id="ctClose">بستن</button>`, true);
     document.getElementById("ctClose").onclick = closeModal;
-    document.getElementById("ctEditBtn").onclick = () => showEditContractModal(contract, state, actions, renderModal);
+    const ctEditBtn = document.getElementById("ctEditBtn");
+    if (ctEditBtn) ctEditBtn.onclick = () => showEditContractModal(contract, state, actions, renderModal);
     document.getElementById("ctPrintContractBtn").onclick = () => printContractProject(contract, state, actions, renderModal);
     const sealStmtBtn = document.getElementById("ctSealStmtBtn");
     if (sealStmtBtn) sealStmtBtn.onclick = () => showSealLayoutStudioModal(state, actions, "PROGRESS_STATEMENT", renderModal);
@@ -1373,7 +1602,8 @@ export async function showContractDetailModal(contract, state, actions) {
         };
       });
     } else if (activeTab === "BOQ") {
-      document.getElementById("ctAddBoqBtn").onclick = () => {
+      const addBoqBtn = document.getElementById("ctAddBoqBtn");
+      if (addBoqBtn) addBoqBtn.onclick = () => {
         openModal(
           "افزودن ردیف فهرست‌بها (BOQ)",
           `
@@ -1414,7 +1644,8 @@ export async function showContractDetailModal(contract, state, actions) {
           renderModal();
         };
       });
-      document.getElementById("ctAddAddendumBtn").onclick = () => {
+      const addAddendumBtn = document.getElementById("ctAddAddendumBtn");
+      if (addAddendumBtn) addAddendumBtn.onclick = () => {
         openModal(
           "ثبت الحاقیه تغییر مبلغ / مدت پیمان",
           `
@@ -1452,7 +1683,8 @@ export async function showContractDetailModal(contract, state, actions) {
         };
       });
     } else if (activeTab === "SUB") {
-      document.getElementById("ctAddSubBtn").onclick = () => {
+      const addSubBtn = document.getElementById("ctAddSubBtn");
+      if (addSubBtn) addSubBtn.onclick = () => {
         if (!(suppliers || []).length) return actions.toast("ابتدا در بخش مالی یک تأمین‌کننده / پیمانکار جزء ثبت کنید.");
         openModal(
           "ثبت قرارداد پیمانکار جزء جدید",
@@ -1575,7 +1807,8 @@ export async function showContractDetailModal(contract, state, actions) {
           };
         };
       });
-      document.getElementById("ctAddGuarBtn").onclick = () => {
+      const addGuarBtn = document.getElementById("ctAddGuarBtn");
+      if (addGuarBtn) addGuarBtn.onclick = () => {
         openModal(
           "ثبت ضمانت‌نامه بانکی پیمان",
           `
@@ -1624,7 +1857,8 @@ export async function showContractDetailModal(contract, state, actions) {
       const ctNewCourse = document.getElementById("ctNewCourse");
       if (ctNewCourse) ctNewCourse.onclick = () => showCreateCourseModal(state, actions, contract.id);
     } else if (activeTab === "LOGS") {
-      document.getElementById("addLogBtn").onclick = () => {
+      const addLogBtn = document.getElementById("addLogBtn");
+      if (addLogBtn) addLogBtn.onclick = () => {
         openModal(
           "ثبت گزارش روزانه کارگاه و پیشرفت فیزیکی",
           `
@@ -1809,6 +2043,9 @@ function showAddEditAttendeeModal(course, existingAtt, idx, clients, actions, on
 
 export function showCourseDetailModal(course, state, actions) {
   const { perm, clients, staff, contracts, workspace } = state;
+  const canManage = Boolean(perm.canManageCourses);
+  const canTeach = Boolean(perm.canGradeAndTakeAttendance);
+  const canSeal = Boolean(perm.canCustomizeSeals);
   let activeTab = "ATT";
 
   const renderModal = () => {
@@ -1819,7 +2056,7 @@ export function showCourseDetailModal(course, state, actions) {
     const invoices = Array.isArray(course.courseInvoices) ? JSON.parse(JSON.stringify(course.courseInvoices)) : [];
     const examPortalBase = (workspace?.examPortalBaseUrl || "https://oysey1004-lab.github.io/pipj/").replace(/\/+$/, "");
 
-    const topTabs = perm.canManageCourses
+    const topTabs = canManage
       ? `
         <div class="list-row no-print" style="margin-bottom:8px;">
           <div class="chips-row" style="margin:0;">
@@ -1829,23 +2066,28 @@ export function showCourseDetailModal(course, state, actions) {
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button class="btn btn-outline btn-sm" id="crsPrintRosterBtn">چاپ صورتجلسه</button>
-            <button class="btn btn-outline btn-sm" id="crsSealRosterBtn">محل مهر</button>
+            ${canSeal ? `<button class="btn btn-outline btn-sm" id="crsSealRosterBtn">محل مهر</button>` : ""}
           </div>
         </div>
       `
       : `
         <div class="list-row" style="margin-bottom:8px;">
-          <div class="alert alert-blue" style="margin:0;flex:1;">دسترسی مدرس: حضور و غیاب جلسات و ثبت نمرات نظری و عملی</div>
+          <div class="alert alert-blue" style="margin:0;flex:1;">${canTeach ? "دسترسی مدرس: حضور و غیاب جلسات و ثبت نمرات نظری و عملی" : "حالت مشاهده اطلاعات دوره و حضور و غیاب"}</div>
           <button class="btn btn-outline btn-sm" id="crsPrintRosterBtn">چاپ صورتجلسه حضور</button>
         </div>
       `;
 
     let body = "";
-    if (!perm.canManageCourses || activeTab === "ATT") {
+    if (!canManage || activeTab === "ATT") {
+      const attDis = canTeach ? "" : "disabled";
       body = `
         <div class="section-header" style="margin-bottom:8px;">
           <strong>لیست فراگیران (${toPersianDigits(attendees.length)} نفر)</strong>
-          ${perm.canManageCourses ? `<button class="btn btn-outline btn-sm" id="addAttBtn">+ افزودن فراگیر</button>` : ""}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${canManage ? `<button class="btn btn-outline btn-sm" id="importRosterCsvBtn">ورود از CSV</button>` : ""}
+            ${attendees.length ? `<button class="btn btn-outline btn-sm" id="exportRosterCsvBtn">خروجی CSV</button>` : ""}
+            ${canManage ? `<button class="btn btn-outline btn-sm" id="addAttBtn">+ افزودن فراگیر</button>` : ""}
+          </div>
         </div>
         ${attendees.length === 0 ? `<div class="muted">هنوز فراگیری به این دوره اضافه نشده است.</div>` : `
           <div class="table-wrap">
@@ -1857,7 +2099,7 @@ export function showCourseDetailModal(course, state, actions) {
                   <th>حضور (${toPersianDigits(totalSess)} جلسه)</th>
                   <th>نظری</th>
                   <th>عملی</th>
-                  ${perm.canManageCourses ? `<th>گواهینامه و عملیات</th>` : ""}
+                  ${canManage ? `<th>گواهینامه و عملیات</th>` : ""}
                 </tr>
               </thead>
               <tbody>
@@ -1866,16 +2108,20 @@ export function showCourseDetailModal(course, state, actions) {
                   let checks = "";
                   for (let s = 0; s < totalSess; s++) {
                     const checked = pres[s] === true ? "checked" : "";
-                    checks += `<label style="margin-left:6px;white-space:nowrap;"><input type="checkbox" class="att-sess-chk" data-att="${idx}" data-sess="${s}" ${checked} /> ج${toPersianDigits(s + 1)}</label>`;
+                    checks += `<label style="margin-left:6px;white-space:nowrap;"><input type="checkbox" class="att-sess-chk" data-att="${idx}" data-sess="${s}" ${checked} ${attDis} /> ج${toPersianDigits(s + 1)}</label>`;
                   }
                   return `
                     <tr>
-                      <td><strong>${escHtml(att.name)}</strong>${att.clientName ? `<div class="muted" style="font-size:0.75rem;">${escHtml(att.clientName)}</div>` : ""}</td>
+                      <td>
+                        <strong>${escHtml(att.name)}</strong>
+                        ${att.clientName ? `<div class="muted" style="font-size:0.75rem;">${escHtml(att.clientName)}</div>` : ""}
+                        ${canManage && Number(att.tuitionFee) > 0 ? `<div style="font-size:0.72rem;color:${att.feePaid ? "var(--emerald)" : "var(--amber)"};">${att.feePaid ? "شهریه تسویه ✓" : `شهریه: ${formatRial(att.tuitionFee)}`}</div>` : ""}
+                      </td>
                       <td style="direction:ltr;">${toPersianDigits(att.nationalId || "-")}</td>
                       <td>${checks}</td>
-                      <td><input class="input input-ltr att-th" data-att="${idx}" style="width:68px;min-height:36px;" value="${escHtml(att.theoryScore ?? 0)}" /></td>
-                      <td><input class="input input-ltr att-pr" data-att="${idx}" style="width:68px;min-height:36px;" value="${escHtml(att.practicalScore ?? 0)}" /></td>
-                      ${perm.canManageCourses ? `
+                      <td><input class="input input-ltr att-th" data-att="${idx}" style="width:68px;min-height:36px;" value="${escHtml(att.theoryScore ?? 0)}" ${attDis} /></td>
+                      <td><input class="input input-ltr att-pr" data-att="${idx}" style="width:68px;min-height:36px;" value="${escHtml(att.practicalScore ?? 0)}" ${attDis} /></td>
+                      ${canManage ? `
                         <td>
                           <div style="display:flex;gap:4px;flex-wrap:wrap;">
                             <button class="btn btn-outline btn-sm" data-edit-att="${idx}">ویرایش</button>
@@ -2015,7 +2261,7 @@ export function showCourseDetailModal(course, state, actions) {
     openModal(
       `دوره ${course.courseCode} — ${course.title}`,
       `${topTabs}${body}`,
-      (!perm.canManageCourses || activeTab === "ATT")
+      ((!canManage || activeTab === "ATT") && canTeach)
         ? `<button class="btn btn-outline" id="crsDClose">بستن</button><button class="btn btn-primary" id="crsDSave">ذخیره حضور و غیاب و نمرات</button>`
         : `<button class="btn btn-outline" id="crsDClose">بستن</button>`,
       true
@@ -2029,9 +2275,83 @@ export function showCourseDetailModal(course, state, actions) {
     const sealRosterBtn = document.getElementById("crsSealRosterBtn");
     if (sealRosterBtn) sealRosterBtn.onclick = () => showSealLayoutStudioModal(state, actions, "COURSE_ROSTER", renderModal);
 
-    if (!perm.canManageCourses || activeTab === "ATT") {
+    if (!canManage || activeTab === "ATT") {
       const addAttBtn = document.getElementById("addAttBtn");
       if (addAttBtn) addAttBtn.onclick = () => showAddEditAttendeeModal(course, null, -1, clients, actions, renderModal);
+
+      const exportCsvBtn = document.getElementById("exportRosterCsvBtn");
+      if (exportCsvBtn) {
+        exportCsvBtn.onclick = () => {
+          const headers = ["نام و نام خانوادگی", "کد ملی", "شماره موبایل", "شرکت / معرف", "تسویه شهریه", "تعداد غیبت", "نمره نظری", "نمره عملی", "شماره گواهینامه"];
+          const rows = attendees.map((a) => {
+            const pres = Array.isArray(a.attendance) ? a.attendance : [];
+            const absent = Math.max(0, totalSess - pres.filter((x) => x === true).length);
+            return [a.name || "", a.nationalId || "", a.phone || "", a.clientName || "", a.feePaid ? "بله" : "خیر", absent, a.theoryScore ?? 0, a.practicalScore ?? 0, a.certNumber || ""];
+          });
+          exportTableToCsv(headers, rows, `roster-${course.courseCode || "course"}.csv`);
+          actions.toast("فایل CSV لیست فراگیران دانلود شد ✓");
+        };
+      }
+
+      const importCsvBtn = document.getElementById("importRosterCsvBtn");
+      if (importCsvBtn) {
+        importCsvBtn.onclick = () => {
+          openModal(
+            `ورود گروهی فراگیران از CSV — ${course.courseCode}`,
+            `
+              <div class="alert alert-blue" style="font-size:0.82rem;">ستون‌های استاندارد: <strong>نام، کد ملی، موبایل، شرکت، تسویه(1/0)، غیبت، نمره نظری، نمره عملی</strong></div>
+              <div class="field"><label>انتخاب فایل CSV / متنی</label><input type="file" accept=".csv,.txt" id="impCsvFile" class="input" /></div>
+              <div class="field"><label>یا چسباندن متن جدول (CSV)</label><textarea class="textarea input-ltr" id="impCsvText" style="min-height:130px;" placeholder="علی محمدی,2291234567,09171112233,شرکت پالایش,1,0,90,95"></textarea></div>
+              <div class="field"><label>نحوه افزودن</label>
+                <select class="select" id="impCsvMode">
+                  <option value="APPEND">افزودن به انتهای لیست فعلی</option>
+                  <option value="REPLACE">جایگزینی کامل لیست فعلی</option>
+                </select>
+              </div>
+            `,
+            `<button class="btn btn-outline" id="impCsvCan">انصراف</button><button class="btn btn-primary" id="impCsvSave">ورود و ثبت فراگیران</button>`
+          );
+          document.getElementById("impCsvFile").onchange = async (e) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            document.getElementById("impCsvText").value = await f.text();
+          };
+          document.getElementById("impCsvCan").onclick = renderModal;
+          document.getElementById("impCsvSave").onclick = async () => {
+            const raw = document.getElementById("impCsvText").value;
+            const parsed = parseRosterCsv(raw);
+            if (!parsed.length) return actions.toast("سطر معتبری در فایل/متن یافت نشد.");
+            const mapped = parsed.map((r) => {
+              const abs = Math.min(totalSess, Math.max(0, r.absentSessions || 0));
+              const attArr = Array.from({ length: totalSess }, (_, i) => i < Math.max(0, totalSess - abs));
+              return {
+                attendeeId: r.id,
+                id: r.id,
+                name: r.fullName,
+                nationalId: r.nationalId,
+                phone: r.phone,
+                sponsorType: r.company ? "COMPANY" : "FREELANCE",
+                clientId: "",
+                clientName: r.company || "",
+                attendance: attArr,
+                theoryScore: Math.min(100, Math.max(0, Number(r.theoryScore) || 0)),
+                practicalScore: Math.min(100, Math.max(0, Number(r.practicalScore) || 0)),
+                tuitionFee: 0,
+                feePaid: Boolean(r.feePaid),
+                certIssued: false,
+                certNumber: "",
+                issuedDate: ""
+              };
+            });
+            const mode = document.getElementById("impCsvMode").value;
+            const nextList = mode === "REPLACE" ? mapped : [...attendees, ...mapped];
+            await actions.updateCourseAttendeesFinance(course.id, nextList);
+            course.attendees = nextList;
+            actions.toast(`${toPersianDigits(mapped.length)} فراگیر وارد شد ✓`);
+            renderModal();
+          };
+        };
+      }
 
       document.querySelectorAll("[data-edit-att]").forEach((b) => {
         b.onclick = () => {
@@ -2058,24 +2378,27 @@ export function showCourseDetailModal(course, state, actions) {
         b.onclick = () => printTrainingCertificate(course, attendees[Number(b.dataset.printCert)], state, actions, renderModal);
       });
 
-      document.getElementById("crsDSave").onclick = async () => {
-        document.querySelectorAll(".att-sess-chk").forEach((chk) => {
-          const aIdx = Number(chk.dataset.att);
-          const sIdx = Number(chk.dataset.sess);
-          if (!Array.isArray(attendees[aIdx].attendance)) attendees[aIdx].attendance = new Array(totalSess).fill(false);
-          while (attendees[aIdx].attendance.length < totalSess) attendees[aIdx].attendance.push(false);
-          attendees[aIdx].attendance[sIdx] = chk.checked;
-        });
-        document.querySelectorAll(".att-th").forEach((inp) => {
-          attendees[Number(inp.dataset.att)].theoryScore = Math.min(100, Math.max(0, parseNum(inp.value, 0)));
-        });
-        document.querySelectorAll(".att-pr").forEach((inp) => {
-          attendees[Number(inp.dataset.att)].practicalScore = Math.min(100, Math.max(0, parseNum(inp.value, 0)));
-        });
-        await actions.updateCourseAttendanceAndGrades(course.id, attendees, perm.canManageCourses);
-        course.attendees = attendees;
-        closeModal();
-      };
+      const saveBtn = document.getElementById("crsDSave");
+      if (saveBtn) {
+        saveBtn.onclick = async () => {
+          document.querySelectorAll(".att-sess-chk").forEach((chk) => {
+            const aIdx = Number(chk.dataset.att);
+            const sIdx = Number(chk.dataset.sess);
+            if (!Array.isArray(attendees[aIdx].attendance)) attendees[aIdx].attendance = new Array(totalSess).fill(false);
+            while (attendees[aIdx].attendance.length < totalSess) attendees[aIdx].attendance.push(false);
+            attendees[aIdx].attendance[sIdx] = chk.checked;
+          });
+          document.querySelectorAll(".att-th").forEach((inp) => {
+            attendees[Number(inp.dataset.att)].theoryScore = Math.min(100, Math.max(0, parseNum(inp.value, 0)));
+          });
+          document.querySelectorAll(".att-pr").forEach((inp) => {
+            attendees[Number(inp.dataset.att)].practicalScore = Math.min(100, Math.max(0, parseNum(inp.value, 0)));
+          });
+          await actions.updateCourseAttendanceAndGrades(course.id, attendees, canManage);
+          course.attendees = attendees;
+          closeModal();
+        };
+      }
     } else if (activeTab === "FIN") {
       document.getElementById("cmUploadInstSig").onchange = async (e) => {
         const f = e.target.files?.[0];
@@ -2105,6 +2428,7 @@ export function showCourseDetailModal(course, state, actions) {
         renderModal();
       };
       document.getElementById("crsAddInvBtn").onclick = () => {
+        const vatPct = Number(workspace?.vatPercent ?? 10);
         openModal(
           `صدور فاکتور دوره ${course.courseCode}`,
           `
@@ -2114,15 +2438,68 @@ export function showCourseDetailModal(course, state, actions) {
               <div class="field"><label>مبلغ خالص شهریه (ریال) *</label><input class="input input-ltr" id="ciNet" value="0" /></div>
               <div class="field"><label>ارزش افزوده (ریال)</label><input class="input input-ltr" id="ciVat" value="0" /></div>
             </div>
+            ${attendees.length ? `
+              <div class="card" style="background:var(--surface-alt);">
+                <div class="list-row" style="margin-bottom:6px;">
+                  <strong style="font-size:0.84rem;">اتصال فراگیران و تسهیم خودکار سهم شهریه (اختیاری)</strong>
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn btn-outline btn-sm" id="ciAttAllBtn">انتخاب همه</button>
+                    <button type="button" class="btn btn-outline btn-sm" id="ciCalcVatBtn">محاسبه ${toPersianDigits(vatPct)}٪ مالیات</button>
+                  </div>
+                </div>
+                <div class="chips-row" style="max-height:150px;overflow-y:auto;margin-bottom:0;">
+                  ${attendees.map((a, ai) => {
+                    const aid = a.attendeeId || a.id || String(ai);
+                    return `
+                      <label class="chip" style="display:inline-flex;align-items:center;gap:6px;">
+                        <input type="checkbox" class="ci-att-chk" value="${escHtml(aid)}" data-fee="${Number(a.tuitionFee) || 0}" />
+                        ${escHtml(a.name)}${Number(a.tuitionFee) > 0 ? ` (${formatRial(a.tuitionFee, "")})` : ""}
+                      </label>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+            ` : ""}
           `,
-          `<button class="btn btn-outline" id="ciCan">انصراف</button><button class="btn btn-primary" id="ciSav">ثبت و صدور سند فروش</button>`
+          `<button class="btn btn-outline" id="ciCan">انصراف</button><button class="btn btn-primary" id="ciSav">ثبت و صدور سند فروش</button>`,
+          true
         );
+        const calcBtn = document.getElementById("ciCalcVatBtn");
+        if (calcBtn) {
+          calcBtn.onclick = () => {
+            const net = Math.max(0, parseNum(document.getElementById("ciNet").value, 0));
+            document.getElementById("ciVat").value = String(Math.round((net * vatPct) / 100));
+          };
+        }
+        const allBtn = document.getElementById("ciAttAllBtn");
+        if (allBtn) {
+          allBtn.onclick = () => {
+            const chks = Array.from(document.querySelectorAll(".ci-att-chk"));
+            const anyUnchecked = chks.some((c) => !c.checked);
+            chks.forEach((c) => { c.checked = anyUnchecked; });
+            const feeSum = chks.filter((c) => c.checked).reduce((s, c) => s + (Number(c.dataset.fee) || 0), 0);
+            if (feeSum > 0) document.getElementById("ciNet").value = String(feeSum);
+          };
+        }
+        document.querySelectorAll(".ci-att-chk").forEach((c) => {
+          c.onchange = () => {
+            const feeSum = Array.from(document.querySelectorAll(".ci-att-chk:checked")).reduce((s, x) => s + (Number(x.dataset.fee) || 0), 0);
+            if (feeSum > 0) document.getElementById("ciNet").value = String(feeSum);
+          };
+        });
         document.getElementById("ciCan").onclick = renderModal;
         document.getElementById("ciSav").onclick = async () => {
           const partyName = document.getElementById("ciParty").value.trim();
           const netAmount = Math.max(0, parseNum(document.getElementById("ciNet").value, 0));
           const vatAmount = Math.max(0, parseNum(document.getElementById("ciVat").value, 0));
           if (!partyName || netAmount <= 0) return;
+          const selectedChks = Array.from(document.querySelectorAll(".ci-att-chk:checked"));
+          const attendeeIds = selectedChks.map((c) => c.value);
+          const weights = selectedChks.map((c) => Math.max(1, Number(c.dataset.fee) || 1));
+          const shares = attendeeIds.length ? distributeAmountExact(weights, netAmount + vatAmount) : [];
+          const perAttendeeShares = {};
+          attendeeIds.forEach((aid, i) => { perAttendeeShares[aid] = shares[i] || 0; });
+
           const inv = {
             id: newDocId("cinv"),
             invoiceNo: document.getElementById("ciNo").value.trim(),
@@ -2132,6 +2509,8 @@ export function showCourseDetailModal(course, state, actions) {
             netAmount,
             vatAmount,
             paidAmount: 0,
+            attendeeIds,
+            perAttendeeShares,
             lineItems: [{ title: `شهریه دوره ${course.title}`, qty: 1, unitPrice: netAmount, total: netAmount }]
           };
           const nextInvs = [...invoices, inv];
@@ -2172,8 +2551,10 @@ export function showCourseDetailModal(course, state, actions) {
                 contractCode: course.contractCode || ""
               });
               invoices[idx].paidAmount = (Number(inv.paidAmount) || 0) + amt;
-              await actions.updateCourseFinance(course.id, { courseInvoices: invoices });
+              const syncedAttendees = syncAttendeesWithInvoices(attendees, invoices);
+              await actions.updateCourseFinance(course.id, { courseInvoices: invoices, attendees: syncedAttendees });
               course.courseInvoices = invoices;
+              course.attendees = syncedAttendees;
             },
             onBack: renderModal
           });
@@ -2393,7 +2774,7 @@ export function showEditLetterModal(letter, state, actions) {
       `,
       `
         <button class="btn btn-outline" id="elClose">بستن</button>
-        ${perm.isFinance ? `<button class="btn btn-outline" id="elSealBtn">تنظیم محل مهر نامه</button>` : ""}
+        ${perm.canCustomizeSeals ? `<button class="btn btn-outline" id="elSealBtn">تنظیم محل مهر نامه</button>` : ""}
         <button class="btn btn-outline" id="elPrintBtn">چاپ رسمی نامه</button>
         <button class="btn btn-primary" id="elSaveBtn">ذخیره تغییرات</button>
       `,
@@ -2533,7 +2914,7 @@ export function showEditMeetingModal(minute, state, actions) {
       `,
       `
         <button class="btn btn-outline" id="emClose">بستن</button>
-        ${perm.isFinance ? `<button class="btn btn-outline" id="emSealBtn">تنظیم محل مهر</button>` : ""}
+        ${perm.canCustomizeSeals ? `<button class="btn btn-outline" id="emSealBtn">تنظیم محل مهر</button>` : ""}
         <button class="btn btn-outline" id="emPrintBtn">چاپ صورتجلسه</button>
         <button class="btn btn-primary" id="emSaveBtn">ذخیره تغییرات</button>
       `,
@@ -2595,7 +2976,9 @@ export function showEditMeetingModal(minute, state, actions) {
 }
 
 export function showPayrollRunModal(run, state, actions) {
-  const { staff, contracts } = state;
+  const { staff, contracts, perm } = state;
+  const canSeal = Boolean(perm?.canCustomizeSeals);
+  const canAccount = Boolean(perm?.canAccessAccounting);
   const slips = Array.isArray(run.slips) ? JSON.parse(JSON.stringify(run.slips)) : [];
 
   const renderRun = () => {
@@ -2607,6 +2990,9 @@ export function showPayrollRunModal(run, state, actions) {
         <div class="alert alert-blue">
           جمع ناخالص: <strong>${formatRial(totGross)}</strong> • جمع خالص پرداختنی: <strong>${formatRial(totNet)}</strong>
         </div>
+        ${!canAccount && (run.status === "DRAFT" || (run.status === "FINALIZED" && !run.bankDisbursed))
+          ? `<div class="muted" style="font-size:12px;margin-bottom:8px;">برای نهایی‌سازی و ثبت سند حسابداری یا پرداخت بانکی حقوق، مجوز «حسابداری دوبل» لازم است.</div>`
+          : ""}
         <div class="table-wrap">
           <table>
             <thead><tr><th>نام پرسنل</th><th>کارکرد</th><th>ناخالص</th><th>بیمه/مالیات</th><th>خالص دریافتی</th><th>عملیات</th></tr></thead>
@@ -2632,16 +3018,17 @@ export function showPayrollRunModal(run, state, actions) {
       `,
       `
         <button class="btn btn-outline" id="prMClose">بستن</button>
-        <button class="btn btn-outline" id="prMSealSum">محل مهر لیست حقوق</button>
+        ${canSeal ? `<button class="btn btn-outline" id="prMSealSum">محل مهر لیست حقوق</button>` : ""}
         <button class="btn btn-outline" id="prMPrintSum">چاپ لیست تجمیعی</button>
-        ${run.status === "DRAFT" ? `<button class="btn btn-emerald" id="prMFinalize">نهایی‌سازی و ثبت سند</button>` : ""}
-        ${run.status === "FINALIZED" && !run.bankDisbursed ? `<button class="btn btn-primary" id="prMDisburse">پرداخت بانکی حقوق</button>` : ""}
+        ${run.status === "DRAFT" && canAccount ? `<button class="btn btn-emerald" id="prMFinalize">نهایی‌سازی و ثبت سند</button>` : ""}
+        ${run.status === "FINALIZED" && !run.bankDisbursed && canAccount ? `<button class="btn btn-primary" id="prMDisburse">پرداخت بانکی حقوق</button>` : ""}
       `,
       true
     );
 
     document.getElementById("prMClose").onclick = closeModal;
-    document.getElementById("prMSealSum").onclick = () => showSealLayoutStudioModal(state, actions, "PAYROLL_SUMMARY", renderRun);
+    const sealSumBtn = document.getElementById("prMSealSum");
+    if (sealSumBtn) sealSumBtn.onclick = () => showSealLayoutStudioModal(state, actions, "PAYROLL_SUMMARY", renderRun);
     document.getElementById("prMPrintSum").onclick = () => printPayrollRunSummary(run, state, actions, renderRun);
 
     const finBtn = document.getElementById("prMFinalize");
@@ -2989,7 +3376,7 @@ export function showCreateClientModal(actions) {
 export function showEditEquipmentModal(eq, state, actions) {
   const { perm, clients, staff } = state;
   const isEdit = !!(eq && eq.id);
-  const onlyOffice = perm.isAdminOfficer && !perm.isFinance;
+  const onlyOffice = !perm.canManageLabEquipment && perm.canManageOfficeEquipment;
   const kindVal = onlyOffice ? "OFFICE_ASSET" : (eq?.equipmentKind || "LAB_INSTRUMENT");
 
   openModal(
@@ -3107,10 +3494,10 @@ export function showEditServiceTemplateModal(svc, state, actions) {
     name: svc?.name || "",
     category: svc?.category || "INSPECTION",
     reportTitle: svc?.reportTitle || "",
-    subItems: JSON.parse(JSON.stringify(svc?.subItems || [{ title: "تعرفه پایه ارزیابی", price: 0 }])),
+    subItems: JSON.parse(JSON.stringify(svc?.subItems || [{ name: "تعرفه پایه ارزیابی", title: "تعرفه پایه ارزیابی", price: 0 }])),
     specFields: JSON.parse(JSON.stringify(svc?.specFields || [])),
     tests: JSON.parse(JSON.stringify(svc?.tests || [])),
-    sections: JSON.parse(JSON.stringify(svc?.sections || [{ title: "چک‌لیست عمومی", items: [] }]))
+    sections: JSON.parse(JSON.stringify(svc?.sections || [{ title: "چک‌لیست عمومی", equipTypeFilter: "", items: [] }]))
   };
 
   const renderTpl = () => {
@@ -3135,7 +3522,7 @@ export function showEditServiceTemplateModal(svc, state, actions) {
           <div class="section-header" style="margin-bottom:6px;"><strong>ردیف‌های تعرفه پیش‌فرض</strong><button type="button" class="btn btn-outline btn-sm" id="svAddSub">+ تعرفه</button></div>
           ${draft.subItems.map((si, i) => `
             <div class="grid-3" style="margin-bottom:6px;">
-              <input class="input sv-si-t" data-idx="${i}" value="${escHtml(si.title)}" placeholder="شرح ردیف" />
+              <input class="input sv-si-t" data-idx="${i}" value="${escHtml(si.name || si.title || "")}" placeholder="شرح ردیف" />
               <input class="input input-ltr sv-si-p" data-idx="${i}" value="${escHtml(si.price || 0)}" placeholder="مبلغ ریال" />
               <button type="button" class="btn btn-outline btn-sm sv-si-del" data-idx="${i}" style="color:var(--crimson);">حذف</button>
             </div>
@@ -3145,41 +3532,62 @@ export function showEditServiceTemplateModal(svc, state, actions) {
         <div class="card" style="background:var(--surface-alt);">
           <div class="section-header" style="margin-bottom:6px;"><strong>فیلدهای مشخصات فنی (${toPersianDigits(draft.specFields.length)})</strong><button type="button" class="btn btn-outline btn-sm" id="svAddSpec">+ فیلد مشخصات</button></div>
           ${draft.specFields.map((sf, i) => `
-            <div class="grid-3" style="margin-bottom:6px;">
-              <input class="input input-ltr sv-sf-k" data-idx="${i}" value="${escHtml(sf.key)}" placeholder="key" />
-              <input class="input sv-sf-l" data-idx="${i}" value="${escHtml(sf.label)}" placeholder="عنوان فیلد" />
-              <button type="button" class="btn btn-outline btn-sm sv-sf-del" data-idx="${i}" style="color:var(--crimson);">حذف</button>
+            <div class="list-card" style="margin-bottom:6px;padding:8px;">
+              <div style="display:grid;grid-template-columns:1fr 1.2fr 120px auto;gap:6px;align-items:center;">
+                <input class="input input-ltr sv-sf-k" data-idx="${i}" value="${escHtml(sf.key || "")}" placeholder="key" />
+                <input class="input sv-sf-l" data-idx="${i}" value="${escHtml(sf.label || "")}" placeholder="عنوان فیلد" />
+                <select class="select sv-sf-type" data-idx="${i}">
+                  <option value="text" ${(sf.fieldType || "text") === "text" ? "selected" : ""}>متنی آزاد</option>
+                  <option value="sel" ${sf.fieldType === "sel" ? "selected" : ""}>لیست کشویی</option>
+                  <option value="combo" ${sf.fieldType === "combo" ? "selected" : ""}>ترکیبی (لیست+متن)</option>
+                </select>
+                <button type="button" class="btn btn-outline btn-sm sv-sf-del" data-idx="${i}" style="color:var(--crimson);">حذف</button>
+              </div>
+              <input class="input sv-sf-opts" data-idx="${i}" value="${escHtml(Array.isArray(sf.options) ? sf.options.join(", ") : (sf.options || ""))}" placeholder="گزینه‌های لیست با کاما (مثال: TN-S, TT, IT)" style="margin-top:6px;${(sf.fieldType || "text") === "text" ? "display:none;" : ""}" />
             </div>
           `).join("")}
         </div>
 
         <div class="card" style="background:var(--surface-alt);">
           <div class="section-header" style="margin-bottom:6px;"><strong>آیتم‌های تست و اندازه‌گیری (${toPersianDigits(draft.tests.length)})</strong><button type="button" class="btn btn-outline btn-sm" id="svAddTest">+ تست فنی</button></div>
-          ${draft.tests.map((t, i) => `
-            <div class="grid-3" style="margin-bottom:6px;">
-              <input class="input sv-ts-l" data-idx="${i}" value="${escHtml(t.label)}" placeholder="عنوان تست" />
-              <div style="display:flex;gap:4px;">
+          ${draft.tests.map((t, i) => {
+            const lim = t.defaultLimit || t.limit || t.maxLimit || t.minLimit || "";
+            const op = t.operator || "<=";
+            return `
+            <div class="list-card" style="margin-bottom:6px;padding:8px;">
+              <div style="display:grid;grid-template-columns:1.4fr 80px 88px 100px auto;gap:6px;align-items:center;">
+                <input class="input sv-ts-l" data-idx="${i}" value="${escHtml(t.label || "")}" placeholder="عنوان تست" />
                 <input class="input sv-ts-u" data-idx="${i}" value="${escHtml(t.unit || "")}" placeholder="واحد" />
-                <input class="input input-ltr sv-ts-lim" data-idx="${i}" value="${escHtml(t.maxLimit || t.minLimit || "")}" placeholder="حد مجاز" />
+                <select class="select input-ltr sv-ts-op" data-idx="${i}">
+                  <option value="<=" ${op === "<=" ? "selected" : ""}>&lt;=</option>
+                  <option value="<" ${op === "<" ? "selected" : ""}>&lt;</option>
+                  <option value=">=" ${op === ">=" ? "selected" : ""}>&gt;=</option>
+                  <option value=">" ${op === ">" ? "selected" : ""}>&gt;</option>
+                  <option value="=" ${op === "=" ? "selected" : ""}>=</option>
+                  <option value="manual" ${op === "manual" ? "selected" : ""}>دستی</option>
+                </select>
+                <input class="input input-ltr sv-ts-lim" data-idx="${i}" value="${escHtml(lim)}" placeholder="حد مجاز" />
+                <button type="button" class="btn btn-outline btn-sm sv-ts-del" data-idx="${i}" style="color:var(--crimson);">حذف</button>
               </div>
-              <button type="button" class="btn btn-outline btn-sm sv-ts-del" data-idx="${i}" style="color:var(--crimson);">حذف</button>
-            </div>
-          `).join("")}
+              <input class="input sv-ts-eqf" data-idx="${i}" value="${escHtml(t.equipTypeFilter || "")}" placeholder="فیلتر کاربری (اختیاری — مثال: جرثقیل سقفی، بویلر آبگرم)" style="margin-top:6px;min-height:36px;" />
+            </div>`;
+          }).join("")}
         </div>
 
         <div class="card" style="background:var(--surface-alt);">
           <div class="section-header" style="margin-bottom:6px;"><strong>بخش‌ها و بندهای چک‌لیست (${toPersianDigits(draft.sections.length)} بخش)</strong><button type="button" class="btn btn-outline btn-sm" id="svAddSec">+ بخش چک‌لیست</button></div>
           ${draft.sections.map((sec, si) => `
             <div class="list-card" style="margin-bottom:8px;">
-              <div style="display:flex;gap:6px;align-items:center;">
-                <input class="input sv-sec-t" data-si="${si}" value="${escHtml(sec.title)}" style="flex:1;" />
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <input class="input sv-sec-t" data-si="${si}" value="${escHtml(sec.title || "")}" placeholder="عنوان بخش" style="flex:1;min-width:180px;" />
+                <input class="input sv-sec-eqf" data-si="${si}" value="${escHtml(sec.equipTypeFilter || "")}" placeholder="فیلتر کاربری بخش (اختیاری)" style="width:190px;" />
                 <button type="button" class="btn btn-outline btn-sm sv-add-chk" data-si="${si}">+ بند چک‌لیست</button>
                 <button type="button" class="btn btn-outline btn-sm sv-del-sec" data-si="${si}" style="color:var(--crimson);">✕</button>
               </div>
               ${(sec.items || []).map((it, ii) => `
-                <div style="display:flex;gap:6px;align-items:center;">
-                  <input class="input input-ltr sv-chk-c" data-si="${si}" data-ii="${ii}" style="width:90px;min-height:36px;" value="${escHtml(it.code || it.key)}" />
-                  <input class="input sv-chk-t" data-si="${si}" data-ii="${ii}" style="flex:1;min-height:36px;" value="${escHtml(it.text)}" />
+                <div style="display:flex;gap:6px;align-items:center;margin-top:6px;">
+                  <input class="input input-ltr sv-chk-c" data-si="${si}" data-ii="${ii}" style="width:90px;min-height:36px;" value="${escHtml(it.code || it.key || "")}" />
+                  <input class="input sv-chk-t" data-si="${si}" data-ii="${ii}" style="flex:1;min-height:36px;" value="${escHtml(it.text || "")}" />
                   <button type="button" class="btn btn-outline btn-sm sv-del-chk" data-si="${si}" data-ii="${ii}" style="color:var(--crimson);">✕</button>
                 </div>
               `).join("")}
@@ -3196,23 +3604,43 @@ export function showEditServiceTemplateModal(svc, state, actions) {
       draft.name = document.getElementById("svName").value.trim();
       draft.category = document.getElementById("svCat").value;
       draft.reportTitle = document.getElementById("svRep").value.trim();
-      draft.subItems = draft.subItems.map((_, i) => ({
-        title: document.querySelector(`.sv-si-t[data-idx="${i}"]`)?.value?.trim() || "",
-        price: Math.max(0, parseNum(document.querySelector(`.sv-si-p[data-idx="${i}"]`)?.value, 0))
-      }));
-      draft.specFields = draft.specFields.map((_, i) => ({
-        key: document.querySelector(`.sv-sf-k[data-idx="${i}"]`)?.value?.trim() || `spec_${i}`,
-        label: document.querySelector(`.sv-sf-l[data-idx="${i}"]`)?.value?.trim() || ""
-      }));
-      draft.tests = draft.tests.map((t, i) => ({
-        ...t,
-        label: document.querySelector(`.sv-ts-l[data-idx="${i}"]`)?.value?.trim() || "",
-        unit: document.querySelector(`.sv-ts-u[data-idx="${i}"]`)?.value?.trim() || "",
-        maxLimit: document.querySelector(`.sv-ts-lim[data-idx="${i}"]`)?.value?.trim() || ""
-      }));
+      draft.subItems = draft.subItems.map((_, i) => {
+        const title = document.querySelector(`.sv-si-t[data-idx="${i}"]`)?.value?.trim() || "";
+        return {
+          name: title,
+          title,
+          price: Math.max(0, parseNum(document.querySelector(`.sv-si-p[data-idx="${i}"]`)?.value, 0))
+        };
+      });
+      draft.specFields = draft.specFields.map((_, i) => {
+        const fieldType = document.querySelector(`.sv-sf-type[data-idx="${i}"]`)?.value || "text";
+        const rawOpts = document.querySelector(`.sv-sf-opts[data-idx="${i}"]`)?.value || "";
+        const options = rawOpts.split(/[,،]/).map((s) => s.trim()).filter(Boolean);
+        return {
+          key: document.querySelector(`.sv-sf-k[data-idx="${i}"]`)?.value?.trim() || `spec_${i}`,
+          label: document.querySelector(`.sv-sf-l[data-idx="${i}"]`)?.value?.trim() || "",
+          fieldType,
+          options
+        };
+      });
+      draft.tests = draft.tests.map((t, i) => {
+        const operator = document.querySelector(`.sv-ts-op[data-idx="${i}"]`)?.value || "<=";
+        const defaultLimit = document.querySelector(`.sv-ts-lim[data-idx="${i}"]`)?.value?.trim() || "";
+        return {
+          ...t,
+          label: document.querySelector(`.sv-ts-l[data-idx="${i}"]`)?.value?.trim() || "",
+          unit: document.querySelector(`.sv-ts-u[data-idx="${i}"]`)?.value?.trim() || "",
+          operator,
+          defaultLimit,
+          limit: defaultLimit,
+          maxLimit: operator.startsWith(">") ? (t.maxLimit || "") : defaultLimit,
+          equipTypeFilter: document.querySelector(`.sv-ts-eqf[data-idx="${i}"]`)?.value?.trim() || ""
+        };
+      });
       draft.sections = draft.sections.map((sec, si) => ({
         ...sec,
         title: document.querySelector(`.sv-sec-t[data-si="${si}"]`)?.value?.trim() || sec.title,
+        equipTypeFilter: document.querySelector(`.sv-sec-eqf[data-si="${si}"]`)?.value?.trim() || "",
         items: (sec.items || []).map((it, ii) => {
           const code = document.querySelector(`.sv-chk-c[data-si="${si}"][data-ii="${ii}"]`)?.value?.trim() || it.code;
           return {
@@ -3225,13 +3653,19 @@ export function showEditServiceTemplateModal(svc, state, actions) {
       }));
     };
 
-    document.getElementById("svAddSub").onclick = () => { syncTpl(); draft.subItems.push({ title: "ردیف تعرفه جدید", price: 0 }); renderTpl(); };
+    document.querySelectorAll(".sv-sf-type").forEach((sel) => {
+      sel.onchange = () => {
+        const optsEl = document.querySelector(`.sv-sf-opts[data-idx="${sel.dataset.idx}"]`);
+        if (optsEl) optsEl.style.display = sel.value === "text" ? "none" : "";
+      };
+    });
+    document.getElementById("svAddSub").onclick = () => { syncTpl(); draft.subItems.push({ name: "ردیف تعرفه جدید", title: "ردیف تعرفه جدید", price: 0 }); renderTpl(); };
     document.querySelectorAll(".sv-si-del").forEach((b) => { b.onclick = () => { syncTpl(); draft.subItems.splice(Number(b.dataset.idx), 1); renderTpl(); }; });
-    document.getElementById("svAddSpec").onclick = () => { syncTpl(); draft.specFields.push({ key: `f_${draft.specFields.length + 1}`, label: "مشخصه جدید" }); renderTpl(); };
+    document.getElementById("svAddSpec").onclick = () => { syncTpl(); draft.specFields.push({ key: `f_${draft.specFields.length + 1}`, label: "مشخصه جدید", fieldType: "text", options: [] }); renderTpl(); };
     document.querySelectorAll(".sv-sf-del").forEach((b) => { b.onclick = () => { syncTpl(); draft.specFields.splice(Number(b.dataset.idx), 1); renderTpl(); }; });
-    document.getElementById("svAddTest").onclick = () => { syncTpl(); draft.tests.push({ label: "اندازه‌گیری جدید", unit: "", maxLimit: "" }); renderTpl(); };
+    document.getElementById("svAddTest").onclick = () => { syncTpl(); draft.tests.push({ label: "اندازه‌گیری جدید", unit: "", operator: "<=", defaultLimit: "", limit: "", equipTypeFilter: "" }); renderTpl(); };
     document.querySelectorAll(".sv-ts-del").forEach((b) => { b.onclick = () => { syncTpl(); draft.tests.splice(Number(b.dataset.idx), 1); renderTpl(); }; });
-    document.getElementById("svAddSec").onclick = () => { syncTpl(); draft.sections.push({ title: "بخش جدید", items: [] }); renderTpl(); };
+    document.getElementById("svAddSec").onclick = () => { syncTpl(); draft.sections.push({ title: "بخش جدید", equipTypeFilter: "", items: [] }); renderTpl(); };
     document.querySelectorAll(".sv-del-sec").forEach((b) => { b.onclick = () => { syncTpl(); draft.sections.splice(Number(b.dataset.si), 1); renderTpl(); }; });
     document.querySelectorAll(".sv-add-chk").forEach((b) => {
       b.onclick = () => {
@@ -3277,66 +3711,236 @@ export function showSetLockDateModal(state, actions) {
 }
 
 export function showEditStaffModal(staffMember, state, actions) {
+  const isSelf = Boolean(staffMember.uid && staffMember.uid === state.uid);
+  const canAdmin = Boolean(state.perm?.isAdmin);
+  const canPayroll = Boolean(state.perm?.canManagePayroll);
+  const canEditProfile = canAdmin || isSelf;
+  const canEditSig = canAdmin || canPayroll || isSelf;
+  const canEditHrPayroll = canAdmin || canPayroll;
+
   const currentRoles = (staffMember.roles && staffMember.roles.length) ? staffMember.roles : [staffMember.role || "INSPECTOR"];
+  const wsCustom = staffMember.uid && Array.isArray(state.workspace?.memberPermissions?.[staffMember.uid])
+    ? state.workspace.memberPermissions[staffMember.uid]
+    : null;
+  const initialUseCustom = Boolean(staffMember.useCustomPermissions || wsCustom);
+  const initialCustomPerms = wsCustom
+    ? wsCustom
+    : (Array.isArray(staffMember.customPermissions) && staffMember.customPermissions.length
+        ? staffMember.customPermissions
+        : defaultPermissionsForRoles(currentRoles));
+
+  let draftSigBase64 = staffMember.signatureImageBase64 || "";
+
+  const permGroups = [];
+  const groupMap = new Map();
+  for (const p of PERMISSION_DEFS) {
+    if (!groupMap.has(p.groupFa)) {
+      const arr = [];
+      groupMap.set(p.groupFa, arr);
+      permGroups.push({ groupFa: p.groupFa, items: arr });
+    }
+    groupMap.get(p.groupFa).push(p);
+  }
+
   openModal(
-    `ویرایش پرسنل: ${staffMember.name}`,
+    `ویرایش پرسنل و دسترسی: ${staffMember.name}`,
     `
-      <div class="field">
-        <label>نقش‌های دسترسی کاربر (امکان انتخاب چند نقش هم‌زمان)</label>
-        <div class="chips-row">
-          ${USER_ROLES.map((r) => `
-            <label class="chip" style="display:inline-flex;align-items:center;gap:6px;">
-              <input type="checkbox" class="st-role-chk" value="${r.key}" ${currentRoles.includes(r.key) ? "checked" : ""} />
-              ${r.labelFa}
+      <div class="card" style="background:var(--surface-alt);">
+        <strong>مشخصات فردی و امضای دیجیتال</strong>
+        <div class="grid-3" style="margin-top:8px;">
+          <div class="field"><label>نام و نام خانوادگی *</label><input class="input" id="stName" value="${escHtml(staffMember.name || "")}" ${canEditProfile ? "" : "disabled"} /></div>
+          <div class="field"><label>شماره تماس</label><input class="input input-ltr" id="stPhone" value="${escHtml(staffMember.phone || "")}" ${canEditProfile ? "" : "disabled"} /></div>
+          <div class="field"><label>ایمیل</label><input class="input input-ltr" id="stEmail" value="${escHtml(staffMember.email || "")}" ${canEditProfile ? "" : "disabled"} /></div>
+        </div>
+        <div class="list-row" style="margin-top:4px;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="muted" style="font-size:12px;">امضای دیجیتال همکار:</span>
+            <img id="stSigPrev" src="${draftSigBase64 ? `data:image/png;base64,${draftSigBase64}` : ""}" alt="امضای همکار" style="max-height:46px;max-width:140px;border:1px dashed var(--border);border-radius:6px;padding:2px;background:#fff;${draftSigBase64 ? "" : "display:none;"}" />
+            <span class="muted" id="stSigEmpty" style="font-size:12px;${draftSigBase64 ? "display:none;" : ""}">ثبت نشده</span>
+          </div>
+          ${canEditSig ? `
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود تصویر امضا<input type="file" accept="image/*" id="stSigFile" style="display:none;" /></label>
+              <button type="button" class="btn btn-outline btn-sm" id="stSigClear" style="color:var(--crimson);">حذف امضا</button>
+            </div>
+          ` : ""}
+        </div>
+      </div>
+
+      ${canAdmin ? `
+        <div class="card" style="background:var(--surface-alt);">
+          <div class="field">
+            <label>نقش‌های دسترسی کاربر (امکان انتخاب چند نقش هم‌زمان)</label>
+            <div class="chips-row">
+              ${USER_ROLES.map((r) => `
+                <label class="chip" style="display:inline-flex;align-items:center;gap:6px;">
+                  <input type="checkbox" class="st-role-chk" value="${r.key}" ${currentRoles.includes(r.key) ? "checked" : ""} />
+                  ${r.labelFa}
+                </label>
+              `).join("")}
+            </div>
+          </div>
+
+          <div class="section-header" style="margin-top:8px;margin-bottom:6px;flex-wrap:wrap;gap:8px;">
+            <label class="chip" style="display:inline-flex;align-items:center;gap:6px;font-weight:700;">
+              <input type="checkbox" id="stUseCustomPerms" ${initialUseCustom ? "checked" : ""} />
+              تخصیص مجوزهای سفارشی (۲۱ قابلیت مجزا)
             </label>
-          `).join("")}
+            <button type="button" class="btn btn-outline btn-sm" id="stLoadRoleDefaults">بارگذاری پیش‌فرض نقش‌های انتخابی</button>
+          </div>
+          <div class="muted" id="stPermsHint" style="font-size:12px;margin-bottom:8px;"></div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;" id="stPermsGrid">
+            ${permGroups.map((grp) => `
+              <div class="list-card" style="padding:8px;">
+                <strong style="font-size:12px;color:var(--primary);display:block;margin-bottom:4px;">${escHtml(grp.groupFa)}</strong>
+                ${grp.items.map((p) => `
+                  <label style="display:flex;align-items:center;gap:6px;font-size:12px;padding:3px 0;cursor:pointer;">
+                    <input type="checkbox" class="st-perm-chk" value="${p.key}" ${initialCustomPerms.includes(p.key) ? "checked" : ""} />
+                    <span>${escHtml(p.labelFa)}</span>
+                  </label>
+                `).join("")}
+              </div>
+            `).join("")}
+          </div>
+
+          <div class="chips-row" style="margin-top:8px;">
+            <label class="chip"><input type="checkbox" id="stActive" ${staffMember.active !== false ? "checked" : ""} /> کاربر فعال باشد</label>
+          </div>
         </div>
-      </div>
-      <div class="grid-2">
-        <div class="field"><label>حقوق پایه ماهانه (ریال)</label><input class="input input-ltr" id="stBaseSal" value="${escHtml(staffMember.baseSalary || 0)}" /></div>
-        <div class="field"><label>حق مسکن (ریال)</label><input class="input input-ltr" id="stHousing" value="${escHtml(staffMember.housingAllowance || 0)}" /></div>
-        <div class="field"><label>بن خواروبار (ریال)</label><input class="input input-ltr" id="stFood" value="${escHtml(staffMember.foodAllowance || 0)}" /></div>
-        <div class="field"><label>حق اولاد (ریال)</label><input class="input input-ltr" id="stChild" value="${escHtml(staffMember.childAllowance || 0)}" /></div>
-        <div class="field"><label>شیوه کارمزد بازرسی</label>
-          <select class="select" id="stCommMode">
-            <option value="PERCENT_GROSS" ${staffMember.commissionMode === "PERCENT_GROSS" ? "selected" : ""}>درصد از کل فاکتور</option>
-            <option value="PERCENT_NET" ${staffMember.commissionMode === "PERCENT_NET" ? "selected" : ""}>درصد از خالص</option>
-            <option value="FIXED" ${staffMember.commissionMode === "FIXED" ? "selected" : ""}>مبلغ ثابت پرونده</option>
-            <option value="HOURLY" ${staffMember.commissionMode === "HOURLY" ? "selected" : ""}>نفر-ساعت</option>
-            <option value="PER_STUDENT" ${staffMember.commissionMode === "PER_STUDENT" ? "selected" : ""}>به ازای هر فراگیر</option>
-            <option value="NONE" ${staffMember.commissionMode === "NONE" ? "selected" : ""}>بدون کارمزد</option>
-          </select>
+      ` : ""}
+
+      ${canEditHrPayroll ? `
+        <div class="card" style="background:var(--surface-alt);">
+          <strong>اطلاعات حقوق، دستمزد و منابع انسانی</strong>
+          <div class="grid-2" style="margin-top:8px;">
+            <div class="field"><label>حقوق پایه ماهانه (ریال)</label><input class="input input-ltr" id="stBaseSal" value="${escHtml(staffMember.baseSalary || 0)}" /></div>
+            <div class="field"><label>حق مسکن (ریال)</label><input class="input input-ltr" id="stHousing" value="${escHtml(staffMember.housingAllowance || 0)}" /></div>
+            <div class="field"><label>بن خواروبار (ریال)</label><input class="input input-ltr" id="stFood" value="${escHtml(staffMember.foodAllowance || 0)}" /></div>
+            <div class="field"><label>حق اولاد (ریال)</label><input class="input input-ltr" id="stChild" value="${escHtml(staffMember.childAllowance || 0)}" /></div>
+            <div class="field"><label>شیوه کارمزد بازرسی</label>
+              <select class="select" id="stCommMode">
+                <option value="PERCENT_GROSS" ${staffMember.commissionMode === "PERCENT_GROSS" ? "selected" : ""}>درصد از کل فاکتور</option>
+                <option value="PERCENT_NET" ${staffMember.commissionMode === "PERCENT_NET" ? "selected" : ""}>درصد از خالص</option>
+                <option value="FIXED" ${staffMember.commissionMode === "FIXED" ? "selected" : ""}>مبلغ ثابت پرونده</option>
+                <option value="HOURLY" ${staffMember.commissionMode === "HOURLY" ? "selected" : ""}>نفر-ساعت</option>
+                <option value="PER_STUDENT" ${staffMember.commissionMode === "PER_STUDENT" ? "selected" : ""}>به ازای هر فراگیر</option>
+                <option value="NONE" ${staffMember.commissionMode === "NONE" ? "selected" : ""}>بدون کارمزد</option>
+              </select>
+            </div>
+            <div class="field"><label>درصد / مبلغ کارمزد</label><input class="input input-ltr" id="stCommRate" value="${escHtml(staffMember.commissionRate || 0)}" /></div>
+            <div class="field"><label>سهمیه مرخصی استحقاقی سالانه (روز)</label><input class="input input-ltr" id="stLeaveDays" value="${escHtml(staffMember.annualLeaveDays ?? 26)}" /></div>
+            <div class="field"><label>کد پرسنلی</label><input class="input input-ltr" id="stCode" value="${escHtml(staffMember.personnelCode || "")}" /></div>
+            <div class="field"><label>شماره حساب / شبا</label><input class="input input-ltr" id="stBank" value="${escHtml(staffMember.bankAccount || "")}" /></div>
+          </div>
+          <div class="chips-row">
+            <label class="chip"><input type="checkbox" id="stInsured" ${staffMember.insured !== false ? "checked" : ""} /> مشمول بیمه تأمین اجتماعی</label>
+          </div>
         </div>
-        <div class="field"><label>درصد / مبلغ کارمزد</label><input class="input input-ltr" id="stCommRate" value="${escHtml(staffMember.commissionRate || 0)}" /></div>
-        <div class="field"><label>کد پرسنلی</label><input class="input input-ltr" id="stCode" value="${escHtml(staffMember.personnelCode || "")}" /></div>
-        <div class="field"><label>شماره حساب / شبا</label><input class="input input-ltr" id="stBank" value="${escHtml(staffMember.bankAccount || "")}" /></div>
-      </div>
-      <div class="chips-row">
-        <label class="chip"><input type="checkbox" id="stInsured" ${staffMember.insured !== false ? "checked" : ""} /> مشمول بیمه تأمین اجتماعی</label>
-        <label class="chip"><input type="checkbox" id="stActive" ${staffMember.active !== false ? "checked" : ""} /> کاربر فعال باشد</label>
-      </div>
+      ` : ""}
     `,
     `<button class="btn btn-outline" id="stCancel">انصراف</button><button class="btn btn-primary" id="stSave">ذخیره تغییرات</button>`,
     true
   );
+
+  const sigFile = document.getElementById("stSigFile");
+  const sigPrev = document.getElementById("stSigPrev");
+  const sigEmpty = document.getElementById("stSigEmpty");
+  const refreshSigPreview = () => {
+    if (draftSigBase64) {
+      sigPrev.src = `data:image/png;base64,${draftSigBase64}`;
+      sigPrev.style.display = "";
+      sigEmpty.style.display = "none";
+    } else {
+      sigPrev.src = "";
+      sigPrev.style.display = "none";
+      sigEmpty.style.display = "";
+    }
+  };
+  if (sigFile) {
+    sigFile.onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const { base64 } = await fileToCompressedPngOrJpegBase64(f, { removeWhiteBg: true, maxDim: 480 });
+      draftSigBase64 = base64;
+      refreshSigPreview();
+      actions.toast("تصویر امضا آماده شد؛ برای اعمال نهایی ذخیره کنید.");
+    };
+  }
+  const sigClear = document.getElementById("stSigClear");
+  if (sigClear) {
+    sigClear.onclick = () => {
+      draftSigBase64 = "";
+      refreshSigPreview();
+    };
+  }
+
+  if (canAdmin) {
+    const customChk = document.getElementById("stUseCustomPerms");
+    const permsHint = document.getElementById("stPermsHint");
+    const syncPermUi = (overwriteFromRoles = false) => {
+      const selectedRoles = Array.from(document.querySelectorAll(".st-role-chk:checked")).map((c) => c.value);
+      const isCustom = customChk.checked;
+      const roleDefaults = new Set(defaultPermissionsForRoles(selectedRoles));
+      document.querySelectorAll(".st-perm-chk").forEach((chk) => {
+        if (!isCustom || overwriteFromRoles) {
+          chk.checked = roleDefaults.has(chk.value);
+        }
+        chk.disabled = !isCustom;
+      });
+      permsHint.textContent = isCustom
+        ? "حالت سفارشی فعال است: فقط مجوزهای تیک‌خورده برای این کاربر اعمال می‌شود."
+        : "در حالت پیش‌فرض نقش، دسترسی‌ها به صورت خودکار بر اساس نقش‌های انتخابی بالا تعیین می‌شوند.";
+    };
+    syncPermUi(false);
+    customChk.onchange = () => syncPermUi(false);
+    document.querySelectorAll(".st-role-chk").forEach((r) => {
+      r.onchange = () => { if (!customChk.checked) syncPermUi(true); };
+    });
+    document.getElementById("stLoadRoleDefaults").onclick = () => {
+      customChk.checked = true;
+      syncPermUi(true);
+    };
+  }
+
   document.getElementById("stCancel").onclick = closeModal;
   document.getElementById("stSave").onclick = async () => {
-    const selectedRoles = Array.from(document.querySelectorAll(".st-role-chk:checked")).map((c) => c.value);
-    if (!selectedRoles.length) return actions.toast("حداقل یک نقش انتخاب کنید.");
-    await actions.updateStaffMember(staffMember, {
-      roles: selectedRoles,
-      role: selectedRoles[0],
-      baseSalary: Math.max(0, parseNum(document.getElementById("stBaseSal").value, 0)),
-      housingAllowance: Math.max(0, parseNum(document.getElementById("stHousing").value, 0)),
-      foodAllowance: Math.max(0, parseNum(document.getElementById("stFood").value, 0)),
-      childAllowance: Math.max(0, parseNum(document.getElementById("stChild").value, 0)),
-      commissionMode: document.getElementById("stCommMode").value,
-      commissionRate: Math.max(0, parseNum(document.getElementById("stCommRate").value, 0)),
-      personnelCode: document.getElementById("stCode").value.trim(),
-      bankAccount: document.getElementById("stBank").value.trim(),
-      insured: document.getElementById("stInsured").checked,
-      active: document.getElementById("stActive").checked
-    });
+    const upd = {};
+    if (canEditProfile) {
+      const name = document.getElementById("stName").value.trim();
+      if (!name) return actions.toast("نام همکار الزامی است.");
+      upd.name = name;
+      upd.phone = document.getElementById("stPhone").value.trim();
+      upd.email = document.getElementById("stEmail").value.trim();
+    }
+    if (canEditSig) {
+      upd.signatureImageBase64 = draftSigBase64;
+    }
+    if (canAdmin) {
+      const selectedRoles = Array.from(document.querySelectorAll(".st-role-chk:checked")).map((c) => c.value);
+      if (!selectedRoles.length) return actions.toast("حداقل یک نقش انتخاب کنید.");
+      const useCustomPermissions = document.getElementById("stUseCustomPerms").checked;
+      const customPermissions = useCustomPermissions
+        ? ALL_PERMISSION_KEYS.filter((k) => document.querySelector(`.st-perm-chk[value="${k}"]`)?.checked)
+        : [];
+      upd.roles = selectedRoles;
+      upd.role = selectedRoles[0];
+      upd.useCustomPermissions = useCustomPermissions;
+      upd.customPermissions = customPermissions;
+      upd.active = document.getElementById("stActive").checked;
+    }
+    if (canEditHrPayroll) {
+      upd.baseSalary = Math.max(0, parseNum(document.getElementById("stBaseSal").value, 0));
+      upd.housingAllowance = Math.max(0, parseNum(document.getElementById("stHousing").value, 0));
+      upd.foodAllowance = Math.max(0, parseNum(document.getElementById("stFood").value, 0));
+      upd.childAllowance = Math.max(0, parseNum(document.getElementById("stChild").value, 0));
+      upd.commissionMode = document.getElementById("stCommMode").value;
+      upd.commissionRate = Math.max(0, parseNum(document.getElementById("stCommRate").value, 0));
+      upd.annualLeaveDays = Math.max(0, Math.min(365, Math.floor(parseNum(document.getElementById("stLeaveDays").value, 26))));
+      upd.personnelCode = document.getElementById("stCode").value.trim();
+      upd.bankAccount = document.getElementById("stBank").value.trim();
+      upd.insured = document.getElementById("stInsured").checked;
+    }
+    await actions.updateStaffMember(staffMember, upd);
     closeModal();
   };
 }

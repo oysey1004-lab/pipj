@@ -99,6 +99,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -145,6 +146,7 @@ import com.example.model.PurchaseInvoice
 import com.example.model.ServiceSubItem
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
+import com.example.model.StaffPermission
 import com.example.model.StaffSelector
 import com.example.model.Supplier
 import com.example.model.TestTemplateDef
@@ -206,28 +208,59 @@ fun ManageScreen(
     onShowMessage: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
-    var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf(
-        "کارفرمایان",
-        "تجهیزات و اموال",
-        "عدم انطباق (NC)",
-        "پرسنل و تیم",
-        "فرم‌ساز خدمات",
-        "تنظیمات شرکت"
-    )
+    val availableTabs = remember(
+        viewModel.canManageClients,
+        viewModel.canManageLabEquipment,
+        viewModel.canManageOfficeAssets,
+        viewModel.canEditCaseFieldInspection,
+        viewModel.canEditContractingOps,
+        viewModel.canManageTeam,
+        viewModel.canManagePayroll,
+        viewModel.canAccessAccounting,
+        viewModel.isAdmin,
+        viewModel.canManageServicesAndSettings
+    ) {
+        buildList {
+            if (viewModel.canManageClients) add(0 to "کارفرمایان")
+            if (viewModel.canManageLabEquipment || viewModel.canManageOfficeAssets || viewModel.canEditCaseFieldInspection) {
+                add(1 to "تجهیزات و اموال")
+            }
+            if (viewModel.canEditCaseFieldInspection || viewModel.canEditContractingOps) {
+                add(2 to "عدم انطباق (NC)")
+            }
+            if (viewModel.isAdmin || viewModel.canManageTeam || viewModel.canManagePayroll || viewModel.canAccessAccounting) {
+                add(3 to "پرسنل و تیم")
+            }
+            if (viewModel.canManageServicesAndSettings) {
+                add(4 to "فرم‌ساز خدمات")
+                add(5 to "تنظیمات شرکت")
+            }
+        }
+    }
+    var selectedTabId by remember { mutableIntStateOf(availableTabs.firstOrNull()?.first ?: 0) }
+    LaunchedEffect(availableTabs) {
+        if (availableTabs.isNotEmpty() && availableTabs.none { it.first == selectedTabId }) {
+            selectedTabId = availableTabs.first().first
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
-            tabs.forEachIndexed { idx, title ->
-                Tab(
-                    selected = selectedTab == idx,
-                    onClick = { selectedTab = idx },
-                    text = { Text(title) }
-                )
+        if (availableTabs.isNotEmpty()) {
+            ScrollableTabRow(
+                selectedTabIndex = availableTabs.indexOfFirst { it.first == selectedTabId }.coerceAtLeast(0),
+                edgePadding = 12.dp
+            ) {
+                availableTabs.forEach { (tabId, title) ->
+                    Tab(
+                        selected = selectedTabId == tabId,
+                        onClick = { selectedTabId = tabId },
+                        text = { Text(title) }
+                    )
+                }
             }
         }
 
-        when (selectedTab) {
+        when (selectedTabId) {
             0 -> ClientsTab(viewModel = viewModel, clients = clients, cases = cases)
             1 -> EquipmentTab(
                 viewModel = viewModel,
@@ -528,15 +561,25 @@ private fun EquipmentTab(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Button(
-                        onClick = {
-                            editingEq = EquipmentItem(qrCode = "EQ-${UUID.randomUUID().toString().take(6).uppercase()}")
-                        },
-                        modifier = Modifier.weight(1f).testTag("add_equipment_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("ثبت تجهیز / مال جدید")
+                    if (viewModel.canManageLabEquipment || viewModel.canManageOfficeAssets) {
+                        Button(
+                            onClick = {
+                                val defKind = if (viewModel.canManageLabEquipment) {
+                                    EquipmentKind.CLIENT_ASSET.name
+                                } else {
+                                    EquipmentKind.OFFICE_ASSET.name
+                                }
+                                editingEq = EquipmentItem(
+                                    equipmentKind = defKind,
+                                    qrCode = "EQ-${UUID.randomUUID().toString().take(6).uppercase()}"
+                                )
+                            },
+                            modifier = Modifier.weight(1f).testTag("add_equipment_button")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null)
+                            Spacer(Modifier.width(4.dp))
+                            Text("ثبت تجهیز / مال جدید")
+                        }
                     }
                     OutlinedButton(
                         onClick = { showScanner = true },
@@ -625,8 +668,10 @@ private fun EquipmentTab(
                                 IconButton(onClick = { showQrFor = item }) {
                                     Icon(Icons.Default.QrCode2, contentDescription = "نمایش QR")
                                 }
-                                IconButton(onClick = { editingEq = item }) {
-                                    Icon(Icons.Default.Edit, contentDescription = "ویرایش")
+                                if (viewModel.canManageLabEquipment || (viewModel.canManageOfficeAssets && item.kindEnum() == EquipmentKind.OFFICE_ASSET)) {
+                                    IconButton(onClick = { editingEq = item }) {
+                                        Icon(Icons.Default.Edit, contentDescription = "ویرایش")
+                                    }
                                 }
                                 if (viewModel.isAdmin) {
                                     IconButton(onClick = { deleteEqTarget = item }) {
@@ -681,6 +726,7 @@ private fun EquipmentTab(
             clients = clients,
             services = services,
             staff = staff,
+            allowAllKinds = viewModel.canManageLabEquipment,
             onDismiss = { editingEq = null },
             onSave = {
                 viewModel.saveEquipment(it)
@@ -746,13 +792,18 @@ private fun EquipmentEditorDialog(
     clients: List<Client>,
     services: List<ServiceTemplate>,
     staff: List<StaffMember> = emptyList(),
+    allowAllKinds: Boolean = true,
     onDismiss: () -> Unit,
     onSave: (EquipmentItem) -> Unit
 ) {
     var name by remember { mutableStateOf(initial.name) }
     var modelSerial by remember { mutableStateOf(initial.modelSerial) }
     var qrCode by remember { mutableStateOf(initial.qrCode) }
-    var kind by remember { mutableStateOf(initial.kindEnum()) }
+    var kind by remember {
+        mutableStateOf(
+            if (!allowAllKinds) EquipmentKind.OFFICE_ASSET else initial.kindEnum()
+        )
+    }
     var selectedClientId by remember { mutableStateOf(initial.clientId) }
     var selectedServiceCode by remember { mutableStateOf(initial.serviceCode) }
     var locationTag by remember { mutableStateOf(initial.locationTag) }
@@ -784,6 +835,7 @@ private fun EquipmentEditorDialog(
                     EquipmentKind.entries.forEach { k ->
                         FilterChip(
                             selected = kind == k,
+                            enabled = allowAllKinds || k == EquipmentKind.OFFICE_ASSET,
                             onClick = { kind = k },
                             label = { Text(k.labelFa) }
                         )
@@ -1425,6 +1477,20 @@ private fun StaffAndTeamTab(
                                         )
                                     }
                                 }
+                                if (member.useCustomPermissions && UserRole.ADMIN !in member.roleEnums()) {
+                                    Surface(
+                                        color = AmberSecondary.copy(alpha = 0.16f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Text(
+                                            "دسترسی سفارشی",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = AmberSecondary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                             }
                             val contact = member.email.ifBlank { member.phone }
                             if (contact.isNotBlank()) {
@@ -1441,7 +1507,7 @@ private fun StaffAndTeamTab(
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (viewModel.isFinanceUser) {
+                            if (viewModel.isAdmin || viewModel.canManagePayroll || viewModel.canAccessAccounting) {
                                 IconButton(
                                     onClick = { editingStaff = member },
                                     modifier = Modifier.testTag("edit_staff_${member.id}")
@@ -1561,6 +1627,15 @@ private fun StaffEditorDialog(
             }
         )
     }
+    var useCustomPermissions by remember(initial.id, initial.useCustomPermissions, isWorkspaceOwner) {
+        mutableStateOf(if (isWorkspaceOwner) false else initial.useCustomPermissions)
+    }
+    var customPermissions by remember(initial.id, initial.customPermissions) {
+        mutableStateOf(
+            if (initial.useCustomPermissions) initial.customPermissionEnums()
+            else StaffPermission.defaultsForRoles(initial.roleEnums())
+        )
+    }
     var commMode by remember { mutableStateOf(initial.commModeEnum()) }
     var commRate by remember { mutableStateOf(initial.commissionRate.toString()) }
     var partnerShare by remember { mutableStateOf(initial.partnerSharePercent.toString()) }
@@ -1647,6 +1722,87 @@ private fun StaffEditorDialog(
                             },
                             label = { Text(r.labelFa) }
                         )
+                    }
+                }
+
+                if (isAdmin && !isWorkspaceOwner && UserRole.ADMIN !in selectedRoles) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "دسترسی سفارشی برای این همکار",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        if (useCustomPermissions) {
+                                            "فقط بخش‌های انتخاب‌شده زیر برای این همکار باز هستند."
+                                        } else {
+                                            "سطح دسترسی به‌صورت خودکار بر اساس نقش‌های بالا اعمال می‌شود."
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = useCustomPermissions,
+                                    onCheckedChange = { checked ->
+                                        useCustomPermissions = checked
+                                        if (checked && customPermissions.isEmpty()) {
+                                            customPermissions = StaffPermission.defaultsForRoles(selectedRoles)
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("staff_custom_perms_switch")
+                                )
+                            }
+                            if (useCustomPermissions) {
+                                OutlinedButton(
+                                    onClick = { customPermissions = StaffPermission.defaultsForRoles(selectedRoles) },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("بارگذاری پیش‌فرض نقش‌های انتخاب‌شده")
+                                }
+                                val grouped = remember { StaffPermission.entries.groupBy { it.groupFa } }
+                                grouped.forEach { (groupTitle, perms) ->
+                                    Text(
+                                        groupTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        perms.forEach { p ->
+                                            val sel = p in customPermissions
+                                            FilterChip(
+                                                selected = sel,
+                                                onClick = {
+                                                    customPermissions = if (sel) customPermissions - p else customPermissions + p
+                                                },
+                                                label = { Text(p.labelFa, style = MaterialTheme.typography.labelSmall) },
+                                                modifier = Modifier.testTag("staff_perm_chip_${p.name}")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1820,12 +1976,17 @@ private fun StaffEditorDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val effectiveCustom = !isWorkspaceOwner && UserRole.ADMIN !in selectedRoles && useCustomPermissions
                     val saved = if (isAdmin) {
                         initial.copy(
                             name = name.trim(),
                             phone = phone.trim(),
                             nid = nid.trim(),
                             bankAccount = bankAcc.trim(),
+                            useCustomPermissions = effectiveCustom,
+                            customPermissions = if (effectiveCustom) {
+                                customPermissions.sortedBy { it.ordinal }.map { it.name }
+                            } else emptyList(),
                             commissionMode = commMode.name,
                             commissionRate = ShamsiCalendar.parseDoubleOrNull(commRate) ?: 0.0,
                             partnerSharePercent = ShamsiCalendar.parseDoubleOrNull(partnerShare) ?: 0.0,
@@ -1885,7 +2046,7 @@ private fun ServicesBuilderTab(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (viewModel.isFinanceUser) {
+        if (viewModel.canManageServicesAndSettings) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -1944,7 +2105,7 @@ private fun ServicesBuilderTab(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (viewModel.isFinanceUser) {
+                    if (viewModel.canManageServicesAndSettings) {
                         IconButton(onClick = { editingService = svc }) {
                             Icon(Icons.Default.Edit, contentDescription = "ویرایش قالب خدمت")
                         }
@@ -2647,7 +2808,7 @@ private fun CompanySettingsTab(
                     }
                 }
 
-                if (viewModel.isFinanceUser) {
+                if (viewModel.canManageServicesAndSettings) {
                     OutlinedButton(
                         onClick = { showInvoiceLayoutEditor = true },
                         modifier = Modifier

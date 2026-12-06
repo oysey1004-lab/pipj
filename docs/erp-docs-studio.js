@@ -19,6 +19,7 @@ import {
   toPersianDigits,
   todayShamsi
 } from "./erp-math.mjs";
+import { resolveEffectiveService } from "./erp-templates.mjs";
 import { renderStaticSignatureSvg } from "./erp-views.js";
 
 // ==================== FILE IMAGE HELPERS (STAMP & SIGNATURES) ====================
@@ -626,7 +627,7 @@ function showPrintDocumentModal({ title, scopeKey, renderSheetHtml }, state, act
         <div class="list-row no-print" style="margin-bottom:10px;">
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" id="prDoPrintBtn">چاپ / ذخیره PDF</button>
-            ${perm.isFinance && scopeMeta ? `<button type="button" class="btn btn-outline btn-sm" id="prEditSealsBtn">تنظیم محل مهر و امضا (${escHtml(scopeMeta.labelFa)})</button>` : ""}
+            ${perm.canCustomizeSeals && scopeMeta ? `<button type="button" class="btn btn-outline btn-sm" id="prEditSealsBtn">تنظیم محل مهر و امضا (${escHtml(scopeMeta.labelFa)})</button>` : ""}
           </div>
           ${backCallback ? `<button type="button" class="btn btn-outline btn-sm" id="prBackBtn">بازگشت</button>` : ""}
         </div>
@@ -828,7 +829,7 @@ export function printContractProject(contract, state, actions, backCb = null) {
 
 export function printCaseInspectionReport(caseItem, photos = [], state, actions, backCb = null) {
   const { workspace, services, equipment } = state;
-  const tpl = (services || []).find((s) => s.code === caseItem.serviceCode) || null;
+  const tpl = resolveEffectiveService(caseItem.serviceCode, services);
   const specEntries = Object.entries(caseItem.specs || {}).filter(([, v]) => String(v || "").trim());
   const usedInstruments = (equipment || []).filter((e) => (caseItem.instrumentIds || []).includes(e.id) || e.id === caseItem.equipmentId);
   const tests = (caseItem.testResults || []).filter((t) => String(t.value || "").trim() || String(t.status || "").trim());
@@ -884,14 +885,23 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
           <table style="margin-bottom:10px;">
             <thead><tr><th>آیتم اندازه‌گیری</th><th>مقدار قرائت‌شده</th><th>حد مجاز</th><th>نتیجه</th></tr></thead>
             <tbody>
-              ${tests.map((t) => `
-                <tr>
-                  <td>${escHtml(t.label)}</td>
-                  <td style="direction:ltr;">${toPersianDigits(t.value || "-")} ${escHtml(t.unit || "")}</td>
-                  <td style="direction:ltr;">${toPersianDigits(t.minLimit || "-")} .. ${toPersianDigits(t.maxLimit || "-")}</td>
-                  <td><strong>${escHtml(t.status || "-")}</strong></td>
-                </tr>
-              `).join("")}
+              ${tests.map((t) => {
+                const limitStr = t.operator === "manual"
+                  ? (t.defaultLimit || "-")
+                  : (t.operator && (t.defaultLimit || t.maxLimit || t.minLimit))
+                    ? `${t.operator} ${t.defaultLimit || t.maxLimit || t.minLimit}`
+                    : (t.minLimit || t.maxLimit)
+                      ? `${t.minLimit || "-"} .. ${t.maxLimit || "-"}`
+                      : (t.defaultLimit || "-");
+                return `
+                  <tr>
+                    <td>${escHtml(t.label)}</td>
+                    <td style="direction:ltr;">${toPersianDigits(t.value || "-")} ${escHtml(t.unit || "")}</td>
+                    <td style="direction:ltr;">${toPersianDigits(limitStr)} ${escHtml(t.unit || "")}</td>
+                    <td><strong>${escHtml(t.status || "-")}</strong></td>
+                  </tr>
+                `;
+              }).join("")}
             </tbody>
           </table>
         ` : ""}

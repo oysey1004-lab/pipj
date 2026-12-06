@@ -172,8 +172,15 @@ fun CaseDetailSheet(
 ) {
     BackHandler(onBack = onDismiss)
     val context = LocalContext.current
-    var selectedTab by remember(caseItem.id, viewModel.isFinanceUser) {
-        mutableIntStateOf(if (!viewModel.isFinanceUser || caseItem.stage >= 2) 1 else 0)
+    var selectedTab by remember(caseItem.id, viewModel.canManageCaseFinance, viewModel.canEditCaseFieldInspection) {
+        mutableIntStateOf(
+            when {
+                !viewModel.canManageCaseFinance -> 1
+                !viewModel.canEditCaseFieldInspection -> 0
+                caseItem.stage >= 2 -> 1
+                else -> 0
+            }
+        )
     }
     val photos by remember(caseItem.id) { viewModel.observeCasePhotos(caseItem.id) }
         .collectAsStateWithLifecycle(initialValue = emptyList())
@@ -397,14 +404,14 @@ fun CaseDetailSheet(
                     .padding(padding)
                     .consumeWindowInsets(padding)
             ) {
-                if (viewModel.isFinanceUser) {
+                if (viewModel.canManageCaseFinance) {
                     TabRow(selectedTabIndex = selectedTab) {
                         Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("مالی، قرارداد و PDF") })
                         Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("بازرسی میدانی، عکس و امضاء") })
                     }
                 }
 
-                if (selectedTab == 0 && viewModel.isFinanceUser) {
+                if (selectedTab == 0 && viewModel.canManageCaseFinance) {
                     LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -419,7 +426,7 @@ fun CaseDetailSheet(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        if (caseItem.stage == 0 && viewModel.isFinanceUser) {
+                                        if (caseItem.stage == 0 && viewModel.canManageCaseFinance) {
                                             Button(
                                                 onClick = { viewModel.confirmAndInvoiceCase(caseItem) },
                                                 modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("confirm_invoice_button")
@@ -429,7 +436,7 @@ fun CaseDetailSheet(
                                                 Text("تأیید و صدور فاکتور")
                                             }
                                         }
-                                        if (caseItem.stage <= 2 || (viewModel.isFinanceUser && caseItem.stage <= 3)) {
+                                        if (caseItem.stage <= 2 || (viewModel.canManageCaseFinance && caseItem.stage <= 3)) {
                                             OutlinedButton(
                                                 onClick = { showDispatchDialog = true },
                                                 modifier = Modifier.weight(1f).widthIn(min = 135.dp)
@@ -583,7 +590,7 @@ fun CaseDetailSheet(
                             }
                         }
 
-                        if (viewModel.isFinanceUser) {
+                        if (viewModel.canManageCaseFinance) {
                             item {
                                 Card(shape = MaterialTheme.shapes.medium) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -795,7 +802,7 @@ fun CaseDetailSheet(
                                             }
                                         }
                                     }
-                                    if (viewModel.isFinanceUser) {
+                                    if (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance) {
                                         OutlinedButton(
                                             onClick = {
                                                 sealEditorInitialScope = DocumentSealScope.INVOICE
@@ -816,6 +823,7 @@ fun CaseDetailSheet(
                     }
                 } else {
                     // Tab 1: Field Inspection Execution
+                    val canEditField = viewModel.canEditCaseFieldInspection
                     val filterOpts = DefaultTemplates.filterOptionsForService(caseItem.serviceCode)
                     val missingStandardTests = service?.tests.orEmpty().filter { st ->
                         testList.value.none { it.label == st.label }
@@ -848,6 +856,22 @@ fun CaseDetailSheet(
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 56.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        if (!canEditField) {
+                            item {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                                    shape = MaterialTheme.shapes.medium,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "حالت فقط-خواندنی: ثبت نتایج بازرسی میدانی، عکس و امضاء در سطح دسترسی کارشناس بازرس یا مدیر قرار دارد.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                            }
+                        }
                         // Completion Progress Card
                         item {
                             Card(shape = MaterialTheme.shapes.medium) {
@@ -929,6 +953,7 @@ fun CaseDetailSheet(
                                             modifier = Modifier.weight(1f)
                                         )
                                         OutlinedButton(
+                                            enabled = canEditField,
                                             onClick = {
                                                 val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
                                                 if (granted) {
@@ -950,17 +975,18 @@ fun CaseDetailSheet(
 
                                     if (filterOpts.isNotEmpty()) {
                                         var exp by remember { mutableStateOf(false) }
-                                        ExposedDropdownMenuBox(expanded = exp, onExpandedChange = { exp = it }) {
+                                        ExposedDropdownMenuBox(expanded = exp && canEditField, onExpandedChange = { if (canEditField) exp = it }) {
                                             val curLbl = filterOpts.firstOrNull { it.first == equipTypeFilter }?.second ?: "همه بخش‌ها"
                                             OutlinedTextField(
                                                 value = curLbl,
                                                 onValueChange = {},
                                                 readOnly = true,
+                                                enabled = canEditField,
                                                 label = { Text("نوع کاربری / تجهیز (فیلتر آزمون و چک‌لیست)") },
-                                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(exp) },
+                                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(exp && canEditField) },
                                                 modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
                                             )
-                                            ExposedDropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
+                                            ExposedDropdownMenu(expanded = exp && canEditField, onDismissRequest = { exp = false }) {
                                                 filterOpts.forEach { (k, v) ->
                                                     DropdownMenuItem(text = { Text(v) }, onClick = { equipTypeFilter = k; exp = false })
                                                 }
@@ -1030,6 +1056,7 @@ fun CaseDetailSheet(
                                             ) {
                                                 Checkbox(
                                                     checked = selectedInstruments[inst.id] == true,
+                                                    enabled = canEditField,
                                                     onCheckedChange = { selectedInstruments[inst.id] = it }
                                                 )
                                                 Column(modifier = Modifier.weight(1f)) {
@@ -1107,23 +1134,24 @@ fun CaseDetailSheet(
                                                         sf.fieldType == "sel" && sf.options.isNotEmpty() -> {
                                                             var selExpanded by remember(sf.key) { mutableStateOf(false) }
                                                             ExposedDropdownMenuBox(
-                                                                expanded = selExpanded,
-                                                                onExpandedChange = { selExpanded = it }
+                                                                expanded = selExpanded && canEditField,
+                                                                onExpandedChange = { if (canEditField) selExpanded = it }
                                                             ) {
                                                                 OutlinedTextField(
                                                                     value = curVal,
                                                                     onValueChange = {},
                                                                     readOnly = true,
+                                                                    enabled = canEditField,
                                                                     label = { Text(sf.label) },
                                                                     placeholder = { Text("انتخاب کنید...") },
-                                                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(selExpanded) },
+                                                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(selExpanded && canEditField) },
                                                                     singleLine = true,
                                                                     modifier = Modifier
                                                                         .fillMaxWidth()
                                                                         .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                                                                 )
                                                                 ExposedDropdownMenu(
-                                                                    expanded = selExpanded,
+                                                                    expanded = selExpanded && canEditField,
                                                                     onDismissRequest = { selExpanded = false }
                                                                 ) {
                                                                     if (curVal.isNotBlank()) {
@@ -1150,22 +1178,23 @@ fun CaseDetailSheet(
                                                         sf.fieldType == "combo" && sf.options.isNotEmpty() -> {
                                                             var comboExpanded by remember(sf.key) { mutableStateOf(false) }
                                                             ExposedDropdownMenuBox(
-                                                                expanded = comboExpanded,
-                                                                onExpandedChange = { comboExpanded = it }
+                                                                expanded = comboExpanded && canEditField,
+                                                                onExpandedChange = { if (canEditField) comboExpanded = it }
                                                             ) {
                                                                 OutlinedTextField(
                                                                     value = curVal,
-                                                                    onValueChange = { specsMap[sf.key] = it },
-                                                                    readOnly = false,
+                                                                    onValueChange = { if (canEditField) specsMap[sf.key] = it },
+                                                                    readOnly = !canEditField,
+                                                                    enabled = canEditField,
                                                                     label = { Text(sf.label) },
-                                                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(comboExpanded) },
+                                                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(comboExpanded && canEditField) },
                                                                     singleLine = true,
                                                                     modifier = Modifier
                                                                         .fillMaxWidth()
                                                                         .menuAnchor(MenuAnchorType.PrimaryEditable)
                                                                 )
                                                                 ExposedDropdownMenu(
-                                                                    expanded = comboExpanded,
+                                                                    expanded = comboExpanded && canEditField,
                                                                     onDismissRequest = { comboExpanded = false }
                                                                 ) {
                                                                     sf.options.forEach { opt ->
@@ -1183,7 +1212,8 @@ fun CaseDetailSheet(
                                                         else -> {
                                                             OutlinedTextField(
                                                                 value = curVal,
-                                                                onValueChange = { specsMap[sf.key] = it },
+                                                                onValueChange = { if (canEditField) specsMap[sf.key] = it },
+                                                                enabled = canEditField,
                                                                 label = { Text(sf.label) },
                                                                 singleLine = true,
                                                                 modifier = Modifier.fillMaxWidth()
@@ -1199,7 +1229,7 @@ fun CaseDetailSheet(
                         }
 
                         // Dynamic Filtered Tests
-                        if (missingStandardTests.isNotEmpty()) {
+                        if (missingStandardTests.isNotEmpty() && canEditField) {
                             item {
                                 OutlinedButton(
                                     onClick = {
@@ -1261,7 +1291,9 @@ fun CaseDetailSheet(
                                                 listOf("قبول", "مردود").forEach { opt ->
                                                     FilterChip(
                                                         selected = test.manualResult == opt,
+                                                        enabled = canEditField,
                                                         onClick = {
+                                                            if (!canEditField) return@FilterChip
                                                             val mutable = testList.value.toMutableList()
                                                             mutable[origIdx] = test.copy(manualResult = opt)
                                                             testList.value = mutable
@@ -1275,10 +1307,12 @@ fun CaseDetailSheet(
                                                 OutlinedTextField(
                                                     value = test.measured,
                                                     onValueChange = { v ->
+                                                        if (!canEditField) return@OutlinedTextField
                                                         val mutable = testList.value.toMutableList()
                                                         mutable[origIdx] = test.copy(measured = v)
                                                         testList.value = mutable
                                                     },
+                                                    enabled = canEditField,
                                                     label = { Text(if (test.unit.isNotBlank()) "مقدار (${test.unit})" else "مقدار") },
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                                     modifier = Modifier.weight(1.2f)
@@ -1286,10 +1320,12 @@ fun CaseDetailSheet(
                                                 OutlinedTextField(
                                                     value = test.limit,
                                                     onValueChange = { l ->
+                                                        if (!canEditField) return@OutlinedTextField
                                                         val mutable = testList.value.toMutableList()
                                                         mutable[origIdx] = test.copy(limit = l)
                                                         testList.value = mutable
                                                     },
+                                                    enabled = canEditField,
                                                     label = { Text("حد (${test.operator})") },
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                                     modifier = Modifier.weight(0.9f)
@@ -1302,7 +1338,7 @@ fun CaseDetailSheet(
                         }
 
                         // Batch checklist helper buttons
-                        if (visibleSections.isNotEmpty()) {
+                        if (visibleSections.isNotEmpty() && canEditField) {
                             item {
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
@@ -1359,12 +1395,14 @@ fun CaseDetailSheet(
                                             color = if (secAnswered == sec.items.size) PassEmerald else MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    TextButton(
-                                        onClick = {
-                                            sec.items.forEach { ci -> checkAnswers[ci.code] = "منطبق" }
+                                    if (canEditField) {
+                                        TextButton(
+                                            onClick = {
+                                                sec.items.forEach { ci -> checkAnswers[ci.code] = "منطبق" }
+                                            }
+                                        ) {
+                                            Text("همه منطبق ✓", color = PassEmerald, style = MaterialTheme.typography.labelMedium)
                                         }
-                                    ) {
-                                        Text("همه منطبق ✓", color = PassEmerald, style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
                             }
@@ -1384,14 +1422,16 @@ fun CaseDetailSheet(
                                                 fontWeight = FontWeight.Medium,
                                                 modifier = Modifier.weight(1f)
                                             )
-                                            IconButton(
-                                                onClick = { requestCameraCapture(itemDef.code, "بند ${itemDef.code}: ${itemDef.text.take(36)}") }
-                                            ) {
-                                                Icon(
-                                                    Icons.Default.AddAPhoto,
-                                                    contentDescription = "عکس مستند بند ${itemDef.code}",
-                                                    tint = if (itemPhotoCount > 0) PassEmerald else MaterialTheme.colorScheme.primary
-                                                )
+                                            if (canEditField) {
+                                                IconButton(
+                                                    onClick = { requestCameraCapture(itemDef.code, "بند ${itemDef.code}: ${itemDef.text.take(36)}") }
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.AddAPhoto,
+                                                        contentDescription = "عکس مستند بند ${itemDef.code}",
+                                                        tint = if (itemPhotoCount > 0) PassEmerald else MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
                                             }
                                         }
                                         if (itemDef.standardRef.isNotBlank()) {
@@ -1410,7 +1450,8 @@ fun CaseDetailSheet(
                                             listOf("منطبق" to PassEmerald, "نامنطبق" to FailCrimson, "عدم شمول" to AmberSecondary).forEach { (opt, _) ->
                                                 FilterChip(
                                                     selected = ans == opt,
-                                                    onClick = { checkAnswers[itemDef.code] = opt },
+                                                    enabled = canEditField,
+                                                    onClick = { if (canEditField) checkAnswers[itemDef.code] = opt },
                                                     label = { Text(opt) }
                                                 )
                                             }
@@ -1418,7 +1459,8 @@ fun CaseDetailSheet(
                                         if (ans == "نامنطبق") {
                                             OutlinedTextField(
                                                 value = checkNotes[itemDef.code].orEmpty(),
-                                                onValueChange = { checkNotes[itemDef.code] = it },
+                                                onValueChange = { if (canEditField) checkNotes[itemDef.code] = it },
+                                                enabled = canEditField,
                                                 label = { Text("شرح نقص برای ثبت خودکار NC") },
                                                 modifier = Modifier.fillMaxWidth()
                                             )
@@ -1444,7 +1486,7 @@ fun CaseDetailSheet(
                                     ) {
                                         OutlinedButton(
                                             onClick = { requestCameraCapture("camera", "عکس میدانی ${caseItem.caseNo}") },
-                                            enabled = !isProcessingPhoto,
+                                            enabled = canEditField && !isProcessingPhoto,
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
                                             Icon(Icons.Default.AddAPhoto, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1457,7 +1499,7 @@ fun CaseDetailSheet(
                                                 pendingPhotoCaption = "مستند بازرسی ${caseItem.caseNo}"
                                                 photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                                             },
-                                            enabled = !isProcessingPhoto,
+                                            enabled = canEditField && !isProcessingPhoto,
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
                                             Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -1497,7 +1539,8 @@ fun CaseDetailSheet(
                                     Text("جمع‌بندی، ساعت کار و امضاهای دیجیتال", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     OutlinedTextField(
                                         value = inspectorNote,
-                                        onValueChange = { inspectorNote = it },
+                                        onValueChange = { if (canEditField) inspectorNote = it },
+                                        enabled = canEditField,
                                         label = { Text("نظریه کارشناس و توصیه‌های اصلاحی") },
                                         minLines = 2,
                                         modifier = Modifier.fillMaxWidth()
@@ -1505,12 +1548,13 @@ fun CaseDetailSheet(
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedTextField(
                                             value = hoursWorkedStr,
-                                            onValueChange = { hoursWorkedStr = it },
+                                            onValueChange = { if (canEditField) hoursWorkedStr = it },
+                                            enabled = canEditField,
                                             label = { Text("ساعت کارکرد") },
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                             modifier = Modifier.weight(1f)
                                         )
-                                        if (viewModel.isFinanceUser) {
+                                        if (canEditField && viewModel.canManageCaseFinance) {
                                             OutlinedTextField(
                                                 value = fieldExpenseStr,
                                                 onValueChange = { fieldExpenseStr = it },
@@ -1526,6 +1570,7 @@ fun CaseDetailSheet(
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         OutlinedButton(
+                                            enabled = canEditField,
                                             onClick = { sigTarget = "inspector" },
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
@@ -1534,6 +1579,7 @@ fun CaseDetailSheet(
                                             Text(if (inspectorSig.isNotBlank()) "امضای بازرس ✓" else "امضای بازرس")
                                         }
                                         OutlinedButton(
+                                            enabled = canEditField,
                                             onClick = { sigTarget = "client" },
                                             modifier = Modifier.weight(1f).widthIn(min = 135.dp)
                                         ) {
@@ -1543,7 +1589,7 @@ fun CaseDetailSheet(
                                         }
                                     }
 
-                                    if (viewModel.isFinanceUser) {
+                                    if (canEditField && viewModel.canManageCaseFinance) {
                                         OutlinedTextField(
                                             value = projectAddress,
                                             onValueChange = { projectAddress = it },
@@ -1571,7 +1617,7 @@ fun CaseDetailSheet(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
-                                        if (viewModel.isFinanceUser) {
+                                        if (canEditField && viewModel.canManageCaseFinance) {
                                             OutlinedButton(
                                                 onClick = {
                                                     viewModel.saveFieldInspection(
@@ -1621,7 +1667,7 @@ fun CaseDetailSheet(
                                                 },
                                                 modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("issue_certificate_button")
                                             ) { Text("تأیید و صدور گواهی") }
-                                        } else {
+                                        } else if (canEditField) {
                                             Button(
                                                 onClick = {
                                                     viewModel.saveFieldInspection(
@@ -1648,7 +1694,7 @@ fun CaseDetailSheet(
                                             ) { Text("ذخیره گزارش بازرسی میدانی") }
                                         }
                                     }
-                                    if (viewModel.isFinanceUser) {
+                                    if (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance) {
                                         OutlinedButton(
                                             onClick = {
                                                 sealEditorInitialScope = DocumentSealScope.INSPECTION_REPORT
@@ -1670,7 +1716,7 @@ fun CaseDetailSheet(
         }
     }
 
-    if (showPaymentDialog && viewModel.isFinanceUser) {
+    if (showPaymentDialog && viewModel.canManageCaseFinance) {
         var amtStr by remember { mutableStateOf(caseItem.balanceDue().toLong().toString()) }
         var method by remember { mutableStateOf("واریز بانکی") }
         var ref by remember { mutableStateOf("") }
@@ -1697,7 +1743,7 @@ fun CaseDetailSheet(
         )
     }
 
-    if (showDispatchDialog && viewModel.isFinanceUser) {
+    if (showDispatchDialog && viewModel.canManageCaseFinance) {
         val inspectorOptions = remember(staff, caseItem.expertId) {
             StaffSelector.inspectorsForCases(staff, preserveSelectedId = caseItem.expertId)
         }
@@ -1720,7 +1766,7 @@ fun CaseDetailSheet(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (viewModel.isFinanceUser && inspectorOptions.isNotEmpty()) {
+                    if (viewModel.canManageCaseFinance && inspectorOptions.isNotEmpty()) {
                         val fieldValue = pickedExpert?.let { "${it.name} (${it.rolesLabelFa(compact = true)})" }
                             ?: if (currentExpertMissing && caseItem.expertName.isNotBlank()) {
                                 "${caseItem.expertName} (پرسنل حذف‌شده — انتخاب کارشناس جدید)"
@@ -1777,7 +1823,7 @@ fun CaseDetailSheet(
         )
     }
 
-    if (showQrModal && viewModel.isFinanceUser) {
+    if (showQrModal && viewModel.canManageCaseFinance) {
         QrDisplayDialog(
             title = "کد رهگیری و اصالت گواهینامه",
             qrPayload = QrHelper.buildCertificateVerifyPayload(caseItem.trackingCode, caseItem.caseNo),
@@ -1845,7 +1891,7 @@ fun CaseDetailSheet(
         )
     }
 
-    if (showEditFinancialsDialog && viewModel.isFinanceUser) {
+    if (showEditFinancialsDialog && viewModel.canManageCaseFinance) {
         EditCaseFinancialsDialog(
             workspace = workspace,
             caseItem = caseItem,
@@ -1868,7 +1914,7 @@ fun CaseDetailSheet(
         )
     }
 
-    if (showInvoiceLayoutEditor && viewModel.isFinanceUser) {
+    if (showInvoiceLayoutEditor && (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance)) {
         InvoiceLayoutEditorDialog(
             workspace = workspace,
             initialScope = sealEditorInitialScope,
@@ -1887,7 +1933,7 @@ fun CaseDetailSheet(
             }
         )
     }
-    if (showLinkContractDialog && viewModel.isFinanceUser) {
+    if (showLinkContractDialog && viewModel.canManageCaseFinance) {
         var pickedId by remember(caseItem.contractId, contracts) {
             mutableStateOf(caseItem.contractId.ifBlank { contracts.firstOrNull()?.id.orEmpty() })
         }
@@ -1943,7 +1989,7 @@ fun CaseDetailSheet(
         )
     }
 
-    if (showConvertToContractDialog && viewModel.isFinanceUser) {
+    if (showConvertToContractDialog && viewModel.canManageCaseFinance) {
         var setadNo by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { showConvertToContractDialog = false },

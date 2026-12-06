@@ -179,7 +179,7 @@ fun CoursesScreen(
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         floatingActionButton = {
-            if (viewModel.isFinanceUser) {
+            if (viewModel.canCreateOrManageCourses) {
                 FloatingActionButton(
                     onClick = {
                         preselectedContract = null
@@ -236,7 +236,7 @@ fun CoursesScreen(
                 EmptyStateCard(
                     icon = Icons.Default.School,
                     title = if (courses.isEmpty()) "هنوز دوره آموزشی ثبت نشده" else "دوره‌ای با این فیلتر یافت نشد",
-                    subtitle = if (viewModel.isFinanceUser) {
+                    subtitle = if (viewModel.canCreateOrManageCourses) {
                         "دوره‌های عمومی، شرکتی یا پیمانی (سامانه ستاد) را تعریف کنید، حضور و غیاب و نمره نظری/عملی بگیرید و گواهینامه QR صادر نمایید."
                     } else {
                         "هنوز دوره آموزشی برای ثبت حضور و غیاب و نمرات فراگیران تعریف نشده است."
@@ -300,7 +300,7 @@ fun CoursesScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (viewModel.isFinanceUser) {
+                                if (viewModel.canCreateOrManageCourses) {
                                     Text(
                                         "درآمد دوره: ${ShamsiCalendar.formatRial(crs.effectiveRevenue())}  |  سود خالص دوره: ${ShamsiCalendar.formatRial(crs.netProfit())}",
                                         style = MaterialTheme.typography.labelLarge,
@@ -331,7 +331,7 @@ fun CoursesScreen(
         }
     }
 
-    if (showCreate && viewModel.isFinanceUser) {
+    if (showCreate && viewModel.canCreateOrManageCourses) {
         CreateCourseDialog(
             staff = staff,
             existingCourses = courses,
@@ -705,7 +705,7 @@ private fun CourseDetailDialog(
                 item {
                     Card(shape = MaterialTheme.shapes.medium) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (viewModel.isFinanceUser) {
+                            if (viewModel.canCreateOrManageCourses) {
                                 Text("گزارش مالی و سودآوری دوره", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 val freeTotal = course.freelanceTotalTuition()
                                 if (freeTotal > 0.0 || course.allInvoices().isEmpty()) {
@@ -882,16 +882,18 @@ private fun CourseDetailDialog(
                                     Spacer(Modifier.width(6.dp))
                                     Text("چاپ PDF صورتجلسه حضور و نمرات دوره")
                                 }
-                                OutlinedButton(
-                                    onClick = {
-                                        sealEditorInitialScope = DocumentSealScope.COURSE_ROSTER
-                                        showInvoiceLayoutEditor = true
-                                    },
-                                    modifier = Modifier.fillMaxWidth().testTag("open_course_roster_seal_layout_button")
-                                ) {
-                                    Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("تنظیم محل مهر و امضای صورتجلسه")
+                                if (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            sealEditorInitialScope = DocumentSealScope.COURSE_ROSTER
+                                            showInvoiceLayoutEditor = true
+                                        },
+                                        modifier = Modifier.fillMaxWidth().testTag("open_course_roster_seal_layout_button")
+                                    ) {
+                                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("تنظیم محل مهر و امضای صورتجلسه")
+                                    }
                                 }
                                 OutlinedButton(onClick = { showAddExpense = true }, modifier = Modifier.fillMaxWidth()) {
                                     Icon(Icons.Default.AttachMoney, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -920,7 +922,7 @@ private fun CourseDetailDialog(
                 }
 
                 // Dual-mode execution: Normal vs Contract / Setad + Multi-Client Invoices (Finance Users)
-                if (viewModel.isFinanceUser) {
+                if (viewModel.canCreateOrManageCourses) {
                     item {
                         val matchedContract = contracts.firstOrNull { it.id == course.contractId }
                         Card(shape = MaterialTheme.shapes.medium) {
@@ -1073,14 +1075,16 @@ private fun CourseDetailDialog(
                                 }
                             },
                             onOpenLayoutEditor = {
-                                sealEditorInitialScope = DocumentSealScope.INVOICE
-                                showInvoiceLayoutEditor = true
+                                if (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance) {
+                                    sealEditorInitialScope = DocumentSealScope.INVOICE
+                                    showInvoiceLayoutEditor = true
+                                }
                             }
                         )
                     }
                 }
 
-                if (course.attendees.isNotEmpty()) {
+                if (course.attendees.isNotEmpty() && viewModel.canEditCourseAttendanceAndScores) {
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
@@ -1149,14 +1153,16 @@ private fun CourseDetailDialog(
                                     )
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedButton(onClick = { editAttendee = att }) {
-                                        Text(
-                                            if (!viewModel.isFinanceUser) "ویرایش نمره"
-                                            else if (isCompanyAtt) "نمره / ویرایش"
-                                            else "نمره / شهریه"
-                                        )
+                                    if (viewModel.canEditCourseAttendanceAndScores) {
+                                        OutlinedButton(onClick = { editAttendee = att }) {
+                                            Text(
+                                                if (!viewModel.canCreateOrManageCourses) "ویرایش نمره"
+                                                else if (isCompanyAtt) "نمره / ویرایش"
+                                                else "نمره / شهریه"
+                                            )
+                                        }
                                     }
-                                    if (viewModel.isFinanceUser) {
+                                    if (viewModel.canCreateOrManageCourses) {
                                         IconButton(onClick = { deleteAttendeeTarget = att }) {
                                             Icon(Icons.Default.Delete, contentDescription = "حذف فراگیر", tint = FailCrimson)
                                         }
@@ -1174,6 +1180,7 @@ private fun CourseDetailDialog(
                                     val present = att.attendanceBySession[key] == true
                                     FilterChip(
                                         selected = present,
+                                        enabled = viewModel.canEditCourseAttendanceAndScores,
                                         onClick = {
                                             viewModel.toggleAttendeeSessionAttendance(course, att.attendeeId, sessIdx)
                                         },
@@ -1186,7 +1193,7 @@ private fun CourseDetailDialog(
                                 ShamsiCalendar.toPersianDigits(
                                     buildString {
                                         append("نظری: ${att.theoryScore.toInt()} | عملی: ${att.practicalScore.toInt()} | میانگین: ${score.toInt()}")
-                                        if (viewModel.isFinanceUser && !isCompanyAtt) {
+                                        if (viewModel.canCreateOrManageCourses && !isCompanyAtt) {
                                             append(" | شهریه آزاد: ${ShamsiCalendar.formatRial(att.tuitionFee)} (${if (isSettled) "تسویه ✓" else "بدهکار"})")
                                         }
                                     }
@@ -1194,7 +1201,7 @@ private fun CourseDetailDialog(
                                 style = MaterialTheme.typography.bodyMedium
                             )
 
-                            if (viewModel.isFinanceUser) {
+                            if (viewModel.canCreateOrManageCourses) {
                                 if (isCompanyAtt) {
                                     Text(
                                         text = if (isSettled) {
@@ -1298,7 +1305,7 @@ private fun CourseDetailDialog(
                                             Spacer(Modifier.width(4.dp))
                                             Text("PDF گواهینامه (${att.certNo})")
                                         }
-                                    } else {
+                                    } else if (viewModel.canCreateOrManageCourses) {
                                         Button(
                                             onClick = { viewModel.updateCourseAttendeesAndIssueCert(course, course.attendees, att.attendeeId) },
                                             enabled = lockedReason == null,
@@ -1318,7 +1325,7 @@ private fun CourseDetailDialog(
         }
     }
 
-    if (showCompanyExcelDialog && viewModel.isFinanceUser) {
+    if (showCompanyExcelDialog && viewModel.canCreateOrManageCourses) {
         var expExcelClient by remember { mutableStateOf(false) }
         val resolvedExcelCompany = excelTargetClient?.name?.ifBlank { excelCustomCompany.trim() }
             ?: excelCustomCompany.trim()
@@ -1432,7 +1439,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (showEditInstructor && viewModel.isFinanceUser) {
+    if (showEditInstructor && viewModel.canCreateOrManageCourses) {
         val instOptions = remember(staff, course.instructorId) {
             StaffSelector.instructorsForCourses(staff, preserveSelectedId = course.instructorId)
         }
@@ -1522,7 +1529,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (showAddAttendee && viewModel.isFinanceUser) {
+    if (showAddAttendee && viewModel.canCreateOrManageCourses) {
         var name by remember { mutableStateOf("") }
         var nid by remember { mutableStateOf("") }
         var phone by remember { mutableStateOf("") }
@@ -1623,7 +1630,7 @@ private fun CourseDetailDialog(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth()
                         )
-                        if (viewModel.isFinanceUser) {
+                        if (viewModel.canCreateOrManageCourses) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(checked = openInvoiceAfterAdd, onCheckedChange = { openInvoiceAfterAdd = it })
                                 Text("بلافاصله پیش‌فاکتور این فراگیر باز شود", style = MaterialTheme.typography.bodySmall)
@@ -1647,7 +1654,7 @@ private fun CourseDetailDialog(
                         )
                         viewModel.updateCourseAttendeesAndIssueCert(course, course.attendees + att)
                         showAddAttendee = false
-                        if (isFreelanceMode && openInvoiceAfterAdd && viewModel.isFinanceUser) {
+                        if (isFreelanceMode && openInvoiceAfterAdd && viewModel.canCreateOrManageCourses) {
                             editingPartyInvoice = null
                             preselectedInvoiceAttendee = att
                             showPartyInvoiceEditor = true
@@ -1688,7 +1695,7 @@ private fun CourseDetailDialog(
             onDismissRequest = { editAttendee = null },
             title = {
                 Text(
-                    if (viewModel.isFinanceUser) "مشخصات، نمرات و مالی — ${target.name}"
+                    if (viewModel.canCreateOrManageCourses) "مشخصات، نمرات و مالی — ${target.name}"
                     else "ویرایش نمره — ${target.name}"
                 )
             },
@@ -1697,7 +1704,7 @@ private fun CourseDetailDialog(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (viewModel.isFinanceUser) {
+                    if (viewModel.canCreateOrManageCourses) {
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -1763,7 +1770,7 @@ private fun CourseDetailDialog(
                         OutlinedTextField(value = theoryStr, onValueChange = { theoryStr = it }, label = { Text("نمره نظری (۰-۱۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                         OutlinedTextField(value = practicalStr, onValueChange = { practicalStr = it }, label = { Text("نمره عملی (۰-۱۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                     }
-                    if (viewModel.isFinanceUser) {
+                    if (viewModel.canCreateOrManageCourses) {
                         if (isEditFreelance) {
                             OutlinedTextField(
                                 value = feeStr,
@@ -1798,13 +1805,13 @@ private fun CourseDetailDialog(
             },
             confirmButton = {
                 Button(
-                    enabled = if (viewModel.isFinanceUser) {
+                    enabled = if (viewModel.canCreateOrManageCourses) {
                         nameStr.isNotBlank() && (isEditFreelance || resolvedEditComp.isNotBlank())
                     } else true,
                     onClick = {
                         val parsedTheory = ShamsiCalendar.parseDoubleOrNull(theoryStr) ?: target.theoryScore
                         val parsedPractical = ShamsiCalendar.parseDoubleOrNull(practicalStr) ?: target.practicalScore
-                        if (viewModel.isFinanceUser) {
+                        if (viewModel.canCreateOrManageCourses) {
                             viewModel.updateAttendeeFullDetails(
                                 course = course,
                                 attendeeId = target.attendeeId,
@@ -1834,7 +1841,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (showAddExpense && viewModel.isFinanceUser) {
+    if (showAddExpense && viewModel.canCreateOrManageCourses) {
         var expTitle by remember { mutableStateOf("") }
         var expAmt by remember { mutableStateOf("") }
         AlertDialog(
@@ -1862,7 +1869,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (viewModel.isFinanceUser) {
+    if (viewModel.canCreateOrManageCourses) {
         deleteAttendeeTarget?.let { target ->
             AlertDialog(
                 onDismissRequest = { deleteAttendeeTarget = null },
@@ -1885,7 +1892,7 @@ private fun CourseDetailDialog(
         }
     }
 
-    if (showDeleteCourseConfirm && viewModel.isFinanceUser) {
+    if (showDeleteCourseConfirm && viewModel.isAdmin) {
         AlertDialog(
             onDismissRequest = { showDeleteCourseConfirm = false },
             title = { Text("حذف دوره آموزشی") },
@@ -1903,7 +1910,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (showLayoutEditor && viewModel.isFinanceUser) {
+    if (showLayoutEditor && viewModel.canCreateOrManageCourses) {
         CertificateLayoutEditorDialog(
             workspace = workspace,
             course = course,
@@ -1924,7 +1931,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (showInvoiceLayoutEditor && viewModel.isFinanceUser) {
+    if (showInvoiceLayoutEditor && (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance)) {
         InvoiceLayoutEditorDialog(
             workspace = workspace,
             initialScope = sealEditorInitialScope,
@@ -1942,7 +1949,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (showExamManager && viewModel.isFinanceUser) {
+    if (showExamManager && viewModel.canCreateOrManageCourses) {
         CourseExamManagerDialog(
             viewModel = viewModel,
             workspace = workspace,
@@ -1952,7 +1959,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (showFeeSplitDialog && viewModel.isFinanceUser) {
+    if (showFeeSplitDialog && viewModel.canCreateOrManageCourses) {
         CourseFeeSplitDialog(
             workspace = workspace,
             course = course,
@@ -1974,7 +1981,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (showPartyInvoiceEditor && viewModel.isFinanceUser) {
+    if (showPartyInvoiceEditor && viewModel.canCreateOrManageCourses) {
         CoursePartyInvoiceEditorDialog(
             workspace = workspace,
             course = course,
@@ -2012,7 +2019,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (viewModel.isFinanceUser) {
+    if (viewModel.canCreateOrManageCourses) {
         paymentTargetInvoice?.let { inv ->
             CoursePartyPaymentDialog(
                 invoice = inv,
@@ -2102,7 +2109,7 @@ private fun CourseDetailDialog(
         }
     }
 
-    if (showLinkContractDialog && viewModel.isFinanceUser) {
+    if (showLinkContractDialog && viewModel.canCreateOrManageCourses) {
         var pickedId by remember(course.contractId, contracts) {
             mutableStateOf(course.contractId.ifBlank { contracts.firstOrNull()?.id.orEmpty() })
         }
@@ -2158,7 +2165,7 @@ private fun CourseDetailDialog(
         )
     }
 
-    if (showConvertToContractDialog && viewModel.isFinanceUser) {
+    if (showConvertToContractDialog && viewModel.canCreateOrManageCourses) {
         var setadNo by remember { mutableStateOf("") }
         val matchedClient = remember(course.clientId, course.clientName, clients) {
             clients.firstOrNull {
