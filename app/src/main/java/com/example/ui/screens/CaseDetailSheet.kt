@@ -1826,7 +1826,11 @@ fun CaseDetailSheet(
     if (showQrModal && viewModel.canManageCaseFinance) {
         QrDisplayDialog(
             title = "کد رهگیری و اصالت گواهینامه",
-            qrPayload = QrHelper.buildCertificateVerifyPayload(caseItem.trackingCode, caseItem.caseNo),
+            qrPayload = QrHelper.buildCertificateVerifyPayload(
+                caseItem.trackingCode,
+                caseItem.caseNo,
+                workspace.effectiveExamPortalBaseUrl()
+            ),
             subtitle = "کد رهگیری: ${caseItem.trackingCode}\nکارفرما: ${caseItem.clientName}\nاعتبار تا: ${caseItem.validUntilShamsi}",
             onDismiss = { showQrModal = false }
         )

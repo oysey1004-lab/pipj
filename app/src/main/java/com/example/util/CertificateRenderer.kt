@@ -401,7 +401,13 @@ object CertificateRenderer {
 
         // 7. QR_CODE
         drawScaledElement(CertElementKey.QR_CODE) { _ ->
-            val qrBmp = getCachedQr(QrHelper.buildCertificateVerifyPayload(certNo, course.courseCode))
+            val qrBmp = getCachedQr(
+                QrHelper.buildCertificateVerifyPayload(
+                    certNo,
+                    course.courseCode,
+                    workspace.effectiveExamPortalBaseUrl()
+                )
+            )
             val box = RectF(-46f, -52f, 46f, 52f)
             val cardPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; style = Paint.Style.FILL }
             val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {

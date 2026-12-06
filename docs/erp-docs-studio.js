@@ -3,6 +3,7 @@ import {
   COST_CENTERS,
   DOCUMENT_SEAL_SCOPES,
   SEAL_ELEMENT_KEYS,
+  buildCertificateVerifyUrl,
   computeFinancialStatements,
   defaultCertLayout,
   defaultSealConfigForScope,
@@ -504,7 +505,7 @@ export function showCertLayoutDesignerModal(state, actions, course = null, onSav
   let layout = parseCertLayout(course?.certLayoutJson || workspace?.defaultCertLayoutJson || "");
 
   const renderDesigner = () => {
-    const sampleQr = layout.showQr ? generateQrSvg("PARHAM-CERT|PIP-1405-1001|TRN-1405-101", 68) : "";
+    const sampleQr = layout.showQr ? generateQrSvg(buildCertificateVerifyUrl("PIP-1405-1001", workspace?.examPortalBaseUrl), 68) : "";
     openStudioModal(
       course ? `طراحی قالب گواهینامه دوره ${course.courseCode}` : "طراح قالب پیش‌فرض گواهینامه‌های آموزشی",
       `
@@ -841,7 +842,8 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
     }
     return k;
   };
-  const qrPayload = `PARHAM-CERT|${caseItem.trackingCode || caseItem.caseNo}|${caseItem.caseNo}`;
+  const qrCode = caseItem.trackingCode || caseItem.caseNo;
+  const qrPayload = buildCertificateVerifyUrl(qrCode, workspace?.examPortalBaseUrl);
   const qrSvg = generateQrSvg(qrPayload, 78);
 
   showPrintDocumentModal(
@@ -940,7 +942,7 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
         <div style="display:flex;justify-content:space-between;align-items:center;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;margin-top:10px;background:#f8fafc;">
           <div>
             <strong>استعلام آنلاین اصالت گزارش و گواهینامه فنی</strong>
-            <div class="muted">کد رهگیری: <span style="direction:ltr;">${escHtml(caseItem.trackingCode || caseItem.caseNo)}</span> • اعتبار: ${toPersianDigits(caseItem.validUntilShamsi || "-")}</div>
+            <div class="muted">با اسکن بارکد QR مستقیماً در وب شرکت بررسی شود • کد رهگیری: <span style="direction:ltr;">${escHtml(qrCode)}</span> • اعتبار: ${toPersianDigits(caseItem.validUntilShamsi || "-")}</div>
           </div>
           <div>${qrSvg}</div>
         </div>
@@ -1289,12 +1291,15 @@ export function printTrainingCertificate(course, attendee, state, actions, backC
   const { workspace } = state;
   const styleKey = course?.templateStyle || "ROYAL_NAVY";
   const layout = parseCertLayout(course?.certLayoutJson || workspace?.defaultCertLayoutJson || "");
+  const attendeeName = attendee.name || attendee.fullName || "-";
   const certNo = attendee.certNumber || attendee.certNo || `${workspace?.certPrefix || "PIP"}-${course.courseCode}`;
+  const issuedDate = attendee.issuedDate || attendee.issuedDateShamsi || todayShamsi();
   const avg = Math.round((((Number(attendee.theoryScore) || 0) + (Number(attendee.practicalScore) || 0)) / 2) * 10) / 10;
-  const qrSvg = layout.showQr ? generateQrSvg(`PARHAM-CERT|${certNo}|${course.courseCode}`, 76) : "";
+  const qrPayload = buildCertificateVerifyUrl(certNo, workspace?.examPortalBaseUrl);
+  const qrSvg = layout.showQr ? generateQrSvg(qrPayload, 76) : "";
 
   openStudioModal(
-    `گواهینامه آموزشی — ${attendee.name}`,
+    `گواهینامه آموزشی — ${attendeeName}`,
     `
       <div class="list-row no-print" style="margin-bottom:10px;">
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1311,7 +1316,7 @@ export function printTrainingCertificate(course, attendee, state, actions, backC
         </div>
         <div style="margin:18px 0;">
           <div style="font-size:0.98rem;">${escHtml(layout.bodyPrefix)}</div>
-          <div style="font-size:1.55rem;font-weight:800;margin:8px 0;">${escHtml(attendee.name)}</div>
+          <div style="font-size:1.55rem;font-weight:800;margin:8px 0;">${escHtml(attendeeName)}</div>
           <div style="font-size:0.92rem;">
             به کد ملی <strong style="direction:ltr;">${toPersianDigits(attendee.nationalId || "-")}</strong>
             دوره آموزشی تخصصی «<strong>${escHtml(course.title)}</strong>» به مدت <strong>${toPersianDigits(course.durationHours || 8)} ساعت</strong>
@@ -1319,7 +1324,7 @@ export function printTrainingCertificate(course, attendee, state, actions, backC
             ${layout.showScore ? ` (نمره نهایی: <strong>${toPersianDigits(avg)}</strong> از ۱۰۰)` : ""}
           </div>
           <div style="font-size:0.82rem;margin-top:10px;opacity:0.86;">
-            شماره گواهینامه: <strong style="direction:ltr;">${escHtml(certNo)}</strong> | تاریخ صدور: ${toPersianDigits(attendee.issuedDate || todayShamsi())}
+            شماره گواهینامه: <strong style="direction:ltr;">${escHtml(certNo)}</strong> | تاریخ صدور: ${toPersianDigits(issuedDate)}
           </div>
         </div>
         <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:14px;">

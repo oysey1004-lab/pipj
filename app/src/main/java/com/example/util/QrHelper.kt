@@ -28,23 +28,50 @@ object QrHelper {
         }
     }
 
-    fun buildCertificateVerifyPayload(trackingCode: String, caseOrCourseNo: String): String =
-        "PARHAM-CERT|$trackingCode|$caseOrCourseNo"
+    fun buildCertificateVerifyPayload(
+        trackingCode: String,
+        caseOrCourseNo: String,
+        portalBaseUrl: String = com.example.model.Workspace.DEFAULT_EXAM_PORTAL_URL
+    ): String {
+        val code = normalizeCertDocId(trackingCode).ifBlank { normalizeCertDocId(caseOrCourseNo) }
+        val base = portalBaseUrl.trim().ifBlank { com.example.model.Workspace.DEFAULT_EXAM_PORTAL_URL }
+        if (code.isBlank()) return base
+        val encoded = try {
+            java.net.URLEncoder.encode(code, "UTF-8")
+        } catch (_: Exception) {
+            code
+        }
+        return when {
+            '?' in base -> "$base&verify=$encoded"
+            base.endsWith(".html", ignoreCase = true) || base.endsWith(".htm", ignoreCase = true) -> "$base?verify=$encoded"
+            else -> "${base.trimEnd('/')}/?verify=$encoded"
+        }
+    }
 
     fun buildEquipmentQrPayload(qrCode: String): String =
         if (qrCode.startsWith("PARHAM-ASSET|")) qrCode else "PARHAM-ASSET|$qrCode"
 
     fun extractCertCodeFromScan(raw: String): String {
         val trimmed = raw.trim()
-        return when {
-            trimmed.startsWith("PARHAM-CERT|") ->
-                trimmed.split("|").getOrNull(1)?.trim().orEmpty()
-            else -> trimmed
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("PARHAM-CERT|")) {
+            return trimmed.split("|").getOrNull(1)?.trim().orEmpty()
         }
+        val verifyMatch = Regex("[?&#](?:verify|cert)=([^&#\\s]+)", RegexOption.IGNORE_CASE).find(trimmed)
+        if (verifyMatch != null) {
+            val rawVal = verifyMatch.groupValues[1]
+            return try {
+                java.net.URLDecoder.decode(rawVal, "UTF-8").trim()
+            } catch (_: Exception) {
+                rawVal.trim()
+            }
+        }
+        return trimmed
     }
 
     fun normalizeCertDocId(rawCode: String): String {
-        val clean = rawCode.trim()
+        val extracted = extractCertCodeFromScan(rawCode)
+        val clean = extracted.trim()
             .replace("PARHAM-CERT|", "")
             .substringBefore("|")
             .trim()

@@ -5,6 +5,7 @@ import {
   COST_CENTERS,
   PERMISSION_DEFS,
   USER_ROLES,
+  buildCertificateVerifyUrl,
   computeContractPnl,
   computeInvoiceTotals,
   computePayrollSlip,
@@ -16,6 +17,7 @@ import {
   evaluateTestItem,
   evaluateTestValue,
   exportTableToCsv,
+  extractCertCodeFromScan,
   formatPlainNumber,
   formatRial,
   isJournalBalanced,
@@ -800,7 +802,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           ${perm.isAdmin ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);" id="cfDelCaseBtn">حذف پرونده</button>` : ""}
         </div>
 
-        ${caseItem.trackingCode ? `<div class="alert alert-emerald" style="margin-top:10px;">کد رهگیری گواهینامه آنلاین: <strong style="direction:ltr;">${escHtml(caseItem.trackingCode)}</strong> • اعتبار تا ${toPersianDigits(caseItem.validUntilShamsi || "-")}</div>` : ""}
+        ${caseItem.trackingCode ? `<div class="alert alert-emerald" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;"><span>کد رهگیری گواهینامه آنلاین: <strong style="direction:ltr;">${escHtml(caseItem.trackingCode)}</strong> • اعتبار تا ${toPersianDigits(caseItem.validUntilShamsi || "-")}</span><button type="button" class="btn btn-outline btn-sm" id="cfCopyVerifyLinkBtn">کپی لینک استعلام QR</button></div>` : ""}
       </div>
     `;
 
@@ -1025,6 +1027,14 @@ export async function showCaseDetailModal(caseItem, state, actions) {
             caseItem.stage = 4;
             renderModal();
           }
+        };
+      }
+      const copyVerifyBtn = document.getElementById("cfCopyVerifyLinkBtn");
+      if (copyVerifyBtn) {
+        copyVerifyBtn.onclick = () => {
+          const link = buildCertificateVerifyUrl(caseItem.trackingCode, workspace?.examPortalBaseUrl);
+          if (navigator.clipboard?.writeText) navigator.clipboard.writeText(link).catch(() => {});
+          actions.toast("لینک استعلام آنلاین گواهینامه کپی شد ✓");
         };
       }
 
@@ -3944,3 +3954,111 @@ export function showEditStaffModal(staffMember, state, actions) {
     closeModal();
   };
 }
+
+// ==================== CERTIFICATE VERIFICATION MODAL ====================
+
+export function showVerifyCertificateModal(state, actions, initialCode = "") {
+  const { workspace } = state;
+  let queryVal = extractCertCodeFromScan(initialCode || "") || String(initialCode || "").trim();
+  let busy = false;
+  let lookupResult = null;
+  let errorMsg = "";
+
+  const runSearch = async (raw) => {
+    const cleaned = extractCertCodeFromScan(raw);
+    queryVal = cleaned || String(raw || "").trim();
+    if (!queryVal) {
+      errorMsg = "شماره گواهینامه یا لینک QR را وارد کنید.";
+      lookupResult = null;
+      renderModal();
+      return;
+    }
+    busy = true;
+    errorMsg = "";
+    renderModal();
+    try {
+      lookupResult = await actions.verifyPublicCertificate(queryVal);
+    } catch (e) {
+      errorMsg = e?.message || "خطا در استعلام اصالت گواهینامه";
+      lookupResult = null;
+    }
+    busy = false;
+    renderModal();
+  };
+
+  const renderModal = () => {
+    const cert = lookupResult?.found ? lookupResult.data : null;
+    const today = todayShamsi();
+    const expired = cert && cert.validUntilShamsi && toLatinDigits(cert.validUntilShamsi) < toLatinDigits(today);
+    const revoked = Boolean(cert?.revoked);
+    const badgeClass = !cert ? "" : revoked ? "badge-crimson" : expired ? "badge-amber" : "badge-emerald";
+    const statusLabel = !cert ? "" : revoked ? "ابطال‌شده ✕" : expired ? "منقضی‌شده ⚠" : "معتبر و دارای اصالت ✓";
+    const verifyUrl = cert ? buildCertificateVerifyUrl(cert.certCode, workspace?.examPortalBaseUrl) : "";
+
+    openModal(
+      "استعلام آنلاین اصالت گواهینامه‌ها",
+      `
+        <div class="alert alert-blue" style="font-size:0.84rem;">
+          شماره گواهینامه آموزشی، کد رهگیری گزارش بازرسی ایمنی یا لینک کامل QR را وارد کنید. همچنین اسکن بارکد QR مستقیماً بدون نیاز به ورود، صفحه تأییدیه را در وب شرکت باز می‌کند.
+        </div>
+        <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;">
+          <div class="field" style="flex:1;min-width:220px;margin:0;">
+            <label>کد گواهینامه / رهگیری یا لینک QR</label>
+            <input class="input input-ltr" id="vcQueryInp" value="${escHtml(queryVal)}" placeholder="مثلاً PIP-1405-1001" />
+          </div>
+          <button class="btn btn-primary" id="vcSearchBtn" ${busy ? "disabled" : ""}>${busy ? "در حال بررسی..." : "استعلام اصالت"}</button>
+        </div>
+        ${errorMsg ? `<div class="alert alert-crimson" style="margin-top:10px;">${escHtml(errorMsg)}</div>` : ""}
+        ${lookupResult && !lookupResult.found ? `
+          <div class="alert alert-crimson" style="margin-top:10px;">
+            گواهینامه‌ای با کد <strong style="direction:ltr;">${escHtml(lookupResult.code || queryVal)}</strong> در سامانه یافت نشد.
+          </div>
+        ` : ""}
+        ${cert ? `
+          <div class="card" style="margin-top:12px;border-color:${revoked ? "var(--crimson)" : expired ? "var(--amber)" : "var(--emerald)"};">
+            <div class="list-row" style="margin-bottom:8px;">
+              <strong>${cert.certType === "TRAINING" ? "گواهینامه آموزشی HSE" : "گواهینامه / گزارش ارزیابی ایمنی"}</strong>
+              <span class="badge ${badgeClass}">${statusLabel}</span>
+            </div>
+            <div class="grid-2" style="font-size:0.88rem;">
+              <div><strong>کد یکتا:</strong> <span style="direction:ltr;">${escHtml(cert.certCode)}</span></div>
+              <div><strong>صادرکننده:</strong> ${escHtml(cert.workspaceName || workspace?.name || "-")}</div>
+              <div><strong>دارنده / کارفرما:</strong> ${escHtml(cert.holderName || "-")}</div>
+              <div><strong>عنوان دوره / تجهیز:</strong> ${escHtml(cert.title || "-")}</div>
+              ${cert.clientName && cert.clientName !== cert.holderName ? `<div><strong>سازمان / کارفرما:</strong> ${escHtml(cert.clientName)}</div>` : ""}
+              ${cert.scoreOrResult ? `<div><strong>نتیجه / نمره:</strong> ${toPersianDigits(cert.scoreOrResult)}</div>` : ""}
+              <div><strong>تاریخ صدور:</strong> ${toPersianDigits(cert.issuedDateShamsi || "-")}</div>
+              <div><strong>اعتبار تا:</strong> ${toPersianDigits(cert.validUntilShamsi || "-")}</div>
+              ${cert.durationOrRef ? `<div><strong>مرجع:</strong> ${toPersianDigits(cert.durationOrRef)}</div>` : ""}
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
+              <button type="button" class="btn btn-outline btn-sm" id="vcCopyLinkBtn">کپی لینک عمومی بدون ورود</button>
+              <a class="btn btn-outline btn-sm" href="${escHtml(verifyUrl)}" target="_blank" rel="noopener">مشاهده در پرتال عمومی ↗</a>
+            </div>
+          </div>
+        ` : ""}
+      `,
+      `<button class="btn btn-outline" id="vcCloseBtn">بستن</button>`
+    );
+
+    document.getElementById("vcCloseBtn").onclick = closeModal;
+    document.getElementById("vcSearchBtn").onclick = () => runSearch(document.getElementById("vcQueryInp").value);
+    document.getElementById("vcQueryInp").onkeydown = (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        runSearch(document.getElementById("vcQueryInp").value);
+      }
+    };
+    const copyBtn = document.getElementById("vcCopyLinkBtn");
+    if (copyBtn && verifyUrl) {
+      copyBtn.onclick = () => {
+        if (navigator.clipboard?.writeText) navigator.clipboard.writeText(verifyUrl).catch(() => {});
+        actions.toast("لینک استعلام عمومی کپی شد ✓");
+      };
+    }
+  };
+
+  renderModal();
+  if (queryVal) runSearch(queryVal);
+}
+

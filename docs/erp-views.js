@@ -222,6 +222,7 @@ export function renderDashboardView(state, actions) {
         ${perm.canEditCaseFinance ? `<button class="btn btn-primary btn-sm" data-act="new-case">+ پرونده بازرسی</button>` : ""}
         ${perm.canContractOps ? `<button class="btn btn-outline btn-sm" data-act="new-contract">+ پیمان جدید</button>` : ""}
         ${perm.canManageCourses ? `<button class="btn btn-outline btn-sm" data-act="new-course">+ دوره آموزشی</button>` : ""}
+        <button class="btn btn-outline btn-sm" data-act="verify-cert">🔍 استعلام اصالت گواهینامه</button>
       </div>
     </div>
 
@@ -1140,6 +1141,8 @@ export function renderManageView(state) {
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${perm.canCustomizeSeals ? `<button class="btn btn-primary" data-open-seal-studio="INVOICE">طراح محل مهر و امضای همه مستندات</button>` : ""}
             ${perm.canManageServicesAndSettings ? `<button class="btn btn-outline" data-act="open-cert-designer">طراح قالب گواهینامه</button>` : ""}
+            <button class="btn btn-outline" data-act="verify-cert">استعلام اصالت گواهینامه</button>
+            ${(perm.canManageServicesAndSettings || perm.canManageCourses || perm.canEditCaseFinance) ? `<button class="btn btn-outline" data-act="sync-public-certs">همگام‌سازی گواهینامه‌ها در استعلام آنلاین</button>` : ""}
             ${perm.canManageServicesAndSettings ? `<button class="btn btn-outline" data-act="export-json-backup">خروجی پشتیبان JSON</button>` : ""}
           </div>
         </div>
@@ -1171,7 +1174,7 @@ export function renderManageView(state) {
             <div class="field"><label>پیشوند شماره گواهینامه</label><input class="input input-ltr" id="wsCertPrefix" value="${escHtml(workspace.certPrefix || "PIP")}" /></div>
             <div class="field"><label>شماره سریال بعدی گواهینامه</label><input class="input input-ltr" id="wsCertSeq" value="${escHtml(workspace.certNextSeq || 1001)}" /></div>
             <div class="field"><label>تاریخ قفل دوره مالی (شمسی)</label><input class="input input-ltr" id="wsLockDate" value="${escHtml(workspace.lockDateShamsi || "")}" placeholder="مثلاً 1404/12/29" /></div>
-            <div class="field"><label>لینک پرتال آزمون آنلاین وب</label><input class="input input-ltr" id="wsExamUrl" value="${escHtml(workspace.examPortalBaseUrl || "https://oysey1004-lab.github.io/pipj/")}" /></div>
+            <div class="field"><label>لینک پرتال وب (آزمون آنلاین و استعلام QR گواهینامه)</label><input class="input input-ltr" id="wsExamUrl" value="${escHtml(workspace.examPortalBaseUrl || "https://oysey1004-lab.github.io/pipj/")}" /></div>
           </div>
           <div class="grid-2">
             <div class="field"><label>نام مدیرعامل</label><input class="input" id="wsDirName" value="${escHtml(workspace.directorName || "")}" /></div>

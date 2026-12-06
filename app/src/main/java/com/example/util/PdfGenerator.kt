@@ -1186,7 +1186,11 @@ object PdfGenerator {
 
         // Protected QR Authenticity Verification Strip + Customizable Seal & Signature Footer
         val qrBmp = QrHelper.generateQrBitmap(
-            QrHelper.buildCertificateVerifyPayload(caseItem.trackingCode.ifBlank { caseItem.caseNo }, caseItem.caseNo),
+            QrHelper.buildCertificateVerifyPayload(
+                caseItem.trackingCode.ifBlank { caseItem.caseNo },
+                caseItem.caseNo,
+                workspace.effectiveExamPortalBaseUrl()
+            ),
             200
         )
         if (qrBmp != null) {

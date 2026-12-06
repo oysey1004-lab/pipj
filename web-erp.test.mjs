@@ -7,6 +7,7 @@ import {
   ROLE_DEFAULT_PERMISSIONS,
   SEAL_ELEMENT_KEYS,
   addMonthsShamsi,
+  buildCertificateVerifyUrl,
   buildCsvContent,
   buildPayrollDisbursementJournalLines,
   buildPayrollJournalLines,
@@ -31,6 +32,7 @@ import {
   effectiveContractTotal,
   evaluateTestItem,
   evaluateTestValue,
+  extractCertCodeFromScan,
   formatRial,
   generateQrSvg,
   gregorianToJalali,
@@ -40,6 +42,7 @@ import {
   nextCourseCode,
   nextJournalEntryNo,
   nextLetterNumber,
+  normalizeCertDocId,
   normalizeDocId,
   normalizeInviteCode,
   parseCertLayout,
@@ -532,5 +535,37 @@ test("Operator-based test evaluation, itemized VAT math, exact splitting, CSV & 
   assert.equal(leaveRes.used, 5);
   assert.equal(leaveRes.remaining, 21);
 });
+
+test("Public certificate QR verification URLs, legacy payload parsing, and doc ID normalization", () => {
+  assert.equal(
+    buildCertificateVerifyUrl("pip-1405/1001"),
+    "https://oysey1004-lab.github.io/pipj/?verify=PIP-1405-1001"
+  );
+  assert.equal(
+    buildCertificateVerifyUrl("PIP-1405-1001", "https://example.com/portal/index.html"),
+    "https://example.com/portal/index.html?verify=PIP-1405-1001"
+  );
+  assert.equal(
+    buildCertificateVerifyUrl("PIP-1405-1001", "https://example.com/portal?mode=public"),
+    "https://example.com/portal?mode=public&verify=PIP-1405-1001"
+  );
+
+  // Extract from new URL QR payloads, legacy PARHAM-CERT payloads, and Persian digits
+  assert.equal(
+    extractCertCodeFromScan("https://oysey1004-lab.github.io/pipj/?verify=PIP-1405-1001"),
+    "PIP-1405-1001"
+  );
+  assert.equal(
+    extractCertCodeFromScan("https://oysey1004-lab.github.io/pipj/app.html?cert=PIP-1405-202"),
+    "PIP-1405-202"
+  );
+  assert.equal(
+    extractCertCodeFromScan("PARHAM-CERT|PIP-1405-303|TRN-1405-101"),
+    "PIP-1405-303"
+  );
+  assert.equal(normalizeCertDocId("PARHAM-CERT|pip/۱۴۰۵-۴۰۴|P-1405-101"), "PIP-1405-404");
+  assert.equal(normalizeCertDocId("https://oysey1004-lab.github.io/pipj/?verify=pip_1405-99"), "PIP_1405-99");
+});
+
 
 

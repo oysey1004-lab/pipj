@@ -77,6 +77,7 @@ import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.InfoIndigo
 import com.example.ui.theme.PassEmerald
 import com.example.ui.theme.SteelTertiary
+import com.example.util.QrHelper
 import com.example.util.ShamsiCalendar
 import com.google.firebase.firestore.FirebaseFirestore
 
@@ -479,11 +480,11 @@ fun DashboardScreen(
             onDismiss = { showQrScanner = false },
             onCodeScanned = { code ->
                 showQrScanner = false
-                if (code.startsWith("PARHAM-CERT|")) {
+                if (code.startsWith("PARHAM-CERT|") || code.contains("verify=", ignoreCase = true)) {
                     onlineVerifyCode = code
                     return@QrScannerDialog
                 }
-                val clean = code.removePrefix("PARHAM-ASSET|").removePrefix("PARHAM-CERT|").trim()
+                val clean = QrHelper.extractCertCodeFromScan(code).removePrefix("PARHAM-ASSET|").trim()
                 val eqMatch = equipment.firstOrNull {
                     it.qrCode.isNotBlank() && (it.qrCode.equals(clean, ignoreCase = true) || code.contains(it.qrCode))
                 }

@@ -180,6 +180,8 @@ export function isValidFirestoreId(id) {
   return typeof id === "string" && id.length >= 1 && id.length <= 128 && /^[a-zA-Z0-9_\-]+$/.test(id);
 }
 
+export const DEFAULT_PORTAL_BASE_URL = "https://oysey1004-lab.github.io/pipj/";
+
 export function normalizeDocId(raw, fallback = "") {
   const ascii = toLatinDigits(String(raw == null ? "" : raw))
     .trim()
@@ -188,6 +190,60 @@ export function normalizeDocId(raw, fallback = "") {
     .replace(/^[_-]+|[_-]+$/g, "")
     .slice(0, 120);
   return ascii || fallback;
+}
+
+export function extractCertCodeFromScan(raw) {
+  const trimmed = String(raw == null ? "" : raw).trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("PARHAM-CERT|")) {
+    return (trimmed.split("|")[1] || "").trim();
+  }
+  const verifyMatch = trimmed.match(/[?&#](?:verify|cert)=([^&#\s]+)/i);
+  if (verifyMatch && verifyMatch[1]) {
+    try {
+      return decodeURIComponent(verifyMatch[1]).trim();
+    } catch (_) {
+      return verifyMatch[1].trim();
+    }
+  }
+  if (/^https?:\/\//i.test(trimmed)) {
+    const cleanedUrl = trimmed.replace(/[?#].*$/, "").replace(/\/+$/, "");
+    const lastSeg = cleanedUrl.split("/").pop() || "";
+    if (lastSeg && !/\.html?$/i.test(lastSeg)) {
+      try {
+        return decodeURIComponent(lastSeg).trim();
+      } catch (_) {
+        return lastSeg.trim();
+      }
+    }
+  }
+  return trimmed;
+}
+
+export function normalizeCertDocId(rawCode) {
+  const extracted = extractCertCodeFromScan(rawCode);
+  return toLatinDigits(extracted)
+    .replace(/^PARHAM-CERT\|/i, "")
+    .split("|")[0]
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_\-]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 128);
+}
+
+export function buildCertificateVerifyUrl(certCode, portalBaseUrl = DEFAULT_PORTAL_BASE_URL) {
+  const code = normalizeCertDocId(certCode);
+  const rawBase = String(portalBaseUrl || "").trim() || DEFAULT_PORTAL_BASE_URL;
+  if (!code) return rawBase;
+  if (rawBase.includes("?")) {
+    return `${rawBase}&verify=${encodeURIComponent(code)}`;
+  }
+  if (/\.html?$/i.test(rawBase)) {
+    return `${rawBase}?verify=${encodeURIComponent(code)}`;
+  }
+  return `${rawBase.replace(/\/+$/, "")}/?verify=${encodeURIComponent(code)}`;
 }
 
 // ==================== ROLES & GRANULAR 21 PERMISSIONS ====================

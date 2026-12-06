@@ -47,11 +47,13 @@ import {
   currentShamsiYear,
   escHtml,
   exportTableToCsv,
+  extractCertCodeFromScan,
   isJournalBalanced,
   isValidFirestoreId,
   newDocId,
   nextCaseNo,
   nextJournalEntryNo,
+  normalizeCertDocId,
   normalizeDocId,
   normalizeInviteCode,
   nowTimeStr,
@@ -103,7 +105,8 @@ import {
   showEditServiceTemplateModal,
   showEditStaffModal,
   showPayrollRunModal,
-  showSetLockDateModal
+  showSetLockDateModal,
+  showVerifyCertificateModal
 } from "./erp-modals.js";
 
 import {
@@ -181,6 +184,7 @@ const state = {
     manageSubTab: "TEAM"
   },
   pendingInviteCode: "",
+  pendingVerifyCode: "",
   authBusy: false,
   authError: ""
 };
@@ -189,9 +193,14 @@ let unsubscribers = [];
 let userUnsub = null;
 let wsUnsub = null;
 
-// Capture ?invite=PIP-XXXXXX cleanly
-(function captureUrlInvite() {
+// Capture ?invite=PIP-XXXXXX and ?verify=PIP-1405-1001 cleanly
+(function captureUrlParams() {
   const params = new URLSearchParams(window.location.search);
+  const rawVerify = params.get("verify") || params.get("cert") || "";
+  const cleanedVerify = extractCertCodeFromScan(rawVerify);
+  if (cleanedVerify) {
+    state.pendingVerifyCode = cleanedVerify;
+  }
   const raw = params.get("invite") || params.get("code") || "";
   const norm = normalizeInviteCode(raw);
   if (norm) {
@@ -867,32 +876,62 @@ const actions = {
     }
   },
 
+  async upsertPublicCertificate(payload) {
+    const code = normalizeCertDocId(payload.certCode);
+    if (!code || code.length < 3) {
+      throw new Error("کد گواهینامه برای ثبت استعلام آنلاین معتبر نیست.");
+    }
+    const pubRef = doc(db, "publicCertificates", code);
+    const existing = await getDoc(pubRef);
+    const mutableFields = {
+      certCode: code,
+      certType: payload.certType === "TRAINING" ? "TRAINING" : "INSPECTION",
+      workspaceName: String(payload.workspaceName || state.workspace?.name || "").slice(0, 200),
+      holderName: String(payload.holderName || "").slice(0, 200),
+      clientName: String(payload.clientName || "").slice(0, 200),
+      title: String(payload.title || "").slice(0, 240),
+      issuedDateShamsi: String(payload.issuedDateShamsi || todayShamsi()).slice(0, 24),
+      validUntilShamsi: String(payload.validUntilShamsi || "").slice(0, 24),
+      scoreOrResult: String(payload.scoreOrResult || "").slice(0, 80),
+      durationOrRef: String(payload.durationOrRef || "").slice(0, 120),
+      revoked: Boolean(payload.revoked),
+      updatedAt: serverTimestamp()
+    };
+    if (existing.exists()) {
+      await updateDoc(pubRef, mutableFields);
+    } else {
+      await setDoc(pubRef, {
+        ...mutableFields,
+        workspaceId: state.workspace.id,
+        createdByUid: state.uid,
+        createdAt: serverTimestamp()
+      });
+    }
+    return code;
+  },
+
   async issueCaseCertificate(caseItem) {
     try {
       const ws = state.workspace;
       const seq = Number(ws.certNextSeq || 1001);
       const yearPrefix = ws.certIncludeYear ? `${currentShamsiYear()}-` : "";
       const rawCode = caseItem.trackingCode || `${ws.certPrefix || "PIP"}-${yearPrefix}${seq}`;
-      const code = normalizeDocId(rawCode, `PIP_${seq}`);
-      const issued = todayShamsi();
-      const validUntil = addMonthsShamsi(issued, 12);
+      const code = normalizeCertDocId(rawCode) || `PIP-${seq}`;
+      const issued = caseItem.issuedDateShamsi || todayShamsi();
+      const validUntil = caseItem.validUntilShamsi || addMonthsShamsi(issued, 12);
 
-      await setDoc(doc(db, "publicCertificates", code), {
+      await actions.upsertPublicCertificate({
         certCode: code,
         certType: "INSPECTION",
-        workspaceId: ws.id,
         workspaceName: ws.name,
-        createdByUid: state.uid,
-        holderName: String(caseItem.serviceName || "بازرسی فنی").slice(0, 200),
-        clientName: String(caseItem.clientName || "").slice(0, 200),
-        title: `${caseItem.serviceName} (${caseItem.caseNo})`.slice(0, 240),
+        holderName: caseItem.clientName || caseItem.serviceName || "بازرسی فنی",
+        clientName: caseItem.clientName || "",
+        title: caseItem.serviceName || "بازرسی و ارزیابی ایمنی",
         issuedDateShamsi: issued,
         validUntilShamsi: validUntil,
         scoreOrResult: caseItem.overallResult || "PASS",
-        durationOrRef: String(caseItem.caseNo || "").slice(0, 120),
-        revoked: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
+        durationOrRef: caseItem.caseNo ? `پرونده ${caseItem.caseNo}` : "",
+        revoked: false
       });
 
       const exp = state.staff.find((s) => s.id === caseItem.expertId);
@@ -1318,39 +1357,40 @@ const actions = {
       const att = attendees[attIdx];
       if (!att) return null;
 
+      const attendeeName = att.name || att.fullName || "";
       const seq = Number(ws.certNextSeq || 1001);
       const yearPrefix = ws.certIncludeYear ? `${currentShamsiYear()}-` : "";
-      const rawCode = att.certNumber || `${ws.certPrefix || "PIP"}-${yearPrefix}${seq}`;
-      const certCode = normalizeDocId(rawCode, `PIP_${seq}`);
-      const issued = todayShamsi();
+      const existingNo = att.certNumber || att.certNo || "";
+      const rawCode = existingNo || `${ws.certPrefix || "PIP"}-${yearPrefix}${seq}`;
+      const certCode = normalizeCertDocId(rawCode) || `PIP-${seq}`;
+      const issued = att.issuedDate || att.issuedDateShamsi || todayShamsi();
       const validUntil = addMonthsShamsi(issued, Number(course.validMonths) || 12);
       const avg = Math.round((((Number(att.theoryScore) || 0) + (Number(att.practicalScore) || 0)) / 2) * 10) / 10;
 
-      await setDoc(doc(db, "publicCertificates", certCode), {
+      await actions.upsertPublicCertificate({
         certCode,
         certType: "TRAINING",
-        workspaceId: ws.id,
         workspaceName: ws.name,
-        createdByUid: state.uid,
-        holderName: String(att.name || "").slice(0, 200),
-        clientName: String(att.clientName || course.clientName || "").slice(0, 200),
-        title: String(course.title || "").slice(0, 240),
+        holderName: attendeeName,
+        clientName: att.clientName || course.clientName || "",
+        title: course.title || "",
         issuedDateShamsi: issued,
         validUntilShamsi: validUntil,
         scoreOrResult: `${avg}`,
-        durationOrRef: String(course.courseCode || "").slice(0, 120),
-        revoked: false,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp()
+        durationOrRef: `${course.durationHours || 8} ساعت (${course.courseCode || ""})`,
+        revoked: false
       });
 
-      const isNew = !att.certNumber;
+      const isNew = !existingNo;
       attendees[attIdx] = {
         ...att,
+        name: attendeeName,
         certIssued: true,
         certificateIssued: true,
         certNumber: certCode,
-        issuedDate: issued
+        certNo: certCode,
+        issuedDate: issued,
+        issuedDateShamsi: issued
       };
       await updateDoc(doc(db, "workspaces", ws.id, "courses", course.id), {
         attendees,
@@ -1364,7 +1404,7 @@ const actions = {
         });
         ws.certNextSeq = nextSeq;
       }
-      toast(`گواهینامه ${att.name} با کد ${certCode} صادر و در استعلام آنلاین ثبت شد.`);
+      toast(`گواهینامه ${attendeeName} با کد ${certCode} صادر و در استعلام آنلاین ثبت شد.`);
       return attendees;
     } catch (e) {
       toast(e.message);
@@ -2286,6 +2326,131 @@ const actions = {
       await updateDoc(doc(db, "workspaces", ws.id), wsUpdate);
     }
     toast("مشخصات و سطح دسترسی همکار به‌روزرسانی شد ✓");
+  },
+
+  async verifyPublicCertificate(rawInput) {
+    const dashId = normalizeCertDocId(rawInput);
+    const underscoreId = normalizeDocId(extractCertCodeFromScan(rawInput), "").toUpperCase();
+    const candidates = Array.from(new Set([dashId, underscoreId].filter((x) => x && isValidFirestoreId(x))));
+    for (const id of candidates) {
+      try {
+        const snap = await getDoc(doc(db, "publicCertificates", id));
+        if (snap.exists()) {
+          return { found: true, code: id, source: "ONLINE", data: snap.data() };
+        }
+      } catch (_) {}
+    }
+
+    // Fallback search in local workspace cases/courses if not yet published online
+    const target = dashId || underscoreId;
+    if (target) {
+      const localCase = (state.cases || []).find(
+        (c) => normalizeCertDocId(c.trackingCode) === target || normalizeCertDocId(c.caseNo) === target
+      );
+      if (localCase && (localCase.trackingCode || localCase.stage >= 4)) {
+        return {
+          found: true,
+          code: target,
+          source: "LOCAL",
+          data: {
+            certCode: localCase.trackingCode || localCase.caseNo,
+            certType: "INSPECTION",
+            workspaceName: state.workspace?.name || "",
+            holderName: localCase.clientName || "",
+            clientName: localCase.clientName || "",
+            title: localCase.serviceName || "بازرسی فنی",
+            issuedDateShamsi: localCase.issuedDateShamsi || localCase.dateShamsi || "",
+            validUntilShamsi: localCase.validUntilShamsi || "",
+            scoreOrResult: localCase.overallResult || "",
+            durationOrRef: localCase.caseNo ? `پرونده ${localCase.caseNo}` : "",
+            revoked: false
+          }
+        };
+      }
+      for (const crs of state.courses || []) {
+        const att = (crs.attendees || []).find(
+          (a) => normalizeCertDocId(a.certNumber || a.certNo || "") === target
+        );
+        if (att) {
+          const avg = Math.round((((Number(att.theoryScore) || 0) + (Number(att.practicalScore) || 0)) / 2) * 10) / 10;
+          const issued = att.issuedDate || att.issuedDateShamsi || "";
+          return {
+            found: true,
+            code: target,
+            source: "LOCAL",
+            data: {
+              certCode: att.certNumber || att.certNo || target,
+              certType: "TRAINING",
+              workspaceName: state.workspace?.name || "",
+              holderName: att.name || att.fullName || "",
+              clientName: att.clientName || crs.clientName || "",
+              title: crs.title || "",
+              issuedDateShamsi: issued,
+              validUntilShamsi: issued ? addMonthsShamsi(issued, Number(crs.validMonths) || 12) : "",
+              scoreOrResult: `${avg}`,
+              durationOrRef: `${crs.durationHours || 8} ساعت (${crs.courseCode || ""})`,
+              revoked: false
+            }
+          };
+        }
+      }
+    }
+    return { found: false, code: dashId || String(rawInput || "").trim(), data: null };
+  },
+
+  async syncAllCertificatesOnline() {
+    try {
+      const ws = state.workspace;
+      if (!ws) return 0;
+      let count = 0;
+      for (const c of state.cases || []) {
+        const rawCode = c.trackingCode || (c.stage >= 4 ? c.caseNo : "");
+        if (!rawCode) continue;
+        const issued = c.issuedDateShamsi || c.dateShamsi || todayShamsi();
+        await actions.upsertPublicCertificate({
+          certCode: rawCode,
+          certType: "INSPECTION",
+          workspaceName: ws.name,
+          holderName: c.clientName || c.serviceName || "بازرسی فنی",
+          clientName: c.clientName || "",
+          title: c.serviceName || "بازرسی و ارزیابی ایمنی",
+          issuedDateShamsi: issued,
+          validUntilShamsi: c.validUntilShamsi || addMonthsShamsi(issued, 12),
+          scoreOrResult: c.overallResult || "PASS",
+          durationOrRef: c.caseNo ? `پرونده ${c.caseNo}` : "",
+          revoked: false
+        });
+        count += 1;
+      }
+      for (const crs of state.courses || []) {
+        for (const att of crs.attendees || []) {
+          const rawCode = att.certNumber || att.certNo || "";
+          if (!rawCode && !att.certIssued && !att.certificateIssued) continue;
+          const code = rawCode || `${ws.certPrefix || "PIP"}-${crs.courseCode}-${count + 1}`;
+          const issued = att.issuedDate || att.issuedDateShamsi || todayShamsi();
+          const avg = Math.round((((Number(att.theoryScore) || 0) + (Number(att.practicalScore) || 0)) / 2) * 10) / 10;
+          await actions.upsertPublicCertificate({
+            certCode: code,
+            certType: "TRAINING",
+            workspaceName: ws.name,
+            holderName: att.name || att.fullName || "",
+            clientName: att.clientName || crs.clientName || "",
+            title: crs.title || "",
+            issuedDateShamsi: issued,
+            validUntilShamsi: addMonthsShamsi(issued, Number(crs.validMonths) || 12),
+            scoreOrResult: `${avg}`,
+            durationOrRef: `${crs.durationHours || 8} ساعت (${crs.courseCode || ""})`,
+            revoked: false
+          });
+          count += 1;
+        }
+      }
+      toast(`${toPersianDigits(count)} گواهینامه در سامانه استعلام آنلاین همگام‌سازی شد ✓`);
+      return count;
+    } catch (e) {
+      toast(e?.message || "خطا در همگام‌سازی گواهینامه‌ها");
+      return 0;
+    }
   }
 };
 
@@ -2697,6 +2862,8 @@ function bindMainViewEvents() {
         case "new-service-template": return showEditServiceTemplateModal(null, state, actions);
         case "set-lock-date": return showSetLockDateModal(state, actions);
         case "open-cert-designer": return showCertLayoutDesignerModal(state, actions, null);
+        case "verify-cert": return showVerifyCertificateModal(state, actions);
+        case "sync-public-certs": return actions.syncAllCertificatesOnline();
         case "export-json-backup": return actions.exportJsonBackup();
         case "seed-default-services": return actions.seedMissingDefaultServices();
         case "export-cases-csv": {
@@ -2980,6 +3147,10 @@ onAuthStateChanged(auth, async (user) => {
   state.authBusy = false;
 
   if (!user) {
+    if (state.pendingVerifyCode) {
+      window.location.replace(`./index.html?verify=${encodeURIComponent(state.pendingVerifyCode)}`);
+      return;
+    }
     state.workspaces = [];
     state.workspace = null;
     state.perm = computePermissions(null, "", []);
@@ -3029,6 +3200,11 @@ onAuthStateChanged(auth, async (user) => {
         state.perm = computePermissions(null, user.uid, []);
       }
       renderApp();
+      if (state.pendingVerifyCode && state.workspace) {
+        const pendingCode = state.pendingVerifyCode;
+        state.pendingVerifyCode = "";
+        showVerifyCertificateModal(state, actions, pendingCode);
+      }
     },
     (err) => {
       state.authError = err?.message || "خطا در دریافت فضای کاری";
