@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /app.html
+
+Sitemap: https://oysey1004-lab.github.io/pipj/sitemap.xml

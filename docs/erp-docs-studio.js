@@ -25,7 +25,7 @@ import { renderStaticSignatureSvg } from "./erp-views.js";
 
 // ==================== FILE IMAGE HELPERS (STAMP & SIGNATURES) ====================
 
-export function fileToCompressedPngOrJpegBase64(file, { removeWhiteBg = false, maxDim = 640 } = {}) {
+export function fileToCompressedPngOrJpegBase64(file, { removeWhiteBg = false, maxDim = 640, maxChars = 235000 } = {}) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("خطا در خواندن فایل تصویر"));
@@ -61,17 +61,16 @@ export function fileToCompressedPngOrJpegBase64(file, { removeWhiteBg = false, m
           ctx.putImageData(imgData, 0, 0);
         }
 
-        let dataUrl = removeWhiteBg ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.85);
-        if (dataUrl.length > 235000) {
-          // Downscale iteratively until cleanly under 250000 firestore limit
+        let dataUrl = removeWhiteBg ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.8);
+        if (dataUrl.length > maxChars) {
           let scale = 0.75;
-          while (dataUrl.length > 235000 && scale >= 0.3) {
+          while (dataUrl.length > maxChars && scale >= 0.25) {
             const c2 = document.createElement("canvas");
             c2.width = Math.max(60, Math.round(w * scale));
             c2.height = Math.max(60, Math.round(h * scale));
             c2.getContext("2d").drawImage(canvas, 0, 0, c2.width, c2.height);
-            dataUrl = removeWhiteBg ? c2.toDataURL("image/png") : c2.toDataURL("image/jpeg", 0.72);
-            scale -= 0.15;
+            dataUrl = removeWhiteBg ? c2.toDataURL("image/png") : c2.toDataURL("image/jpeg", 0.68);
+            scale -= 0.14;
           }
         }
         const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;

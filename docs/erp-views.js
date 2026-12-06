@@ -6,8 +6,10 @@ import {
   computeFinancialStatements,
   computeFinancialSummary,
   computeTrialBalance,
+  defaultPublicSiteData,
   effectiveContractTotal,
   escHtml,
+  estimatePublicSiteBytes,
   formatPlainNumber,
   formatRial,
   remainingAnnualLeaveDays,
@@ -1003,11 +1005,14 @@ export function renderManageView(state) {
   if (perm.canEditCaseField || perm.canContractOps) tabs.push(["NC", "عدم انطباق‌ها (NC)"]);
   if (perm.canManageServicesAndSettings) tabs.push(["TEMPLATES", "فرم‌ساز و چک‌لیست‌ها"]);
   if (perm.canManageServicesAndSettings || perm.canCustomizeSeals) tabs.push(["SETTINGS", "تنظیمات، مهر و قالب‌ها"]);
+  if (perm.isAdmin) tabs.push(["WEBSITE", "وب‌سایت عمومی و سئو"]);
   if (perm.canManageTeam || perm.isAdmin || perm.canManagePayroll || (staff || []).some((s) => s.uid === uid)) {
     tabs.push(["TEAM", "پرسنل و سطح دسترسی"]);
   }
 
   const subTab = tabs.some(([k]) => k === ui.manageSubTab) ? ui.manageSubTab : (tabs[0]?.[0] || "EQUIPMENT");
+  const pubSite = state.publicSite || defaultPublicSiteData(workspace);
+  const pubBytesKb = Math.round(estimatePublicSiteBytes(pubSite) / 1024);
   const allServices = mergeWithInspectionDefaults(services);
   const storedCodes = new Set((services || []).map((s) => s.code));
   const hasMissingDefaults = allServices.some((s) => !storedCodes.has(s.code));
@@ -1203,6 +1208,115 @@ export function renderManageView(state) {
           </div>
         </div>
       ` : ""}
+    ` : ""}
+
+    ${subTab === "WEBSITE" && perm.isAdmin ? `
+      <div class="card" style="background:linear-gradient(135deg,#eef4fc,#ffffff);border-color:#93c5fd;">
+        <div class="section-header">
+          <div>
+            <strong>مدیریت وب‌سایت عمومی شرکت، سئو، پروژه‌ها و مستندات تبلیغی</strong>
+            <div class="muted">حجم مصرفی سند ابر: <strong>${toPersianDigits(pubBytesKb)}</strong> کیلوبایت از <strong>۷۸۰</strong> کیلوبایت مجاز • تصاویر به‌طور خودکار فشرده‌سازی می‌شوند.</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="btn btn-outline btn-sm" href="./index.html" target="_blank" rel="noopener">مشاهده سایت عمومی ↗</a>
+            <button class="btn btn-primary btn-sm" data-act="save-public-site">ذخیره و انتشار در سایت</button>
+          </div>
+        </div>
+        <div class="alert alert-emerald" style="margin-top:8px;margin-bottom:0;">
+          🔒 <strong>حفاظت حریم خصوصی پروژه‌ها:</strong> هیچ مبلغ قرارداد، پرونده مالی، گزارش نقص داخلی یا کد ملی فراگیران به وب‌سایت عمومی ارسال نمی‌شود. تنها اطلاعاتی که در این بخش وارد می‌کنید در سایت منتشر می‌گردند.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <strong>معرفی شرکت، کلمات کلیدی سئو و اطلاعات تماس عمومی</strong>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>نام نمایشی در سایت</label><input class="input" id="pubSiteName" value="${escHtml(pubSite.companyName || "")}" /></div>
+          <div class="field"><label>شعار و معرفی کوتاه زیر تیتر اصلی (Hero)</label><input class="input" id="pubSiteTagline" value="${escHtml(pubSite.tagline || "")}" /></div>
+        </div>
+        <div class="field"><label>متن معرفی تخصصی «درباره ما»</label><textarea class="textarea" id="pubSiteAbout">${escHtml(pubSite.aboutText || "")}</textarea></div>
+        <div class="field"><label>کلمات کلیدی سئو (SEO Keywords)</label><input class="input" id="pubSiteKeywords" value="${escHtml(pubSite.seoKeywords || "")}" /></div>
+        <div class="grid-3">
+          <div class="field"><label>تلفن مشاوره عمومی</label><input class="input input-ltr" id="pubSitePhone" value="${escHtml(pubSite.publicPhone || "")}" /></div>
+          <div class="field"><label>شماره واتساپ (بدون + یا با 98)</label><input class="input input-ltr" id="pubSiteWhatsapp" value="${escHtml(pubSite.publicWhatsapp || "")}" placeholder="98916..." /></div>
+          <div class="field"><label>ایمیل عمومی سایت</label><input class="input input-ltr" id="pubSiteEmail" value="${escHtml(pubSite.publicEmail || "")}" /></div>
+          <div class="field"><label>تعداد پروژه‌های شاخص (آمار)</label><input class="input" id="pubSiteStatProj" value="${escHtml(pubSite.statsProjectsCount || "۱۸۰+")}" /></div>
+          <div class="field"><label>تعداد گواهینامه‌های صادره (آمار)</label><input class="input" id="pubSiteStatCerts" value="${escHtml(pubSite.statsCertsCount || "۴۵۰۰+")}" /></div>
+          <div class="field"><label>سابقه فعالیت (آمار)</label><input class="input" id="pubSiteStatYears" value="${escHtml(pubSite.statsYearsCount || "۱۰+ سال")}" /></div>
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>نشانی عمومی دفتر</label><input class="input" id="pubSiteAddress" value="${escHtml(pubSite.publicAddress || "")}" /></div>
+          <div class="field"><label>ساعات پاسخگویی</label><input class="input" id="pubSiteHours" value="${escHtml(pubSite.workingHours || "")}" /></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <div>
+            <strong>پروژه‌های شاخص نمایشی در سایت (${toPersianDigits((pubSite.projects || []).length)} از ۲۵)</strong>
+            <div class="muted">در صورت خالی بودن، نمونه‌های عمومی پیش‌فرض بر اساس حوزه‌های ۹گانه شرکت نمایش داده می‌شوند.</div>
+          </div>
+          <button class="btn btn-primary btn-sm" data-act="add-public-project">+ افزودن پروژه غیرمحرمانه</button>
+        </div>
+        ${(pubSite.projects || []).map((p, idx) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(p.title)}</strong>
+                <span class="badge badge-teal">${escHtml(p.domain || "بازرسی فنی")}</span>
+                <span class="badge badge-amber">${toPersianDigits(p.year || "")}</span>
+                <div class="muted">${escHtml(p.sector || "")} • ${escHtml(p.scopeSummary || "")}</div>
+              </div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn btn-outline btn-sm" data-edit-pub-project="${idx}">ویرایش</button>
+                <button class="btn btn-outline btn-sm" style="color:var(--crimson);" data-del-pub-project="${idx}">حذف</button>
+              </div>
+            </div>
+          </div>
+        `).join("") || `<div class="muted">هنوز پروژه اختصاصی اضافه نکرده‌اید؛ نمونه‌های پیش‌فرض ایمنی و بازرسی در سایت نمایش داده می‌شوند.</div>`}
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <div>
+            <strong>مستندات تصویری، گالری فعالیت‌ها و بنرهای تبلیغی (${toPersianDigits((pubSite.gallery || []).length)} از ۲۴)</strong>
+            <div class="muted">تصاویر میدانی بازرسی، کارگاه‌های آموزشی، کاتالوگ‌ها و افتخارات شرکت</div>
+          </div>
+          <button class="btn btn-primary btn-sm" data-act="add-public-gallery">+ آپلود تصویر / مستند تبلیغی</button>
+        </div>
+        <div class="grid-3">
+          ${(pubSite.gallery || []).map((g, idx) => `
+            <div class="list-card" style="padding:10px;">
+              <img src="${g.imageBase64?.startsWith("data:") ? escHtml(g.imageBase64) : `data:image/jpeg;base64,${escHtml(g.imageBase64 || "")}`}" alt="${escHtml(g.title)}" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px;" />
+              <div style="margin-top:8px;">
+                <strong>${escHtml(g.title)}</strong>
+                <div class="muted">${escHtml(g.category || "")}</div>
+              </div>
+              <button class="btn btn-outline btn-sm" style="color:var(--crimson);margin-top:8px;width:100%;" data-del-pub-gallery="${idx}">حذف تصویر</button>
+            </div>
+          `).join("") || `<div class="muted">تصویر اضافه‌شده‌ای وجود ندارد (تصاویر پیش‌فرض مهندسی سایت فعال هستند).</div>`}
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <div>
+            <strong>لوگوی شرکت‌های مشتری و کارفرمایان همکار (${toPersianDigits((pubSite.clientLogos || []).length)} از ۳۶)</strong>
+            <div class="muted">نشان تجاری کارفرمایان جهت نمایش در نوار اعتماد وب‌سایت</div>
+          </div>
+          <button class="btn btn-primary btn-sm" data-act="add-public-logo">+ افزودن لوگوی مشتری</button>
+        </div>
+        <div class="grid-4">
+          ${(pubSite.clientLogos || []).map((l, idx) => `
+            <div class="list-card" style="text-align:center;padding:12px;">
+              ${l.imageBase64 ? `<img src="${l.imageBase64.startsWith("data:") ? escHtml(l.imageBase64) : `data:image/png;base64,${escHtml(l.imageBase64)}`}" alt="${escHtml(l.name)}" style="max-height:54px;margin:0 auto;object-fit:contain;" />` : ""}
+              <strong style="display:block;margin-top:6px;font-size:0.86rem;">${escHtml(l.name || "")}</strong>
+              <button class="btn btn-outline btn-sm" style="color:var(--crimson);margin-top:8px;width:100%;" data-del-pub-logo="${idx}">حذف</button>
+            </div>
+          `).join("") || `<div class="muted">لوگویی آپلود نشده است؛ دکمه‌های حوزه‌های صنعتی پیش‌فرض نمایش داده می‌شوند.</div>`}
+        </div>
+      </div>
     ` : ""}
 
     ${subTab === "TEAM" ? `

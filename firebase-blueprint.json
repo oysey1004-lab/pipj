@@ -482,6 +482,34 @@
       },
       "required": ["certCode", "certType", "workspaceId", "workspaceName", "createdByUid", "holderName", "title", "issuedDateShamsi", "revoked", "createdAt", "updatedAt"]
     },
+    "PublicSite": {
+      "title": "PublicSite",
+      "description": "Public corporate website showcase configuration (non-sensitive projects, promotional gallery photos, client logos, and public contact/SEO metadata)",
+      "type": "object",
+      "properties": {
+        "siteId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "companyName": { "type": "string" },
+        "tagline": { "type": "string" },
+        "aboutText": { "type": "string" },
+        "seoKeywords": { "type": "string" },
+        "publicPhone": { "type": "string" },
+        "publicEmail": { "type": "string" },
+        "publicWhatsapp": { "type": "string" },
+        "publicAddress": { "type": "string" },
+        "workingHours": { "type": "string" },
+        "statsProjectsCount": { "type": "string" },
+        "statsCertsCount": { "type": "string" },
+        "statsYearsCount": { "type": "string" },
+        "projects": { "type": "array" },
+        "gallery": { "type": "array" },
+        "clientLogos": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["siteId", "workspaceId", "createdByUid", "companyName", "projects", "gallery", "clientLogos", "createdAt", "updatedAt"]
+    },
     "AdminLock": {
       "title": "AdminLock",
       "description": "Global singleton lock created when the first system Admin registers, preventing any other device/account from registering a new Admin workspace",
@@ -755,6 +783,10 @@
     "/publicCertificates/{certCode}": {
       "schema": { "$ref": "#/entities/PublicCertificate" },
       "description": "Online certificate authenticity verification registry (single-doc get by exact code, no listing)"
+    },
+    "/publicSites/{siteId}": {
+      "schema": { "$ref": "#/entities/PublicSite" },
+      "description": "Public corporate website showcase configuration (single-doc get without login; admin-only writes)"
     },
     "/publicExams/{examToken}": {
       "schema": { "$ref": "#/entities/PublicExam" },

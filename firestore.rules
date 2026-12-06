@@ -766,6 +766,28 @@ service cloud.firestore {
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
+    function isValidPublicSite(d) {
+      return d.siteId is string && d.siteId.size() >= 1 && d.siteId.size() <= 64 &&
+        d.workspaceId is string && d.workspaceId.size() >= 1 && d.workspaceId.size() <= 128 &&
+        d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128 &&
+        d.companyName is string && d.companyName.size() >= 1 && d.companyName.size() <= 200 &&
+        (!('tagline' in d) || (d.tagline is string && d.tagline.size() <= 300)) &&
+        (!('aboutText' in d) || (d.aboutText is string && d.aboutText.size() <= 4000)) &&
+        (!('seoKeywords' in d) || (d.seoKeywords is string && d.seoKeywords.size() <= 1000)) &&
+        (!('publicPhone' in d) || (d.publicPhone is string && d.publicPhone.size() <= 80)) &&
+        (!('publicEmail' in d) || (d.publicEmail is string && d.publicEmail.size() <= 160)) &&
+        (!('publicWhatsapp' in d) || (d.publicWhatsapp is string && d.publicWhatsapp.size() <= 80)) &&
+        (!('publicAddress' in d) || (d.publicAddress is string && d.publicAddress.size() <= 500)) &&
+        (!('workingHours' in d) || (d.workingHours is string && d.workingHours.size() <= 160)) &&
+        (!('statsProjectsCount' in d) || (d.statsProjectsCount is string && d.statsProjectsCount.size() <= 40)) &&
+        (!('statsCertsCount' in d) || (d.statsCertsCount is string && d.statsCertsCount.size() <= 40)) &&
+        (!('statsYearsCount' in d) || (d.statsYearsCount is string && d.statsYearsCount.size() <= 40)) &&
+        d.projects is list && d.projects.size() <= 25 && (d.projects.size() == 0 || d.projects[0] is map) &&
+        d.gallery is list && d.gallery.size() <= 24 && (d.gallery.size() == 0 || d.gallery[0] is map) &&
+        d.clientLogos is list && d.clientLogos.size() <= 36 && (d.clientLogos.size() == 0 || d.clientLogos[0] is map) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
     function isValidPublicExam(d) {
       return d.examToken is string && d.examToken.size() >= 6 && d.examToken.size() <= 128 &&
         (!('sessionMode' in d) || (d.sessionMode in ['INDIVIDUAL', 'SHARED'])) &&
@@ -917,6 +939,47 @@ service cloud.firestore {
         ]);
 
       allow delete: if isSignedIn() && isValidId(certCode) && isWorkspaceAdmin(existing().workspaceId);
+    }
+
+    // ==================== /publicSites/{siteId} ====================
+    match /publicSites/{siteId} {
+      // Single-doc lookup allowed without login for corporate website showcase (no sensitive data); listing blocked
+      allow get: if isValidId(siteId);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(siteId) &&
+        incoming().siteId == siteId &&
+        incoming().createdByUid == request.auth.uid &&
+        incoming().keys().hasAll([
+          'siteId', 'workspaceId', 'createdByUid', 'companyName',
+          'projects', 'gallery', 'clientLogos', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'siteId', 'workspaceId', 'createdByUid', 'companyName', 'tagline', 'aboutText',
+          'seoKeywords', 'publicPhone', 'publicEmail', 'publicWhatsapp', 'publicAddress', 'workingHours',
+          'statsProjectsCount', 'statsCertsCount', 'statsYearsCount',
+          'projects', 'gallery', 'clientLogos', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidPublicSite(incoming()) &&
+        isWorkspaceAdmin(incoming().workspaceId);
+
+      allow update: if isSignedIn() &&
+        isValidId(siteId) &&
+        isValidPublicSite(incoming()) &&
+        incoming().siteId == existing().siteId &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().createdByUid == existing().createdByUid &&
+        incoming().createdAt == existing().createdAt &&
+        isWorkspaceAdmin(existing().workspaceId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'companyName', 'tagline', 'aboutText', 'seoKeywords',
+          'publicPhone', 'publicEmail', 'publicWhatsapp', 'publicAddress', 'workingHours',
+          'statsProjectsCount', 'statsCertsCount', 'statsYearsCount',
+          'projects', 'gallery', 'clientLogos', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && isValidId(siteId) && isWorkspaceAdmin(existing().workspaceId);
     }
 
     // ==================== /publicExams/{examToken} ====================

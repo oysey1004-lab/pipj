@@ -45,7 +45,9 @@ import {
   computePermissions,
   computeTrialBalance,
   currentShamsiYear,
+  defaultPublicSiteData,
   escHtml,
+  estimatePublicSiteBytes,
   exportTableToCsv,
   extractCertCodeFromScan,
   isJournalBalanced,
@@ -56,6 +58,7 @@ import {
   normalizeCertDocId,
   normalizeDocId,
   normalizeInviteCode,
+  normalizePublicSitePayload,
   nowTimeStr,
   parseNum,
   roleMeta,
@@ -105,6 +108,9 @@ import {
   showEditServiceTemplateModal,
   showEditStaffModal,
   showPayrollRunModal,
+  showPublicClientLogoModal,
+  showPublicGalleryModal,
+  showPublicProjectModal,
   showSetLockDateModal,
   showVerifyCertificateModal
 } from "./erp-modals.js";
@@ -168,6 +174,7 @@ const state = {
   suppliers: [],
   purchases: [],
   invites: [],
+  publicSite: null,
   contractSubCache: {},
   ui: {
     caseSearch: "",
@@ -496,8 +503,19 @@ function subscribeWorkspaceData() {
         renderApp();
       })
     );
+    getDoc(doc(db, "publicSites", "main"))
+      .then((snap) => {
+        state.publicSite = snap.exists()
+          ? normalizePublicSitePayload(snap.data(), ws)
+          : defaultPublicSiteData(ws);
+        renderApp();
+      })
+      .catch(() => {
+        if (!state.publicSite) state.publicSite = defaultPublicSiteData(ws);
+      });
   } else {
     state.invites = [];
+    state.publicSite = null;
   }
 
   const allowedNavs = getNavItems(perm).map((n) => n.key);
@@ -2451,6 +2469,40 @@ const actions = {
       toast(e?.message || "خطا در همگام‌سازی گواهینامه‌ها");
       return 0;
     }
+  },
+
+  async savePublicSite(draft) {
+    const ws = state.workspace;
+    if (!ws || !state.perm.isAdmin) throw new Error("فقط مدیر سیستم مجاز به ویرایش وب‌سایت عمومی است.");
+    const clean = normalizePublicSitePayload(draft, ws);
+    const bytes = estimatePublicSiteBytes(clean);
+    if (bytes > 800000) {
+      throw new Error(`حجم داده‌های سایت (${Math.round(bytes / 1024)} KB) از سقف ۷۸۰ کیلوبایت بیشتر است؛ لطفاً برخی تصاویر یا لوگوها را کاهش دهید.`);
+    }
+    const siteRef = doc(db, "publicSites", "main");
+    const existingSnap = await getDoc(siteRef);
+    if (existingSnap.exists()) {
+      const ex = existingSnap.data();
+      if (ex.workspaceId && ex.workspaceId !== ws.id) {
+        throw new Error("سند وب‌سایت متعلق به فضای کاری دیگری است.");
+      }
+      const { siteId: _omit, ...updatable } = clean;
+      await updateDoc(siteRef, {
+        ...updatable,
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      await setDoc(siteRef, {
+        ...clean,
+        workspaceId: ws.id,
+        createdByUid: state.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    }
+    state.publicSite = clean;
+    toast("محتوای وب‌سایت عمومی شرکت با موفقیت منتشر شد ✓");
+    renderApp();
   }
 };
 
@@ -2956,7 +3008,105 @@ function bindMainViewEvents() {
             useDigitalStampOnPdf: !!document.getElementById("wsUseDigitalStamp")?.checked
           });
         }
+        case "save-public-site": {
+          capturePublicSiteFormToState();
+          return actions.savePublicSite(state.publicSite);
+        }
+        case "add-public-project": {
+          capturePublicSiteFormToState();
+          return showPublicProjectModal(null, (proj) => {
+            if ((state.publicSite.projects || []).length >= 25) {
+              return toast("حداکثر ۲۵ پروژه قابل ثبت در سایت عمومی است.");
+            }
+            state.publicSite.projects = [...(state.publicSite.projects || []), proj];
+            renderApp();
+            toast("پروژه به پیش‌نویس اضافه شد؛ برای انتشار دکمه ذخیره را بزنید.");
+          });
+        }
+        case "add-public-gallery": {
+          capturePublicSiteFormToState();
+          return showPublicGalleryModal((item) => {
+            if ((state.publicSite.gallery || []).length >= 24) {
+              return toast("حداکثر ۲۴ تصویر گالری قابل ثبت است.");
+            }
+            state.publicSite.gallery = [...(state.publicSite.gallery || []), item];
+            renderApp();
+            toast("تصویر اضافه شد؛ برای انتشار در سایت دکمه ذخیره را بزنید.");
+          });
+        }
+        case "add-public-logo": {
+          capturePublicSiteFormToState();
+          return showPublicClientLogoModal((logo) => {
+            if ((state.publicSite.clientLogos || []).length >= 36) {
+              return toast("حداکثر ۳۶ لوگوی مشتری قابل ثبت است.");
+            }
+            state.publicSite.clientLogos = [...(state.publicSite.clientLogos || []), logo];
+            renderApp();
+            toast("لوگو اضافه شد؛ برای انتشار در سایت دکمه ذخیره را بزنید.");
+          });
+        }
       }
+    };
+  });
+
+  function capturePublicSiteFormToState() {
+    if (!state.publicSite) state.publicSite = defaultPublicSiteData(state.workspace);
+    const val = (id) => document.getElementById(id)?.value;
+    if (document.getElementById("pubSiteName")) {
+      state.publicSite = {
+        ...state.publicSite,
+        companyName: val("pubSiteName") ?? state.publicSite.companyName,
+        tagline: val("pubSiteTagline") ?? state.publicSite.tagline,
+        aboutText: val("pubSiteAbout") ?? state.publicSite.aboutText,
+        seoKeywords: val("pubSiteKeywords") ?? state.publicSite.seoKeywords,
+        publicPhone: val("pubSitePhone") ?? state.publicSite.publicPhone,
+        publicWhatsapp: val("pubSiteWhatsapp") ?? state.publicSite.publicWhatsapp,
+        publicEmail: val("pubSiteEmail") ?? state.publicSite.publicEmail,
+        statsProjectsCount: val("pubSiteStatProj") ?? state.publicSite.statsProjectsCount,
+        statsCertsCount: val("pubSiteStatCerts") ?? state.publicSite.statsCertsCount,
+        statsYearsCount: val("pubSiteStatYears") ?? state.publicSite.statsYearsCount,
+        publicAddress: val("pubSiteAddress") ?? state.publicSite.publicAddress,
+        workingHours: val("pubSiteHours") ?? state.publicSite.workingHours
+      };
+    }
+  }
+
+  document.querySelectorAll("[data-edit-pub-project]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      const idx = Number(b.dataset.editPubProject);
+      const curr = (state.publicSite?.projects || [])[idx];
+      if (!curr) return;
+      showPublicProjectModal(curr, (updated) => {
+        const next = [...(state.publicSite.projects || [])];
+        next[idx] = updated;
+        state.publicSite.projects = next;
+        renderApp();
+      });
+    };
+  });
+  document.querySelectorAll("[data-del-pub-project]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      const idx = Number(b.dataset.delPubProject);
+      state.publicSite.projects = (state.publicSite?.projects || []).filter((_, i) => i !== idx);
+      renderApp();
+    };
+  });
+  document.querySelectorAll("[data-del-pub-gallery]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      const idx = Number(b.dataset.delPubGallery);
+      state.publicSite.gallery = (state.publicSite?.gallery || []).filter((_, i) => i !== idx);
+      renderApp();
+    };
+  });
+  document.querySelectorAll("[data-del-pub-logo]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      const idx = Number(b.dataset.delPubLogo);
+      state.publicSite.clientLogos = (state.publicSite?.clientLogos || []).filter((_, i) => i !== idx);
+      renderApp();
     };
   });
 

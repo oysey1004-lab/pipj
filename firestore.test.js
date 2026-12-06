@@ -1896,6 +1896,107 @@ test("16. Dual-mode Contracting (Setad, ServiceDomain & Case/Course contract lin
   );
 });
 
+test("17. Public Website Showcase (/publicSites/{siteId} public get, blocked list, admin-only writes)", async () => {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const ts = pastTs(20000);
+    await db.collection("workspaces").doc(WS_ID).set({
+      name: "پرهام ایمن پرداز جنوب",
+      ownerUid: ADMIN_UID,
+      memberUids: [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID],
+      adminUids: [ADMIN_UID],
+      accountantUids: [ACCOUNTANT_UID],
+      inspectorUids: [INSPECTOR_UID],
+      instructorUids: [INSTRUCTOR_UID],
+      vatPercent: 10,
+      defaultCommPercent: 25,
+      certPrefix: "PIP",
+      certNextSeq: 1001,
+      certIncludeYear: true,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
+
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const accDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
+  const ts = pastTs(10000);
+
+  const validDoc = {
+    siteId: "main",
+    workspaceId: WS_ID,
+    createdByUid: ADMIN_UID,
+    companyName: "شرکت پرهام ایمن پرداز جنوب",
+    tagline: "مرجع تخصصی بازرسی فنی، ایمنی صنعتی و آموزش HSE",
+    aboutText: "ارائه‌دهنده خدمات استاندارد مهندسی ایمنی و بازرسی تجهیزات صنعتی",
+    seoKeywords: "بازرسی فنی، ایمنی صنعتی، ارتینگ، جرثقیل، آموزش HSE",
+    publicPhone: "061-33334444",
+    publicEmail: "info@pipj.ir",
+    publicWhatsapp: "989161112233",
+    publicAddress: "اهواز، منطقه صنعتی",
+    workingHours: "شنبه تا چهارشنبه ۸ تا ۱۷",
+    statsProjectsCount: "۱۸۰+",
+    statsCertsCount: "۴۵۰۰+",
+    statsYearsCount: "۱۰+",
+    projects: [
+      { id: "p1", title: "پایش ایمنی برق و ارتینگ واحد صنعتی", domain: "بازرسی فنی", sector: "نفت و گاز", year: "۱۴۰۴", scopeSummary: "بازرسی ارتینگ و ترموگرافی تابلوهای برق" }
+    ],
+    gallery: [
+      { id: "g1", title: "تست ارتینگ سایت صنعتی", category: "بازرسی فنی", imageBase64: "AAAA" }
+    ],
+    clientLogos: [
+      { id: "l1", name: "شرکت صنایع فولاد جنوب", imageBase64: "BBBB" }
+    ],
+    createdAt: ts,
+    updatedAt: ts,
+  };
+
+  // Non-admin staff CANNOT create /publicSites/main
+  await assertFails(inspDb.collection("publicSites").doc("main").set({ ...validDoc, createdByUid: INSPECTOR_UID }));
+  await assertFails(accDb.collection("publicSites").doc("main").set({ ...validDoc, createdByUid: ACCOUNTANT_UID }));
+  await assertFails(unauthDb.collection("publicSites").doc("main").set(validDoc));
+
+  // Admin CAN create /publicSites/main
+  await assertSucceeds(adminDb.collection("publicSites").doc("main").set(validDoc));
+
+  // Unauthenticated public visitor CAN get /publicSites/main without login
+  await assertSucceeds(unauthDb.collection("publicSites").doc("main").get());
+
+  // Unauthenticated and non-admin listing MUST remain blocked
+  await assertFails(unauthDb.collection("publicSites").get());
+  await assertFails(instDb.collection("publicSites").get());
+
+  // Unauthenticated or non-admin update/delete MUST fail
+  await assertFails(
+    unauthDb.collection("publicSites").doc("main").update({ companyName: "هک شده", updatedAt: pastTs(500) })
+  );
+  await assertFails(
+    instDb.collection("publicSites").doc("main").update({ companyName: "تغییر غیرمجاز", updatedAt: pastTs(500) })
+  );
+  await assertFails(instDb.collection("publicSites").doc("main").delete());
+
+  // Admin CANNOT mutate immutable workspaceId/createdAt on update
+  await assertFails(
+    adminDb.collection("publicSites").doc("main").update({ createdAt: pastTs(400), updatedAt: pastTs(300) })
+  );
+
+  // Admin CAN update showcase fields
+  await assertSucceeds(
+    adminDb.collection("publicSites").doc("main").update({
+      tagline: "مرجع تخصصی HSE و بازرسی فنی جنوب",
+      projects: [
+        { id: "p1", title: "پایش ایمنی برق و ارتینگ واحد صنعتی", domain: "بازرسی فنی", sector: "نفت و گاز", year: "۱۴۰۴", scopeSummary: "بازرسی ارتینگ و ترموگرافی تابلوهای برق" },
+        { id: "p2", title: "آموزش ایمنی کار در ارتفاع", domain: "آموزش HSE", sector: "پتروشیمی", year: "۱۴۰۵", scopeSummary: "برگزاری دوره عملی و آزمون QR" }
+      ],
+      updatedAt: pastTs(200),
+    })
+  );
+});
+
+
 
 
 

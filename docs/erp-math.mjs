@@ -1702,4 +1702,94 @@ export function remainingAnnualLeaveDays(staffMember, leaveRequests = [], shamsi
   return { quota, used, remaining: Math.max(0, quota - used) };
 }
 
+export function defaultPublicSiteData(workspace = {}) {
+  return {
+    siteId: "main",
+    companyName: String(workspace?.name || "شرکت پرهام ایمن پرداز جنوب").trim().slice(0, 200),
+    tagline:
+      "همراه مطمئن صنایع نفت، گاز، پتروشیمی، نیروگاه‌ها، فولاد و مراکز درمانی کشور در بازرسی فنی، ایمنی صنعتی، آموزش تخصصی HSE و پیمانکاری ستاد.",
+    aboutText:
+      "شرکت پرهام ایمن پرداز جنوب (شماره ثبت ۳۰۰۶) با تکیه بر کارشناسان مجرب ایمنی صنعتی، برق، مکانیک و بهداشت حرفه‌ای، خدمات جامع ممیزی، بازرسی فنی و آزمون دوره‌ای تجهیزات کارگاهی، آموزش نیروی انسانی و پیمانکاری تخصصی پروژه‌های ایمن‌سازی را مطابق آخرین استانداردهای ملی و بین‌المللی ارائه می‌دهد.",
+    seoKeywords:
+      "بازرسی فنی، ایمنی صنعتی، تست ارتینگ و صاعقه‌گیر، تست جرثقیل و لیفتراک، مخازن تحت فشار، اعلام و اطفاء حریق، آموزش HSE، پیمانکاری ستاد، استعلام گواهینامه QR",
+    publicPhone: String(workspace?.phone || "").trim().slice(0, 80),
+    publicEmail: String(workspace?.email || "info@pipj.ir").trim().slice(0, 160),
+    publicWhatsapp: String(workspace?.phone || "").trim().slice(0, 80),
+    publicAddress: String(workspace?.addr || "خوزستان، اهواز — خدمات بازرسی و پیمانکاری در سراسر کشور").trim().slice(0, 500),
+    workingHours: "شنبه تا چهارشنبه ۸:۰۰ الی ۱۷:۰۰ • پنج‌شنبه ۸:۰۰ الی ۱۳:۰۰",
+    statsProjectsCount: "۱۸۰+",
+    statsCertsCount: "۴۵۰۰+",
+    statsYearsCount: "۱۰+ سال",
+    projects: [],
+    gallery: [],
+    clientLogos: []
+  };
+}
+
+export function normalizePublicSitePayload(raw = {}, workspace = {}) {
+  const def = defaultPublicSiteData(workspace);
+  const clip = (val, max, fb = "") => {
+    const s = String(val == null ? fb : val).trim();
+    return (s || fb).slice(0, max);
+  };
+  const projects = (Array.isArray(raw.projects) ? raw.projects : [])
+    .slice(0, 25)
+    .map((p, idx) => ({
+      id: clip(p?.id || `proj_${idx + 1}`, 64),
+      title: clip(p?.title || "", 200),
+      domain: clip(p?.domain || "بازرسی فنی", 60),
+      sector: clip(p?.sector || "صنایع کشور", 100),
+      year: clip(p?.year || "۱۴۰۴", 20),
+      scopeSummary: clip(p?.scopeSummary || "", 600)
+    }))
+    .filter((p) => p.title.length > 0);
+
+  const gallery = (Array.isArray(raw.gallery) ? raw.gallery : [])
+    .slice(0, 24)
+    .map((g, idx) => ({
+      id: clip(g?.id || `gal_${idx + 1}`, 64),
+      title: clip(g?.title || "مستند تصویری", 160),
+      category: clip(g?.category || "بازرسی فنی میدانی", 80),
+      imageBase64: String(g?.imageBase64 || "").trim().slice(0, 180000)
+    }))
+    .filter((g) => g.imageBase64.length > 0);
+
+  const clientLogos = (Array.isArray(raw.clientLogos) ? raw.clientLogos : [])
+    .slice(0, 36)
+    .map((l, idx) => ({
+      id: clip(l?.id || `logo_${idx + 1}`, 64),
+      name: clip(l?.name || "", 120),
+      imageBase64: String(l?.imageBase64 || "").trim().slice(0, 120000)
+    }))
+    .filter((l) => l.name.length > 0 || l.imageBase64.length > 0);
+
+  return {
+    siteId: "main",
+    companyName: clip(raw.companyName, 200, def.companyName),
+    tagline: clip(raw.tagline, 300, def.tagline),
+    aboutText: clip(raw.aboutText, 4000, def.aboutText),
+    seoKeywords: clip(raw.seoKeywords, 1000, def.seoKeywords),
+    publicPhone: String(raw.publicPhone ?? def.publicPhone).trim().slice(0, 80),
+    publicEmail: String(raw.publicEmail ?? def.publicEmail).trim().slice(0, 160),
+    publicWhatsapp: String(raw.publicWhatsapp ?? def.publicWhatsapp).trim().slice(0, 80),
+    publicAddress: clip(raw.publicAddress, 500, def.publicAddress),
+    workingHours: clip(raw.workingHours, 160, def.workingHours),
+    statsProjectsCount: clip(raw.statsProjectsCount, 40, def.statsProjectsCount),
+    statsCertsCount: clip(raw.statsCertsCount, 40, def.statsCertsCount),
+    statsYearsCount: clip(raw.statsYearsCount, 40, def.statsYearsCount),
+    projects,
+    gallery,
+    clientLogos
+  };
+}
+
+export function estimatePublicSiteBytes(payload) {
+  const json = JSON.stringify(payload || {});
+  if (typeof TextEncoder !== "undefined") {
+    return new TextEncoder().encode(json).length;
+  }
+  return json.length * 2;
+}
+
+
 

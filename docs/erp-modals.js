@@ -4062,3 +4062,157 @@ export function showVerifyCertificateModal(state, actions, initialCode = "") {
   if (queryVal) runSearch(queryVal);
 }
 
+// ==================== PUBLIC WEBSITE CMS MODALS ====================
+
+export function showPublicProjectModal(existingProj, onSave) {
+  const p = existingProj || {};
+  openModal(
+    existingProj ? "ویرایش پروژه عمومی سایت" : "افزودن پروژه شاخص به سایت عمومی",
+    `
+      <div class="alert alert-amber" style="font-size:0.84rem;">
+        توجه: از وارد کردن مبالغ قرارداد، جزئیات محرمانه فنی یا اطلاعات خصوصی پرسنل خودداری کنید.
+      </div>
+      <div class="field"><label>عنوان کلی پروژه *</label>
+        <input class="input" id="ppTitle" value="${escHtml(p.title || "")}" placeholder="مثال: بازرسی دوره‌ای ارتینگ و ایمنی برق سایت صنعتی" />
+      </div>
+      <div class="grid-3">
+        <div class="field"><label>حوزه تخصصی</label>
+          <select class="select" id="ppDomain">
+            <option value="بازرسی فنی" ${p.domain === "بازرسی فنی" ? "selected" : ""}>بازرسی فنی</option>
+            <option value="آموزش HSE" ${p.domain === "آموزش HSE" ? "selected" : ""}>آموزش HSE</option>
+            <option value="پیمانکاری HSE" ${p.domain === "پیمانکاری HSE" ? "selected" : ""}>پیمانکاری HSE</option>
+          </select>
+        </div>
+        <div class="field"><label>صنعت / بخش (بدون نام حساس)</label>
+          <input class="input" id="ppSector" value="${escHtml(p.sector || "")}" placeholder="نفت و گاز / فولاد / بیمارستانی" />
+        </div>
+        <div class="field"><label>سال اجرا</label>
+          <input class="input" id="ppYear" value="${escHtml(p.year || "۱۴۰۴")}" placeholder="۱۴۰۴" />
+        </div>
+      </div>
+      <div class="field"><label>شرح عمومی دستاوردها و استانداردها</label>
+        <textarea class="textarea" id="ppScope" placeholder="شرح مختصر استانداردها و فعالیت‌های انجام‌شده...">${escHtml(p.scopeSummary || "")}</textarea>
+      </div>
+    `,
+    `<button class="btn btn-outline" id="ppCancel">انصراف</button><button class="btn btn-primary" id="ppSave">ثبت در پیش‌نویس سایت</button>`
+  );
+  document.getElementById("ppCancel").onclick = closeModal;
+  document.getElementById("ppSave").onclick = () => {
+    const title = document.getElementById("ppTitle").value.trim();
+    if (!title) return alert("عنوان پروژه را وارد کنید.");
+    onSave({
+      id: p.id || newDocId("proj"),
+      title: title.slice(0, 200),
+      domain: document.getElementById("ppDomain").value,
+      sector: document.getElementById("ppSector").value.trim().slice(0, 100) || "صنایع کشور",
+      year: document.getElementById("ppYear").value.trim().slice(0, 20) || "۱۴۰۴",
+      scopeSummary: document.getElementById("ppScope").value.trim().slice(0, 600)
+    });
+    closeModal();
+  };
+}
+
+export function showPublicGalleryModal(onAdd) {
+  let base64Val = "";
+  openModal(
+    "افزودن مستند تصویری / بنر تبلیغی به سایت",
+    `
+      <div class="field"><label>انتخاب تصویر (فشرده‌سازی خودکار)</label>
+        <input type="file" accept="image/*" class="input" id="pgFile" />
+      </div>
+      <div id="pgPreviewWrap" style="display:none;text-align:center;margin-bottom:10px;">
+        <img id="pgPreviewImg" src="" alt="پیش‌نمایش" style="max-height:180px;border-radius:12px;margin:0 auto;" />
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>عنوان / شرح کوتاه تصویر *</label>
+          <input class="input" id="pgTitle" placeholder="مثال: بازدید فنی و تست چاه ارت نیروگاه" />
+        </div>
+        <div class="field"><label>دسته‌بندی</label>
+          <select class="select" id="pgCategory">
+            <option value="بازرسی فنی میدانی">بازرسی فنی میدانی</option>
+            <option value="آموزش تخصصی HSE">آموزش تخصصی HSE</option>
+            <option value="پیمانکاری و ایمن‌سازی">پیمانکاری و ایمن‌سازی</option>
+            <option value="کاتالوگ و مستندات تبلیغی">کاتالوگ و مستندات تبلیغی</option>
+          </select>
+        </div>
+      </div>
+    `,
+    `<button class="btn btn-outline" id="pgCancel">انصراف</button><button class="btn btn-primary" id="pgSave">افزودن به گالری</button>`
+  );
+  document.getElementById("pgCancel").onclick = closeModal;
+  document.getElementById("pgFile").onchange = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    const { base64, dataUrl } = await fileToCompressedPngOrJpegBase64(f, { removeWhiteBg: false, maxDim: 680, maxChars: 95000 });
+    base64Val = base64;
+    document.getElementById("pgPreviewImg").src = dataUrl;
+    document.getElementById("pgPreviewWrap").style.display = "block";
+  };
+  document.getElementById("pgSave").onclick = () => {
+    const title = document.getElementById("pgTitle").value.trim();
+    if (!base64Val) return alert("ابتدا یک تصویر انتخاب کنید.");
+    if (!title) return alert("عنوان تصویر را وارد کنید.");
+    onAdd({
+      id: newDocId("gal"),
+      title: title.slice(0, 160),
+      category: document.getElementById("pgCategory").value,
+      imageBase64: base64Val
+    });
+    closeModal();
+  };
+}
+
+export function showPublicClientLogoModal(onAdd) {
+  let base64Val = "";
+  let selectedFile = null;
+  const processSelected = async () => {
+    if (!selectedFile) return;
+    const rmBg = document.getElementById("plRemoveBg").checked;
+    const { base64, dataUrl } = await fileToCompressedPngOrJpegBase64(selectedFile, {
+      removeWhiteBg: rmBg,
+      maxDim: 340,
+      maxChars: 65000
+    });
+    base64Val = base64;
+    document.getElementById("plPreviewImg").src = dataUrl;
+    document.getElementById("plPreviewWrap").style.display = "block";
+  };
+
+  openModal(
+    "افزودن لوگوی شرکت مشتری / کارفرما",
+    `
+      <div class="field"><label>نام شرکت / سازمان مشتری *</label>
+        <input class="input" id="plName" placeholder="مثال: شرکت ملی مناطق نفت‌خیز جنوب" />
+      </div>
+      <div class="field"><label>تصویر لوگو (PNG یا JPG)</label>
+        <input type="file" accept="image/*" class="input" id="plFile" />
+      </div>
+      <label class="chip" style="margin-bottom:10px;"><input type="checkbox" id="plRemoveBg" checked /> حذف خودکار پس‌زمینه سفید لوگو</label>
+      <div id="plPreviewWrap" style="display:none;text-align:center;margin-bottom:10px;background:#f8fafc;padding:12px;border-radius:12px;border:1px dashed var(--border);">
+        <img id="plPreviewImg" src="" alt="پیش‌نمایش لوگو" style="max-height:80px;margin:0 auto;object-fit:contain;" />
+      </div>
+    `,
+    `<button class="btn btn-outline" id="plCancel">انصراف</button><button class="btn btn-primary" id="plSave">افزودن لوگو</button>`
+  );
+  document.getElementById("plCancel").onclick = closeModal;
+  document.getElementById("plFile").onchange = async (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    selectedFile = f;
+    await processSelected();
+  };
+  document.getElementById("plRemoveBg").onchange = () => processSelected();
+  document.getElementById("plSave").onclick = () => {
+    const name = document.getElementById("plName").value.trim();
+    if (!name) return alert("نام شرکت مشتری را وارد کنید.");
+    if (!base64Val) return alert("لطفاً تصویر لوگو را انتخاب کنید.");
+    onAdd({
+      id: newDocId("logo"),
+      name: name.slice(0, 120),
+      imageBase64: base64Val
+    });
+    closeModal();
+  };
+}
+
+

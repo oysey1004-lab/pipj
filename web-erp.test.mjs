@@ -27,9 +27,11 @@ import {
   computeTrialBalance,
   defaultCertLayout,
   defaultPermissionsForRoles,
+  defaultPublicSiteData,
   defaultSealConfigForScope,
   distributeAmountExact,
   effectiveContractTotal,
+  estimatePublicSiteBytes,
   evaluateTestItem,
   evaluateTestValue,
   extractCertCodeFromScan,
@@ -45,6 +47,7 @@ import {
   normalizeCertDocId,
   normalizeDocId,
   normalizeInviteCode,
+  normalizePublicSitePayload,
   parseCertLayout,
   parseNum,
   parseRosterCsv,
@@ -566,6 +569,37 @@ test("Public certificate QR verification URLs, legacy payload parsing, and doc I
   assert.equal(normalizeCertDocId("PARHAM-CERT|pip/۱۴۰۵-۴۰۴|P-1405-101"), "PIP-1405-404");
   assert.equal(normalizeCertDocId("https://oysey1004-lab.github.io/pipj/?verify=pip_1405-99"), "PIP_1405-99");
 });
+
+test("Public website showcase defaults, payload bounds & size estimation", () => {
+  const def = defaultPublicSiteData({ name: "پرهام ایمن پرداز جنوب", phone: "061-3333", email: "info@pipj.ir", addr: "اهواز" });
+  assert.equal(def.siteId, "main");
+  assert.equal(def.companyName, "پرهام ایمن پرداز جنوب");
+
+  const oversizedProjects = Array.from({ length: 40 }, (_, i) => ({
+    id: `p_${i}`,
+    title: `پروژه ${i}`,
+    domain: "بازرسی فنی",
+    sector: "نفت و گاز",
+    year: "۱۴۰۴",
+    scopeSummary: "تست و بازرسی"
+  }));
+  const clean = normalizePublicSitePayload(
+    {
+      companyName: "  ",
+      projects: [...oversizedProjects, { title: "" }],
+      gallery: [{ title: "empty" }, { title: "valid", imageBase64: "AAA" }],
+      clientLogos: [{ name: "شرکت الف", imageBase64: "BBB" }, { name: "", imageBase64: "" }]
+    },
+    { name: "شرکت پرهام ایمن پرداز جنوب" }
+  );
+
+  assert.equal(clean.companyName, "شرکت پرهام ایمن پرداز جنوب");
+  assert.equal(clean.projects.length, 25);
+  assert.equal(clean.gallery.length, 1);
+  assert.equal(clean.clientLogos.length, 1);
+  assert.ok(estimatePublicSiteBytes(clean) > 200);
+});
+
 
 
 

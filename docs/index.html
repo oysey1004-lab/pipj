@@ -2,336 +2,738 @@
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
-  <title>سامانه آزمون آنلاین | پرهام ایمن پرداز جنوب</title>
-  <style>
-    :root {
-      --bg: #f4f6fa;
-      --card: #ffffff;
-      --text: #0b1733;
-      --muted: #64748b;
-      --primary: #06398a;
-      --primary-dark: #021d66;
-      --primary-soft: #dce7fa;
-      --border: #cbd5e1;
-      --emerald: #158017;
-      --emerald-soft: #dcfce7;
-      --amber: #e06d06;
-      --amber-soft: #ffeed6;
-      --crimson: #df1e1c;
-      --crimson-soft: #fee2e2;
-      --gold: #feb603;
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>شرکت پرهام ایمن پرداز جنوب | بازرسی فنی، ایمنی صنعتی، ارتینگ، آموزش HSE و پیمانکاری تخصصی</title>
+  <meta name="description" content="شرکت پرهام ایمن پرداز جنوب (ثبت ۳۰۰۶)؛ مرجع تخصصی بازرسی فنی تجهیزات صنعتی (ارتینگ و صاعقه‌گیر، اعلام و اطفاء حریق، جرثقیل و لیفتراک، آسانسور، مخازن تحت فشار، موتورخانه، ایمنی برق Ex و کار در ارتفاع)، آموزش تخصصی HSE، پیمانکاری ستاد و سامانه استعلام آنلاین گواهینامه QR." />
+  <meta name="keywords" content="پرهام ایمن پرداز جنوب, بازرسی فنی تجهیزات صنعتی, تست ارتینگ و صاعقه گیر, تست جرثقیل و لیفتراک, بازرسی مخازن تحت فشار, تاییدیه اعلام و اطفاء حریق, ایمنی کار در ارتفاع, داربست Scafftag, ایمنی برق صنعتی, ضدانفجار Ex, آموزش HSE, آزمون آنلاین HSE, استعلام اصالت گواهینامه, پیمانکاری HSE, مناقصات ستاد ایران, بازرسی ایمنی خوزستان و جنوب" />
+  <meta name="author" content="شرکت پرهام ایمن پرداز جنوب" />
+  <meta name="robots" content="index, follow, max-image-preview:large" />
+  <meta name="theme-color" content="#021d66" />
+  <link rel="canonical" href="https://oysey1004-lab.github.io/pipj/" />
+  <link rel="icon" type="image/png" href="./logo-hse.png" />
+
+  <!-- Open Graph & Social SEO -->
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="fa_IR" />
+  <meta property="og:site_name" content="پرهام ایمن پرداز جنوب" />
+  <meta property="og:title" content="شرکت پرهام ایمن پرداز جنوب | بازرسی فنی، آموزش HSE و پیمانکاری ایمنی" />
+  <meta property="og:description" content="بازرسی فنی ۹ گانه ایمنی صنعتی، آموزش تخصصی HSE و استعلام آنلاین آنی اصالت گواهینامه‌ها با کد QR بدون نیاز به ورود." />
+  <meta property="og:url" content="https://oysey1004-lab.github.io/pipj/" />
+  <meta property="og:image" content="https://oysey1004-lab.github.io/pipj/hero-hse.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="شرکت پرهام ایمن پرداز جنوب | بازرسی فنی و مهندسی HSE" />
+  <meta name="twitter:description" content="مرجع بازرسی فنی، ایمنی برق و ارتینگ، مخازن تحت فشار، جرثقیل، آموزش HSE و استعلام گواهینامه QR" />
+  <meta name="twitter:image" content="https://oysey1004-lab.github.io/pipj/hero-hse.jpg" />
+
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" />
+  <link rel="stylesheet" href="./styles-site.css" />
+
+  <!-- Structured Data: Organization & Service Catalog -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "ProfessionalService",
+    "name": "شرکت پرهام ایمن پرداز جنوب",
+    "alternateName": "Parham Eimen Pardaz Jonoub",
+    "url": "https://oysey1004-lab.github.io/pipj/",
+    "logo": "https://oysey1004-lab.github.io/pipj/logo-hse.png",
+    "image": "https://oysey1004-lab.github.io/pipj/hero-hse.jpg",
+    "description": "مرجع تخصصی بازرسی فنی تجهیزات صنعتی، ایمنی برق و ارتینگ، سیستم‌های اعلام و اطفاء حریق، جرثقیل و لیفتراک، ظروف تحت فشار، کار در ارتفاع، آموزش تخصصی HSE و پیمانکاری ایمنی در ایران.",
+    "areaServed": {
+      "@type": "Country",
+      "name": "IR"
+    },
+    "hasOfferCatalog": {
+      "@type": "OfferCatalog",
+      "name": "خدمات مهندسی ایمنی، بازرسی فنی و آموزش HSE",
+      "itemListElement": [
+        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی فنی سیستم ارتینگ، هم‌بندی و صاعقه‌گیر (IEC 60364 / IEEE 80)" } },
+        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی سیستم‌های اعلام و اطفاء حریق و ایمنی ساختمان (NFPA 72 / 13)" } },
+        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی فنی جرثقیل، لیفتراک، تاورکرین و ادوات باربرداری (تست بار ۱۲۵٪)" } },
+        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی ایمنی آسانسور، بالابر کارگاهی و پله‌برقی (ISIRI 6303 / EN 81)" } },
+        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی ظروف تحت فشار، دیگ بخار، اتوکلاو و تست ضخامت التراسونیک NDT" } },
+        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی ایمنی موتورخانه، چیلر، برج خنک‌کن و قطار گاز" } },
+        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "ایمنی برق صنعتی، ترموگرافی تابلوها و تجهیزات ضدانفجار Ex (IEC 60079)" } },
+        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "ایمنی کار در ارتفاع، بازرسی داربست Scafftag، لایف‌لاین و راپل صنعتی" } },
+        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "دوره‌های تخصصی آموزش HSE، آزمون آنلاین زمان‌بندی‌شده و پیمانکاری ستاد ایران" } }
+      ]
     }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 0;
-      font-family: Vazirmatn, Tahoma, "Segoe UI", system-ui, -apple-system, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      line-height: 1.7;
-      -webkit-font-smoothing: antialiased;
+  }
+  </script>
+
+  <!-- Structured Data: Website SearchAction for Certificate Verification -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "پرهام ایمن پرداز جنوب",
+    "url": "https://oysey1004-lab.github.io/pipj/",
+    "potentialAction": {
+      "@type": "SearchAction",
+      "target": "https://oysey1004-lab.github.io/pipj/?verify={search_term_string}",
+      "query-input": "required name=search_term_string"
     }
-    .header {
-      background: linear-gradient(135deg, #021d66 0%, #06398a 68%, #158017 100%);
-      border-bottom: 3px solid #feb603;
-      color: #fff;
-      padding: 18px 16px;
-      box-shadow: 0 2px 10px rgba(2, 29, 102, 0.18);
-    }
-    .header-inner {
-      max-width: 780px;
-      margin: 0 auto;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
-      flex-wrap: wrap;
-    }
-    .brand {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-    .brand-title {
-      font-size: 1.05rem;
-      font-weight: 700;
-    }
-    .brand-sub {
-      font-size: 0.82rem;
-      opacity: 0.88;
-    }
-    .timer-pill {
-      background: rgba(255, 255, 255, 0.16);
-      border: 1px solid rgba(255, 255, 255, 0.35);
-      padding: 6px 14px;
-      border-radius: 999px;
-      font-weight: 700;
-      font-size: 0.98rem;
-      display: none;
-      align-items: center;
-      gap: 8px;
-      direction: ltr;
-    }
-    .timer-pill.warning {
-      background: #dc2626;
-      border-color: #fecaca;
-      animation: pulse 1.1s infinite;
-    }
-    @keyframes pulse {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.04); }
-    }
-    .container {
-      max-width: 780px;
-      margin: 18px auto 48px;
-      padding: 0 14px;
-    }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 18px;
-      margin-bottom: 14px;
-      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
-    }
-    .title {
-      font-size: 1.15rem;
-      font-weight: 700;
-      margin: 0 0 8px;
-    }
-    .muted {
-      color: var(--muted);
-      font-size: 0.9rem;
-    }
-    .meta-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-      gap: 10px;
-      margin-top: 12px;
-    }
-    .meta-box {
-      background: #f8fafc;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 10px 12px;
-    }
-    .meta-label {
-      font-size: 0.76rem;
-      color: var(--muted);
-      display: block;
-    }
-    .meta-val {
-      font-size: 0.94rem;
-      font-weight: 700;
-      color: var(--text);
-    }
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 8px;
-      min-height: 48px;
-      padding: 10px 20px;
-      border-radius: 12px;
-      border: none;
-      font-family: inherit;
-      font-size: 0.96rem;
-      font-weight: 700;
-      cursor: pointer;
-      transition: background 0.15s, transform 0.08s;
-      width: 100%;
-    }
-    .btn:active { transform: scale(0.99); }
-    .btn-primary {
-      background: var(--primary);
-      color: #fff;
-    }
-    .btn-primary:hover { background: var(--primary-dark); }
-    .btn-primary:disabled {
-      background: #94a3b8;
-      cursor: not-allowed;
-    }
-    .btn-outline {
-      background: #fff;
-      color: var(--text);
-      border: 1.5px solid var(--border);
-    }
-    .btn-outline:hover { background: #f8fafc; }
-    .input {
-      width: 100%;
-      min-height: 48px;
-      padding: 10px 14px;
-      border-radius: 12px;
-      border: 1.5px solid var(--border);
-      font-family: inherit;
-      font-size: 1rem;
-      direction: ltr;
-      text-align: center;
-      margin: 10px 0 12px;
-    }
-    .input:focus {
-      outline: none;
-      border-color: var(--primary);
-    }
-    .progress-bar-wrap {
-      background: #e2e8f0;
-      height: 8px;
-      border-radius: 999px;
-      overflow: hidden;
-      margin-top: 8px;
-    }
-    .progress-bar-fill {
-      background: var(--primary);
-      height: 100%;
-      width: 0%;
-      transition: width 0.25s ease;
-    }
-    .q-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      gap: 10px;
-      margin-bottom: 12px;
-    }
-    .q-prompt {
-      font-weight: 700;
-      font-size: 1rem;
-      margin: 0;
-    }
-    .badge {
-      display: inline-block;
-      padding: 4px 10px;
-      border-radius: 999px;
-      font-size: 0.78rem;
-      font-weight: 700;
-      white-space: nowrap;
-    }
-    .badge-primary { background: var(--primary-soft); color: var(--primary-dark); }
-    .badge-emerald { background: var(--emerald-soft); color: var(--emerald); }
-    .badge-amber { background: var(--amber-soft); color: var(--amber); }
-    .badge-crimson { background: var(--crimson-soft); color: var(--crimson); }
-    .options {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-    .option-item {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      min-height: 48px;
-      padding: 10px 12px;
-      border: 1.5px solid var(--border);
-      border-radius: 12px;
-      cursor: pointer;
-      transition: border-color 0.15s, background 0.15s;
-      user-select: none;
-    }
-    .option-item:hover { border-color: #94a3b8; }
-    .option-item.selected {
-      border-color: var(--primary);
-      background: #eff5ff;
-    }
-    .option-radio {
-      width: 20px;
-      height: 20px;
-      border-radius: 50%;
-      border: 2px solid #94a3b8;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-    }
-    .option-item.selected .option-radio {
-      border-color: var(--primary);
-    }
-    .option-item.selected .option-radio::after {
-      content: "";
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      background: var(--primary);
-    }
-    .alert {
-      border-radius: 12px;
-      padding: 12px 14px;
-      font-size: 0.9rem;
-      margin-bottom: 12px;
-    }
-    .alert-amber { background: var(--amber-soft); color: #92400e; border: 1px solid #fde68a; }
-    .alert-emerald { background: var(--emerald-soft); color: #065f46; border: 1px solid #a7f3d0; }
-    .alert-crimson { background: var(--crimson-soft); color: #991b1b; border: 1px solid #fecaca; }
-    .center-card { text-align: center; padding: 28px 18px; }
-    .score-circle {
-      width: 120px;
-      height: 120px;
-      border-radius: 50%;
-      margin: 12px auto 14px;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      border: 6px solid var(--emerald);
-      background: var(--emerald-soft);
-      color: #065f46;
-    }
-    .score-circle.fail {
-      border-color: var(--amber);
-      background: var(--amber-soft);
-      color: #92400e;
-    }
-    .score-num { font-size: 2rem; line-height: 1.1; }
-    .score-sub { font-size: 0.78rem; }
-    .spinner {
-      width: 38px;
-      height: 38px;
-      border: 4px solid var(--border);
-      border-top-color: var(--primary);
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-      margin: 0 auto 12px;
-    }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .sticky-footer {
-      position: sticky;
-      bottom: 10px;
-      background: rgba(255, 255, 255, 0.96);
-      backdrop-filter: blur(8px);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 12px;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
-    }
-    .row-2 {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 10px;
-    }
-  </style>
+  }
+  </script>
+
+  <!-- Structured Data: Technical HSE FAQ -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "FAQPage",
+    "mainEntity": [
+      {
+        "@type": "Question",
+        "name": "چگونه می‌توانم اصالت گواهینامه آموزشی یا گواهینامه بازرسی ایمنی را استعلام کنم؟",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "کافی است بارکد QR روی گواهینامه را با گوشی اسکن کنید یا شماره سریال مدرک (مانند PIP-1405-1001) را در بخش «استعلام آنی گواهینامه» در صفحه اول همین سایت وارد کنید تا وضعیت اعتبار و مشخصات مدرک بدون نیاز به ورود نمایش داده شود."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "آیا شرکت پرهام ایمن پرداز جنوب خدمات بازرسی را در کل کشور و مناطق نفتی و صنعتی ارائه می‌دهد؟",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "بله؛ تیم‌های مهندسی بازرسی فنی و آموزش HSE شرکت ضمن استقرار قوی در استان خوزستان و مناطق صنعتی جنوب، آماده اعزام و اجرای پروژه‌های بازرسی، ممیزی و پیمانکاری ایمنی در سراسر کشور و پروژه‌های سامانه ستاد ایران هستند."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "گزارش‌های بازرسی فنی شامل چه مواردی هستند و بر چه اساسی صادر می‌شوند؟",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "تمام بازرسی‌ها با تجهیزات اندازه‌گیری دارای گواهی کالیبراسیون معتبر و مطابق استانداردهای ملی ایران (ISIRI)، مقررات ملی ساختمان و مراجع بین‌المللی (NFPA، IEC، IEEE، ASME، EN و OSHA) انجام شده و همراه با چک‌لیست، گزارش مغایرت (NC) و گواهینامه QR صادر می‌شوند."
+        }
+      },
+      {
+        "@type": "Question",
+        "name": "فرآیند برگزاری دوره‌های آموزشی HSE و آزمون آنلاین فراگیران چگونه است؟",
+        "acceptedAnswer": {
+          "@type": "Answer",
+          "text": "دوره‌ها به‌صورت حضوری در محل کارفرما یا کارگاهی و همراه با آزمون آنلاین زمان‌بندی‌شده با احراز هویت کد ملی برگزار می‌شوند. پس از قبولی، گواهینامه دیجیتال دارای کد رهگیری یکتا و QR قابل استعلام برای هر فراگیر صادر می‌گردد."
+        }
+      }
+    ]
+  }
+  </script>
 </head>
 <body>
-  <header class="header">
-    <div class="header-inner">
-      <div class="brand">
-        <div class="brand-title" id="hdrWorkspace">سامانه آزمون آنلاین پرهام ایمن پرداز</div>
-        <div class="brand-sub" id="hdrCourse">ارزیابی دوره‌های آموزشی ایمنی و حفاظت فنی</div>
-      </div>
-      <div class="timer-pill" id="timerPill">
-        <span id="timerText">00:00</span>
-        <span>⏱</span>
-      </div>
-    </div>
-  </header>
+  <!-- ==================== MODE A: FULL PUBLIC CORPORATE WEBSITE ==================== -->
+  <div id="sitePortalView">
+    <!-- Top Sticky Navigation -->
+    <nav class="site-nav" aria-label="منوی اصلی سایت">
+      <div class="wrap site-nav-inner">
+        <a href="#top" class="nav-brand">
+          <img src="./logo-hse.png" alt="لوگوی رسمی شرکت پرهام ایمن پرداز جنوب" class="nav-logo" />
+          <div>
+            <div class="nav-brand-title" id="pubBrandName">شرکت پرهام ایمن پرداز جنوب</div>
+            <div class="nav-brand-sub">شماره ثبت ۳۰۰۶ • بازرسی فنی، آموزش HSE و پیمانکاری تخصصی</div>
+          </div>
+        </a>
 
-  <main class="container" id="appRoot">
-    <div class="card center-card">
-      <div class="spinner"></div>
-      <div class="title">در حال بارگذاری اطلاعات آزمون...</div>
-      <div class="muted">لطفاً چند لحظه صبر کنید</div>
+        <div class="nav-links">
+          <a href="#verify" class="nav-link">استعلام گواهینامه</a>
+          <a href="#about" class="nav-link">درباره ما</a>
+          <a href="#services" class="nav-link">خدمات تخصصی</a>
+          <a href="#projects" class="nav-link">پروژه‌ها</a>
+          <a href="#gallery" class="nav-link">مستندات و مشتریان</a>
+          <a href="#faq" class="nav-link">سوالات متداول</a>
+          <a href="#contact" class="nav-link">تماس</a>
+        </div>
+
+        <div class="nav-actions">
+          <a href="./app.html" class="nav-erp-btn">ورود همکاران (ERP)</a>
+          <button type="button" class="nav-toggle" id="mobileMenuBtn" aria-label="باز کردن منو">☰</button>
+        </div>
+      </div>
+      <div class="wrap mobile-drawer" id="mobileDrawer">
+        <a href="#verify" class="nav-link">استعلام آنلاین گواهینامه</a>
+        <a href="#about" class="nav-link">معرفی شرکت و استانداردها</a>
+        <a href="#services" class="nav-link">خدمات ۹ گانه بازرسی و HSE</a>
+        <a href="#projects" class="nav-link">تجربیات و پروژه‌ها</a>
+        <a href="#gallery" class="nav-link">مستندات تصویری و مشتریان</a>
+        <a href="#faq" class="nav-link">سوالات متداول</a>
+        <a href="#contact" class="nav-link">مشاوره و تماس با ما</a>
+      </div>
+    </nav>
+
+    <main id="top">
+      <!-- Section 1: Hero + First-Screen Live Certificate Verification -->
+      <header class="hero-section">
+        <div class="wrap hero-grid">
+          <div>
+            <div class="hero-kicker">شماره ثبت ۳۰۰۶ • مرجع تخصصی HSE، بازرسی فنی و ایمنی صنعتی ایران</div>
+            <h1 class="hero-title" id="pubHeroTitle">بازرسی فنی تجهیزات صنعتی، مهندسی ایمنی برق و ارتینگ، آموزش HSE و پیمانکاری تخصصی</h1>
+            <p class="hero-lead" id="pubHeroTagline">
+              همراه مطمئن صنایع نفت، گاز، پتروشیمی، نیروگاه‌ها، فولاد، مراکز درمانی و پروژه‌های عمرانی کشور در ارزیابی ریسک، تست تجهیزات کالیبره، صدور تاییدیه‌های ایمنی دارای کد QR و اجرای پروژه‌های پیمانکاری ستاد ایران.
+            </p>
+
+            <div class="hero-cta-row">
+              <a href="#contact" class="btn btn-gold">درخواست مشاوره و بازرسی فنی</a>
+              <a href="#services" class="btn btn-ghost-light">مشاهده فهرست خدمات تخصصی</a>
+            </div>
+
+            <div class="hero-stats">
+              <div class="stat-pill">
+                <div class="stat-num" id="statProjects">۱۸۰+</div>
+                <div class="stat-lbl">پروژه و بازرسی صنعتی اجراشده</div>
+              </div>
+              <div class="stat-pill">
+                <div class="stat-num" id="statCerts">۴٬۵۰۰+</div>
+                <div class="stat-lbl">گواهینامه معتبر قابل استعلام QR</div>
+              </div>
+              <div class="stat-pill">
+                <div class="stat-num" id="statYears">۱۰+ سال</div>
+                <div class="stat-lbl">تجربه مهندسی HSE و بازرسی</div>
+              </div>
+            </div>
+
+            <figure class="hero-banner-frame">
+              <img src="./hero-hse.jpg" alt="مهندس بازرسی فنی شرکت پرهام ایمن پرداز جنوب در حال تست تجهیزات ایمنی برق و صنعتی" />
+              <figcaption class="hero-banner-caption">
+                <span>بازرسی فنی با دستگاه‌های کالیبره و گزارش‌دهی دیجیتال یکپارچه</span>
+                <span class="badge badge-gold">ISIRI • NFPA • IEC • ASME • EN</span>
+              </figcaption>
+            </figure>
+          </div>
+
+          <!-- Instant Public Verification & Exam Box directly on Page 1 -->
+          <aside class="verify-panel" id="verify" aria-label="سامانه استعلام اصالت گواهینامه">
+            <div class="verify-panel-head">
+              <h2>استعلام آنی اصالت گواهینامه</h2>
+              <span class="badge badge-emerald">بدون نیاز به ورود</span>
+            </div>
+            <p class="muted" style="margin:0 0 8px;">
+              شماره سریال روی گواهینامه آموزشی یا گواهی ارزیابی ایمنی را وارد کنید یا بارکد QR مدرک را اسکن نمایید:
+            </p>
+            <div class="verify-form-row">
+              <input id="homeVerifyInput" class="input input-ltr" placeholder="مثال: PIP-1405-1001" aria-label="شماره سریال گواهینامه" />
+              <button type="button" id="homeVerifyBtn" class="btn btn-emerald btn-full">بررسی و تصدیق اصالت گواهینامه</button>
+            </div>
+            <div id="verifyInlineResult" style="margin-top:12px;"></div>
+
+            <div class="exam-quick-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+                <strong style="font-size:0.95rem;">ورود فراگیران به آزمون آنلاین HSE</strong>
+                <span class="badge badge-primary">کد آزمون دوره</span>
+              </div>
+              <p class="muted" style="font-size:0.84rem;margin:0 0 8px;">
+                اگر کد جلسه آزمون آنلاین را از مدرس دریافت کرده‌اید، برای شروع آزمون زمان‌بندی‌شده وارد شوید:
+              </p>
+              <div class="row-2">
+                <input id="manualTokenInput" class="input input-ltr" style="margin:0;" placeholder="CRS-XXXXXXXXXXXX" aria-label="کد آزمون آنلاین" />
+                <button type="button" id="manualTokenBtn" class="btn btn-outline">ورود به آزمون</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </header>
+
+      <!-- Standards & Accreditation Strip -->
+      <div class="standards-strip" aria-label="استانداردهای مرجع بازرسی و ایمنی">
+        <div class="wrap standards-row">
+          <span class="std-tag">NFPA 10 / 13 / 70E / 72</span>
+          <span class="std-tag">IEC 60364 &amp; IEC 60079 (Ex)</span>
+          <span class="std-tag">IEEE 80 / 1100</span>
+          <span class="std-tag">ASME Sec I &amp; VIII / API 510</span>
+          <span class="std-tag">EN 81 / ISIRI 6303</span>
+          <span class="std-tag">EN 12811 / EN 795 (Scafftag)</span>
+          <span class="std-tag">OSHA 1926 / مبحث ۳ و ۱۳ مقررات ملی</span>
+        </div>
+      </div>
+
+      <!-- Section 2: About Company & Core Capabilities -->
+      <section class="section" id="about">
+        <div class="wrap about-grid">
+          <div>
+            <span class="section-kicker">درباره شرکت پرهام ایمن پرداز جنوب</span>
+            <h2 class="section-title" id="pubAboutTitle">تلفیق مهندسی میدانی HSE، بازرسی دقیق تجهیزات و فناوری هوشمند استعلام</h2>
+            <p class="muted" id="pubAboutText" style="font-size:0.98rem;">
+              شرکت پرهام ایمن پرداز جنوب (شماره ثبت ۳۰۰۶) با تکیه بر کارشناسان مجرب ایمنی صنعتی، برق، مکانیک و بهداشت حرفه‌ای، خدمات جامع ممیزی، بازرسی فنی و آزمون دوره‌ای تجهیزات کارگاهی، آموزش نیروی انسانی و پیمانکاری تخصصی پروژه‌های ایمن‌سازی را ارائه می‌دهد. تمام پرونده‌های بازرسی و آموزش این مجموعه در سامانه یکپارچه ERP شرکت ثبت شده و خروجی‌ها با امضای مهندسان مسئول و کد QR قابل راستی‌آزمایی آنی صادر می‌گردند.
+            </p>
+
+            <div class="pillar-list">
+              <div class="pillar-item">
+                <strong>تجهیزات اندازه‌گیری کالیبره</strong>
+                <span class="muted" style="font-size:0.84rem;">انجام تست‌های ارت، ترموگرافی، ضخامت‌سنجی التراسونیک و ارتعاش با مستندات کالیبراسیون معتبر.</span>
+              </div>
+              <div class="pillar-item">
+                <strong>مدیریت ریشه عدم انطباق (NC)</strong>
+                <span class="muted" style="font-size:0.84rem;">ارائه گزارش مغایرت‌های فنی همراه با مستندسازی تصویری، اولویت‌بندی ریسک و پیگیری تا رفع کامل نقص.</span>
+              </div>
+              <div class="pillar-item">
+                <strong>آموزش و آزمون آنلاین کد ملی</strong>
+                <span class="muted" style="font-size:0.84rem;">برگزاری دوره‌های HSE کارگاهی و سنجش آنلاین فراگیران با ثبت خودکار نمره و صدور گواهینامه دیجیتال.</span>
+              </div>
+              <div class="pillar-item">
+                <strong>آمادگی مناقصات و سامانه ستاد</strong>
+                <span class="muted" style="font-size:0.84rem;">اجرای قراردادهای پیمانکاری HSE، صورت‌وضعیت فهرست‌بها و تامین تجهیزات ایمنی مطابق ضوابط کارفرمایان.</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="about-photos">
+            <figure class="about-photo-card">
+              <img src="./activity-inspection.jpg" alt="بازرسی فنی پایپینگ صنعتی، مخازن تحت فشار و شیرآلات ایمنی با تجهیزات پیشرفته" loading="lazy" />
+              <figcaption>بازرسی فنی پایپینگ، مخازن و تست‌های غیرمخرب</figcaption>
+            </figure>
+            <figure class="about-photo-card">
+              <img src="./activity-training.jpg" alt="کارگاه عملی آموزش ایمنی کار در ارتفاع، استفاده از هارنس و لایف‌لاین HSE" loading="lazy" />
+              <figcaption>آموزش عملی ایمنی کار در ارتفاع و ارزیابی مهارتی</figcaption>
+            </figure>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 3: Full SEO-Optimized 9-Service Engineering Catalog -->
+      <section class="section section-alt" id="services">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="section-kicker">حوزه‌های تخصصی فعالیت</span>
+            <h2 class="section-title">خدمات بازرسی فنی، ایمنی صنعتی، آموزش HSE و پیمانکاری</h2>
+            <p class="section-desc">
+              پوشش کامل ۹ سرفصل اصلی بازرسی و ایمنی با چک‌لیست‌های تخصصی منطبق بر آخرین ویرایش استانداردهای ملی و بین‌المللی
+            </p>
+          </div>
+
+          <div class="filter-chips" id="serviceFilterChips" role="tablist" aria-label="فیلتر خدمات">
+            <button type="button" class="chip active" data-svc-cat="ALL">همه خدمات تخصصی</button>
+            <button type="button" class="chip" data-svc-cat="INSPECTION">بازرسی فنی و تست ایمنی</button>
+            <button type="button" class="chip" data-svc-cat="TRAINING">آموزش و آزمون HSE</button>
+            <button type="button" class="chip" data-svc-cat="CONTRACTING">پیمانکاری و سامانه ستاد</button>
+          </div>
+
+          <div class="grid-3" id="servicesGrid">
+            <article class="service-card" data-cat="INSPECTION">
+              <div>
+                <div class="service-icon-row">
+                  <div class="service-icon">⚡</div>
+                  <span class="badge badge-primary">بازرسی فنی</span>
+                </div>
+                <h3 style="margin-top:10px;">تست و بازرسی سیستم ارتینگ، هم‌بندی و صاعقه‌گیر</h3>
+                <ul class="service-bullets">
+                  <li>سنجش مقاومت چاه ارت و هم‌بندی در ۱۳ کاربری تخصصی (بیمارستانی IT، پتروشیمی و Ex، اسکله و پایانه نفتی، دیتاسنتر، نیروگاه، کارخانه و جایگاه سوخت)</li>
+                  <li>تست عملکرد کلید محافظ جان (RCD)، امپدانس حلقه خطا و تفاوت N-PE</li>
+                  <li>بازرسی صاعقه‌گیر و هم‌بندی الکترواستاتیک بازوهای بارگیری و مخازن</li>
+                </ul>
+              </div>
+              <div>
+                <div class="service-std">IEC 60364 • IEEE 80 • ISGOTT • مبحث ۱۳</div>
+                <a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="بازرسی سیستم ارتینگ، هم‌بندی و صاعقه‌گیر">استعلام تعرفه و زمان‌بندی بازرسی</a>
+              </div>
+            </article>
+
+            <article class="service-card" data-cat="INSPECTION">
+              <div>
+                <div class="service-icon-row">
+                  <div class="service-icon">🔥</div>
+                  <span class="badge badge-primary">بازرسی فنی</span>
+                </div>
+                <h3 style="margin-top:10px;">بازرسی سیستم‌های اعلام و اطفاء حریق و ایمنی ساختمان</h3>
+                <ul class="service-bullets">
+                  <li>تست دتکتورهای دود، حرارت و شعله، آژیر و باتری بک‌آپ پنل اعلام حریق</li>
+                  <li>ارزیابی پمپ‌خانه آتش‌نشانی، اسپرینکلر، جعبه F-Box و تست هیدرواستاتیک کپسول‌ها</li>
+                  <li>ممیزی سیستم اطفاء گازی (FM200 / CO2)، فوم تانک‌فارم و مسیرهای خروج اضطراری</li>
+                </ul>
+              </div>
+              <div>
+                <div class="service-std">NFPA 10 / 13 / 20 / 72 • مبحث ۳</div>
+                <a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="بازرسی سیستم‌های اعلام و اطفاء حریق">استعلام تعرفه و زمان‌بندی بازرسی</a>
+              </div>
+            </article>
+
+            <article class="service-card" data-cat="INSPECTION">
+              <div>
+                <div class="service-icon-row">
+                  <div class="service-icon">🏗️</div>
+                  <span class="badge badge-primary">بازرسی فنی</span>
+                </div>
+                <h3 style="margin-top:10px;">بازرسی فنی جرثقیل، لیفتراک، تاورکرین و ادوات باربرداری</h3>
+                <ul class="service-bullets">
+                  <li>تست بار استاتیک و دینامیک ۱۲۵٪، اندازه‌گیری خیز تیر و بررسی لیمیت‌سوئیچ‌ها</li>
+                  <li>بازرسی جرثقیل سقفی، دروازه‌ای، بازویی، موبایل، تاورکرین و تله‌هندلر</li>
+                  <li>تست لیفتراک، ریچتراک و کنترل سلامت اسلینگ، سیم‌بکسل، زنجیر و شگل‌ها</li>
+                </ul>
+              </div>
+              <div>
+                <div class="service-std">ASME B30 • CMAA 70 • EN 13000 • ISIRI 11103</div>
+                <a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="بازرسی فنی جرثقیل، لیفتراک و ادوات باربرداری">استعلام تعرفه و زمان‌بندی بازرسی</a>
+              </div>
+            </article>
+
+            <article class="service-card" data-cat="INSPECTION">
+              <div>
+                <div class="service-icon-row">
+                  <div class="service-icon">🛗</div>
+                  <span class="badge badge-primary">بازرسی فنی</span>
+                </div>
+                <h3 style="margin-top:10px;">بازرسی ایمنی آسانسور، بالابر کارگاهی و پله‌برقی</h3>
+                <ul class="service-bullets">
+                  <li>آزمون عملکرد پاراشوت، گاورنر، تعلیق سیم‌بکسل و قفل‌های ایمنی درب طبقات</li>
+                  <li>بازرسی آسانسور کششی، MRL، هیدرولیک، باربر، غذابر و پله‌برقی مجتمع‌ها</li>
+                  <li>کنترل هم‌ترازی توقف، حفاظت اضافه بار و سیستم نجات اضطراری</li>
+                </ul>
+              </div>
+              <div>
+                <div class="service-std">ISIRI 6303-1/2 • EN 81-20 • EN 115</div>
+                <a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="بازرسی ایمنی آسانسور و پله‌برقی">استعلام تعرفه و زمان‌بندی بازرسی</a>
+              </div>
+            </article>
+
+            <article class="service-card" data-cat="INSPECTION">
+              <div>
+                <div class="service-icon-row">
+                  <div class="service-icon">🛢️</div>
+                  <span class="badge badge-primary">بازرسی فنی</span>
+                </div>
+                <h3 style="margin-top:10px;">بازرسی ظروف تحت فشار، دیگ بخار، اتوکلاو و مخازن</h3>
+                <ul class="service-bullets">
+                  <li>ضخامت‌سنجی التراسونیک (UT / NDT) مخازن هوای فشرده، LPG، کرایوژنیک و مخازن ذخیره</li>
+                  <li>تست کالیبراسیون شیر اطمینان (PSV)، کنترلر سطح آب و اینترلاک ایمنی دیگ بخار</li>
+                  <li>ارزیابی اتوکلاوهای بیمارستانی/صنعتی و مبدل‌های حرارتی پوسته و لوله</li>
+                </ul>
+              </div>
+              <div>
+                <div class="service-std">ASME Sec I &amp; VIII • API 510 / 653 • ISIRI 7911</div>
+                <a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="بازرسی مخازن تحت فشار، دیگ بخار و اتوکلاو">استعلام تعرفه و زمان‌بندی بازرسی</a>
+              </div>
+            </article>
+
+            <article class="service-card" data-cat="INSPECTION">
+              <div>
+                <div class="service-icon-row">
+                  <div class="service-icon">⚙️</div>
+                  <span class="badge badge-primary">بازرسی فنی</span>
+                </div>
+                <h3 style="margin-top:10px;">بازرسی ایمنی موتورخانه، چیلر، برج خنک‌کن و قطار گاز</h3>
+                <ul class="service-bullets">
+                  <li>کنترل ایمنی مشعل، پرشرسوئیچ مین/ماکس گاز، دتکتور نشت و فتوسل شعله</li>
+                  <li>ممیزی دیگ‌های بخار و آبگرم، Flow Switch، ترموستات حدی و منبع انبساط</li>
+                  <li>ارزیابی پمپ‌خانه، حفاظ کوپلینگ‌ها، کدبندی کلکتور و عایق‌کاری ایمن</li>
+                </ul>
+              </div>
+              <div>
+                <div class="service-std">NFPA 85 • ASHRAE 15 • مبحث ۱۴ و ۱۷</div>
+                <a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="بازرسی ایمنی موتورخانه و تأسیسات حرارتی">استعلام تعرفه و زمان‌بندی بازرسی</a>
+              </div>
+            </article>
+
+            <article class="service-card" data-cat="INSPECTION">
+              <div>
+                <div class="service-icon-row">
+                  <div class="service-icon">🔌</div>
+                  <span class="badge badge-primary">بازرسی فنی</span>
+                </div>
+                <h3 style="margin-top:10px;">ایمنی برق صنعتی، ترموگرافی و تجهیزات ضدانفجار Ex</h3>
+                <ul class="service-bullets">
+                  <li>ترموگرافی مادون قرمز تابلوهای توزیع LV، سلول‌های فشار متوسط MV، MCC و VFD</li>
+                  <li>بازرسی تأسیسات ضدانفجار Ex d / Ex e در پالایشگاه و پتروشیمی و دستورالعمل LOTO</li>
+                  <li>بررسی دیزل‌ژنراتور، ATS، اتاق باتری UPS و نیروگاه‌های خورشیدی DC</li>
+                </ul>
+              </div>
+              <div>
+                <div class="service-std">IEC 60079 • IEC 61439 • NFPA 70E</div>
+                <a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="ایمنی برق صنعتی، ترموگرافی و مناطق ضدانفجار Ex">استعلام تعرفه و زمان‌بندی بازرسی</a>
+              </div>
+            </article>
+
+            <article class="service-card" data-cat="INSPECTION">
+              <div>
+                <div class="service-icon-row">
+                  <div class="service-icon">🪜</div>
+                  <span class="badge badge-primary">بازرسی فنی</span>
+                </div>
+                <h3 style="margin-top:10px;">ایمنی کار در ارتفاع، داربست Scafftag، لایف‌لاین و راپل</h3>
+                <ul class="service-bullets">
+                  <li>بازرسی مهندسی داربست فلزی، مهاربندی سازه و صدور تگ ایمنی Scafftag</li>
+                  <li>آزمون خطوط حیات (لایف‌لاین افقی/عمودی)، نقاط انکر ۲۲ کیلونیوتن و هارنس</li>
+                  <li>ممیزی کلایمر برقی، بالابر نفربر متحرک (MEWP) و تجهیزات کار با طناب</li>
+                </ul>
+              </div>
+              <div>
+                <div class="service-std">EN 12811 • EN 795 • OSHA 1926.451 • ISO 22846</div>
+                <a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="ایمنی کار در ارتفاع، داربست و لایف‌لاین">استعلام تعرفه و زمان‌بندی بازرسی</a>
+              </div>
+            </article>
+
+            <article class="service-card" data-cat="TRAINING CONTRACTING">
+              <div>
+                <div class="service-icon-row">
+                  <div class="service-icon">🎓</div>
+                  <span class="badge badge-emerald">آموزش و پیمانکاری</span>
+                </div>
+                <h3 style="margin-top:10px;">آموزش تخصصی HSE، آزمون آنلاین و پیمانکاری ایمنی (ستاد)</h3>
+                <ul class="service-bullets">
+                  <li>برگزاری دوره‌های عمومی و تخصصی HSE، برق، کار در ارتفاع، اطفاء حریق و LOTO</li>
+                  <li>آزمون آنلاین زمان‌بندی‌شده با کد ملی و صدور گواهینامه QR قابل استعلام عمومی</li>
+                  <li>اجرای پیمان‌های تأمین نیروی HSE، نصب ارت/اعلام و اطفاء حریق و پروژه‌های سامانه ستاد</li>
+                </ul>
+              </div>
+              <div>
+                <div class="service-std">گواهی معتبر QR • قراردادهای فهرست‌بها و ستاد</div>
+                <a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="دوره‌های آموزشی HSE و پیمانکاری تخصصی">درخواست برگزاری دوره یا مشارکت مناقصه</a>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 4: Non-Sensitive Public Projects Showcase -->
+      <section class="section" id="projects">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="section-kicker">سوابق اجرایی و پروژه‌ها</span>
+            <h2 class="section-title">گزیده پروژه‌ها و تجربیات اجرایی (اطلاعات عمومی و غیرمحرمانه)</h2>
+            <p class="section-desc">
+              نمونه‌ای از زمینه‌های اجرای بازرسی فنی، آموزش پرسنل و پیمانکاری HSE در صنایع مختلف کشور
+            </p>
+          </div>
+
+          <div class="filter-chips" id="projectFilterChips" role="tablist" aria-label="فیلتر پروژه‌ها">
+            <button type="button" class="chip active" data-proj-dom="ALL">همه حوزه‌ها</button>
+            <button type="button" class="chip" data-proj-dom="بازرسی فنی">بازرسی فنی</button>
+            <button type="button" class="chip" data-proj-dom="آموزش HSE">آموزش HSE</button>
+            <button type="button" class="chip" data-proj-dom="پیمانکاری HSE">پیمانکاری HSE</button>
+          </div>
+
+          <div class="grid-3" id="publicProjectsGrid"></div>
+
+          <div class="privacy-banner">
+            🔒 <strong>تعهد محرمانگی اطلاعات کارفرمایان:</strong> مطابق استانداردهای حرفه‌ای و قراردادهای عدم افشا (NDA)، در وب‌سایت عمومی تنها عناوین کلی و دستاوردهای فنی منتشر شده و هیچ‌گونه مبلغ قرارداد، گزارش عدم انطباق داخلی یا اطلاعات شخصی پرسنل نمایش داده نمی‌شود.
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 5: Promotional Visual Gallery & Client Logos -->
+      <section class="section section-alt" id="gallery">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="section-kicker">مستندات تصویری و مشتریان</span>
+            <h2 class="section-title">گزارش تصویری فعالیت‌ها، تجهیزات و شرکای صنعتی</h2>
+            <p class="section-desc">
+              تصاویر میدانی بازرسی‌ها، کارگاه‌های آموزشی، مستندات معرفی و کارفرمایانی که به خدمات ما اعتماد کرده‌اند
+            </p>
+          </div>
+
+          <div class="gallery-grid" id="publicGalleryGrid"></div>
+
+          <div id="clients" style="margin-top:42px;">
+            <h3 style="text-align:center;color:var(--navy-deep);font-size:1.18rem;font-weight:800;margin:0 0 6px;">
+              سازمان‌ها، صنایع و کارفرمایان همکار
+            </h3>
+            <p class="muted" style="text-align:center;margin:0 auto 14px;max-width:620px;font-size:0.88rem;">
+              ارائه خدمات در طیف گسترده‌ای از صنایع نفت و گاز، پتروشیمی، فولاد، نیروگاه‌ها، مراکز درمانی و مجتمع‌های عمرانی
+            </p>
+            <div class="logos-grid" id="publicClientLogosGrid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 6: Work Process + SEO Technical FAQ -->
+      <section class="section" id="faq">
+        <div class="wrap">
+          <div class="section-head">
+            <span class="section-kicker">فرآیند کار و سوالات متداول</span>
+            <h2 class="section-title">نحوه انجام خدمات و پاسخ به پرسش‌های پرتکرار</h2>
+          </div>
+
+          <div class="grid-4" style="margin-bottom:38px;">
+            <div class="step-box">
+              <div class="step-num">۱</div>
+              <strong style="display:block;color:var(--navy-deep);margin-bottom:4px;">ثبت نیاز و مشاوره فنی</strong>
+              <span class="muted" style="font-size:0.84rem;">تعیین دقیق کاربری سایت، نوع تجهیزات، استاندارد مرجع و زمان اعزام تیم مهندسی.</span>
+            </div>
+            <div class="step-box">
+              <div class="step-num">۲</div>
+              <strong style="display:block;color:var(--navy-deep);margin-bottom:4px;">بازرسی میدانی و آزمون کالیبره</strong>
+              <span class="muted" style="font-size:0.84rem;">اجرای چک‌لیست استاندارد و اندازه‌گیری دقیق مقادیر با دستگاه‌های دارای گواهی کالیبراسیون.</span>
+            </div>
+            <div class="step-box">
+              <div class="step-num">۳</div>
+              <strong style="display:block;color:var(--navy-deep);margin-bottom:4px;">گزارش فنی و رفع عدم انطباق</strong>
+              <span class="muted" style="font-size:0.84rem;">تحویل گزارش کامل مهندسی به همراه فهرست موارد اصلاحی (NC) و پشتیبانی تا رفع نهایی.</span>
+            </div>
+            <div class="step-box">
+              <div class="step-num">۴</div>
+              <strong style="display:block;color:var(--navy-deep);margin-bottom:4px;">صدور گواهینامه QR آنلاین</strong>
+              <span class="muted" style="font-size:0.84rem;">ثبت مدرک در پرتال شرکت و امکان استعلام آنی اصالت توسط کارفرما و بازرسان قانونی.</span>
+            </div>
+          </div>
+
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>چگونه می‌توانیم اصالت گواهینامه آموزشی یا گواهی ارزیابی ایمنی را تأیید کنیم؟</summary>
+              <p>بارکد QR چاپ‌شده روی برگه گواهینامه را اسکن کنید یا شماره سریال مدرک را در کادر «استعلام آنی اصالت گواهینامه» در بالای همین صفحه وارد نمایید تا مشخصات، تاریخ اعتبار و وضعیت ابطال یا صحت به‌صورت لحظه‌ای و بدون نیاز به ورود نمایش داده شود.</p>
+            </details>
+            <details class="faq-item">
+              <summary>تست ارتینگ، صاعقه‌گیر و ایمنی برق شامل چه بخش‌هایی است؟</summary>
+              <p>تیم بازرسی برق شرکت متناسب با کاربری محیط (بیمارستانی IT، مناطق ضدانفجار پتروشیمی، اسکله نفتی، صنعتی، نیروگاهی، دیتاسنتر و ساختمانی) مقاومت چاه ارت، تداوم هم‌بندی اصلی و اضافی، عملکرد کلیدهای RCD، امپدانس حلقه خطا و ترموگرافی تابلوها را اندازه‌گیری و گزارش می‌کند.</p>
+            </details>
+            <details class="faq-item">
+              <summary>مدارک مورد نیاز برای تست جرثقیل، لیفتراک و ظروف تحت فشار چیست؟</summary>
+              <p>در بازدید میدانی اطلاعات پلاک تجهیز، ظرفیت نامی (SWL یا فشار کاری)، سوابق تعمیرات و بار استاندارد جهت آزمون ۱۲۵٪ یا تست ضخامت‌سنجی التراسونیک بررسی می‌شود و تگ/گزارش سلامت تجهیز با تاریخ سررسید دوره‌ای صادر می‌گردد.</p>
+            </details>
+            <details class="faq-item">
+              <summary>آیا شرکت پرهام ایمن پرداز جنوب در مناقصات سامانه ستاد ایران و پیمان‌های HSE شرکت می‌کند؟</summary>
+              <p>بله؛ شرکت دارای ساختار کامل پیمانکاری پروژه‌های HSE، صورت‌وضعیت فهرست‌بها، ضمانت‌نامه‌ها و دفترچه گزارش روزانه سایت است و آماده عقد قرارداد با شرکت‌های دولتی، نفتی و خصوصی است.</p>
+            </details>
+          </div>
+        </div>
+      </section>
+
+      <!-- Section 7: Contact & Real Inquiry Builder -->
+      <section class="section section-alt" id="contact">
+        <div class="wrap contact-grid">
+          <div class="card">
+            <span class="section-kicker">اطلاعات تماس رسمی</span>
+            <h2 class="section-title" style="font-size:1.35rem;">ارتباط با واحد مهندسی، آموزش و بازرگانی</h2>
+            <p class="muted">برای هماهنگی بازدید کارشناسی، دریافت پیش‌فاکتور رسمی یا دعوت به مناقصه از راه‌های زیر در ارتباط باشید:</p>
+            <div class="contact-info-list">
+              <div class="contact-row">
+                <div class="muted" style="font-size:0.8rem;">تلفن تماس و مشاوره</div>
+                <strong id="pubPhoneDisplay" style="direction:ltr;display:inline-block;">در حال همگام‌سازی / ثبت در پنل</strong>
+              </div>
+              <div class="contact-row">
+                <div class="muted" style="font-size:0.8rem;">پست الکترونیک رسمی</div>
+                <strong id="pubEmailDisplay" style="direction:ltr;display:inline-block;">info@pipj.ir</strong>
+              </div>
+              <div class="contact-row">
+                <div class="muted" style="font-size:0.8rem;">نشانی دفتر</div>
+                <strong id="pubAddressDisplay">خوزستان، اهواز — خدمات بازرسی و پیمانکاری در سراسر کشور</strong>
+              </div>
+              <div class="contact-row">
+                <div class="muted" style="font-size:0.8rem;">ساعات پاسخگویی</div>
+                <strong id="pubHoursDisplay">شنبه تا چهارشنبه ۸:۰۰ الی ۱۷:۰۰ • پنج‌شنبه ۸:۰۰ الی ۱۳:۰۰</strong>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin:0 0 6px;color:var(--navy-deep);font-size:1.15rem;">تنظیم سریع درخواست استعلام قیمت / مشاوره</h3>
+            <p class="muted" style="margin:0 0 12px;font-size:0.88rem;">
+              مشخصات اولیه درخواست را انتخاب کنید تا متن رسمی آن برای ارسال مستقیم از طریق واتساپ، ایمیل یا کپی در نامه‌نگاری آماده شود:
+            </p>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <div>
+                <label for="inqService" style="font-size:0.84rem;font-weight:700;">موضوع خدمت مورد نیاز</label>
+                <select id="inqService" class="select" style="margin-top:4px;">
+                  <option value="بازرسی سیستم ارتینگ، هم‌بندی و صاعقه‌گیر">بازرسی سیستم ارتینگ، هم‌بندی و صاعقه‌گیر</option>
+                  <option value="بازرسی سیستم‌های اعلام و اطفاء حریق">بازرسی سیستم‌های اعلام و اطفاء حریق</option>
+                  <option value="بازرسی فنی جرثقیل، لیفتراک و ادوات باربرداری">بازرسی فنی جرثقیل، لیفتراک و ادوات باربرداری</option>
+                  <option value="بازرسی ایمنی آسانسور و پله‌برقی">بازرسی ایمنی آسانسور و پله‌برقی</option>
+                  <option value="بازرسی مخازن تحت فشار، دیگ بخار و اتوکلاو">بازرسی مخازن تحت فشار، دیگ بخار و اتوکلاو</option>
+                  <option value="بازرسی ایمنی موتورخانه و تأسیسات حرارتی">بازرسی ایمنی موتورخانه و تأسیسات حرارتی</option>
+                  <option value="ایمنی برق صنعتی، ترموگرافی و مناطق ضدانفجار Ex">ایمنی برق صنعتی، ترموگرافی و مناطق ضدانفجار Ex</option>
+                  <option value="ایمنی کار در ارتفاع، داربست و لایف‌لاین">ایمنی کار در ارتفاع، داربست و لایف‌لاین</option>
+                  <option value="دوره‌های آموزشی HSE و پیمانکاری تخصصی">دوره‌های آموزشی HSE و پیمانکاری تخصصی</option>
+                </select>
+              </div>
+              <div class="row-2">
+                <div>
+                  <label for="inqOrg" style="font-size:0.84rem;font-weight:700;">نام سازمان / شهر پروژه</label>
+                  <input id="inqOrg" class="input" style="margin-top:4px;" placeholder="مثال: پتروشیمی / اهواز" />
+                </div>
+                <div>
+                  <label for="inqPhone" style="font-size:0.84rem;font-weight:700;">شماره تماس شما</label>
+                  <input id="inqPhone" class="input input-ltr" style="margin-top:4px;" placeholder="0916..." />
+                </div>
+              </div>
+              <div>
+                <label for="inqNotes" style="font-size:0.84rem;font-weight:700;">توضیح کوتاه (تعداد تجهیز یا فراگیر)</label>
+                <textarea id="inqNotes" class="textarea" style="margin-top:4px;" placeholder="توضیح کوتاهی درباره محدوده کار یا زمان مدنظر بنویسید..."></textarea>
+              </div>
+              <div class="row-2">
+                <a id="inqWhatsappBtn" href="#contact" class="btn btn-emerald" target="_blank" rel="noopener">ارسال از طریق واتساپ</a>
+                <a id="inqEmailBtn" href="mailto:info@pipj.ir" class="btn btn-primary">ارسال از طریق ایمیل</a>
+              </div>
+              <button type="button" id="inqCopyBtn" class="btn btn-outline">کپی متن درخواست آماده</button>
+              <div id="inqCopyFeedback" class="muted" style="font-size:0.82rem;text-align:center;"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Corporate Footer -->
+    <footer class="site-footer">
+      <div class="wrap footer-grid">
+        <div>
+          <strong style="font-size:1.05rem;color:#ffffff;" id="footerBrandName">شرکت پرهام ایمن پرداز جنوب (ثبت ۳۰۰۶)</strong>
+          <p style="font-size:0.86rem;margin:8px 0 0;color:rgba(255,255,255,0.78);">
+            ارائه‌دهنده خدمات تخصصی مهندسی ایمنی، بازرسی فنی تجهیزات صنعتی، برگزاری دوره‌های آموزشی HSE، پیمانکاری تخصصی و سامانه شفاف استعلام اصالت گواهینامه‌های QR.
+          </p>
+        </div>
+        <div>
+          <strong style="display:block;margin-bottom:8px;color:var(--gold);">دسترسی سریع</strong>
+          <div class="footer-links">
+            <a href="#verify">استعلام اصالت گواهینامه QR</a>
+            <a href="#services">خدمات ۹ گانه بازرسی و ایمنی</a>
+            <a href="#projects">سوابق پروژه‌های غیرمحرمانه</a>
+            <a href="#gallery">مستندات تصویری و مشتریان</a>
+            <a href="./app.html">ورود پرسنل به سامانه ERP</a>
+          </div>
+        </div>
+        <div>
+          <strong style="display:block;margin-bottom:8px;color:var(--gold);">پرتال آموزش و اصالت</strong>
+          <div class="footer-links">
+            <a href="#verify">استعلام شماره سریال گواهینامه</a>
+            <a href="#verify">ورود فراگیران با کد آزمون آنلاین</a>
+            <a href="#faq">راهنمای استانداردها و آزمون</a>
+            <a href="#contact">درخواست مشاوره و اعزام بازرس</a>
+          </div>
+        </div>
+      </div>
+      <div class="wrap footer-bottom">
+        <span>© تمامی حقوق متعلق به شرکت پرهام ایمن پرداز جنوب است.</span>
+        <span>طراحی شده منطبق بر استانداردهای شفافیت، امنیت داده و دسترسی‌پذیری</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Lightbox Modal for Promotional Gallery -->
+  <div class="lightbox-backdrop" id="galleryLightbox" role="dialog" aria-modal="true" aria-label="پیش‌نمایش تصویر">
+    <div class="lightbox-card">
+      <img id="lightboxImg" src="" alt="پیش‌نمایش مستندات تصویری" />
+      <div class="lightbox-foot">
+        <div>
+          <strong id="lightboxTitle" style="display:block;color:var(--navy-deep);"></strong>
+          <span id="lightboxCat" class="muted" style="font-size:0.84rem;"></span>
+        </div>
+        <button type="button" id="lightboxCloseBtn" class="btn btn-outline">بستن ✕</button>
+      </div>
     </div>
-  </main>
+  </div>
+
+  <!-- ==================== MODE B: FOCUSED CERTIFICATE VERIFY / ONLINE EXAM PORTAL ==================== -->
+  <div id="focusedPortalView" style="display:none;">
+    <header class="portal-header">
+      <div class="portal-header-inner">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <img src="./logo-hse.png" alt="HSE" style="width:42px;height:42px;object-fit:contain;border-radius:10px;background:#fff;padding:2px;" />
+          <div>
+            <div style="font-size:1.05rem;font-weight:800;" id="hdrWorkspace">پرهام ایمن پرداز جنوب</div>
+            <div style="font-size:0.82rem;opacity:0.9;" id="hdrCourse">استعلام اصالت گواهینامه و سامانه آزمون آنلاین</div>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div class="timer-pill" id="timerPill">
+            <span id="timerText">00:00</span>
+            <span>⏱</span>
+          </div>
+          <button type="button" id="focusedBackHomeBtn" class="btn btn-ghost-light" style="min-height:40px;padding:6px 12px;font-size:0.84rem;">وب‌سایت شرکت ←</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="portal-container" id="appRoot">
+      <div class="card center-card">
+        <div class="spinner"></div>
+        <div style="font-size:1.1rem;font-weight:700;">در حال بارگذاری...</div>
+      </div>
+    </main>
+  </div>
 
   <script>
     (function () {
@@ -341,6 +743,8 @@
       const DOC_PATH_PREFIX = "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/publicExams/";
       const BASE_URL = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/" + DATABASE_ID;
 
+      const sitePortalView = document.getElementById("sitePortalView");
+      const focusedPortalView = document.getElementById("focusedPortalView");
       const rootEl = document.getElementById("appRoot");
       const hdrWorkspace = document.getElementById("hdrWorkspace");
       const hdrCourse = document.getElementById("hdrCourse");
@@ -357,6 +761,89 @@
       let examStarted = false;
       let isSubmitting = false;
 
+      let publicSiteConfig = {
+        companyName: "شرکت پرهام ایمن پرداز جنوب",
+        publicPhone: "",
+        publicEmail: "info@pipj.ir",
+        publicWhatsapp: "",
+        projects: [],
+        gallery: [],
+        clientLogos: []
+      };
+      let activeProjectDomain = "ALL";
+
+      const DEFAULT_PUBLIC_PROJECTS = [
+        {
+          id: "def_p1",
+          title: "بازرسی دوره‌ای سیستم ارتینگ و ایمنی برق سایت‌های فرآیندی",
+          domain: "بازرسی فنی",
+          sector: "صنایع نفت، گاز و پتروشیمی",
+          year: "۱۴۰۴",
+          scopeSummary: "سنجش مقاومت شبکه ارت، هم‌بندی استاتیک مخازن، تست RCD و ترموگرافی تابلوهای توزیع مطابق IEC 60364 و NFPA 70E همراه با صدور گواهینامه QR."
+        },
+        {
+          id: "def_p2",
+          title: "آزمون فنی و گواهی سلامت جرثقیل‌ها، لیفتراک و ادوات باربرداری",
+          domain: "بازرسی فنی",
+          sector: "فولاد، بنادر و صنایع سنگین",
+          year: "۱۴۰۴",
+          scopeSummary: "انجام تست بار ۱۲۵٪، کنترل لیمیت‌سوئیچ‌ها، سلامت سیم‌بکسل و قلاب طبق ASME B30 و ISIRI 11103 بدون انتشار داده‌های محرمانه داخلی."
+        },
+        {
+          id: "def_p3",
+          title: "ارزیابی ایمنی اعلام و اطفاء حریق و سیستم زمین اتاق‌های عمل (IT)",
+          domain: "بازرسی فنی",
+          sector: "مراکز درمانی و بیمارستانی",
+          year: "۱۴۰۳",
+          scopeSummary: "ممیزی سیستم اعلام حریق NFPA 72، پمپ‌خانه آتش‌نشانی، راه‌های خروج اضطراری و سنجش هم‌بندی اضافی اتاق‌های ویژه درمانی."
+        },
+        {
+          id: "def_p4",
+          title: "بازرسی ظروف تحت فشار، دیگ بخار و ضخامت‌سنجی التراسونیک",
+          domain: "بازرسی فنی",
+          sector: "واحدهای تولیدی و نیروگاهی",
+          year: "۱۴۰۴",
+          scopeSummary: "تست ضخامت‌سنجی غیرمخرب UT، بررسی شیرهای اطمینان PSV و کنترلرهای کم‌آبی دیگ بخار مطابق ASME Sec I & VIII."
+        },
+        {
+          id: "def_p5",
+          title: "دوره‌های تخصصی آموزش HSE، کار در ارتفاع و LOTO همراه با آزمون آنلاین",
+          domain: "آموزش HSE",
+          sector: "شرکت‌های پیمانکاری و صنعتی",
+          year: "۱۴۰۵",
+          scopeSummary: "آموزش عملی و تئوری با ارزیابی آنلاین کد ملی، صدور کارنامه فوری و گواهینامه‌های دارای کد رهگیری یکتا."
+        },
+        {
+          id: "def_p6",
+          title: "پیمانکاری ایمن‌سازی کارگاه‌ها، اجرای ارتینگ و نظارت HSE پروژه‌ها",
+          domain: "پیمانکاری HSE",
+          sector: "پروژه‌های عمرانی و مناقصات ستاد",
+          year: "۱۴۰۴",
+          scopeSummary: "استقرار تیم HSE، بازرسی روزانه داربست (Scafftag)، طراحی و اجرای چاه ارت استاندارد و تکمیل اسناد ایمنی پیمان."
+        }
+      ];
+
+      const DEFAULT_GALLERY_ITEMS = [
+        {
+          id: "def_g1",
+          title: "تست تخصصی ارتینگ، هم‌بندی و تابلوهای برق صنعتی",
+          category: "بازرسی فنی میدانی",
+          src: "./hero-hse.jpg"
+        },
+        {
+          id: "def_g2",
+          title: "بازرسی تجهیزات تحت فشار، پایپینگ و سیستم اطفاء حریق",
+          category: "ممیزی تاسیسات صنعتی",
+          src: "./activity-inspection.jpg"
+        },
+        {
+          id: "def_g3",
+          title: "کارگاه عملی آموزش ایمنی کار در ارتفاع، هارنس و لایف‌لاین",
+          category: "آموزش تخصصی HSE",
+          src: "./activity-training.jpg"
+        }
+      ];
+
       function toFa(val) {
         const map = ["۰", "۱", "۲", "۳", "۴", "۵", "۶", "۷", "۸", "۹"];
         return String(val).replace(/[0-9]/g, function (d) { return map[Number(d)]; });
@@ -369,10 +856,7 @@
       }
 
       function normalizeNationalId(raw) {
-        return toLatinDigits(raw)
-          .trim()
-          .replace(/[^a-zA-Z0-9_-]/g, "")
-          .slice(0, 40);
+        return toLatinDigits(raw).trim().replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 40);
       }
 
       function escHtml(str) {
@@ -381,6 +865,26 @@
           .replace(/</g, "&lt;")
           .replace(/>/g, "&gt;")
           .replace(/"/g, "&quot;");
+      }
+
+      function safeImgSrc(raw, isLogo) {
+        const s = String(raw || "").trim();
+        if (!s) return "";
+        if (s.indexOf("data:image/") === 0 || s.indexOf("./") === 0 || s.indexOf("https://") === 0) return s;
+        return "data:image/" + (isLogo ? "png" : "jpeg") + ";base64," + s;
+      }
+
+      function showSiteMode() {
+        stopTimer();
+        stopPoll();
+        focusedPortalView.style.display = "none";
+        sitePortalView.style.display = "block";
+      }
+
+      function showFocusedMode() {
+        sitePortalView.style.display = "none";
+        focusedPortalView.style.display = "block";
+        window.scrollTo({ top: 0, behavior: "smooth" });
       }
 
       function isSharedExam(doc) {
@@ -427,18 +931,14 @@
       function decodeFirestoreDoc(json) {
         const fields = (json && json.fields) || {};
         const obj = {};
-        Object.keys(fields).forEach(function (k) {
-          obj[k] = decodeVal(fields[k]);
-        });
+        Object.keys(fields).forEach(function (k) { obj[k] = decodeVal(fields[k]); });
         return obj;
       }
 
       function extractCertCode(raw) {
         const trimmed = String(raw || "").trim();
         if (!trimmed) return "";
-        if (trimmed.indexOf("PARHAM-CERT|") === 0) {
-          return (trimmed.split("|")[1] || "").trim();
-        }
+        if (trimmed.indexOf("PARHAM-CERT|") === 0) return (trimmed.split("|")[1] || "").trim();
         const m = trimmed.match(/[?&#](?:verify|cert)=([^&#\s]+)/i);
         if (m && m[1]) {
           try { return decodeURIComponent(m[1]).trim(); } catch (_) { return m[1].trim(); }
@@ -468,17 +968,9 @@
         return v;
       }
 
-      function getTokenFromUrl() {
-        return getQueryOrHashParam("token").toUpperCase();
-      }
-
-      function getVerifyCodeFromUrl() {
-        return getQueryOrHashParam("verify") || getQueryOrHashParam("cert");
-      }
-
-      function getNidFromUrl() {
-        return normalizeNationalId(getQueryOrHashParam("nid"));
-      }
+      function getTokenFromUrl() { return getQueryOrHashParam("token").toUpperCase(); }
+      function getVerifyCodeFromUrl() { return getQueryOrHashParam("verify") || getQueryOrHashParam("cert"); }
+      function getNidFromUrl() { return normalizeNationalId(getQueryOrHashParam("nid")); }
 
       function todayShamsiNow() {
         const now = new Date();
@@ -496,6 +988,353 @@
         return String(jy).padStart(4, "0") + "/" + String(jm).padStart(2, "0") + "/" + String(jd).padStart(2, "0");
       }
 
+      // ==================== PUBLIC SHOWCASE HYDRATION ====================
+      function renderPublicProjects(domainFilter) {
+        activeProjectDomain = domainFilter || activeProjectDomain || "ALL";
+        const grid = document.getElementById("publicProjectsGrid");
+        if (!grid) return;
+        const sourceList = (Array.isArray(publicSiteConfig.projects) && publicSiteConfig.projects.length > 0)
+          ? publicSiteConfig.projects
+          : DEFAULT_PUBLIC_PROJECTS;
+
+        const filtered = sourceList.filter(function (p) {
+          if (activeProjectDomain === "ALL") return true;
+          return String(p.domain || "").indexOf(activeProjectDomain) !== -1;
+        });
+
+        grid.innerHTML = filtered.map(function (p) {
+          return (
+            '<article class="project-card">' +
+              '<div class="project-meta">' +
+                '<span class="badge badge-primary">' + escHtml(p.domain || "بازرسی فنی") + '</span>' +
+                '<span class="badge badge-gold">' + escHtml(toFa(p.year || "۱۴۰۴")) + '</span>' +
+              '</div>' +
+              '<h3 style="margin:4px 0 0;font-size:1rem;color:var(--navy-deep);font-weight:800;">' + escHtml(p.title || "") + '</h3>' +
+              '<div class="muted" style="font-size:0.82rem;font-weight:700;">حوزه صنعت: ' + escHtml(p.sector || "صنایع کشور") + '</div>' +
+              '<p class="muted" style="margin:2px 0 0;font-size:0.86rem;">' + escHtml(p.scopeSummary || "") + '</p>' +
+            '</article>'
+          );
+        }).join("") || '<div class="card muted" style="grid-column:1/-1;text-align:center;">پروژه‌ای در این دسته‌بندی ثبت نشده است.</div>';
+      }
+
+      function openLightbox(src, title, category) {
+        const lb = document.getElementById("galleryLightbox");
+        document.getElementById("lightboxImg").src = src;
+        document.getElementById("lightboxTitle").textContent = title || "";
+        document.getElementById("lightboxCat").textContent = category || "";
+        lb.classList.add("open");
+      }
+
+      function renderPublicGallery() {
+        const grid = document.getElementById("publicGalleryGrid");
+        if (!grid) return;
+        const customItems = Array.isArray(publicSiteConfig.gallery) ? publicSiteConfig.gallery.map(function (g) {
+          return {
+            title: g.title || "مستند تصویری",
+            category: g.category || "فعالیت شرکت",
+            src: safeImgSrc(g.imageBase64 || g.src, false)
+          };
+        }).filter(function (x) { return Boolean(x.src); }) : [];
+
+        const list = customItems.length > 0 ? customItems.concat(DEFAULT_GALLERY_ITEMS.slice(0, 3)) : DEFAULT_GALLERY_ITEMS;
+        grid.innerHTML = list.map(function (item, idx) {
+          return (
+            '<figure class="gallery-item" data-gal-idx="' + idx + '">' +
+              '<img src="' + escHtml(item.src) + '" alt="' + escHtml(item.title) + '" loading="lazy" />' +
+              '<figcaption class="gallery-cap">' +
+                '<strong>' + escHtml(item.title) + '</strong>' +
+                '<span class="muted" style="font-size:0.78rem;">' + escHtml(item.category) + '</span>' +
+              '</figcaption>' +
+            '</figure>'
+          );
+        }).join("");
+
+        grid.querySelectorAll("[data-gal-idx]").forEach(function (el) {
+          el.onclick = function () {
+            const it = list[Number(el.getAttribute("data-gal-idx"))];
+            if (it) openLightbox(it.src, it.title, it.category);
+          };
+        });
+      }
+
+      function renderPublicClientLogos() {
+        const grid = document.getElementById("publicClientLogosGrid");
+        if (!grid) return;
+        const logos = Array.isArray(publicSiteConfig.clientLogos) ? publicSiteConfig.clientLogos.filter(function (l) {
+          return Boolean(l && (l.imageBase64 || l.name));
+        }) : [];
+
+        if (logos.length > 0) {
+          grid.innerHTML = logos.map(function (l) {
+            const src = safeImgSrc(l.imageBase64, true);
+            return (
+              '<div class="logo-tile">' +
+                (src ? '<img src="' + escHtml(src) + '" alt="' + escHtml(l.name || "لوگوی کارفرما") + '" loading="lazy" />' : '<div style="font-size:1.5rem;">🏢</div>') +
+                '<span>' + escHtml(l.name || "") + '</span>' +
+              '</div>'
+            );
+          }).join("");
+          return;
+        }
+
+        const sectors = [
+          { icon: "🛢️", name: "صنایع نفت، گاز و پالایش" },
+          { icon: "⚗️", name: "مجتمع‌های پتروشیمی" },
+          { icon: "🏭", name: "فولاد، معادن و کارخانجات" },
+          { icon: "⚡", name: "نیروگاه‌ها و پست‌های برق" },
+          { icon: "🏥", name: "بیمارستان‌ها و مراکز درمانی" },
+          { icon: "⚓", name: "بنادر، اسکله‌ها و انبارها" }
+        ];
+        grid.innerHTML = sectors.map(function (s) {
+          return (
+            '<div class="logo-tile">' +
+              '<div style="font-size:1.6rem;">' + s.icon + '</div>' +
+              '<span>' + escHtml(s.name) + '</span>' +
+            '</div>'
+          );
+        }).join("");
+      }
+
+      function updateContactActions() {
+        const svc = document.getElementById("inqService")?.value || "";
+        const org = document.getElementById("inqOrg")?.value?.trim() || "";
+        const phone = document.getElementById("inqPhone")?.value?.trim() || "";
+        const notes = document.getElementById("inqNotes")?.value?.trim() || "";
+        const text =
+          "با سلام، درخواست مشاوره / استعلام قیمت خدمت زیر را دارم:\n" +
+          "• خدمت: " + svc + "\n" +
+          (org ? "• سازمان / شهر: " + org + "\n" : "") +
+          (phone ? "• شماره تماس: " + phone + "\n" : "") +
+          (notes ? "• توضیحات: " + notes + "\n" : "") +
+          "ارسال از وب‌سایت رسمی پرهام ایمن پرداز جنوب";
+
+        const waNum = toLatinDigits(publicSiteConfig.publicWhatsapp || publicSiteConfig.publicPhone || "").replace(/[^0-9]/g, "");
+        const waNormalized = waNum.indexOf("0") === 0 ? ("98" + waNum.slice(1)) : waNum;
+        const waBtn = document.getElementById("inqWhatsappBtn");
+        if (waBtn) {
+          if (waNormalized.length >= 10) {
+            waBtn.href = "https://wa.me/" + waNormalized + "?text=" + encodeURIComponent(text);
+          } else {
+            waBtn.href = "https://wa.me/?text=" + encodeURIComponent(text);
+          }
+        }
+        const emailAddr = (publicSiteConfig.publicEmail || "info@pipj.ir").trim();
+        const emailBtn = document.getElementById("inqEmailBtn");
+        if (emailBtn) {
+          emailBtn.href = "mailto:" + encodeURIComponent(emailAddr) +
+            "?subject=" + encodeURIComponent("درخواست استعلام خدمت: " + svc) +
+            "&body=" + encodeURIComponent(text);
+        }
+        return text;
+      }
+
+      async function hydratePublicSiteFromFirestore() {
+        try {
+          const url = BASE_URL + "/documents/publicSites/main?key=" + encodeURIComponent(API_KEY);
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) return;
+          const json = await res.json();
+          const d = decodeFirestoreDoc(json);
+          if (!d || typeof d !== "object") return;
+
+          publicSiteConfig = Object.assign({}, publicSiteConfig, d);
+          if (d.companyName) {
+            const bn = document.getElementById("pubBrandName");
+            const fn = document.getElementById("footerBrandName");
+            if (bn) bn.textContent = d.companyName;
+            if (fn) fn.textContent = d.companyName + " (ثبت ۳۰۰۶)";
+          }
+          if (d.tagline) {
+            const tl = document.getElementById("pubHeroTagline");
+            if (tl) tl.textContent = d.tagline;
+          }
+          if (d.aboutText) {
+            const ab = document.getElementById("pubAboutText");
+            if (ab) ab.textContent = d.aboutText;
+          }
+          if (d.statsProjectsCount) document.getElementById("statProjects").textContent = toFa(d.statsProjectsCount);
+          if (d.statsCertsCount) document.getElementById("statCerts").textContent = toFa(d.statsCertsCount);
+          if (d.statsYearsCount) document.getElementById("statYears").textContent = toFa(d.statsYearsCount);
+          if (d.publicPhone) document.getElementById("pubPhoneDisplay").textContent = toFa(d.publicPhone);
+          if (d.publicEmail) document.getElementById("pubEmailDisplay").textContent = d.publicEmail;
+          if (d.publicAddress) document.getElementById("pubAddressDisplay").textContent = d.publicAddress;
+          if (d.workingHours) document.getElementById("pubHoursDisplay").textContent = toFa(d.workingHours);
+
+          renderPublicProjects(activeProjectDomain);
+          renderPublicGallery();
+          renderPublicClientLogos();
+          updateContactActions();
+        } catch (_) {}
+      }
+
+      // ==================== PUBLIC CERTIFICATE VERIFICATION ====================
+      async function fetchPublicCertificate(rawCode) {
+        const extracted = extractCertCode(rawCode);
+        const docId = normalizeCertDocId(extracted);
+        if (!docId) return { invalid: true };
+        const candidates = [docId];
+        const altId = toLatinDigits(extracted).trim().replace(/[^a-zA-Z0-9_\-]+/g, "_").replace(/_+/g, "_").replace(/^[_-]+|[_-]+$/g, "").slice(0, 120);
+        if (altId && candidates.indexOf(altId) === -1) candidates.push(altId);
+
+        for (let i = 0; i < candidates.length; i++) {
+          const url = BASE_URL + "/documents/publicCertificates/" + encodeURIComponent(candidates[i]) + "?key=" + encodeURIComponent(API_KEY);
+          const res = await fetch(url, { cache: "no-store" });
+          if (res.status === 404) continue;
+          if (!res.ok) {
+            const txt = await res.text();
+            throw new Error("خطا در استعلام از سرور (" + res.status + "): " + txt);
+          }
+          const json = await res.json();
+          return { doc: decodeFirestoreDoc(json), docId: candidates[i] };
+        }
+        return { notFound: true, searchedCode: extracted || docId };
+      }
+
+      function buildVerifyResultHtml(rawQuery, result, errMsg) {
+        const normCode = normalizeCertDocId(rawQuery || "");
+        if (errMsg) {
+          return '<div class="alert alert-amber"><strong>خطا در ارتباط با سامانه:</strong> ' + escHtml(errMsg) + '</div>';
+        }
+        if (result && result.notFound) {
+          return (
+            '<div class="alert alert-crimson">' +
+              '<div style="font-weight:800;">گواهینامه یافت نشد ✕</div>' +
+              '<div style="font-size:0.84rem;margin-top:4px;">شماره سریال بررسی‌شده: <strong style="direction:ltr;display:inline-block;">' + escHtml(toFa(result.searchedCode || normCode)) + '</strong> — مدرکی با این کد در سامانه ثبت نشده است.</div>' +
+            '</div>'
+          );
+        }
+        if (result && result.doc) {
+          const c = result.doc;
+          const isRevoked = Boolean(c.revoked);
+          const todayStr = todayShamsiNow();
+          const validStr = toLatinDigits(c.validUntilShamsi || "").trim();
+          const isExpired = Boolean(!isRevoked && validStr && /^\d{4}\/\d{2}\/\d{2}$/.test(validStr) && validStr < todayStr);
+          const isTraining = c.certType === "TRAINING";
+
+          const statusBannerClass = isRevoked ? "alert-crimson" : isExpired ? "alert-amber" : "alert-emerald";
+          const statusBadgeClass = isRevoked ? "badge-crimson" : isExpired ? "badge-amber" : "badge-emerald";
+          const statusBadgeText = isRevoked ? "ابطال‌شده ✕" : isExpired ? "منقضی‌شده !" : "معتبر و دارای اصالت ✓";
+          const statusTitle = isRevoked
+            ? "این گواهینامه توسط مرجع صادرکننده ابطال شده است"
+            : isExpired
+              ? "اصالت صدور تأیید شد اما تاریخ اعتبار به پایان رسیده است"
+              : "اصالت گواهینامه در سامانه رسمی شرکت تصدیق و تأیید شد";
+
+          return (
+            '<div style="border:1px solid var(--border);border-radius:14px;padding:12px;background:#f8fafc;">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
+                '<span class="badge badge-primary">' + (isTraining ? "گواهینامه دوره آموزشی HSE" : "گواهی ارزیابی ایمنی") + '</span>' +
+                '<span class="badge ' + statusBadgeClass + '">' + statusBadgeText + '</span>' +
+              '</div>' +
+              '<div class="alert ' + statusBannerClass + '" style="font-weight:700;padding:8px 10px;font-size:0.84rem;">' + escHtml(statusTitle) + '</div>' +
+              '<div class="meta-grid">' +
+                '<div class="meta-box"><span class="meta-label">شماره سریال</span><span class="meta-val" style="direction:ltr;display:inline-block;">' + escHtml(toFa(c.certCode || result.docId)) + '</span></div>' +
+                '<div class="meta-box"><span class="meta-label">' + (isTraining ? "نام فراگیر" : "بهره‌بردار") + '</span><span class="meta-val">' + escHtml(c.holderName || "-") + '</span></div>' +
+                (c.clientName ? '<div class="meta-box"><span class="meta-label">کارفرما</span><span class="meta-val">' + escHtml(c.clientName) + '</span></div>' : '') +
+                '<div class="meta-box"><span class="meta-label">' + (isTraining ? "عنوان دوره" : "نوع ارزیابی") + '</span><span class="meta-val">' + escHtml(c.title || "-") + '</span></div>' +
+                '<div class="meta-box"><span class="meta-label">' + (isTraining ? "نمره نهایی" : "نتیجه") + '</span><span class="meta-val">' + escHtml(toFa(c.scoreOrResult || "-")) + '</span></div>' +
+                (c.durationOrRef ? '<div class="meta-box"><span class="meta-label">مرجع / مدت</span><span class="meta-val">' + escHtml(toFa(c.durationOrRef)) + '</span></div>' : '') +
+                '<div class="meta-box"><span class="meta-label">تاریخ صدور</span><span class="meta-val">' + escHtml(toFa(c.issuedDateShamsi || "-")) + '</span></div>' +
+                '<div class="meta-box"><span class="meta-label">اعتبار تا</span><span class="meta-val">' + escHtml(toFa(c.validUntilShamsi || "-")) + '</span></div>' +
+              '</div>' +
+            '</div>'
+          );
+        }
+        return "";
+      }
+
+      async function verifyInlineOnHome(rawCode) {
+        const resEl = document.getElementById("verifyInlineResult");
+        const cleaned = extractCertCode(rawCode);
+        if (!cleaned) {
+          resEl.innerHTML = '<div class="alert alert-amber">لطفاً شماره سریال گواهینامه را وارد کنید.</div>';
+          return;
+        }
+        resEl.innerHTML = '<div class="muted" style="text-align:center;">در حال استعلام آنلاین اصالت مدرک...</div>';
+        try {
+          const res = await fetchPublicCertificate(cleaned);
+          resEl.innerHTML = buildVerifyResultHtml(cleaned, res.invalid ? { notFound: true, searchedCode: cleaned } : res, "");
+        } catch (err) {
+          resEl.innerHTML = buildVerifyResultHtml(cleaned, null, err.message || "خطا در ارتباط با سرور استعلام.");
+        }
+      }
+
+      function renderCertificateVerification(rawQuery, result, errMsg) {
+        showFocusedMode();
+        const normCode = normalizeCertDocId(rawQuery || "");
+        hdrWorkspace.textContent = (result && result.doc && result.doc.workspaceName) || publicSiteConfig.companyName || "پرهام ایمن پرداز جنوب";
+        hdrCourse.textContent = "استعلام آنلاین اصالت گواهینامه‌های آموزشی و ارزیابی ایمنی";
+        document.title = "استعلام اصالت گواهینامه | پرهام ایمن پرداز جنوب";
+
+        let mainHtml = '<div class="card">' + buildVerifyResultHtml(rawQuery, result, errMsg) + '</div>';
+        if (errMsg) {
+          mainHtml =
+            '<div class="card center-card">' +
+              buildVerifyResultHtml(rawQuery, null, errMsg) +
+              '<button id="verifyRetryBtn" class="btn btn-primary" style="margin-top:8px;">تلاش مجدد</button>' +
+            '</div>';
+        }
+
+        mainHtml +=
+          '<div class="card">' +
+            '<h2 style="margin:0 0 6px;font-size:1.05rem;">استعلام گواهینامه دیگر</h2>' +
+            '<div class="muted">شماره سریال یا کد رهگیری روی گواهینامه را وارد کنید (بدون نیاز به ورود):</div>' +
+            '<input id="verifyAgainInput" class="input input-ltr" style="margin:10px 0;" placeholder="مثال: PIP-1405-1001" value="' + escHtml(extractCertCode(rawQuery || "")) + '" />' +
+            '<div class="row-2">' +
+              '<button id="verifyAgainBtn" class="btn btn-emerald">بررسی اصالت</button>' +
+              '<button id="verifyHomeBtn" class="btn btn-outline">بازگشت به سایت شرکت</button>' +
+            '</div>' +
+          '</div>';
+
+        rootEl.innerHTML = mainHtml;
+
+        const retryBtn = document.getElementById("verifyRetryBtn");
+        if (retryBtn) retryBtn.onclick = function () { loadVerify(rawQuery); };
+
+        const inp = document.getElementById("verifyAgainInput");
+        const goBtn = document.getElementById("verifyAgainBtn");
+        function runVerify() {
+          const v = extractCertCode(inp.value);
+          if (!v) return;
+          const nextUrl = window.location.pathname + "?verify=" + encodeURIComponent(normalizeCertDocId(v) || v);
+          window.history.replaceState(null, "", nextUrl);
+          loadVerify(v);
+        }
+        goBtn.onclick = runVerify;
+        inp.addEventListener("keydown", function (e) { if (e.key === "Enter") runVerify(); });
+
+        document.getElementById("verifyHomeBtn").onclick = function () {
+          window.history.replaceState(null, "", window.location.pathname);
+          showSiteMode();
+        };
+      }
+
+      async function loadVerify(rawCode) {
+        showFocusedMode();
+        const cleaned = extractCertCode(rawCode);
+        if (!cleaned) {
+          showSiteMode();
+          return;
+        }
+        rootEl.innerHTML =
+          '<div class="card center-card">' +
+            '<div class="spinner"></div>' +
+            '<div style="font-size:1.1rem;font-weight:700;">در حال استعلام اصالت گواهینامه...</div>' +
+            '<div class="muted" style="direction:ltr;">' + escHtml(toFa(cleaned)) + '</div>' +
+          '</div>';
+        try {
+          const res = await fetchPublicCertificate(cleaned);
+          if (res.invalid) {
+            renderCertificateVerification(cleaned, { notFound: true, searchedCode: cleaned }, "");
+          } else {
+            renderCertificateVerification(cleaned, res, "");
+          }
+        } catch (err) {
+          renderCertificateVerification(cleaned, null, err.message || "خطا در ارتباط با سرور استعلام.");
+        }
+      }
+
+      // ==================== ONLINE EXAM PORTAL (TOKEN-BASED) ====================
       function draftKeySuffix() {
         if (isSharedExam(examDoc) && currentNationalId && participantDoc) {
           return currentToken + "__" + currentNationalId + "__att_" + (participantDoc.attemptNumber || 1);
@@ -507,11 +1346,9 @@
         const suf = draftKeySuffix();
         if (!suf) return;
         try {
-          const startedAtKey = "pip_exam_start_" + suf;
-          const ansKey = "pip_exam_ans_" + suf;
-          localStorage.setItem(ansKey, JSON.stringify(answers));
-          if (!localStorage.getItem(startedAtKey)) {
-            localStorage.setItem(startedAtKey, String(Date.now()));
+          localStorage.setItem("pip_exam_ans_" + suf, JSON.stringify(answers));
+          if (!localStorage.getItem("pip_exam_start_" + suf)) {
+            localStorage.setItem("pip_exam_start_" + suf, String(Date.now()));
           }
         } catch (_) {}
       }
@@ -539,17 +1376,11 @@
       }
 
       function stopPoll() {
-        if (pollInterval) {
-          clearInterval(pollInterval);
-          pollInterval = null;
-        }
+        if (pollInterval) { clearInterval(pollInterval); pollInterval = null; }
       }
 
       function stopTimer() {
-        if (timerInterval) {
-          clearInterval(timerInterval);
-          timerInterval = null;
-        }
+        if (timerInterval) { clearInterval(timerInterval); timerInterval = null; }
         timerPill.style.display = "none";
       }
 
@@ -560,27 +1391,18 @@
         let startedAt = Date.now();
         try {
           const prev = Number(localStorage.getItem("pip_exam_start_" + suf));
-          if (prev > 0 && prev <= Date.now()) {
-            startedAt = prev;
-          } else {
-            localStorage.setItem("pip_exam_start_" + suf, String(startedAt));
-          }
+          if (prev > 0 && prev <= Date.now()) startedAt = prev;
+          else localStorage.setItem("pip_exam_start_" + suf, String(startedAt));
         } catch (_) {}
 
         timerPill.style.display = "inline-flex";
-
         function tick() {
           const remMs = Math.max(0, totalMs - (Date.now() - startedAt));
           const totalSec = Math.ceil(remMs / 1000);
           const mins = Math.floor(totalSec / 60);
           const secs = totalSec % 60;
-          const formatted = String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0");
-          timerText.textContent = toFa(formatted);
-          if (totalSec <= 120) {
-            timerPill.classList.add("warning");
-          } else {
-            timerPill.classList.remove("warning");
-          }
+          timerText.textContent = toFa(String(mins).padStart(2, "0") + ":" + String(secs).padStart(2, "0"));
+          timerPill.classList.toggle("warning", totalSec <= 120);
           if (remMs <= 0 && !isSubmitting) {
             stopTimer();
             submitExam(true);
@@ -593,250 +1415,27 @@
       async function fetchExamDoc(token) {
         const url = BASE_URL + "/documents/publicExams/" + encodeURIComponent(token) + "?key=" + encodeURIComponent(API_KEY);
         const res = await fetch(url, { cache: "no-store" });
-        if (res.status === 404) {
-          return { notFound: true };
-        }
-        if (!res.ok) {
-          const txt = await res.text();
-          throw new Error("خطا در ارتباط با سرور (" + res.status + "): " + txt);
-        }
-        const json = await res.json();
-        return { doc: decodeFirestoreDoc(json) };
+        if (res.status === 404) return { notFound: true };
+        if (!res.ok) throw new Error("خطا در ارتباط با سرور (" + res.status + "): " + (await res.text()));
+        return { doc: decodeFirestoreDoc(await res.json()) };
       }
 
       async function fetchParticipantDoc(token, nationalId) {
         const url = BASE_URL + "/documents/publicExams/" + encodeURIComponent(token) +
           "/participants/" + encodeURIComponent(nationalId) + "?key=" + encodeURIComponent(API_KEY);
         const res = await fetch(url, { cache: "no-store" });
-        if (res.status === 404) {
-          return { notFound: true };
-        }
-        if (!res.ok) {
-          const txt = await res.text();
-          throw new Error("خطا در بررسی کد ملی (" + res.status + "): " + txt);
-        }
-        const json = await res.json();
-        return { doc: decodeFirestoreDoc(json) };
-      }
-
-      async function fetchPublicCertificate(rawCode) {
-        const extracted = extractCertCode(rawCode);
-        const docId = normalizeCertDocId(extracted);
-        if (!docId) return { invalid: true };
-        const candidates = [docId];
-        const altId = toLatinDigits(extracted).trim().replace(/[^a-zA-Z0-9_\-]+/g, "_").replace(/_+/g, "_").replace(/^[_-]+|[_-]+$/g, "").slice(0, 120);
-        if (altId && candidates.indexOf(altId) === -1) candidates.push(altId);
-
-        for (let i = 0; i < candidates.length; i++) {
-          const url = BASE_URL + "/documents/publicCertificates/" + encodeURIComponent(candidates[i]) + "?key=" + encodeURIComponent(API_KEY);
-          const res = await fetch(url, { cache: "no-store" });
-          if (res.status === 404) continue;
-          if (!res.ok) {
-            const txt = await res.text();
-            throw new Error("خطا در استعلام از سرور (" + res.status + "): " + txt);
-          }
-          const json = await res.json();
-          return { doc: decodeFirestoreDoc(json), docId: candidates[i] };
-        }
-        return { notFound: true, searchedCode: extracted || docId };
-      }
-
-      function renderCertificateVerification(rawQuery, result, errMsg) {
-        stopTimer();
-        stopPoll();
-        const normCode = normalizeCertDocId(rawQuery || "");
-        hdrWorkspace.textContent = (result && result.doc && result.doc.workspaceName) || "پرهام ایمن پرداز جنوب";
-        hdrCourse.textContent = "استعلام آنلاین اصالت گواهینامه‌های آموزشی و ارزیابی ایمنی";
-        document.title = "استعلام اصالت گواهینامه | پرهام ایمن پرداز جنوب";
-
-        let mainHtml = "";
-        if (errMsg) {
-          mainHtml =
-            '<div class="card center-card">' +
-              '<div class="alert alert-amber">' +
-                '<div style="font-weight:700;margin-bottom:4px;">خطا در ارتباط با سامانه استعلام</div>' +
-                '<div>' + escHtml(errMsg) + '</div>' +
-              '</div>' +
-              '<button id="verifyRetryBtn" class="btn btn-primary" style="margin-top:8px;">تلاش مجدد</button>' +
-            '</div>';
-        } else if (result && result.notFound) {
-          mainHtml =
-            '<div class="card center-card">' +
-              '<div class="badge badge-crimson">گواهینامه یافت نشد ✕</div>' +
-              '<div class="title" style="margin-top:12px;">مدرکی با این کد رهگیری در سامانه ثبت نشده است</div>' +
-              '<div class="muted" style="margin-bottom:10px;">شماره سریال بررسی‌شده: <strong style="direction:ltr;display:inline-block;">' + escHtml(toFa(result.searchedCode || normCode)) + '</strong></div>' +
-              '<div class="alert alert-crimson" style="text-align:right;">لطفاً از صحت کد واردشده مطمئن شوید یا در صورت تازه‌صدور بودن مدرک، از صادرکننده بخواهید همگام‌سازی آنلاین را انجام دهد.</div>' +
-            '</div>';
-        } else if (result && result.doc) {
-          const c = result.doc;
-          const isRevoked = Boolean(c.revoked);
-          const todayStr = todayShamsiNow();
-          const validStr = toLatinDigits(c.validUntilShamsi || "").trim();
-          const isExpired = Boolean(!isRevoked && validStr && /^\d{4}\/\d{2}\/\d{2}$/.test(validStr) && validStr < todayStr);
-          const isTraining = c.certType === "TRAINING";
-
-          const statusBannerClass = isRevoked ? "alert-crimson" : isExpired ? "alert-amber" : "alert-emerald";
-          const statusBadgeClass = isRevoked ? "badge-crimson" : isExpired ? "badge-amber" : "badge-emerald";
-          const statusBadgeText = isRevoked ? "ابطال‌شده ✕" : isExpired ? "منقضی‌شده !" : "معتبر و دارای اصالت ✓";
-          const statusTitle = isRevoked
-            ? "این گواهینامه توسط مرجع صادرکننده ابطال شده است"
-            : isExpired
-              ? "اصالت صدور گواهینامه تأیید شد اما تاریخ اعتبار آن به پایان رسیده است"
-              : "اصالت گواهینامه در سامانه رسمی شرکت تصدیق و تأیید شد";
-
-          mainHtml =
-            '<div class="card">' +
-              '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">' +
-                '<div style="display:flex;align-items:center;gap:10px;">' +
-                  '<img src="./logo-hse.png" alt="HSE" style="width:48px;height:48px;object-fit:contain;border-radius:10px;border:1px solid #cbd5e1;padding:2px;background:#fff;" />' +
-                  '<div>' +
-                    '<div class="badge badge-primary">' + (isTraining ? "گواهینامه دوره آموزشی HSE" : "گواهینامه / گزارش ارزیابی ایمنی") + '</div>' +
-                    '<div class="muted" style="font-size:0.82rem;margin-top:3px;">صادرکننده: <strong>' + escHtml(c.workspaceName || "پرهام ایمن پرداز جنوب") + '</strong></div>' +
-                  '</div>' +
-                '</div>' +
-                '<span class="badge ' + statusBadgeClass + '" style="font-size:0.88rem;padding:6px 12px;">' + statusBadgeText + '</span>' +
-              '</div>' +
-              '<div class="alert ' + statusBannerClass + '" style="font-weight:700;">' + escHtml(statusTitle) + '</div>' +
-              '<div class="meta-grid">' +
-                '<div class="meta-box"><span class="meta-label">شماره سریال / کد رهگیری</span><span class="meta-val" style="direction:ltr;display:inline-block;">' + escHtml(toFa(c.certCode || result.docId)) + '</span></div>' +
-                '<div class="meta-box"><span class="meta-label">' + (isTraining ? "نام و نام خانوادگی فراگیر" : "بهره‌بردار / متقاضی") + '</span><span class="meta-val">' + escHtml(c.holderName || "-") + '</span></div>' +
-                (c.clientName ? '<div class="meta-box"><span class="meta-label">سازمان / کارفرما</span><span class="meta-val">' + escHtml(c.clientName) + '</span></div>' : '') +
-                '<div class="meta-box"><span class="meta-label">' + (isTraining ? "عنوان دوره آموزشی" : "نوع ارزیابی / خدمت") + '</span><span class="meta-val">' + escHtml(c.title || "-") + '</span></div>' +
-                '<div class="meta-box"><span class="meta-label">' + (isTraining ? "نمره نهایی" : "نتیجه ارزیابی ایمنی") + '</span><span class="meta-val">' + escHtml(toFa(c.scoreOrResult || "-")) + '</span></div>' +
-                (c.durationOrRef ? '<div class="meta-box"><span class="meta-label">' + (isTraining ? "مدت / کد دوره" : "شماره پرونده / مرجع") + '</span><span class="meta-val">' + escHtml(toFa(c.durationOrRef)) + '</span></div>' : '') +
-                '<div class="meta-box"><span class="meta-label">تاریخ صدور</span><span class="meta-val">' + escHtml(toFa(c.issuedDateShamsi || "-")) + '</span></div>' +
-                '<div class="meta-box"><span class="meta-label">اعتبار تا تاریخ</span><span class="meta-val">' + escHtml(toFa(c.validUntilShamsi || "-")) + '</span></div>' +
-              '</div>' +
-            '</div>';
-        }
-
-        mainHtml +=
-          '<div class="card">' +
-            '<div class="title">استعلام گواهینامه دیگر</div>' +
-            '<div class="muted">شماره سریال یا کد رهگیری روی گواهینامه را وارد کنید (بدون نیاز به ورود به سایت):</div>' +
-            '<input id="verifyAgainInput" class="input" placeholder="مثال: PIP-1405-1001" value="' + escHtml(extractCertCode(rawQuery || "")) + '" />' +
-            '<div class="row-2">' +
-              '<button id="verifyAgainBtn" class="btn btn-primary">بررسی اصالت</button>' +
-              '<button id="verifyHomeBtn" class="btn btn-outline">صفحه اصلی پرتال</button>' +
-            '</div>' +
-          '</div>';
-
-        rootEl.innerHTML = mainHtml;
-
-        const retryBtn = document.getElementById("verifyRetryBtn");
-        if (retryBtn) retryBtn.onclick = function () { loadVerify(rawQuery); };
-
-        const inp = document.getElementById("verifyAgainInput");
-        const goBtn = document.getElementById("verifyAgainBtn");
-        function runVerify() {
-          const v = extractCertCode(inp.value);
-          if (!v) return;
-          const nextUrl = window.location.pathname + "?verify=" + encodeURIComponent(normalizeCertDocId(v) || v);
-          window.history.replaceState(null, "", nextUrl);
-          loadVerify(v);
-        }
-        goBtn.onclick = runVerify;
-        inp.addEventListener("keydown", function (e) { if (e.key === "Enter") runVerify(); });
-
-        document.getElementById("verifyHomeBtn").onclick = function () {
-          window.history.replaceState(null, "", window.location.pathname);
-          renderTokenEntry("");
-        };
-      }
-
-      async function loadVerify(rawCode) {
-        stopTimer();
-        stopPoll();
-        const cleaned = extractCertCode(rawCode);
-        if (!cleaned) {
-          renderTokenEntry("لطفاً شماره سریال گواهینامه را وارد کنید.");
-          return;
-        }
-        rootEl.innerHTML =
-          '<div class="card center-card">' +
-            '<div class="spinner"></div>' +
-            '<div class="title">در حال استعلام اصالت گواهینامه...</div>' +
-            '<div class="muted" style="direction:ltr;">' + escHtml(toFa(cleaned)) + '</div>' +
-          '</div>';
-        try {
-          const res = await fetchPublicCertificate(cleaned);
-          if (res.invalid) {
-            renderCertificateVerification(cleaned, { notFound: true, searchedCode: cleaned }, "");
-          } else {
-            renderCertificateVerification(cleaned, res, "");
-          }
-        } catch (err) {
-          renderCertificateVerification(cleaned, null, err.message || "خطا در ارتباط با سرور استعلام.");
-        }
-      }
-
-      function renderTokenEntry(errorMsg) {
-        stopTimer();
-        stopPoll();
-        hdrWorkspace.textContent = "پرهام ایمن پرداز جنوب";
-        hdrCourse.textContent = "سامانه یکپارچه آموزش آنلاین، استعلام گواهینامه و پرتال همکاران";
-        rootEl.innerHTML =
-          '<div class="card" style="border-color:#93c5fd;background:linear-gradient(180deg,#eff5ff 0%,#ffffff 100%);">' +
-            '<div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">' +
-              '<img src="./logo-hse.png" alt="HSE" style="width:54px;height:54px;object-fit:contain;border-radius:12px;background:#fff;padding:2px;border:1px solid #cbd5e1;" />' +
-              '<div>' +
-                '<div class="badge badge-primary">نسخه تحت وب سامانه ERP شرکت</div>' +
-                '<div class="title" style="margin:4px 0 0;">ورود پرسنل و مدیران (با کد دعوت)</div>' +
-              '</div>' +
-            '</div>' +
-            '<div class="muted" style="margin-bottom:12px;">اگر از همکاران، بازرسان، مدرسان یا مدیران «پرهام ایمن پرداز جنوب» هستید، از طریق نسخه تحت وب با حساب گوگل و کد دعوت شرکتی وارد پنل خود شوید:</div>' +
-            '<a href="./app.html" class="btn btn-primary" style="text-decoration:none;">ورود به نسخه تحت وب نرم‌افزار</a>' +
-          '</div>' +
-          '<div class="card" style="border-color:#a7f3d0;background:linear-gradient(180deg,#ecfdf5 0%,#ffffff 100%);">' +
-            '<div class="badge badge-emerald" style="margin-bottom:6px;">استعلام عمومی بدون نیاز به ورود</div>' +
-            '<div class="title">تأیید اصالت گواهینامه آموزشی و ارزیابی ایمنی</div>' +
-            '<div class="muted">شماره سریال یا کد رهگیری روی گواهینامه را وارد کنید تا اعتبار و مشخصات آن مستقیماً از سامانه شرکت استعلام شود:</div>' +
-            '<input id="homeVerifyInput" class="input" placeholder="مثال: PIP-1405-1001" />' +
-            '<button id="homeVerifyBtn" class="btn btn-primary" style="background:var(--emerald);">استعلام آنلاین اصالت گواهینامه</button>' +
-          '</div>' +
-          '<div class="card">' +
-            '<div class="title">ورود فراگیران به آزمون آنلاین</div>' +
-            '<div class="muted">لطفاً کد آزمون دوره دریافتی از مدرس یا مدیریت آموزش را وارد نمایید.</div>' +
-            (errorMsg ? '<div class="alert alert-crimson" style="margin-top:12px;">' + escHtml(errorMsg) + '</div>' : '') +
-            '<input id="manualTokenInput" class="input" placeholder="مثال: CRS-XXXXXXXXXXXX" value="' + escHtml(currentToken) + '" />' +
-            '<button id="manualTokenBtn" class="btn btn-outline">ورود به صفحه آزمون</button>' +
-          '</div>';
-        const hvBtn = document.getElementById("homeVerifyBtn");
-        const hvInp = document.getElementById("homeVerifyInput");
-        function goVerify() {
-          const v = extractCertCode(hvInp.value);
-          if (!v) return;
-          const nextUrl = window.location.pathname + "?verify=" + encodeURIComponent(normalizeCertDocId(v) || v);
-          window.history.replaceState(null, "", nextUrl);
-          loadVerify(v);
-        }
-        hvBtn.onclick = goVerify;
-        hvInp.addEventListener("keydown", function (e) { if (e.key === "Enter") goVerify(); });
-
-        const btn = document.getElementById("manualTokenBtn");
-        const inp = document.getElementById("manualTokenInput");
-        function go() {
-          const val = inp.value.trim().toUpperCase();
-          if (!val) return;
-          currentNationalId = "";
-          participantDoc = null;
-          examStarted = false;
-          const nextUrl = window.location.pathname + "?token=" + encodeURIComponent(val);
-          window.history.replaceState(null, "", nextUrl);
-          loadExam(val);
-        }
-        btn.onclick = go;
-        inp.addEventListener("keydown", function (e) { if (e.key === "Enter") go(); });
+        if (res.status === 404) return { notFound: true };
+        if (!res.ok) throw new Error("خطا در بررسی کد ملی (" + res.status + "): " + (await res.text()));
+        return { doc: decodeFirestoreDoc(await res.json()) };
       }
 
       function renderNationalIdEntry(doc, errorMsg, prefillNid) {
-        stopTimer();
-        stopPoll();
+        showFocusedMode();
         const questions = Array.isArray(doc.questions) ? doc.questions : [];
         rootEl.innerHTML =
           '<div class="card">' +
             '<div class="badge badge-primary">ورود فراگیر به آزمون دوره</div>' +
-            '<h1 class="title" style="margin-top:10px;">' + escHtml(doc.courseTitle || "آزمون دوره آموزشی") + '</h1>' +
+            '<h1 style="font-size:1.15rem;margin:10px 0 4px;">' + escHtml(doc.courseTitle || "آزمون دوره آموزشی") + '</h1>' +
             '<div class="muted">برگزارکننده: ' + escHtml(doc.workspaceName || "پرهام ایمن پرداز جنوب") + '</div>' +
             '<div class="meta-grid">' +
               '<div class="meta-box"><span class="meta-label">کد دوره</span><span class="meta-val">' + escHtml(doc.courseCode || "-") + '</span></div>' +
@@ -844,11 +1443,11 @@
             '</div>' +
           '</div>' +
           '<div class="card">' +
-            '<div class="title">احراز هویت با کد ملی</div>' +
+            '<h2 style="margin:0 0 6px;font-size:1.05rem;">احراز هویت با کد ملی</h2>' +
             '<div class="muted">برای ورود به آزمون و ثبت نمره به نام خودتان، کد ملی ثبت‌شده در دوره را وارد کنید:</div>' +
             (errorMsg ? '<div class="alert alert-crimson" style="margin-top:12px;">' + escHtml(errorMsg) + '</div>' : '') +
-            '<input id="nationalIdInput" class="input" inputmode="numeric" autocomplete="off" placeholder="کد ملی (مثال: ۰۰۱۲۳۴۵۶۷۸)" value="' + escHtml(prefillNid || currentNationalId || "") + '" />' +
-            '<button id="nationalIdBtn" class="btn btn-primary">تأیید کد ملی و ادامه</button>' +
+            '<input id="nationalIdInput" class="input input-ltr" style="margin:12px 0;" inputmode="numeric" autocomplete="off" placeholder="کد ملی (مثال: ۰۰۱۲۳۴۵۶۷۸)" value="' + escHtml(prefillNid || currentNationalId || "") + '" />' +
+            '<button id="nationalIdBtn" class="btn btn-primary btn-full">تأیید کد ملی و ادامه</button>' +
           '</div>';
 
         const inp = document.getElementById("nationalIdInput");
@@ -873,30 +1472,33 @@
       }
 
       function renderErrorCard(title, message, allowRetry) {
-        stopTimer();
-        stopPoll();
+        showFocusedMode();
         rootEl.innerHTML =
           '<div class="card center-card">' +
             '<div class="alert alert-crimson">' +
               '<div style="font-weight:700;margin-bottom:4px;">' + escHtml(title) + '</div>' +
               '<div>' + escHtml(message) + '</div>' +
             '</div>' +
-            (allowRetry ? '<button id="retryBtn" class="btn btn-outline" style="margin-top:8px;">تلاش مجدد</button>' : '') +
+            (allowRetry ? '<button id="retryBtn" class="btn btn-outline btn-full" style="margin-top:8px;">تلاش مجدد</button>' : '') +
+            '<button id="errBackHomeBtn" class="btn btn-primary btn-full" style="margin-top:8px;">بازگشت به صفحه اصلی شرکت</button>' +
           '</div>';
         if (allowRetry) {
           document.getElementById("retryBtn").onclick = function () { loadExam(currentToken); };
         }
+        document.getElementById("errBackHomeBtn").onclick = function () {
+          window.history.replaceState(null, "", window.location.pathname);
+          showSiteMode();
+        };
       }
 
       function renderIntroCard(doc) {
-        stopTimer();
-        stopPoll();
+        showFocusedMode();
         const questions = Array.isArray(doc.questions) ? doc.questions : [];
         const shared = isSharedExam(examDoc);
         rootEl.innerHTML =
           '<div class="card">' +
             '<div class="badge badge-primary">آزمون آنلاین دوره آموزشی</div>' +
-            '<h1 class="title" style="margin-top:10px;">' + escHtml(doc.courseTitle || "آزمون دوره") + '</h1>' +
+            '<h1 style="font-size:1.15rem;margin:10px 0 4px;">' + escHtml(doc.courseTitle || "آزمون دوره") + '</h1>' +
             '<div class="muted">برگزارکننده: ' + escHtml(doc.workspaceName || "پرهام ایمن پرداز جنوب") + '</div>' +
             '<div class="meta-grid">' +
               '<div class="meta-box"><span class="meta-label">نام فراگیر</span><span class="meta-val">' + escHtml(doc.attendeeName || "-") + '</span></div>' +
@@ -904,27 +1506,24 @@
               '<div class="meta-box"><span class="meta-label">نوبت آزمون</span><span class="meta-val">' + toFa("نوبت " + (doc.attemptNumber || 1)) + '</span></div>' +
               '<div class="meta-box"><span class="meta-label">تعداد سوالات و زمان</span><span class="meta-val">' + toFa(questions.length + " سوال • " + (doc.durationMinutes || 30) + " دقیقه") + '</span></div>' +
             '</div>' +
-            (shared ? '<button id="switchNidBtn" class="btn btn-outline" style="margin-top:12px;">تغییر کد ملی / ورود فراگیر دیگر</button>' : '') +
+            (shared ? '<button id="switchNidBtn" class="btn btn-outline btn-full" style="margin-top:12px;">تغییر کد ملی / ورود فراگیر دیگر</button>' : '') +
           '</div>' +
           '<div class="card">' +
-            '<div class="title">راهنمای پیش از شروع</div>' +
+            '<h2 style="margin:0 0 8px;font-size:1.05rem;">راهنمای پیش از شروع</h2>' +
             '<ul class="muted" style="padding-right:18px;margin:8px 0 14px;">' +
               '<li>مشخصات و کد ملی بالا متعلق به شماست؛ پاسخنامه تنها یک بار پس از زدن دکمه «اتمام و ثبت نهایی» ثبت می‌شود.</li>' +
               '<li>با اتمام زمان شمارش معکوس، گزینه‌های انتخاب‌شده به‌صورت خودکار ارسال می‌شوند.</li>' +
               '<li>پس از ثبت نهایی، پاسخ شما مستقیماً به نرم‌افزار مدرس و مدیریت ارسال و نمره‌گذاری می‌شود.</li>' +
             '</ul>' +
-            '<button id="startExamBtn" class="btn btn-primary">شروع آزمون (' + toFa(doc.durationMinutes || 30) + ' دقیقه)</button>' +
+            '<button id="startExamBtn" class="btn btn-primary btn-full">شروع آزمون (' + toFa(doc.durationMinutes || 30) + ' دقیقه)</button>' +
           '</div>';
 
         if (shared) {
           document.getElementById("switchNidBtn").onclick = function () {
-            currentNationalId = "";
-            participantDoc = null;
-            examStarted = false;
+            currentNationalId = ""; participantDoc = null; examStarted = false;
             renderNationalIdEntry(examDoc, "", "");
           };
         }
-
         document.getElementById("startExamBtn").onclick = function () {
           examStarted = true;
           loadDraftFromStorage(questions.length);
@@ -935,6 +1534,7 @@
       }
 
       function renderQuestionsScreen() {
+        showFocusedMode();
         const doc = getDisplayDoc();
         const questions = Array.isArray(doc.questions) ? doc.questions : [];
         const answeredCount = answers.filter(function (a) { return a >= 0; }).length;
@@ -972,7 +1572,7 @@
         html +=
           '<div class="sticky-footer">' +
             '<div id="submitConfirmArea"></div>' +
-            '<button id="finishExamBtn" class="btn btn-primary">اتمام و ثبت نهایی آزمون</button>' +
+            '<button id="finishExamBtn" class="btn btn-primary btn-full">اتمام و ثبت نهایی آزمون</button>' +
           '</div>';
 
         rootEl.innerHTML = html;
@@ -1021,6 +1621,7 @@
       }
 
       function renderResultCard(doc) {
+        showFocusedMode();
         stopTimer();
         const isGraded = doc.status === "GRADED";
         const scoreVal = Number(doc.score || 0);
@@ -1039,20 +1640,18 @@
                 '<div class="score-num">' + toFa(Math.round(scoreVal)) + '</div>' +
                 '<div class="score-sub">از ۱۰۰</div>' +
               '</div>' +
-              '<div class="title">' + escHtml(doc.attendeeName || "") + '</div>' +
+              '<div style="font-size:1.15rem;font-weight:800;">' + escHtml(doc.attendeeName || "") + '</div>' +
               '<div class="muted">' + escHtml(doc.courseTitle || "") + ' • ' + toFa("نوبت " + (doc.attemptNumber || 1)) + '</div>' +
               '<div class="meta-grid" style="text-align:right;">' +
                 '<div class="meta-box"><span class="meta-label">تعداد پاسخ صحیح</span><span class="meta-val">' + toFa((doc.correctCount || 0) + " از " + (doc.totalQuestions || 0)) + '</span></div>' +
                 '<div class="meta-box"><span class="meta-label">حد نصاب نمره دوره</span><span class="meta-val">' + toFa(Math.round(minPass) + " از ۱۰۰") + '</span></div>' +
               '</div>' +
               '<div class="alert alert-emerald" style="margin-top:14px;">نتیجه شما به‌صورت خودکار در پرونده دوره آموزشی ثبت گردید.</div>' +
-              (shared ? '<button id="resultSwitchNidBtn" class="btn btn-outline" style="margin-top:8px;">ورود فراگیر دیگر با کد ملی</button>' : '') +
+              (shared ? '<button id="resultSwitchNidBtn" class="btn btn-outline btn-full" style="margin-top:8px;">ورود فراگیر دیگر با کد ملی</button>' : '') +
             '</div>';
           if (shared) {
             document.getElementById("resultSwitchNidBtn").onclick = function () {
-              currentNationalId = "";
-              participantDoc = null;
-              examStarted = false;
+              currentNationalId = ""; participantDoc = null; examStarted = false;
               renderNationalIdEntry(examDoc, "", "");
             };
           }
@@ -1060,24 +1659,19 @@
           rootEl.innerHTML =
             '<div class="card center-card">' +
               '<div class="badge badge-emerald">پاسخنامه با موفقیت ثبت شد ✓</div>' +
-              '<h2 class="title" style="margin-top:12px;">' + escHtml(doc.attendeeName || "") + ' گرامی، آزمون شما به پایان رسید</h2>' +
+              '<h2 style="margin-top:12px;font-size:1.1rem;">' + escHtml(doc.attendeeName || "") + ' گرامی، آزمون شما به پایان رسید</h2>' +
               '<div class="muted">پاسخنامه شما در سرور ثبت شد و به‌محض اتصال برنامه مدرس یا مدیر دوره، نمره نظری به‌صورت خودکار محاسبه و در کارنامه شما درج خواهد شد.</div>' +
-              '<button id="pollGradeBtn" class="btn btn-outline" style="margin-top:16px;">بررسی مجدد وضعیت نمره</button>' +
-              (shared ? '<button id="resultSwitchNidBtn" class="btn btn-outline" style="margin-top:8px;">ورود فراگیر دیگر با کد ملی</button>' : '') +
+              '<button id="pollGradeBtn" class="btn btn-outline btn-full" style="margin-top:16px;">بررسی مجدد وضعیت نمره</button>' +
+              (shared ? '<button id="resultSwitchNidBtn" class="btn btn-outline btn-full" style="margin-top:8px;">ورود فراگیر دیگر با کد ملی</button>' : '') +
             '</div>';
           document.getElementById("pollGradeBtn").onclick = function () {
-            if (shared && currentNationalId) {
-              loadSharedParticipant(currentNationalId);
-            } else {
-              loadExam(currentToken);
-            }
+            if (shared && currentNationalId) loadSharedParticipant(currentNationalId);
+            else loadExam(currentToken);
           };
           if (shared) {
             document.getElementById("resultSwitchNidBtn").onclick = function () {
               stopPoll();
-              currentNationalId = "";
-              participantDoc = null;
-              examStarted = false;
+              currentNationalId = ""; participantDoc = null; examStarted = false;
               renderNationalIdEntry(examDoc, "", "");
             };
           }
@@ -1113,9 +1707,7 @@
                     }
                   }
                 },
-                updateMask: {
-                  fieldPaths: ["submitted", "status", "answers"]
-                },
+                updateMask: { fieldPaths: ["submitted", "status", "answers"] },
                 updateTransforms: [
                   { fieldPath: "submittedAt", setToServerValue: "REQUEST_TIME" },
                   { fieldPath: "updatedAt", setToServerValue: "REQUEST_TIME" }
@@ -1131,10 +1723,7 @@
             body: JSON.stringify(commitBody)
           });
 
-          if (!res.ok) {
-            const errTxt = await res.text();
-            throw new Error("ثبت آزمون با خطا مواجه شد (" + res.status + "): " + errTxt);
-          }
+          if (!res.ok) throw new Error("ثبت آزمون با خطا مواجه شد (" + res.status + "): " + (await res.text()));
 
           clearDraftStorage();
           stopTimer();
@@ -1156,16 +1745,12 @@
               if (shared && currentNationalId) {
                 const latestP = await fetchParticipantDoc(currentToken, currentNationalId);
                 if (latestP.doc && latestP.doc.status === "GRADED") {
-                  stopPoll();
-                  participantDoc = latestP.doc;
-                  renderResultCard(getDisplayDoc());
+                  stopPoll(); participantDoc = latestP.doc; renderResultCard(getDisplayDoc());
                 }
               } else {
                 const latest = await fetchExamDoc(currentToken);
                 if (latest.doc && latest.doc.status === "GRADED") {
-                  stopPoll();
-                  examDoc = latest.doc;
-                  renderResultCard(getDisplayDoc());
+                  stopPoll(); examDoc = latest.doc; renderResultCard(getDisplayDoc());
                 }
               }
             } catch (_) {}
@@ -1174,10 +1759,7 @@
         } catch (err) {
           isSubmitting = false;
           alert(err.message || "خطا در ارسال پاسخنامه. لطفاً اتصال اینترنت را بررسی و دوباره تلاش کنید.");
-          if (btn) {
-            btn.disabled = false;
-            btn.textContent = "اتمام و ثبت نهایی آزمون";
-          }
+          if (btn) { btn.disabled = false; btn.textContent = "اتمام و ثبت نهایی آزمون"; }
         }
       }
 
@@ -1196,11 +1778,7 @@
         examStarted = false;
 
         if (participantDoc.status === "REVOKED") {
-          renderErrorCard(
-            "آزمون این کد ملی موقتاً غیرفعال است",
-            "لطفاً با مدرس یا مدیریت دوره هماهنگ کنید یا کد ملی دیگری وارد نمایید.",
-            true
-          );
+          renderErrorCard("آزمون این کد ملی موقتاً غیرفعال است", "لطفاً با مدرس یا مدیریت دوره هماهنگ کنید.", true);
           return;
         }
         if (participantDoc.submitted || participantDoc.status === "SUBMITTED" || participantDoc.status === "GRADED") {
@@ -1210,9 +1788,7 @@
 
         const questions = Array.isArray(examDoc.questions) ? examDoc.questions : [];
         let hasStartedPreviously = false;
-        try {
-          hasStartedPreviously = Boolean(localStorage.getItem("pip_exam_start_" + draftKeySuffix()));
-        } catch (_) {}
+        try { hasStartedPreviously = Boolean(localStorage.getItem("pip_exam_start_" + draftKeySuffix())); } catch (_) {}
         if (hasStartedPreviously || examStarted) {
           examStarted = true;
           loadDraftFromStorage(questions.length);
@@ -1226,14 +1802,12 @@
       async function loadExam(token) {
         stopPoll();
         currentToken = token;
-        if (!token) {
-          renderTokenEntry("");
-          return;
-        }
+        if (!token) { showSiteMode(); return; }
+        showFocusedMode();
         try {
           const result = await fetchExamDoc(token);
           if (result.notFound) {
-            renderTokenEntry("آزمون با کد «" + token + "» یافت نشد. لطفاً صحت لینک یا کد دریافتی را بررسی کنید.");
+            renderErrorCard("آزمون یافت نشد", "آزمون با کد «" + token + "» یافت نشد. لطفاً صحت کد دریافتی را بررسی کنید.", false);
             return;
           }
           examDoc = result.doc;
@@ -1241,11 +1815,7 @@
           hdrCourse.textContent = (examDoc.courseTitle || "آزمون دوره آموزشی") + (examDoc.courseCode ? " (" + examDoc.courseCode + ")" : "");
 
           if (examDoc.status === "REVOKED") {
-            renderErrorCard(
-              "این لینک آزمون غیرفعال شده است",
-              "احتمالاً لینک جدیدتری توسط مدرس یا مدیر دوره صادر شده است. لطفاً از لینک جدید استفاده کنید.",
-              false
-            );
+            renderErrorCard("این لینک آزمون غیرفعال شده است", "احتمالاً لینک جدیدتری صادر شده است. لطفاً از لینک جدید استفاده کنید.", false);
             return;
           }
 
@@ -1257,11 +1827,8 @@
 
           if (isSharedExam(examDoc)) {
             const urlNid = currentNationalId || getNidFromUrl();
-            if (urlNid) {
-              await loadSharedParticipant(urlNid);
-            } else {
-              renderNationalIdEntry(examDoc, "", "");
-            }
+            if (urlNid) await loadSharedParticipant(urlNid);
+            else renderNationalIdEntry(examDoc, "", "");
             return;
           }
 
@@ -1270,11 +1837,8 @@
             return;
           }
 
-          // Resume automatically if student already started on this device
           let hasStartedPreviously = false;
-          try {
-            hasStartedPreviously = Boolean(localStorage.getItem("pip_exam_start_" + draftKeySuffix()));
-          } catch (_) {}
+          try { hasStartedPreviously = Boolean(localStorage.getItem("pip_exam_start_" + draftKeySuffix())); } catch (_) {}
           if (hasStartedPreviously || examStarted) {
             examStarted = true;
             loadDraftFromStorage(questions.length);
@@ -1288,14 +1852,112 @@
         }
       }
 
+      // ==================== BIND CORPORATE SITE EVENTS ====================
+      document.getElementById("mobileMenuBtn").onclick = function () {
+        document.getElementById("mobileDrawer").classList.toggle("open");
+      };
+      document.querySelectorAll("#mobileDrawer a").forEach(function (a) {
+        a.onclick = function () { document.getElementById("mobileDrawer").classList.remove("open"); };
+      });
+
+      document.getElementById("focusedBackHomeBtn").onclick = function () {
+        window.history.replaceState(null, "", window.location.pathname);
+        showSiteMode();
+      };
+
+      document.getElementById("lightboxCloseBtn").onclick = function () {
+        document.getElementById("galleryLightbox").classList.remove("open");
+      };
+      document.getElementById("galleryLightbox").onclick = function (e) {
+        if (e.target.id === "galleryLightbox") document.getElementById("galleryLightbox").classList.remove("open");
+      };
+
+      const hvInp = document.getElementById("homeVerifyInput");
+      const hvBtn = document.getElementById("homeVerifyBtn");
+      hvBtn.onclick = function () { verifyInlineOnHome(hvInp.value); };
+      hvInp.addEventListener("keydown", function (e) { if (e.key === "Enter") verifyInlineOnHome(hvInp.value); });
+
+      const tokInp = document.getElementById("manualTokenInput");
+      const tokBtn = document.getElementById("manualTokenBtn");
+      function goToken() {
+        const val = tokInp.value.trim().toUpperCase();
+        if (!val) return;
+        currentNationalId = ""; participantDoc = null; examStarted = false;
+        window.history.replaceState(null, "", window.location.pathname + "?token=" + encodeURIComponent(val));
+        loadExam(val);
+      }
+      tokBtn.onclick = goToken;
+      tokInp.addEventListener("keydown", function (e) { if (e.key === "Enter") goToken(); });
+
+      // Service filter chips
+      document.querySelectorAll("#serviceFilterChips .chip").forEach(function (chip) {
+        chip.onclick = function () {
+          document.querySelectorAll("#serviceFilterChips .chip").forEach(function (c) { c.classList.remove("active"); });
+          chip.classList.add("active");
+          const cat = chip.getAttribute("data-svc-cat");
+          document.querySelectorAll("#servicesGrid .service-card").forEach(function (card) {
+            const c = card.getAttribute("data-cat") || "";
+            card.style.display = (cat === "ALL" || c.indexOf(cat) !== -1) ? "flex" : "none";
+          });
+        };
+      });
+
+      // Project domain filter chips
+      document.querySelectorAll("#projectFilterChips .chip").forEach(function (chip) {
+        chip.onclick = function () {
+          document.querySelectorAll("#projectFilterChips .chip").forEach(function (c) { c.classList.remove("active"); });
+          chip.classList.add("active");
+          renderPublicProjects(chip.getAttribute("data-proj-dom") || "ALL");
+        };
+      });
+
+      // Inquiry builder pre-fill from service CTA buttons
+      document.querySelectorAll("[data-inquiry-svc]").forEach(function (a) {
+        a.onclick = function () {
+          const sel = document.getElementById("inqService");
+          const v = a.getAttribute("data-inquiry-svc");
+          if (sel && v) {
+            sel.value = v;
+            updateContactActions();
+          }
+        };
+      });
+
+      ["inqService", "inqOrg", "inqPhone", "inqNotes"].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener("input", updateContactActions);
+        if (el) el.addEventListener("change", updateContactActions);
+      });
+
+      document.getElementById("inqCopyBtn").onclick = function () {
+        const txt = updateContactActions();
+        const fb = document.getElementById("inqCopyFeedback");
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(function () {
+            fb.textContent = "متن رسمی درخواست در حافظه کپی شد ✓";
+          }).catch(function () {
+            fb.textContent = "لطفاً از دکمه واتساپ یا ایمیل استفاده کنید.";
+          });
+        }
+      };
+
+      // Initial render + route resolution
+      renderPublicProjects("ALL");
+      renderPublicGallery();
+      renderPublicClientLogos();
+      updateContactActions();
+      hydratePublicSiteFromFirestore();
+
       const initParams = new URLSearchParams(window.location.search);
       const initVerify = getVerifyCodeFromUrl();
       if (initVerify) {
         loadVerify(initVerify);
       } else if ((initParams.get("invite") || initParams.get("code")) && !initParams.get("token")) {
         window.location.replace("./app.html" + window.location.search);
-      } else {
+      } else if (getTokenFromUrl()) {
         loadExam(getTokenFromUrl());
+      } else {
+        showSiteMode();
       }
     })();
   </script>
