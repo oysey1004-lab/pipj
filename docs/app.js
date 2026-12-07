@@ -1,31 +1,7 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-import {
-  GoogleAuthProvider,
-  getAuth,
-  getRedirectResult,
-  onAuthStateChanged,
-  signInWithCredential,
-  signInWithPopup,
-  signInWithRedirect,
-  signOut
-} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import {
-  arrayUnion,
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  onSnapshot
-} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+// Firebase SDK modules are loaded dynamically inside bootErp() with automatic CDN fallback
+let initializeApp;
+let GoogleAuthProvider, getAuth, getRedirectResult, onAuthStateChanged, signInWithCredential, signInWithPopup, signInWithRedirect, signOut;
+let arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, setDoc, updateDoc, where, onSnapshot;
 
 import {
   DEFAULT_SITE_FAQS,
@@ -133,23 +109,9 @@ import {
 
 // ==================== FIREBASE INITIALIZATION ====================
 
-const app = initializeApp(FIREBASE_CONFIG);
-const auth = getAuth(app);
-auth.languageCode = "fa";
-
-let db;
-try {
-  db = initializeFirestore(
-    app,
-    {
-      experimentalAutoDetectLongPolling: true,
-      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
-    },
-    FIRESTORE_DATABASE_ID
-  );
-} catch (_) {
-  db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, FIRESTORE_DATABASE_ID);
-}
+let app = null;
+let auth = null;
+let db = null;
 
 // ==================== APPLICATION STATE ====================
 
@@ -258,8 +220,8 @@ function setSyncStatus(mode, text) {
 window.addEventListener("online", () => setSyncStatus("online", "متصل به سرور ابری"));
 window.addEventListener("offline", () => setSyncStatus("offline", "حالت آفلاین (ذخیره موقت مرورگر)"));
 
-document.getElementById("modalCloseBtn").onclick = closeModal;
-document.getElementById("modalBackdrop").addEventListener("click", (e) => {
+document.getElementById("modalCloseBtn")?.addEventListener("click", closeModal);
+document.getElementById("modalBackdrop")?.addEventListener("click", (e) => {
   if (e.target.id === "modalBackdrop") closeModal();
 });
 
@@ -2627,7 +2589,14 @@ function mountDirectGoogleButton() {
     let attempts = 0;
     const t = setInterval(() => {
       attempts += 1;
-      if (initGis() || attempts >= 10) clearInterval(t);
+      if (initGis()) {
+        clearInterval(t);
+      } else if (attempts >= 10) {
+        clearInterval(t);
+        if (!wrap.querySelector("iframe")) {
+          wrap.innerHTML = `<span class="muted" style="font-size:0.82rem;">دکمه مستقیم گوگل در این اتصال بارگذاری نشد؛ از دکمه ورود زیر استفاده کنید.</span>`;
+        }
+      }
     }, 500);
   }
 }
@@ -2653,7 +2622,9 @@ function renderAuthOrOnboarding() {
         ` : ""}
         ${state.authError ? `<div class="alert alert-crimson">${escHtml(state.authError)}</div>` : ""}
 
-        <div id="gisGoogleBtnWrap" style="display:flex;justify-content:center;min-height:44px;margin:14px 0;"></div>
+        <div id="gisGoogleBtnWrap" style="display:flex;justify-content:center;align-items:center;min-height:44px;margin:14px 0;">
+          <span class="muted" style="font-size:0.82rem;">در حال آماده‌سازی دکمه ورود گوگل...</span>
+        </div>
 
         <button class="btn btn-outline btn-sm" id="googleLoginBtn" style="width:100%;" ${state.authBusy ? "disabled" : ""}>
           ${state.authBusy ? "در حال اتصال به گوگل..." : "ورود جایگزین گوگل (پنجره بازشو)"}
@@ -3613,86 +3584,224 @@ function bindMainViewEvents() {
   });
 }
 
-// ==================== AUTH STATE LISTENER ====================
+// ==================== RESILIENT BOOT & AUTH STATE LISTENER ====================
 
-getRedirectResult(auth).catch((err) => {
-  if (err && err.message) {
-    state.authError = err.message;
-  }
-});
+function importWithTimeout(url, ms = 9500) {
+  return Promise.race([
+    import(url),
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`مهلت اتصال به ${new URL(url).hostname} به پایان رسید.`)), ms))
+  ]);
+}
 
-onAuthStateChanged(auth, async (user) => {
-  if (userUnsub) { userUnsub(); userUnsub = null; }
-  if (wsUnsub) { wsUnsub(); wsUnsub = null; }
-  clearSubcollections();
-
-  state.user = user;
-  state.uid = user ? user.uid : "";
-  state.authBusy = false;
-
-  if (!user) {
-    if (state.pendingVerifyCode) {
-      window.location.replace(`./index.html?verify=${encodeURIComponent(state.pendingVerifyCode)}`);
-      return;
-    }
-    state.workspaces = [];
-    state.workspace = null;
-    state.perm = computePermissions(null, "", []);
-    renderApp();
-    return;
-  }
-
-  // Subscribe user profile
-  userUnsub = onSnapshot(doc(db, "users", user.uid), (snap) => {
-    state.userProfile = snap.exists() ? snap.data() : null;
-  });
-
-  // Subscribe workspaces user belongs to
-  const wsQuery = query(collection(db, "workspaces"), where("memberUids", "array-contains", user.uid));
-  wsUnsub = onSnapshot(
-    wsQuery,
-    async (snap) => {
-      state.workspaces = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-
-      if (state.pendingInviteCode) {
-        const pending = state.pendingInviteCode;
-        state.pendingInviteCode = "";
-        try {
-          sessionStorage.removeItem("pip_pending_invite");
-        } catch (_) {}
-        try {
-          await joinWorkspaceByInvite(pending);
-          toast("با کد دعوت به فضای کاری متصل شدید ✓");
-          return; // Snapshot will re-fire with new workspace
-        } catch (err) {
-          state.authError = err?.message || "خطا در اتصال با کد دعوت";
-        }
-      }
-
-      if (state.workspaces.length > 0) {
-        const activeId = state.userProfile?.activeWorkspaceId;
-        const chosen = state.workspaces.find((w) => w.id === activeId) || state.workspaces[0];
-        const prevId = state.workspace?.id;
-        state.workspace = chosen;
-        const nextPerm = refreshPermissions();
-        const nextSig = listenerSignatureForPerm(nextPerm);
-        if (chosen.id !== prevId || nextSig !== listenerModeKey) {
-          subscribeWorkspaceData();
-        }
-      } else {
-        state.workspace = null;
-        state.perm = computePermissions(null, user.uid, []);
-      }
-      renderApp();
-      if (state.pendingVerifyCode && state.workspace) {
-        const pendingCode = state.pendingVerifyCode;
-        state.pendingVerifyCode = "";
-        showVerifyCertificateModal(state, actions, pendingCode);
-      }
+async function loadFirebaseModules() {
+  const sources = [
+    {
+      label: "Google Firebase CDN",
+      app: "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js",
+      auth: "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js",
+      firestore: "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js",
+      timeoutMs: 9500
     },
-    (err) => {
-      state.authError = err?.message || "خطا در دریافت فضای کاری";
-      renderApp();
+    {
+      label: "Backup CDN",
+      app: "https://esm.sh/firebase@10.14.1/app",
+      auth: "https://esm.sh/firebase@10.14.1/auth",
+      firestore: "https://esm.sh/firebase@10.14.1/firestore",
+      timeoutMs: 11000
     }
-  );
-});
+  ];
+
+  let lastErr = null;
+  for (let i = 0; i < sources.length; i += 1) {
+    const src = sources[i];
+    const statusEl = document.getElementById("bootStatusText");
+    if (statusEl && i > 0) {
+      statusEl.textContent = "مسیر اصلی پاسخ نداد؛ در حال اتصال از سرور پشتیبان...";
+    }
+    try {
+      const [appMod, authMod, fsMod] = await Promise.all([
+        importWithTimeout(src.app, src.timeoutMs),
+        importWithTimeout(src.auth, src.timeoutMs),
+        importWithTimeout(src.firestore, src.timeoutMs)
+      ]);
+      return { appMod, authMod, fsMod };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+  throw lastErr || new Error("بارگذاری ماژول‌های فایربیس انجام نشد.");
+}
+
+function renderBootFailure(err) {
+  setSyncStatus("offline", "خطا در اتصال ابری");
+  const authBox = document.getElementById("authContainer");
+  if (!authBox) return;
+  authBox.style.display = "block";
+  authBox.innerHTML = `
+    <div class="card">
+      <div class="badge badge-amber">اختلال در برقراری اتصال ابری</div>
+      <h1 class="page-title" style="margin-top:10px;">امکان اتصال به سرورهای احراز هویت و پایگاه‌داده برقرار نشد</h1>
+      <p class="muted">
+        بخش نرم‌افزار برای اتصال ایمن به پایگاه‌داده ابری نیازمند دسترسی شبکه یا VPN پایدار است. در صورت استفاده از فیلترشکن یا شبکه موبایل، یک بار اتصال را بررسی کرده و دوباره تلاش کنید.
+      </p>
+      <div class="alert alert-crimson" dir="ltr" style="font-size:0.78rem;word-break:break-word;">
+        ${escHtml(err?.message || "Network or Firebase SDK load failure")}
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn btn-primary" id="retryBootBtn">تلاش مجدد</button>
+        <button class="btn btn-outline" id="hardReloadBootBtn">بارگذاری تازه صفحه</button>
+        <a href="./index.html" class="btn btn-outline">بازگشت به وب‌سایت عمومی</a>
+      </div>
+    </div>
+  `;
+  document.getElementById("retryBootBtn")?.addEventListener("click", () => bootErp());
+  document.getElementById("hardReloadBootBtn")?.addEventListener("click", () => {
+    window.location.replace(`${window.location.pathname}?nocache=${Date.now()}${window.location.hash}`);
+  });
+}
+
+async function bootErp() {
+  window.__erpBooted = true;
+  setSyncStatus("pending", "در حال اتصال به سرور ابری...");
+  try {
+    const { appMod, authMod, fsMod } = await loadFirebaseModules();
+    ({ initializeApp } = appMod);
+    ({
+      GoogleAuthProvider,
+      getAuth,
+      getRedirectResult,
+      onAuthStateChanged,
+      signInWithCredential,
+      signInWithPopup,
+      signInWithRedirect,
+      signOut
+    } = authMod);
+    ({
+      arrayUnion,
+      collection,
+      deleteDoc,
+      doc,
+      getDoc,
+      getDocs,
+      initializeFirestore,
+      persistentLocalCache,
+      persistentMultipleTabManager,
+      query,
+      serverTimestamp,
+      setDoc,
+      updateDoc,
+      where,
+      onSnapshot
+    } = fsMod);
+
+    app = initializeApp(FIREBASE_CONFIG);
+    auth = getAuth(app);
+    auth.languageCode = "fa";
+
+    try {
+      db = initializeFirestore(
+        app,
+        {
+          experimentalAutoDetectLongPolling: true,
+          localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+        },
+        FIRESTORE_DATABASE_ID
+      );
+    } catch (_) {
+      db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, FIRESTORE_DATABASE_ID);
+    }
+
+    getRedirectResult(auth).catch((err) => {
+      if (err && err.message) {
+        state.authError = mapAuthErrorFa(err);
+      }
+    });
+
+    let initialAuthResolved = false;
+    const authFallbackTimer = setTimeout(() => {
+      if (!initialAuthResolved && !state.user && !state.pendingVerifyCode) {
+        renderAuthOrOnboarding();
+      }
+    }, 3500);
+
+    onAuthStateChanged(auth, async (user) => {
+      initialAuthResolved = true;
+      clearTimeout(authFallbackTimer);
+      if (userUnsub) { userUnsub(); userUnsub = null; }
+      if (wsUnsub) { wsUnsub(); wsUnsub = null; }
+      clearSubcollections();
+
+      state.user = user;
+      state.uid = user ? user.uid : "";
+      state.authBusy = false;
+
+      if (!user) {
+        if (state.pendingVerifyCode) {
+          window.location.replace(`./index.html?verify=${encodeURIComponent(state.pendingVerifyCode)}`);
+          return;
+        }
+        state.workspaces = [];
+        state.workspace = null;
+        state.perm = computePermissions(null, "", []);
+        renderApp();
+        return;
+      }
+
+      userUnsub = onSnapshot(doc(db, "users", user.uid), (snap) => {
+        state.userProfile = snap.exists() ? snap.data() : null;
+      });
+
+      const wsQuery = query(collection(db, "workspaces"), where("memberUids", "array-contains", user.uid));
+      wsUnsub = onSnapshot(
+        wsQuery,
+        async (snap) => {
+          state.workspaces = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+          if (state.pendingInviteCode) {
+            const pending = state.pendingInviteCode;
+            state.pendingInviteCode = "";
+            try {
+              sessionStorage.removeItem("pip_pending_invite");
+            } catch (_) {}
+            try {
+              await joinWorkspaceByInvite(pending);
+              toast("با کد دعوت به فضای کاری متصل شدید ✓");
+              return;
+            } catch (err) {
+              state.authError = err?.message || "خطا در اتصال با کد دعوت";
+            }
+          }
+
+          if (state.workspaces.length > 0) {
+            const activeId = state.userProfile?.activeWorkspaceId;
+            const chosen = state.workspaces.find((w) => w.id === activeId) || state.workspaces[0];
+            const prevId = state.workspace?.id;
+            state.workspace = chosen;
+            const nextPerm = refreshPermissions();
+            const nextSig = listenerSignatureForPerm(nextPerm);
+            if (chosen.id !== prevId || nextSig !== listenerModeKey) {
+              subscribeWorkspaceData();
+            }
+          } else {
+            state.workspace = null;
+            state.perm = computePermissions(null, user.uid, []);
+          }
+          renderApp();
+          if (state.pendingVerifyCode && state.workspace) {
+            const pendingCode = state.pendingVerifyCode;
+            state.pendingVerifyCode = "";
+            showVerifyCertificateModal(state, actions, pendingCode);
+          }
+        },
+        (err) => {
+          state.authError = err?.message || "خطا در دریافت فضای کاری";
+          renderApp();
+        }
+      );
+    });
+  } catch (err) {
+    renderBootFailure(err);
+  }
+}
+
+bootErp();
