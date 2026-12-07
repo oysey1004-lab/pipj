@@ -2622,13 +2622,16 @@ function renderAuthOrOnboarding() {
         ` : ""}
         ${state.authError ? `<div class="alert alert-crimson">${escHtml(state.authError)}</div>` : ""}
 
-        <div id="gisGoogleBtnWrap" style="display:flex;justify-content:center;align-items:center;min-height:44px;margin:14px 0;">
-          <span class="muted" style="font-size:0.82rem;">در حال آماده‌سازی دکمه ورود گوگل...</span>
-        </div>
-
-        <button class="btn btn-outline btn-sm" id="googleLoginBtn" style="width:100%;" ${state.authBusy ? "disabled" : ""}>
-          ${state.authBusy ? "در حال اتصال به گوگل..." : "ورود جایگزین گوگل (پنجره بازشو)"}
+        <button class="btn btn-primary" id="googleLoginBtn" style="width:100%;min-height:48px;font-size:1rem;margin:14px 0 10px;" ${state.authBusy ? "disabled" : ""}>
+          ${state.authBusy ? "در حال اتصال به گوگل..." : "ورود با حساب گوگل"}
         </button>
+
+        <div style="text-align:center;margin:10px 0 6px;">
+          <span class="muted" style="font-size:0.78rem;">روش جایگزین (در صورت ثبت دامنه در Google Cloud):</span>
+        </div>
+        <div id="gisGoogleBtnWrap" style="display:flex;justify-content:center;align-items:center;min-height:40px;margin-bottom:8px;">
+          <span class="muted" style="font-size:0.78rem;">در حال آماده‌سازی دکمه جایگزین...</span>
+        </div>
 
         <div style="margin-top:14px;text-align:center;">
           <a href="./index.html" class="muted" style="font-size:0.84rem;">فراگیر هستید؟ ورود به صفحه آزمون آنلاین ←</a>
@@ -2661,7 +2664,7 @@ function renderAuthOrOnboarding() {
               state.authError = mapAuthErrorFa(redErr);
             }
           } else {
-            state.authError = `پنجره بازشو مسدود است و دامنه ${FIREBASE_CONFIG.authDomain} روی این اتصال در دسترس نیست؛ از دکمه آبی گوگل در بالا استفاده کنید.`;
+            state.authError = `پنجره بازشو در مرورگر مسدود است و دامنه ${FIREBASE_CONFIG.authDomain} در این شبکه پاسخ نداد؛ دسترسی Pop-up مرورگر را باز کنید.`;
           }
         } else {
           state.authError = mapAuthErrorFa(err);
@@ -3586,50 +3589,107 @@ function bindMainViewEvents() {
 
 // ==================== RESILIENT BOOT & AUTH STATE LISTENER ====================
 
-function importWithTimeout(url, ms = 9500) {
+function importWithTimeout(url, ms = 5000) {
   return Promise.race([
     import(url),
     new Promise((_, reject) => setTimeout(() => reject(new Error(`مهلت اتصال به ${new URL(url).hostname} به پایان رسید.`)), ms))
   ]);
 }
 
-async function loadFirebaseModules() {
-  const sources = [
-    {
-      label: "Google Firebase CDN",
-      app: "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js",
-      auth: "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js",
-      firestore: "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js",
-      timeoutMs: 9500
-    },
-    {
-      label: "Backup CDN",
-      app: "https://esm.sh/firebase@10.14.1/app",
-      auth: "https://esm.sh/firebase@10.14.1/auth",
-      firestore: "https://esm.sh/firebase@10.14.1/firestore",
-      timeoutMs: 11000
-    }
-  ];
+const FIREBASE_CDN_SOURCES = [
+  {
+    key: "gstatic",
+    app: "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js",
+    auth: "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js",
+    firestore: "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js",
+    timeoutMs: 4500
+  },
+  {
+    key: "esm",
+    app: "https://esm.sh/firebase@10.14.1/app",
+    auth: "https://esm.sh/firebase@10.14.1/auth",
+    firestore: "https://esm.sh/firebase@10.14.1/firestore",
+    timeoutMs: 9000
+  }
+];
 
+function orderedFirebaseSources() {
+  let preferred = "";
+  try {
+    preferred = sessionStorage.getItem("pip_fb_cdn") || "";
+  } catch (_) {}
+  if (preferred === "esm") {
+    return [FIREBASE_CDN_SOURCES[1], FIREBASE_CDN_SOURCES[0]];
+  }
+  return FIREBASE_CDN_SOURCES;
+}
+
+async function loadFirebaseAuthCore() {
+  const sources = orderedFirebaseSources();
   let lastErr = null;
   for (let i = 0; i < sources.length; i += 1) {
     const src = sources[i];
     const statusEl = document.getElementById("bootStatusText");
     if (statusEl && i > 0) {
-      statusEl.textContent = "مسیر اصلی پاسخ نداد؛ در حال اتصال از سرور پشتیبان...";
+      statusEl.textContent = "در حال اتصال از مسیر پشتیبان...";
     }
     try {
-      const [appMod, authMod, fsMod] = await Promise.all([
+      const [appMod, authMod] = await Promise.all([
         importWithTimeout(src.app, src.timeoutMs),
-        importWithTimeout(src.auth, src.timeoutMs),
-        importWithTimeout(src.firestore, src.timeoutMs)
+        importWithTimeout(src.auth, src.timeoutMs)
       ]);
-      return { appMod, authMod, fsMod };
+      try {
+        sessionStorage.setItem("pip_fb_cdn", src.key);
+      } catch (_) {}
+      return { src, appMod, authMod };
     } catch (err) {
       lastErr = err;
     }
   }
   throw lastErr || new Error("بارگذاری ماژول‌های فایربیس انجام نشد.");
+}
+
+let activeCdnSource = FIREBASE_CDN_SOURCES[0];
+let firestoreInitPromise = null;
+
+function ensureFirestore() {
+  if (db) return Promise.resolve(db);
+  if (firestoreInitPromise) return firestoreInitPromise;
+  firestoreInitPromise = (async () => {
+    const fsMod = await importWithTimeout(activeCdnSource.firestore, 12000);
+    ({
+      arrayUnion,
+      collection,
+      deleteDoc,
+      doc,
+      getDoc,
+      getDocs,
+      initializeFirestore,
+      persistentLocalCache,
+      persistentMultipleTabManager,
+      query,
+      serverTimestamp,
+      setDoc,
+      updateDoc,
+      where,
+      onSnapshot
+    } = fsMod);
+
+    try {
+      db = initializeFirestore(
+        app,
+        {
+          experimentalAutoDetectLongPolling: true,
+          localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+        },
+        FIRESTORE_DATABASE_ID
+      );
+    } catch (_) {
+      db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, FIRESTORE_DATABASE_ID);
+    }
+    return db;
+  })();
+  return firestoreInitPromise;
 }
 
 function renderBootFailure(err) {
@@ -3664,7 +3724,8 @@ async function bootErp() {
   window.__erpBooted = true;
   setSyncStatus("pending", "در حال اتصال به سرور ابری...");
   try {
-    const { appMod, authMod, fsMod } = await loadFirebaseModules();
+    const { src, appMod, authMod } = await loadFirebaseAuthCore();
+    activeCdnSource = src;
     ({ initializeApp } = appMod);
     ({
       GoogleAuthProvider,
@@ -3676,40 +3737,13 @@ async function bootErp() {
       signInWithRedirect,
       signOut
     } = authMod);
-    ({
-      arrayUnion,
-      collection,
-      deleteDoc,
-      doc,
-      getDoc,
-      getDocs,
-      initializeFirestore,
-      persistentLocalCache,
-      persistentMultipleTabManager,
-      query,
-      serverTimestamp,
-      setDoc,
-      updateDoc,
-      where,
-      onSnapshot
-    } = fsMod);
 
     app = initializeApp(FIREBASE_CONFIG);
     auth = getAuth(app);
     auth.languageCode = "fa";
 
-    try {
-      db = initializeFirestore(
-        app,
-        {
-          experimentalAutoDetectLongPolling: true,
-          localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
-        },
-        FIRESTORE_DATABASE_ID
-      );
-    } catch (_) {
-      db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, FIRESTORE_DATABASE_ID);
-    }
+    // Preload Firestore module in the background without blocking login UI
+    ensureFirestore().catch(() => {});
 
     getRedirectResult(auth).catch((err) => {
       if (err && err.message) {
@@ -3717,12 +3751,17 @@ async function bootErp() {
       }
     });
 
+    let hasAuthHint = false;
+    try {
+      hasAuthHint = localStorage.getItem("pip_auth_hint") === "1";
+    } catch (_) {}
+
     let initialAuthResolved = false;
     const authFallbackTimer = setTimeout(() => {
       if (!initialAuthResolved && !state.user && !state.pendingVerifyCode) {
         renderAuthOrOnboarding();
       }
-    }, 3500);
+    }, hasAuthHint ? 1800 : 250);
 
     onAuthStateChanged(auth, async (user) => {
       initialAuthResolved = true;
@@ -3735,6 +3774,11 @@ async function bootErp() {
       state.uid = user ? user.uid : "";
       state.authBusy = false;
 
+      try {
+        if (user) localStorage.setItem("pip_auth_hint", "1");
+        else localStorage.removeItem("pip_auth_hint");
+      } catch (_) {}
+
       if (!user) {
         if (state.pendingVerifyCode) {
           window.location.replace(`./index.html?verify=${encodeURIComponent(state.pendingVerifyCode)}`);
@@ -3744,6 +3788,14 @@ async function bootErp() {
         state.workspace = null;
         state.perm = computePermissions(null, "", []);
         renderApp();
+        return;
+      }
+
+      try {
+        await ensureFirestore();
+      } catch (fsErr) {
+        state.authError = fsErr?.message || "خطا در بارگذاری پایگاه‌داده ابری";
+        renderAuthOrOnboarding();
         return;
       }
 
