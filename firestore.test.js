@@ -1983,21 +1983,35 @@ test("17. Public Website Showcase (/publicSites/{siteId} public get, blocked lis
     adminDb.collection("publicSites").doc("main").update({ createdAt: pastTs(400), updatedAt: pastTs(300) })
   );
 
-  // Admin CAN update showcase & extended CMS fields (hero, pillars, services, process, faqs, visibility)
+  // Admin CAN update showcase & full extended CMS/contact fields (remaining well within rules limits)
   await assertSucceeds(
     adminDb.collection("publicSites").doc("main").update({
       tagline: "مرجع تخصصی HSE و بازرسی فنی جنوب",
       brandSubtitle: "شماره ثبت ۳۰۰۶ • مرجع بازرسی فنی",
+      erpLoginLabel: "ورود پرسنل و مدیران (ERP)",
+      seoTitle: "پرهام ایمن پرداز جنوب | بازرسی فنی و HSE",
+      seoDescription: "مرجع تخصصی بازرسی فنی و آموزش HSE در صنایع ایران",
       heroKicker: "بازرسی فنی و مهندسی HSE",
       heroTitle: "مرجع مهندسی بازرسی فنی و ایمنی صنایع کشور",
       heroPrimaryCta: "درخواست مشاوره",
       heroSecondaryCta: "مشاهده خدمات",
       heroBannerCaption: "بازرسی تجهیزات با دستگاه‌های کالیبره",
+      heroBannerBadge: "ISIRI • NFPA • IEC",
+      verifyTitle: "استعلام آنی گواهینامه",
+      verifyBadge: "بدون نیاز به ورود",
+      verifyDesc: "شماره سریال یا بارکد QR را وارد کنید.",
+      examBoxTitle: "ورود به آزمون آنلاین HSE",
+      examBoxBadge: "کد آزمون",
+      examBoxDesc: "کد دریافتی از مدرس را وارد نمایید.",
+      aboutKicker: "معرفی شرکت",
       aboutTitle: "درباره ما و استانداردها",
       standardsText: "IEC 60364\nNFPA 72",
       aboutPillars: [
         { title: "دقت فنی", desc: "اندازه‌گیری کالیبره" }
       ],
+      servicesKicker: "خدمات تخصصی",
+      servicesTitle: "خدمات بازرسی فنی و آموزشی",
+      servicesDesc: "پوشش کامل ۹ سرفصل اصلی بازرسی",
       services: [
         {
           id: "s1",
@@ -2010,13 +2024,44 @@ test("17. Public Website Showcase (/publicSites/{siteId} public get, blocked lis
           inquiryLabel: "تست ارتینگ و صاعقه‌گیر"
         }
       ],
+      projectsKicker: "سوابق اجرایی",
+      projectsTitle: "گزیده پروژه‌های عمومی",
+      projectsDesc: "بدون افشای اطلاعات محرمانه",
+      galleryKicker: "مستندات",
+      galleryTitle: "گزارش تصویری فعالیت‌ها",
+      galleryDesc: "تصاویر میدانی بازرسی‌ها",
+      clientsTitle: "کارفرمایان همکار",
+      clientsDesc: "صنایع نفت، گاز و پتروشیمی",
+      faqKicker: "فرآیند و سوالات",
+      faqTitle: "مراحل اجرا و پاسخ به سوالات",
       processSteps: [
         { step: "۱", title: "مشاوره", desc: "بررسی نیاز سایت" }
       ],
       faqs: [
         { id: "f1", question: "استعلام چگونه است؟", answer: "از صفحه اول بدون ورود." }
       ],
-      visibility: { showVerifyBox: true, showServices: true, showProjects: true, showFaq: true },
+      contactKicker: "اطلاعات تماس رسمی",
+      contactTitle: "ارتباط با واحد مهندسی و بازرگانی",
+      contactSubtitle: "با ما در تماس باشید",
+      inquiryTitle: "ارسال مستقیم درخواست استعلام",
+      inquirySubtitle: "اتصال مستقیم به واتساپ و ایمیل شرکت",
+      publicPhone: "061-33335555",
+      publicMobile: "09161112233",
+      publicWhatsapp: "989161112233",
+      publicEmail: "info@pipj.ir",
+      publicWebsite: "https://pipj.ir",
+      publicPostalCode: "6134699999",
+      publicRegInfo: "شماره ثبت ۳۰۰۶",
+      publicTelegram: "@parham_hse",
+      publicInstagram: "parham.hse",
+      statsProjectsCount: "۲۰۰+",
+      statsProjectsLabel: "پروژه اجراشده",
+      statsCertsCount: "۵۰۰۰+",
+      statsCertsLabel: "گواهینامه معتبر QR",
+      statsYearsCount: "۱۲+",
+      statsYearsLabel: "سال سابقه مهندسی",
+      footerNote: "شفافیت و امنیت داده",
+      visibility: { showErpLogin: true, showVerifyBox: true, showServices: true, showProjects: true, showFaq: true },
       projects: [
         { id: "p1", title: "پایش ایمنی برق و ارتینگ واحد صنعتی", domain: "بازرسی فنی", sector: "نفت و گاز", year: "۱۴۰۴", scopeSummary: "بازرسی ارتینگ و ترموگرافی تابلوهای برق" },
         { id: "p2", title: "آموزش ایمنی کار در ارتفاع", domain: "آموزش HSE", sector: "پتروشیمی", year: "۱۴۰۵", scopeSummary: "برگزاری دوره عملی و آزمون QR" }

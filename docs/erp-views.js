@@ -14,6 +14,7 @@ import {
   formatPlainNumber,
   formatRial,
   normalizePublicSitePayload,
+  normalizeWhatsappNumber,
   remainingAnnualLeaveDays,
   resolveAccountName,
   roleMeta,
@@ -1016,6 +1017,7 @@ export function renderManageView(state) {
   const pubSite = normalizePublicSitePayload(state.publicSite || defaultPublicSiteData(workspace), workspace);
   const pubBytesKb = Math.round(estimatePublicSiteBytes(pubSite) / 1024);
   const pubVis = pubSite.visibility || DEFAULT_SITE_VISIBILITY;
+  const pubWaTarget = normalizeWhatsappNumber(pubSite.publicWhatsapp || pubSite.publicPhone || pubSite.publicMobile || "");
   const siteImgSrc = (b64, fallbackPath) => {
     const s = String(b64 || "").trim();
     if (!s) return fallbackPath;
@@ -1197,6 +1199,7 @@ export function renderManageView(state) {
           <div class="chips-row" style="margin-top:6px;">
             <label class="chip"><input type="checkbox" id="wsCertYear" ${workspace.certIncludeYear !== false ? "checked" : ""} /> درج سال شمسی در کد گواهینامه</label>
             <label class="chip"><input type="checkbox" id="wsUseDigitalStamp" ${workspace.useDigitalStampOnPdf !== false ? "checked" : ""} /> درج تصویر مهر و امضای دیجیتال در PDF</label>
+            <label class="chip"><input type="checkbox" id="wsSyncPublicSite" checked /> همگام‌سازی خودکار تلفن، ایمیل، وب‌سایت، کدپستی و نشانی در وب‌سایت عمومی</label>
           </div>
           <div class="grid-3" style="margin-top:10px;">
             <div class="list-card">
@@ -1223,13 +1226,13 @@ export function renderManageView(state) {
       <div class="card" style="background:linear-gradient(135deg,#eef4fc,#ffffff);border-color:#93c5fd;">
         <div class="section-header">
           <div>
-            <strong>مدیریت کامل وب‌سایت عمومی، بخش‌ها، خدمات، پروژه‌ها، تصاویر و سئو</strong>
+            <strong>مدیریت کامل وب‌سایت عمومی، اطلاعات تماس رسمی، بخش‌ها، خدمات، پروژه‌ها و سئو</strong>
             <div class="muted">حجم مصرفی سند ابر: <strong>${toPersianDigits(pubBytesKb)}</strong> کیلوبایت از <strong>۷۸۰</strong> کیلوبایت مجاز</div>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <a class="btn btn-outline btn-sm" href="./index.html" target="_blank" rel="noopener">مشاهده سایت عمومی ↗</a>
-            <button class="btn btn-outline btn-sm" data-act="reset-public-site-defaults">بازنشانی متن‌های پیش‌فرض</button>
-            <button class="btn btn-primary btn-sm" data-act="save-public-site">ذخیره و انتشار در سایت ✓</button>
+            <button type="button" class="btn btn-outline btn-sm" data-act="reset-public-site-defaults">بازنشانی متن‌های پیش‌فرض</button>
+            <button type="button" class="btn btn-primary btn-sm" data-act="save-public-site">ذخیره و انتشار در سایت ✓</button>
           </div>
         </div>
         <div class="bar-track" style="margin-bottom:10px;">
@@ -1244,6 +1247,7 @@ export function renderManageView(state) {
         <summary>۱. نمایش یا مخفی‌سازی بخش‌های مختلف وب‌سایت</summary>
         <div class="cms-accordion-body">
           <div class="chips-row" style="margin-bottom:0;">
+            <label class="chip"><input type="checkbox" id="visErpLogin" ${pubVis.showErpLogin !== false ? "checked" : ""} /> دکمه ورود همکاران (ERP)</label>
             <label class="chip"><input type="checkbox" id="visVerifyBox" ${pubVis.showVerifyBox !== false ? "checked" : ""} /> کادر استعلام آنی گواهینامه</label>
             <label class="chip"><input type="checkbox" id="visExamBox" ${pubVis.showExamBox !== false ? "checked" : ""} /> کادر ورود به آزمون آنلاین</label>
             <label class="chip"><input type="checkbox" id="visStandards" ${pubVis.showStandards !== false ? "checked" : ""} /> نوار استانداردهای مرجع</label>
@@ -1252,7 +1256,7 @@ export function renderManageView(state) {
             <label class="chip"><input type="checkbox" id="visProjects" ${pubVis.showProjects !== false ? "checked" : ""} /> بخش پروژه‌های شاخص</label>
             <label class="chip"><input type="checkbox" id="visGallery" ${pubVis.showGallery !== false ? "checked" : ""} /> گالری مستندات تصویری</label>
             <label class="chip"><input type="checkbox" id="visClients" ${pubVis.showClients !== false ? "checked" : ""} /> لوگوی کارفرمایان همکار</label>
-            <label class="chip"><input type="checkbox" id="visProcess" ${pubVis.showProcess !== false ? "checked" : ""} /> ۴ گام فرآیند انجام کار</label>
+            <label class="chip"><input type="checkbox" id="visProcess" ${pubVis.showProcess !== false ? "checked" : ""} /> گام‌های فرآیند انجام کار</label>
             <label class="chip"><input type="checkbox" id="visFaq" ${pubVis.showFaq !== false ? "checked" : ""} /> سوالات متداول (FAQ)</label>
             <label class="chip"><input type="checkbox" id="visContact" ${pubVis.showContact !== false ? "checked" : ""} /> بخش تماس و فرم استعلام</label>
           </div>
@@ -1260,11 +1264,58 @@ export function renderManageView(state) {
       </details>
 
       <details class="cms-accordion" open>
-        <summary>۲. هویت برند، تیتر اول (Hero)، آمارها و بنرهای تصویری</summary>
+        <summary>۲. اطلاعات تماس رسمی، واتساپ و ایمیل متصل به فرم استعلام</summary>
         <div class="cms-accordion-body">
+          <div class="section-header">
+            <span class="muted">تمام اطلاعات این بخش در کارت «اطلاعات تماس رسمی» سایت نمایش داده شده و مستقیماً به دکمه‌های واتساپ و ایمیل فرم استعلام متصل می‌شوند.</span>
+            <button type="button" class="btn btn-outline btn-sm" data-act="sync-contact-from-workspace">دریافت خودکار از تنظیمات شرکت ↻</button>
+          </div>
+
+          <div class="alert ${pubWaTarget ? "alert-emerald" : "alert-amber"}" style="margin-bottom:12px;">
+            <strong>مقصد فعلی ارسال درخواست‌های فرم سایت:</strong>
+            واتساپ مقصد: <strong style="direction:ltr;display:inline-block;">${pubWaTarget ? `+${toPersianDigits(pubWaTarget)}` : "ثبت نشده (شماره واتساپ را زیر وارد کنید)"}</strong>
+            • ایمیل مقصد: <strong style="direction:ltr;display:inline-block;">${escHtml(pubSite.publicEmail || "ثبت نشده")}</strong>
+          </div>
+
+          <div class="grid-3">
+            <div class="field"><label>تلفن ثابت دفتر (مشاوره و بازرگانی)</label><input class="input input-ltr" id="pubSitePhone" value="${escHtml(pubSite.publicPhone || "")}" placeholder="061-33334444" /></div>
+            <div class="field"><label>شماره همراه / موبایل واحد کارشناسی</label><input class="input input-ltr" id="pubSiteMobile" value="${escHtml(pubSite.publicMobile || "")}" placeholder="0916..." /></div>
+            <div class="field"><label>شماره واتساپ متصل به فرم استعلام (0916... یا 98916...)</label><input class="input input-ltr" id="pubSiteWhatsapp" value="${escHtml(pubSite.publicWhatsapp || "")}" placeholder="09161112233" /></div>
+            <div class="field"><label>ایمیل رسمی متصل به فرم استعلام</label><input class="input input-ltr" id="pubSiteEmail" value="${escHtml(pubSite.publicEmail || "")}" placeholder="info@pipj.ir" /></div>
+            <div class="field"><label>نشانی وب‌سایت رسمی</label><input class="input input-ltr" id="pubSiteWebsite" value="${escHtml(pubSite.publicWebsite || "")}" placeholder="https://oysey1004-lab.github.io/pipj/" /></div>
+            <div class="field"><label>کدپستی دفتر مرکزی</label><input class="input input-ltr" id="pubSitePostalCode" value="${escHtml(pubSite.publicPostalCode || "")}" placeholder="61..." /></div>
+            <div class="field"><label>مشخصات ثبت و مجوز صلاحیت</label><input class="input" id="pubSiteRegInfo" value="${escHtml(pubSite.publicRegInfo || "")}" placeholder="شماره ثبت ۳۰۰۶ • گواهینامه صلاحیت ..." /></div>
+            <div class="field"><label>لینک یا شناسه تلگرام (اختیاری)</label><input class="input input-ltr" id="pubSiteTelegram" value="${escHtml(pubSite.publicTelegram || "")}" placeholder="@parham_hse یا https://t.me/..." /></div>
+            <div class="field"><label>لینک یا شناسه اینستاگرام (اختیاری)</label><input class="input input-ltr" id="pubSiteInstagram" value="${escHtml(pubSite.publicInstagram || "")}" placeholder="@parham_hse یا https://instagram.com/..." /></div>
+          </div>
+
           <div class="grid-2">
+            <div class="field"><label>نشانی کامل دفتر</label><input class="input" id="pubSiteAddress" value="${escHtml(pubSite.publicAddress || "")}" /></div>
+            <div class="field"><label>ساعات پاسخگویی</label><input class="input" id="pubSiteHours" value="${escHtml(pubSite.workingHours || "")}" /></div>
+          </div>
+
+          <div class="grid-3">
+            <div class="field"><label>برچسب بالای بخش تماس (Kicker)</label><input class="input" id="pubContactKicker" value="${escHtml(pubSite.contactKicker || "")}" /></div>
+            <div class="field"><label>تیتر کارت تماس</label><input class="input" id="pubContactTitle" value="${escHtml(pubSite.contactTitle || "")}" /></div>
+            <div class="field"><label>توضیح کوتاه کارت تماس</label><input class="input" id="pubContactSubtitle" value="${escHtml(pubSite.contactSubtitle || "")}" /></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="field"><label>تیتر فرم استعلام قیمت / مشاوره</label><input class="input" id="pubInquiryTitle" value="${escHtml(pubSite.inquiryTitle || "")}" /></div>
+            <div class="field"><label>توضیح راهنمای فرم استعلام</label><input class="input" id="pubInquirySubtitle" value="${escHtml(pubSite.inquirySubtitle || "")}" /></div>
+          </div>
+        </div>
+      </details>
+
+      <details class="cms-accordion">
+        <summary>۳. هویت برند، تیتر اول (Hero)، آمارها، استعلام، آزمون و بنرها</summary>
+        <div class="cms-accordion-body">
+          <div class="grid-3">
             <div class="field"><label>نام نمایشی شرکت در سایت</label><input class="input" id="pubSiteName" value="${escHtml(pubSite.companyName || "")}" /></div>
             <div class="field"><label>زیرعنوان نوار بالای سایت (Brand Subtitle)</label><input class="input" id="pubBrandSub" value="${escHtml(pubSite.brandSubtitle || "")}" /></div>
+            <div class="field"><label>متن دکمه ورود همکاران (ERP)</label><input class="input" id="pubErpLoginLabel" value="${escHtml(pubSite.erpLoginLabel || "")}" /></div>
+          </div>
+          <div class="grid-2">
             <div class="field"><label>نشان بالای تیتر اصلی (Hero Kicker)</label><input class="input" id="pubHeroKicker" value="${escHtml(pubSite.heroKicker || "")}" /></div>
             <div class="field"><label>تیتر اصلی (H1) بالای صفحه</label><input class="input" id="pubHeroTitle" value="${escHtml(pubSite.heroTitle || "")}" /></div>
           </div>
@@ -1274,15 +1325,47 @@ export function renderManageView(state) {
             <div class="field"><label>متن دکمه دوم</label><input class="input" id="pubHeroCta2" value="${escHtml(pubSite.heroSecondaryCta || "")}" /></div>
           </div>
           <div class="grid-3">
-            <div class="field"><label>آمار پروژه‌های اجراشده</label><input class="input" id="pubSiteStatProj" value="${escHtml(pubSite.statsProjectsCount || "۱۸۰+")}" /></div>
-            <div class="field"><label>آمار گواهینامه‌های QR</label><input class="input" id="pubSiteStatCerts" value="${escHtml(pubSite.statsCertsCount || "۴۵۰۰+")}" /></div>
-            <div class="field"><label>آمار سابقه فعالیت</label><input class="input" id="pubSiteStatYears" value="${escHtml(pubSite.statsYearsCount || "۱۰+ سال")}" /></div>
+            <div class="list-card">
+              <div class="field" style="margin-bottom:6px;"><label>عدد آمار ۱ (پروژه‌ها)</label><input class="input" id="pubSiteStatProj" value="${escHtml(pubSite.statsProjectsCount || "۱۸۰+")}" /></div>
+              <div class="field" style="margin:0;"><label>برچسب آمار ۱</label><input class="input" id="pubStatProjLbl" value="${escHtml(pubSite.statsProjectsLabel || "")}" /></div>
+            </div>
+            <div class="list-card">
+              <div class="field" style="margin-bottom:6px;"><label>عدد آمار ۲ (گواهینامه‌ها)</label><input class="input" id="pubSiteStatCerts" value="${escHtml(pubSite.statsCertsCount || "۴۵۰۰+")}" /></div>
+              <div class="field" style="margin:0;"><label>برچسب آمار ۲</label><input class="input" id="pubStatCertsLbl" value="${escHtml(pubSite.statsCertsLabel || "")}" /></div>
+            </div>
+            <div class="list-card">
+              <div class="field" style="margin-bottom:6px;"><label>عدد آمار ۳ (سابقه)</label><input class="input" id="pubSiteStatYears" value="${escHtml(pubSite.statsYearsCount || "۱۰+ سال")}" /></div>
+              <div class="field" style="margin:0;"><label>برچسب آمار ۳</label><input class="input" id="pubStatYearsLbl" value="${escHtml(pubSite.statsYearsLabel || "")}" /></div>
+            </div>
           </div>
-          <div class="grid-3" style="margin-top:8px;">
+
+          <div class="grid-2" style="margin-top:10px;">
+            <div class="list-card">
+              <strong>کادر استعلام آنی گواهینامه (صفحه اول)</strong>
+              <div class="grid-2">
+                <div class="field" style="margin:0;"><label>عنوان کادر استعلام</label><input class="input" id="pubVerifyTitle" value="${escHtml(pubSite.verifyTitle || "")}" /></div>
+                <div class="field" style="margin:0;"><label>برچسب سبز کنار عنوان</label><input class="input" id="pubVerifyBadge" value="${escHtml(pubSite.verifyBadge || "")}" /></div>
+              </div>
+              <div class="field" style="margin:0;"><label>توضیح راهنمای استعلام</label><input class="input" id="pubVerifyDesc" value="${escHtml(pubSite.verifyDesc || "")}" /></div>
+            </div>
+            <div class="list-card">
+              <strong>کادر ورود به آزمون آنلاین (صفحه اول)</strong>
+              <div class="grid-2">
+                <div class="field" style="margin:0;"><label>عنوان کادر آزمون</label><input class="input" id="pubExamBoxTitle" value="${escHtml(pubSite.examBoxTitle || "")}" /></div>
+                <div class="field" style="margin:0;"><label>برچسب کنار عنوان</label><input class="input" id="pubExamBoxBadge" value="${escHtml(pubSite.examBoxBadge || "")}" /></div>
+              </div>
+              <div class="field" style="margin:0;"><label>توضیح راهنمای آزمون</label><input class="input" id="pubExamBoxDesc" value="${escHtml(pubSite.examBoxDesc || "")}" /></div>
+            </div>
+          </div>
+
+          <div class="grid-3" style="margin-top:10px;">
             <div class="list-card">
               <strong>بنر اصلی صفحه اول (Hero)</strong>
               <img src="${escHtml(siteImgSrc(pubSite.heroBannerBase64, "./hero-hse.jpg"))}" alt="بنر اصلی" style="width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px;" />
               <div class="field" style="margin:0;"><label>زیرنویس بنر اصلی</label><input class="input" id="pubHeroBannerCaption" value="${escHtml(pubSite.heroBannerCaption || "")}" /></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
+                <input class="input input-ltr" id="pubHeroBannerBadge" value="${escHtml(pubSite.heroBannerBadge || "")}" placeholder="ISIRI • NFPA • IEC" />
+              </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;">
                 <label class="btn btn-outline btn-sm" style="cursor:pointer;flex:1;">تغییر بنر<input type="file" accept="image/*" id="pubHeroBannerFile" style="display:none;" /></label>
                 ${pubSite.heroBannerBase64 ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);" data-clear-site-img="heroBannerBase64">بازگشت به پیش‌فرض</button>` : ""}
@@ -1311,31 +1394,43 @@ export function renderManageView(state) {
       </details>
 
       <details class="cms-accordion">
-        <summary>۳. معرفی «درباره ما»، ۴ مزیت کلیدی و نوار استانداردها</summary>
+        <summary>۴. معرفی «درباره ما»، مزیت‌های کلیدی (${toPersianDigits((pubSite.aboutPillars || []).length)}) و نوار استانداردها</summary>
         <div class="cms-accordion-body">
-          <div class="field"><label>تیتر بخش درباره ما</label><input class="input" id="pubAboutTitle" value="${escHtml(pubSite.aboutTitle || "")}" /></div>
+          <div class="grid-2">
+            <div class="field"><label>برچسب بالای بخش درباره ما (Kicker)</label><input class="input" id="pubAboutKicker" value="${escHtml(pubSite.aboutKicker || "")}" /></div>
+            <div class="field"><label>تیتر بخش درباره ما</label><input class="input" id="pubAboutTitle" value="${escHtml(pubSite.aboutTitle || "")}" /></div>
+          </div>
           <div class="field"><label>متن کامل معرفی شرکت</label><textarea class="textarea" id="pubSiteAbout" style="min-height:96px;">${escHtml(pubSite.aboutText || "")}</textarea></div>
           <div class="field"><label>برچسب‌های نوار استانداردهای مرجع (هر استاندارد در یک خط)</label><textarea class="textarea input-ltr" id="pubStandardsText" style="min-height:96px;text-align:left;">${escHtml(pubSite.standardsText || "")}</textarea></div>
           <div style="margin-top:8px;">
-            <strong style="display:block;margin-bottom:8px;">۴ کارت مزیت رقابتی بخش «درباره ما»</strong>
+            <div class="section-header" style="margin-bottom:8px;">
+              <strong>کارت‌های مزیت رقابتی بخش «درباره ما» (${toPersianDigits((pubSite.aboutPillars || []).length)} از ۸)</strong>
+              <button type="button" class="btn btn-outline btn-sm" data-act="add-public-pillar">+ افزودن کارت مزیت</button>
+            </div>
             <div class="grid-2">
-              ${[0, 1, 2, 3].map((i) => {
-                const pl = (pubSite.aboutPillars || [])[i] || { title: "", desc: "" };
-                return `
-                  <div class="list-card">
-                    <div class="field" style="margin-bottom:6px;"><label>عنوان مزیت ${toPersianDigits(i + 1)}</label><input class="input" id="pubPillarTitle_${i}" value="${escHtml(pl.title || "")}" /></div>
-                    <div class="field" style="margin:0;"><label>توضیح کوتاه</label><input class="input" id="pubPillarDesc_${i}" value="${escHtml(pl.desc || "")}" /></div>
+              ${(pubSite.aboutPillars || []).map((pl, i) => `
+                <div class="list-card">
+                  <div class="list-row" style="margin-bottom:6px;">
+                    <strong style="font-size:0.86rem;">مزیت ${toPersianDigits(i + 1)}</strong>
+                    ${(pubSite.aboutPillars || []).length > 1 ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);" data-del-pub-pillar="${i}">حذف</button>` : ""}
                   </div>
-                `;
-              }).join("")}
+                  <div class="field" style="margin-bottom:6px;"><label>عنوان مزیت</label><input class="input" id="pubPillarTitle_${i}" value="${escHtml(pl.title || "")}" /></div>
+                  <div class="field" style="margin:0;"><label>توضیح کوتاه</label><input class="input" id="pubPillarDesc_${i}" value="${escHtml(pl.desc || "")}" /></div>
+                </div>
+              `).join("")}
             </div>
           </div>
         </div>
       </details>
 
       <details class="cms-accordion">
-        <summary>۴. خدمات تخصصی نمایش‌داده‌شده در سایت (${toPersianDigits((pubSite.services || []).length)} از ۲۴)</summary>
+        <summary>۵. خدمات تخصصی نمایش‌داده‌شده در سایت (${toPersianDigits((pubSite.services || []).length)} از ۲۴)</summary>
         <div class="cms-accordion-body">
+          <div class="grid-2">
+            <div class="field"><label>برچسب بالای بخش خدمات (Kicker)</label><input class="input" id="pubServicesKicker" value="${escHtml(pubSite.servicesKicker || "")}" /></div>
+            <div class="field"><label>تیتر بخش خدمات تخصصی</label><input class="input" id="pubServicesTitle" value="${escHtml(pubSite.servicesTitle || "")}" /></div>
+          </div>
+          <div class="field"><label>توضیح زیرعنوان بخش خدمات</label><input class="input" id="pubServicesDesc" value="${escHtml(pubSite.servicesDesc || "")}" /></div>
           <div class="section-header">
             <span class="muted">کارت خدمات بازرسی، آموزش و پیمانکاری در صفحه اول وب‌سایت و لیست کشویی فرم تماس</span>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -1363,8 +1458,13 @@ export function renderManageView(state) {
       </details>
 
       <details class="cms-accordion">
-        <summary>۵. پروژه‌های شاخص غیرمحرمانه و بیانیه محرمانگی (${toPersianDigits((pubSite.projects || []).length)} از ۲۵)</summary>
+        <summary>۶. پروژه‌های شاخص غیرمحرمانه و بیانیه محرمانگی (${toPersianDigits((pubSite.projects || []).length)} از ۲۵)</summary>
         <div class="cms-accordion-body">
+          <div class="grid-2">
+            <div class="field"><label>برچسب بالای بخش پروژه‌ها (Kicker)</label><input class="input" id="pubProjectsKicker" value="${escHtml(pubSite.projectsKicker || "")}" /></div>
+            <div class="field"><label>تیتر بخش پروژه‌ها</label><input class="input" id="pubProjectsTitle" value="${escHtml(pubSite.projectsTitle || "")}" /></div>
+          </div>
+          <div class="field"><label>توضیح زیرعنوان بخش پروژه‌ها</label><input class="input" id="pubProjectsDesc" value="${escHtml(pubSite.projectsDesc || "")}" /></div>
           <div class="section-header">
             <div class="muted">در صورت خالی بودن، نمونه‌های عمومی پیش‌فرض بر اساس حوزه‌های ۹گانه شرکت نمایش داده می‌شوند.</div>
             <button type="button" class="btn btn-primary btn-sm" data-act="add-public-project">+ افزودن پروژه غیرمحرمانه</button>
@@ -1390,8 +1490,13 @@ export function renderManageView(state) {
       </details>
 
       <details class="cms-accordion">
-        <summary>۶. مستندات تصویری، گالری تبلیغی و لوگوی شرکت‌های مشتری</summary>
+        <summary>۷. مستندات تصویری، گالری تبلیغی و لوگوی شرکت‌های مشتری</summary>
         <div class="cms-accordion-body">
+          <div class="grid-2">
+            <div class="field"><label>برچسب بالای گالری (Kicker)</label><input class="input" id="pubGalleryKicker" value="${escHtml(pubSite.galleryKicker || "")}" /></div>
+            <div class="field"><label>تیتر گالری مستندات تصویری</label><input class="input" id="pubGalleryTitle" value="${escHtml(pubSite.galleryTitle || "")}" /></div>
+          </div>
+          <div class="field"><label>توضیح زیرعنوان گالری</label><input class="input" id="pubGalleryDesc" value="${escHtml(pubSite.galleryDesc || "")}" /></div>
           <div class="section-header">
             <div>
               <strong>گالری تصاویر میدانی و کاتالوگ‌ها (${toPersianDigits((pubSite.gallery || []).length)} از ۲۴)</strong>
@@ -1412,7 +1517,11 @@ export function renderManageView(state) {
             `).join("") || `<div class="muted">تصویر اضافه‌شده‌ای وجود ندارد (تصاویر پیش‌فرض مهندسی سایت فعال هستند).</div>`}
           </div>
 
-          <div class="section-header" style="padding-top:12px;border-top:1px dashed var(--border);">
+          <div class="grid-2" style="padding-top:12px;border-top:1px dashed var(--border);">
+            <div class="field"><label>تیتر بخش کارفرمایان همکار</label><input class="input" id="pubClientsTitle" value="${escHtml(pubSite.clientsTitle || "")}" /></div>
+            <div class="field"><label>توضیح زیرعنوان کارفرمایان</label><input class="input" id="pubClientsDesc" value="${escHtml(pubSite.clientsDesc || "")}" /></div>
+          </div>
+          <div class="section-header">
             <div>
               <strong>لوگوی شرکت‌های مشتری و کارفرمایان همکار (${toPersianDigits((pubSite.clientLogos || []).length)} از ۳۶)</strong>
               <div class="muted">نشان تجاری کارفرمایان جهت نمایش در نوار اعتماد وب‌سایت</div>
@@ -1432,21 +1541,28 @@ export function renderManageView(state) {
       </details>
 
       <details class="cms-accordion">
-        <summary>۷. مراحل کار (۴ گام)، سوالات متداول (FAQ)، سئو، تماس و پاورقی</summary>
+        <summary>۸. مراحل فرآیند کار (${toPersianDigits((pubSite.processSteps || []).length)})، سوالات متداول، سئو و پاورقی</summary>
         <div class="cms-accordion-body">
-          <div class="field"><label>کلمات کلیدی سئو (SEO Keywords Meta Tag)</label><input class="input" id="pubSiteKeywords" value="${escHtml(pubSite.seoKeywords || "")}" /></div>
+          <div class="grid-2">
+            <div class="field"><label>برچسب بالای فرآیند و FAQ (Kicker)</label><input class="input" id="pubFaqKicker" value="${escHtml(pubSite.faqKicker || "")}" /></div>
+            <div class="field"><label>تیتر بخش فرآیند و سوالات متداول</label><input class="input" id="pubFaqTitle" value="${escHtml(pubSite.faqTitle || "")}" /></div>
+          </div>
 
-          <strong style="display:block;margin:12px 0 8px;">۴ گام فرآیند انجام خدمات در سایت</strong>
+          <div class="section-header" style="margin:8px 0;">
+            <strong>مراحل فرآیند انجام خدمات در سایت (${toPersianDigits((pubSite.processSteps || []).length)} از ۸)</strong>
+            <button type="button" class="btn btn-outline btn-sm" data-act="add-public-step">+ افزودن گام</button>
+          </div>
           <div class="grid-2" style="margin-bottom:14px;">
-            ${[0, 1, 2, 3].map((i) => {
-              const st = (pubSite.processSteps || [])[i] || { step: toPersianDigits(i + 1), title: "", desc: "" };
-              return `
-                <div class="list-card">
-                  <div class="field" style="margin-bottom:6px;"><label>عنوان گام ${toPersianDigits(i + 1)}</label><input class="input" id="pubStepTitle_${i}" value="${escHtml(st.title || "")}" /></div>
-                  <div class="field" style="margin:0;"><label>توضیح کوتاه</label><input class="input" id="pubStepDesc_${i}" value="${escHtml(st.desc || "")}" /></div>
+            ${(pubSite.processSteps || []).map((st, i) => `
+              <div class="list-card">
+                <div class="list-row" style="margin-bottom:6px;">
+                  <strong style="font-size:0.86rem;">گام ${toPersianDigits(i + 1)}</strong>
+                  ${(pubSite.processSteps || []).length > 1 ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);" data-del-pub-step="${i}">حذف</button>` : ""}
                 </div>
-              `;
-            }).join("")}
+                <div class="field" style="margin-bottom:6px;"><label>عنوان گام</label><input class="input" id="pubStepTitle_${i}" value="${escHtml(st.title || "")}" /></div>
+                <div class="field" style="margin:0;"><label>توضیح کوتاه</label><input class="input" id="pubStepDesc_${i}" value="${escHtml(st.desc || "")}" /></div>
+              </div>
+            `).join("")}
           </div>
 
           <div class="section-header" style="padding-top:12px;border-top:1px dashed var(--border);">
@@ -1472,29 +1588,24 @@ export function renderManageView(state) {
           `).join("") || `<div class="muted">سوال متداولی ثبت نشده است.</div>`}
 
           <div style="padding-top:12px;margin-top:12px;border-top:1px dashed var(--border);">
-            <strong style="display:block;margin-bottom:8px;">اطلاعات بخش تماس با ما و پاورقی (Footer)</strong>
+            <strong style="display:block;margin-bottom:8px;">تنظیمات سئو (SEO) و پاورقی (Footer)</strong>
             <div class="grid-2">
-              <div class="field"><label>تیتر بخش تماس</label><input class="input" id="pubContactTitle" value="${escHtml(pubSite.contactTitle || "")}" /></div>
-              <div class="field"><label>توضیح بخش تماس</label><input class="input" id="pubContactSubtitle" value="${escHtml(pubSite.contactSubtitle || "")}" /></div>
+              <div class="field"><label>عنوان صفحه در مرورگر و گوگل (SEO Title)</label><input class="input" id="pubSeoTitle" value="${escHtml(pubSite.seoTitle || "")}" /></div>
+              <div class="field"><label>کلمات کلیدی سئو (SEO Keywords Meta Tag)</label><input class="input" id="pubSiteKeywords" value="${escHtml(pubSite.seoKeywords || "")}" /></div>
             </div>
-            <div class="grid-3">
-              <div class="field"><label>تلفن مشاوره عمومی</label><input class="input input-ltr" id="pubSitePhone" value="${escHtml(pubSite.publicPhone || "")}" /></div>
-              <div class="field"><label>شماره واتساپ (98916...)</label><input class="input input-ltr" id="pubSiteWhatsapp" value="${escHtml(pubSite.publicWhatsapp || "")}" placeholder="98916..." /></div>
-              <div class="field"><label>ایمیل عمومی سایت</label><input class="input input-ltr" id="pubSiteEmail" value="${escHtml(pubSite.publicEmail || "")}" /></div>
-            </div>
-            <div class="grid-2">
-              <div class="field"><label>نشانی عمومی دفتر</label><input class="input" id="pubSiteAddress" value="${escHtml(pubSite.publicAddress || "")}" /></div>
-              <div class="field"><label>ساعات پاسخگویی</label><input class="input" id="pubSiteHours" value="${escHtml(pubSite.workingHours || "")}" /></div>
-            </div>
+            <div class="field"><label>توضیحات متا برای گوگل (SEO Description)</label><textarea class="textarea" id="pubSeoDesc" style="min-height:60px;">${escHtml(pubSite.seoDescription || "")}</textarea></div>
             <div class="field"><label>توضیح معرفی در پاورقی سایت</label><textarea class="textarea" id="pubFooterAbout" style="min-height:66px;">${escHtml(pubSite.footerAbout || "")}</textarea></div>
-            <div class="field"><label>متن کپی‌رایت پاورقی</label><input class="input" id="pubFooterCopyright" value="${escHtml(pubSite.footerCopyright || "")}" /></div>
+            <div class="grid-2">
+              <div class="field"><label>متن کپی‌رایت پاورقی</label><input class="input" id="pubFooterCopyright" value="${escHtml(pubSite.footerCopyright || "")}" /></div>
+              <div class="field"><label>یادداشت سمت چپ پاورقی</label><input class="input" id="pubFooterNote" value="${escHtml(pubSite.footerNote || "")}" /></div>
+            </div>
           </div>
         </div>
       </details>
 
       <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface-alt);">
         <span class="muted">پس از ویرایش بخش‌های بالا، برای اعمال روی وب‌سایت عمومی دکمه انتشار را بزنید:</span>
-        <button class="btn btn-primary" data-act="save-public-site">ذخیره و انتشار همه تغییرات سایت ✓</button>
+        <button type="button" class="btn btn-primary" data-act="save-public-site">ذخیره و انتشار همه تغییرات سایت ✓</button>
       </div>
     ` : ""}
 

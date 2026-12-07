@@ -48,6 +48,7 @@ import {
   normalizeDocId,
   normalizeInviteCode,
   normalizePublicSitePayload,
+  normalizeWhatsappNumber,
   parseCertLayout,
   parseNum,
   parseRosterCsv,
@@ -570,16 +571,38 @@ test("Public certificate QR verification URLs, legacy payload parsing, and doc I
   assert.equal(normalizeCertDocId("https://oysey1004-lab.github.io/pipj/?verify=pip_1405-99"), "PIP_1405-99");
 });
 
-test("Public website showcase defaults, extended CMS fields, payload bounds & size estimation", () => {
-  const def = defaultPublicSiteData({ name: "پرهام ایمن پرداز جنوب", phone: "061-3333", email: "info@pipj.ir", addr: "اهواز" });
+test("Public website showcase defaults, extended CMS fields, WhatsApp normalization & size estimation", () => {
+  assert.equal(normalizeWhatsappNumber("09161112233"), "989161112233");
+  assert.equal(normalizeWhatsappNumber("۰۹۱۶ ۱۱۱ ۲۲۳۳"), "989161112233");
+  assert.equal(normalizeWhatsappNumber("+98 916 111 2233"), "989161112233");
+  assert.equal(normalizeWhatsappNumber("00989161112233"), "989161112233");
+  assert.equal(normalizeWhatsappNumber("9161112233"), "989161112233");
+  assert.equal(normalizeWhatsappNumber("123"), "");
+
+  const def = defaultPublicSiteData({
+    name: "پرهام ایمن پرداز جنوب",
+    phone: "061-33334444",
+    email: "info@pipj.ir",
+    addr: "اهواز",
+    post: "6134611111",
+    reg: "3006",
+    lic: "HSE-99",
+    web: "https://pipj.ir"
+  });
   assert.equal(def.siteId, "main");
   assert.equal(def.companyName, "پرهام ایمن پرداز جنوب");
+  assert.equal(def.publicPhone, "061-33334444");
+  assert.equal(def.publicPostalCode, "6134611111");
+  assert.equal(def.publicWebsite, "https://pipj.ir");
+  assert.ok(def.publicRegInfo.includes("3006") && def.publicRegInfo.includes("HSE-99"));
   assert.ok(def.heroTitle.length > 10);
   assert.ok(def.brandSubtitle.length > 5);
+  assert.equal(def.erpLoginLabel, "ورود همکاران (ERP)");
   assert.equal(def.services.length, 9);
   assert.equal(def.aboutPillars.length, 4);
   assert.equal(def.processSteps.length, 4);
   assert.equal(def.faqs.length, 4);
+  assert.equal(def.visibility.showErpLogin, true);
   assert.equal(def.visibility.showVerifyBox, true);
   assert.equal(def.visibility.showContact, true);
 
@@ -596,7 +619,17 @@ test("Public website showcase defaults, extended CMS fields, payload bounds & si
       companyName: "  ",
       heroTitle: "عنوان سفارشی صفحه اول",
       brandSubtitle: "زیرعنوان جدید برند",
-      visibility: { showExamBox: false, showGallery: false },
+      erpLoginLabel: "ورود پرسنل شرکت",
+      publicMobile: "09161112233",
+      publicWhatsapp: "09161112233",
+      publicTelegram: "@parham_hse",
+      publicInstagram: "parham.hse",
+      publicPostalCode: "6134699999",
+      publicRegInfo: "ثبت ۳۰۰۶ • گواهینامه ایمنی",
+      seoTitle: "عنوان سئو سفارشی",
+      seoDescription: "توضیحات متا سئو",
+      servicesTitle: "خدمات ۹ گانه بازرسی",
+      visibility: { showErpLogin: false, showExamBox: false, showGallery: false },
       projects: [...oversizedProjects, { title: "" }],
       gallery: [{ title: "empty" }, { title: "valid", imageBase64: "AAA" }],
       clientLogos: [{ name: "شرکت الف", imageBase64: "BBB" }, { name: "", imageBase64: "" }],
@@ -615,6 +648,16 @@ test("Public website showcase defaults, extended CMS fields, payload bounds & si
   assert.equal(clean.companyName, "شرکت پرهام ایمن پرداز جنوب");
   assert.equal(clean.heroTitle, "عنوان سفارشی صفحه اول");
   assert.equal(clean.brandSubtitle, "زیرعنوان جدید برند");
+  assert.equal(clean.erpLoginLabel, "ورود پرسنل شرکت");
+  assert.equal(clean.publicMobile, "09161112233");
+  assert.equal(clean.publicTelegram, "@parham_hse");
+  assert.equal(clean.publicInstagram, "parham.hse");
+  assert.equal(clean.publicPostalCode, "6134699999");
+  assert.equal(clean.publicRegInfo, "ثبت ۳۰۰۶ • گواهینامه ایمنی");
+  assert.equal(clean.seoTitle, "عنوان سئو سفارشی");
+  assert.equal(clean.seoDescription, "توضیحات متا سئو");
+  assert.equal(clean.servicesTitle, "خدمات ۹ گانه بازرسی");
+  assert.equal(clean.visibility.showErpLogin, false);
   assert.equal(clean.visibility.showExamBox, false);
   assert.equal(clean.visibility.showGallery, false);
   assert.equal(clean.visibility.showServices, true);

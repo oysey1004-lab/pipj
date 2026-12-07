@@ -1910,7 +1910,18 @@ export const DEFAULT_SITE_FAQS = [
   }
 ];
 
+export function normalizeWhatsappNumber(raw) {
+  const digits = toLatinDigits(String(raw || "")).replace(/[^0-9]/g, "");
+  if (!digits) return "";
+  let n = digits;
+  if (n.startsWith("00") && n.length > 10) n = n.slice(2);
+  if (n.startsWith("0") && n.length === 11) n = "98" + n.slice(1);
+  else if (n.startsWith("9") && n.length === 10) n = "98" + n;
+  return n.length >= 10 && n.length <= 15 ? n : "";
+}
+
 export const DEFAULT_SITE_VISIBILITY = {
+  showErpLogin: true,
   showVerifyBox: true,
   showExamBox: true,
   showStandards: true,
@@ -1926,10 +1937,20 @@ export const DEFAULT_SITE_VISIBILITY = {
 
 export function defaultPublicSiteData(workspace = {}) {
   const companyName = String(workspace?.name || "شرکت پرهام ایمن پرداز جنوب").trim().slice(0, 200);
+  const wsPhone = String(workspace?.phone || "").trim().slice(0, 80);
+  const wsEmail = String(workspace?.email || "info@pipj.ir").trim().slice(0, 160);
+  const wsAddr = String(workspace?.addr || "خوزستان، اهواز — خدمات بازرسی و پیمانکاری در سراسر کشور").trim().slice(0, 500);
+  const wsWeb = String(workspace?.web || DEFAULT_PORTAL_BASE_URL).trim().slice(0, 200);
+  const wsPost = String(workspace?.post || "").trim().slice(0, 40);
+  const wsRegParts = [
+    workspace?.reg ? `شماره ثبت ${workspace.reg}` : "شماره ثبت ۳۰۰۶",
+    workspace?.lic ? `گواهینامه صلاحیت ${workspace.lic}` : ""
+  ].filter(Boolean);
   return {
     siteId: "main",
     companyName,
     brandSubtitle: "شماره ثبت ۳۰۰۶ • بازرسی فنی، آموزش HSE و پیمانکاری تخصصی",
+    erpLoginLabel: "ورود همکاران (ERP)",
     heroKicker: "شماره ثبت ۳۰۰۶ • مرجع تخصصی HSE، بازرسی فنی و ایمنی صنعتی ایران",
     heroTitle: "بازرسی فنی تجهیزات صنعتی، مهندسی ایمنی برق و ارتینگ، آموزش HSE و پیمانکاری تخصصی",
     tagline:
@@ -1938,6 +1959,14 @@ export function defaultPublicSiteData(workspace = {}) {
     heroSecondaryCta: "مشاهده فهرست خدمات تخصصی",
     heroBannerBase64: "",
     heroBannerCaption: "بازرسی فنی با دستگاه‌های کالیبره و گزارش‌دهی دیجیتال یکپارچه",
+    heroBannerBadge: "ISIRI • NFPA • IEC • ASME • EN",
+    verifyTitle: "استعلام آنی اصالت گواهینامه",
+    verifyBadge: "بدون نیاز به ورود",
+    verifyDesc: "شماره سریال روی گواهینامه آموزشی یا گواهی ارزیابی ایمنی را وارد کنید یا بارکد QR مدرک را اسکن نمایید:",
+    examBoxTitle: "ورود فراگیران به آزمون آنلاین HSE",
+    examBoxBadge: "کد آزمون دوره",
+    examBoxDesc: "اگر کد جلسه آزمون آنلاین را از مدرس دریافت کرده‌اید، برای شروع آزمون زمان‌بندی‌شده وارد شوید:",
+    aboutKicker: "درباره شرکت پرهام ایمن پرداز جنوب",
     aboutTitle: "تلفیق مهندسی میدانی HSE، بازرسی دقیق تجهیزات و فناوری هوشمند استعلام",
     aboutText:
       "شرکت پرهام ایمن پرداز جنوب (شماره ثبت ۳۰۰۶) با تکیه بر کارشناسان مجرب ایمنی صنعتی، برق، مکانیک و بهداشت حرفه‌ای، خدمات جامع ممیزی، بازرسی فنی و آزمون دوره‌ای تجهیزات کارگاهی، آموزش نیروی انسانی و پیمانکاری تخصصی پروژه‌های ایمن‌سازی را مطابق آخرین استانداردهای ملی و بین‌المللی ارائه می‌دهد.",
@@ -1947,26 +1976,55 @@ export function defaultPublicSiteData(workspace = {}) {
     aboutPhoto2Caption: "آموزش عملی ایمنی کار در ارتفاع و ارزیابی مهارتی",
     standardsText: DEFAULT_SITE_STANDARDS,
     aboutPillars: DEFAULT_SITE_PILLARS.map((p) => ({ ...p })),
+    servicesKicker: "حوزه‌های تخصصی فعالیت",
+    servicesTitle: "خدمات بازرسی فنی، ایمنی صنعتی، آموزش HSE و پیمانکاری",
+    servicesDesc: "پوشش کامل ۹ سرفصل اصلی بازرسی و ایمنی با چک‌لیست‌های تخصصی منطبق بر آخرین ویرایش استانداردهای ملی و بین‌المللی",
     services: DEFAULT_SITE_SERVICES.map((s) => ({ ...s, bullets: [...s.bullets] })),
+    projectsKicker: "سوابق اجرایی و پروژه‌ها",
+    projectsTitle: "گزیده پروژه‌ها و تجربیات اجرایی (اطلاعات عمومی و غیرمحرمانه)",
+    projectsDesc: "نمونه‌ای از زمینه‌های اجرای بازرسی فنی، آموزش پرسنل و پیمانکاری HSE در صنایع مختلف کشور",
+    galleryKicker: "مستندات تصویری و مشتریان",
+    galleryTitle: "گزارش تصویری فعالیت‌ها، تجهیزات و شرکای صنعتی",
+    galleryDesc: "تصاویر میدانی بازرسی‌ها، کارگاه‌های آموزشی، مستندات معرفی و کارفرمایانی که به خدمات ما اعتماد کرده‌اند",
+    clientsTitle: "سازمان‌ها، صنایع و کارفرمایان همکار",
+    clientsDesc: "ارائه خدمات در طیف گسترده‌ای از صنایع نفت و گاز، پتروشیمی، فولاد، نیروگاه‌ها، مراکز درمانی و مجتمع‌های عمرانی",
+    faqKicker: "فرآیند کار و سوالات متداول",
+    faqTitle: "نحوه انجام خدمات و پاسخ به پرسش‌های پرتکرار",
     processSteps: DEFAULT_SITE_PROCESS.map((st) => ({ ...st })),
     faqs: DEFAULT_SITE_FAQS.map((f) => ({ ...f })),
     privacyNotice:
       "تعهد محرمانگی اطلاعات کارفرمایان: مطابق استانداردهای حرفه‌ای و قراردادهای عدم افشا (NDA)، در وب‌سایت عمومی تنها عناوین کلی و دستاوردهای فنی منتشر شده و هیچ‌گونه مبلغ قرارداد، گزارش عدم انطباق داخلی یا اطلاعات شخصی پرسنل نمایش داده نمی‌شود.",
+    contactKicker: "اطلاعات تماس رسمی",
     contactTitle: "ارتباط با واحد مهندسی، آموزش و بازرگانی",
     contactSubtitle: "برای هماهنگی بازدید کارشناسی، دریافت پیش‌فاکتور رسمی یا دعوت به مناقصه از راه‌های زیر در ارتباط باشید:",
+    inquiryTitle: "تنظیم سریع درخواست استعلام قیمت / مشاوره",
+    inquirySubtitle: "مشخصات اولیه درخواست را انتخاب کنید تا متن رسمی آن برای ارسال مستقیم از طریق واتساپ، ایمیل یا کپی در نامه‌نگاری آماده شود:",
     footerAbout:
       "ارائه‌دهنده خدمات تخصصی مهندسی ایمنی، بازرسی فنی تجهیزات صنعتی، برگزاری دوره‌های آموزشی HSE، پیمانکاری تخصصی و سامانه شفاف استعلام اصالت گواهینامه‌های QR.",
     footerCopyright: "© تمامی حقوق متعلق به شرکت پرهام ایمن پرداز جنوب است.",
+    footerNote: "طراحی شده منطبق بر استانداردهای شفافیت، امنیت داده و دسترسی‌پذیری",
+    seoTitle: "شرکت پرهام ایمن پرداز جنوب | بازرسی فنی، ایمنی صنعتی، ارتینگ، آموزش HSE و پیمانکاری تخصصی",
+    seoDescription:
+      "شرکت پرهام ایمن پرداز جنوب (ثبت ۳۰۰۶)؛ مرجع تخصصی بازرسی فنی تجهیزات صنعتی، آموزش تخصصی HSE، پیمانکاری ستاد و سامانه استعلام آنلاین گواهینامه QR.",
     seoKeywords:
       "بازرسی فنی، ایمنی صنعتی، تست ارتینگ و صاعقه‌گیر، تست جرثقیل و لیفتراک، مخازن تحت فشار، اعلام و اطفاء حریق، آموزش HSE، پیمانکاری ستاد، استعلام گواهینامه QR",
-    publicPhone: String(workspace?.phone || "").trim().slice(0, 80),
-    publicEmail: String(workspace?.email || "info@pipj.ir").trim().slice(0, 160),
-    publicWhatsapp: String(workspace?.phone || "").trim().slice(0, 80),
-    publicAddress: String(workspace?.addr || "خوزستان، اهواز — خدمات بازرسی و پیمانکاری در سراسر کشور").trim().slice(0, 500),
+    publicPhone: wsPhone,
+    publicMobile: wsPhone,
+    publicEmail: wsEmail,
+    publicWhatsapp: wsPhone,
+    publicWebsite: wsWeb,
+    publicTelegram: "",
+    publicInstagram: "",
+    publicAddress: wsAddr,
+    publicPostalCode: wsPost,
+    publicRegInfo: wsRegParts.join(" • "),
     workingHours: "شنبه تا چهارشنبه ۸:۰۰ الی ۱۷:۰۰ • پنج‌شنبه ۸:۰۰ الی ۱۳:۰۰",
     statsProjectsCount: "۱۸۰+",
+    statsProjectsLabel: "پروژه و بازرسی صنعتی اجراشده",
     statsCertsCount: "۴۵۰۰+",
+    statsCertsLabel: "گواهینامه معتبر قابل استعلام QR",
     statsYearsCount: "۱۰+ سال",
+    statsYearsLabel: "تجربه مهندسی HSE و بازرسی",
     visibility: { ...DEFAULT_SITE_VISIBILITY },
     projects: [],
     gallery: [],
@@ -1980,7 +2038,10 @@ export function normalizePublicSitePayload(raw = {}, workspace = {}) {
     const s = String(val == null ? fb : val).trim();
     return (s || fb).slice(0, max);
   };
-  const clipExact = (val, max, fb = "") => String(val == null ? fb : val).trim().slice(0, max);
+  const clipExact = (val, max, fb = "") => {
+    if (val === undefined || val === null) return String(fb || "").trim().slice(0, max);
+    return String(val).trim().slice(0, max);
+  };
 
   const projects = (Array.isArray(raw.projects) ? raw.projects : [])
     .slice(0, 25)
@@ -2066,6 +2127,7 @@ export function normalizePublicSitePayload(raw = {}, workspace = {}) {
     siteId: "main",
     companyName: clip(raw.companyName, 200, def.companyName),
     brandSubtitle: clip(raw.brandSubtitle, 200, def.brandSubtitle),
+    erpLoginLabel: clip(raw.erpLoginLabel, 60, def.erpLoginLabel),
     heroKicker: clip(raw.heroKicker, 240, def.heroKicker),
     heroTitle: clip(raw.heroTitle, 320, def.heroTitle),
     tagline: clip(raw.tagline, 300, def.tagline),
@@ -2073,6 +2135,14 @@ export function normalizePublicSitePayload(raw = {}, workspace = {}) {
     heroSecondaryCta: clip(raw.heroSecondaryCta, 100, def.heroSecondaryCta),
     heroBannerBase64: clipExact(raw.heroBannerBase64, 160000, ""),
     heroBannerCaption: clip(raw.heroBannerCaption, 240, def.heroBannerCaption),
+    heroBannerBadge: clip(raw.heroBannerBadge, 80, def.heroBannerBadge),
+    verifyTitle: clip(raw.verifyTitle, 120, def.verifyTitle),
+    verifyBadge: clip(raw.verifyBadge, 60, def.verifyBadge),
+    verifyDesc: clip(raw.verifyDesc, 300, def.verifyDesc),
+    examBoxTitle: clip(raw.examBoxTitle, 120, def.examBoxTitle),
+    examBoxBadge: clip(raw.examBoxBadge, 60, def.examBoxBadge),
+    examBoxDesc: clip(raw.examBoxDesc, 300, def.examBoxDesc),
+    aboutKicker: clip(raw.aboutKicker, 120, def.aboutKicker),
     aboutTitle: clip(raw.aboutTitle, 300, def.aboutTitle),
     aboutText: clip(raw.aboutText, 4000, def.aboutText),
     aboutPhoto1Base64: clipExact(raw.aboutPhoto1Base64, 140000, ""),
@@ -2081,23 +2151,51 @@ export function normalizePublicSitePayload(raw = {}, workspace = {}) {
     aboutPhoto2Caption: clip(raw.aboutPhoto2Caption, 200, def.aboutPhoto2Caption),
     standardsText: clipExact(raw.standardsText, 800, def.standardsText),
     aboutPillars,
+    servicesKicker: clip(raw.servicesKicker, 120, def.servicesKicker),
+    servicesTitle: clip(raw.servicesTitle, 240, def.servicesTitle),
+    servicesDesc: clip(raw.servicesDesc, 400, def.servicesDesc),
     services,
+    projectsKicker: clip(raw.projectsKicker, 120, def.projectsKicker),
+    projectsTitle: clip(raw.projectsTitle, 240, def.projectsTitle),
+    projectsDesc: clip(raw.projectsDesc, 400, def.projectsDesc),
+    galleryKicker: clip(raw.galleryKicker, 120, def.galleryKicker),
+    galleryTitle: clip(raw.galleryTitle, 240, def.galleryTitle),
+    galleryDesc: clip(raw.galleryDesc, 400, def.galleryDesc),
+    clientsTitle: clip(raw.clientsTitle, 200, def.clientsTitle),
+    clientsDesc: clip(raw.clientsDesc, 400, def.clientsDesc),
+    faqKicker: clip(raw.faqKicker, 120, def.faqKicker),
+    faqTitle: clip(raw.faqTitle, 240, def.faqTitle),
     processSteps,
     faqs,
     privacyNotice: clip(raw.privacyNotice, 800, def.privacyNotice),
+    contactKicker: clip(raw.contactKicker, 120, def.contactKicker),
     contactTitle: clip(raw.contactTitle, 240, def.contactTitle),
     contactSubtitle: clip(raw.contactSubtitle, 400, def.contactSubtitle),
+    inquiryTitle: clip(raw.inquiryTitle, 160, def.inquiryTitle),
+    inquirySubtitle: clip(raw.inquirySubtitle, 320, def.inquirySubtitle),
     footerAbout: clip(raw.footerAbout, 600, def.footerAbout),
     footerCopyright: clip(raw.footerCopyright, 240, def.footerCopyright),
+    footerNote: clip(raw.footerNote, 240, def.footerNote),
+    seoTitle: clip(raw.seoTitle, 200, def.seoTitle),
+    seoDescription: clip(raw.seoDescription, 500, def.seoDescription),
     seoKeywords: clip(raw.seoKeywords, 1000, def.seoKeywords),
     publicPhone: clipExact(raw.publicPhone, 80, def.publicPhone),
+    publicMobile: clipExact(raw.publicMobile, 80, def.publicMobile),
     publicEmail: clipExact(raw.publicEmail, 160, def.publicEmail),
     publicWhatsapp: clipExact(raw.publicWhatsapp, 80, def.publicWhatsapp),
+    publicWebsite: clipExact(raw.publicWebsite, 200, def.publicWebsite),
+    publicTelegram: clipExact(raw.publicTelegram, 160, ""),
+    publicInstagram: clipExact(raw.publicInstagram, 160, ""),
     publicAddress: clip(raw.publicAddress, 500, def.publicAddress),
+    publicPostalCode: clipExact(raw.publicPostalCode, 40, def.publicPostalCode),
+    publicRegInfo: clipExact(raw.publicRegInfo, 200, def.publicRegInfo),
     workingHours: clip(raw.workingHours, 160, def.workingHours),
     statsProjectsCount: clip(raw.statsProjectsCount, 40, def.statsProjectsCount),
+    statsProjectsLabel: clip(raw.statsProjectsLabel, 80, def.statsProjectsLabel),
     statsCertsCount: clip(raw.statsCertsCount, 40, def.statsCertsCount),
+    statsCertsLabel: clip(raw.statsCertsLabel, 80, def.statsCertsLabel),
     statsYearsCount: clip(raw.statsYearsCount, 40, def.statsYearsCount),
+    statsYearsLabel: clip(raw.statsYearsLabel, 80, def.statsYearsLabel),
     visibility,
     projects,
     gallery,

@@ -62,6 +62,7 @@ import {
   normalizeDocId,
   normalizeInviteCode,
   normalizePublicSitePayload,
+  normalizeWhatsappNumber,
   nowTimeStr,
   parseNum,
   roleMeta,
@@ -3013,7 +3014,8 @@ function bindMainViewEvents() {
         case "sync-team":
           return toast("تغییرات دسترسی همکاران فعال است.");
         case "save-ws-settings": {
-          return actions.updateWorkspaceAdmin({
+          const syncToPublic = !!document.getElementById("wsSyncPublicSite")?.checked;
+          const wsFields = {
             name: document.getElementById("wsName")?.value?.trim() || state.workspace.name,
             nid: document.getElementById("wsNid")?.value?.trim() || "",
             reg: document.getElementById("wsReg")?.value?.trim() || "",
@@ -3036,7 +3038,58 @@ function bindMainViewEvents() {
             techDirectorName: document.getElementById("wsTechName")?.value?.trim() || "",
             certIncludeYear: !!document.getElementById("wsCertYear")?.checked,
             useDigitalStampOnPdf: !!document.getElementById("wsUseDigitalStamp")?.checked
-          });
+          };
+          await actions.updateWorkspaceAdmin(wsFields);
+          if (syncToPublic && state.perm.isAdmin) {
+            try {
+              const baseSite = state.publicSite
+                ? normalizePublicSitePayload(state.publicSite, state.workspace)
+                : defaultPublicSiteData(state.workspace);
+              const regParts = [
+                wsFields.reg ? `شماره ثبت ${wsFields.reg}` : "",
+                wsFields.lic ? `گواهینامه صلاحیت ${wsFields.lic}` : ""
+              ].filter(Boolean);
+              const syncedSite = {
+                ...baseSite,
+                companyName: wsFields.name || baseSite.companyName,
+                publicPhone: wsFields.phone || baseSite.publicPhone,
+                publicMobile: baseSite.publicMobile || wsFields.phone || "",
+                publicWhatsapp: baseSite.publicWhatsapp || normalizeWhatsappNumber(wsFields.phone) || wsFields.phone || "",
+                publicEmail: wsFields.email || baseSite.publicEmail,
+                publicWebsite: wsFields.web || baseSite.publicWebsite,
+                publicAddress: wsFields.addr || baseSite.publicAddress,
+                publicPostalCode: wsFields.post || baseSite.publicPostalCode,
+                publicRegInfo: regParts.length ? regParts.join(" • ") : baseSite.publicRegInfo
+              };
+              await actions.savePublicSite(syncedSite);
+            } catch (syncErr) {
+              toast("تنظیمات شرکت ذخیره شد اما همگام‌سازی سایت عمومی با خطا مواجه شد: " + (syncErr?.message || ""));
+            }
+          }
+          return;
+        }
+        case "sync-contact-from-workspace": {
+          capturePublicSiteFormToState();
+          const ws = state.workspace || {};
+          const curr = normalizePublicSitePayload(state.publicSite || defaultPublicSiteData(ws), ws);
+          const regParts = [
+            ws.reg ? `شماره ثبت ${ws.reg}` : "",
+            ws.lic ? `گواهینامه صلاحیت ${ws.lic}` : ""
+          ].filter(Boolean);
+          state.publicSite = {
+            ...curr,
+            companyName: ws.name || curr.companyName,
+            publicPhone: ws.phone || curr.publicPhone,
+            publicMobile: ws.phone || curr.publicMobile,
+            publicWhatsapp: ws.phone ? (curr.publicWhatsapp || ws.phone) : curr.publicWhatsapp,
+            publicEmail: ws.email || curr.publicEmail,
+            publicWebsite: ws.web || curr.publicWebsite,
+            publicAddress: ws.addr || curr.publicAddress,
+            publicPostalCode: ws.post || curr.publicPostalCode,
+            publicRegInfo: regParts.length ? regParts.join(" • ") : curr.publicRegInfo
+          };
+          renderApp();
+          return toast("مشخصات تماس شرکت از تنظیمات فراخوانی شد؛ برای انتشار دکمه ذخیره را بزنید.");
         }
         case "save-public-site": {
           capturePublicSiteFormToState();
@@ -3053,6 +3106,24 @@ function bindMainViewEvents() {
           };
           renderApp();
           return toast("متن‌های وب‌سایت به مقادیر پیش‌فرض بازگردانی شد؛ برای انتشار ذخیره را بزنید.");
+        }
+        case "add-public-pillar": {
+          capturePublicSiteFormToState();
+          const list = [...(state.publicSite.aboutPillars || [])];
+          if (list.length >= 8) return toast("حداکثر ۸ کارت مزیت قابل ثبت است.");
+          list.push({ title: "مزیت جدید شرکت", desc: "توضیح کوتاه مزیت را اینجا بنویسید." });
+          state.publicSite.aboutPillars = list;
+          renderApp();
+          return toast("کارت مزیت اضافه شد.");
+        }
+        case "add-public-step": {
+          capturePublicSiteFormToState();
+          const list = [...(state.publicSite.processSteps || [])];
+          if (list.length >= 8) return toast("حداکثر ۸ گام قابل ثبت است.");
+          list.push({ step: toPersianDigits(list.length + 1), title: "گام جدید", desc: "شرح کوتاه این مرحله را وارد کنید." });
+          state.publicSite.processSteps = list;
+          renderApp();
+          return toast("گام جدید اضافه شد.");
         }
         case "reset-public-services": {
           capturePublicSiteFormToState();
@@ -3132,54 +3203,103 @@ function bindMainViewEvents() {
       const el = document.getElementById(id);
       return el ? Boolean(el.checked) : fb;
     };
-    if (document.getElementById("pubSiteName")) {
+    if (document.getElementById("pubSiteName") || document.getElementById("pubSitePhone")) {
       const baseVis = state.publicSite.visibility || DEFAULT_SITE_VISIBILITY;
-      const aboutPillars = [0, 1, 2, 3]
-        .map((i) => ({
-          title: val(`pubPillarTitle_${i}`) ?? state.publicSite.aboutPillars?.[i]?.title ?? "",
-          desc: val(`pubPillarDesc_${i}`) ?? state.publicSite.aboutPillars?.[i]?.desc ?? ""
-        }))
-        .filter((p) => String(p.title || "").trim().length > 0);
-      const processSteps = [0, 1, 2, 3]
-        .map((i) => ({
+      const existingPillars = state.publicSite.aboutPillars || [];
+      const pillarCount = Math.max(existingPillars.length, 4);
+      const aboutPillars = Array.from({ length: Math.min(8, pillarCount) }, (_, i) => {
+        const t = val(`pubPillarTitle_${i}`);
+        const d = val(`pubPillarDesc_${i}`);
+        if (t === undefined && !existingPillars[i]) return null;
+        return {
+          title: t ?? existingPillars[i]?.title ?? "",
+          desc: d ?? existingPillars[i]?.desc ?? ""
+        };
+      }).filter((p) => p && String(p.title || "").trim().length > 0);
+
+      const existingSteps = state.publicSite.processSteps || [];
+      const stepCount = Math.max(existingSteps.length, 4);
+      const processSteps = Array.from({ length: Math.min(8, stepCount) }, (_, i) => {
+        const t = val(`pubStepTitle_${i}`);
+        const d = val(`pubStepDesc_${i}`);
+        if (t === undefined && !existingSteps[i]) return null;
+        return {
           step: toPersianDigits(i + 1),
-          title: val(`pubStepTitle_${i}`) ?? state.publicSite.processSteps?.[i]?.title ?? "",
-          desc: val(`pubStepDesc_${i}`) ?? state.publicSite.processSteps?.[i]?.desc ?? ""
-        }))
-        .filter((st) => String(st.title || "").trim().length > 0);
+          title: t ?? existingSteps[i]?.title ?? "",
+          desc: d ?? existingSteps[i]?.desc ?? ""
+        };
+      }).filter((st) => st && String(st.title || "").trim().length > 0);
 
       state.publicSite = {
         ...state.publicSite,
         companyName: val("pubSiteName") ?? state.publicSite.companyName,
         brandSubtitle: val("pubBrandSub") ?? state.publicSite.brandSubtitle,
+        erpLoginLabel: val("pubErpLoginLabel") ?? state.publicSite.erpLoginLabel,
         heroKicker: val("pubHeroKicker") ?? state.publicSite.heroKicker,
         heroTitle: val("pubHeroTitle") ?? state.publicSite.heroTitle,
         tagline: val("pubSiteTagline") ?? state.publicSite.tagline,
         heroPrimaryCta: val("pubHeroCta1") ?? state.publicSite.heroPrimaryCta,
         heroSecondaryCta: val("pubHeroCta2") ?? state.publicSite.heroSecondaryCta,
         heroBannerCaption: val("pubHeroBannerCaption") ?? state.publicSite.heroBannerCaption,
+        heroBannerBadge: val("pubHeroBannerBadge") ?? state.publicSite.heroBannerBadge,
+        verifyTitle: val("pubVerifyTitle") ?? state.publicSite.verifyTitle,
+        verifyBadge: val("pubVerifyBadge") ?? state.publicSite.verifyBadge,
+        verifyDesc: val("pubVerifyDesc") ?? state.publicSite.verifyDesc,
+        examBoxTitle: val("pubExamBoxTitle") ?? state.publicSite.examBoxTitle,
+        examBoxBadge: val("pubExamBoxBadge") ?? state.publicSite.examBoxBadge,
+        examBoxDesc: val("pubExamBoxDesc") ?? state.publicSite.examBoxDesc,
+        aboutKicker: val("pubAboutKicker") ?? state.publicSite.aboutKicker,
         aboutTitle: val("pubAboutTitle") ?? state.publicSite.aboutTitle,
         aboutText: val("pubSiteAbout") ?? state.publicSite.aboutText,
         aboutPhoto1Caption: val("pubAboutPhoto1Cap") ?? state.publicSite.aboutPhoto1Caption,
         aboutPhoto2Caption: val("pubAboutPhoto2Cap") ?? state.publicSite.aboutPhoto2Caption,
         standardsText: val("pubStandardsText") ?? state.publicSite.standardsText,
         aboutPillars,
-        processSteps,
+        servicesKicker: val("pubServicesKicker") ?? state.publicSite.servicesKicker,
+        servicesTitle: val("pubServicesTitle") ?? state.publicSite.servicesTitle,
+        servicesDesc: val("pubServicesDesc") ?? state.publicSite.servicesDesc,
+        projectsKicker: val("pubProjectsKicker") ?? state.publicSite.projectsKicker,
+        projectsTitle: val("pubProjectsTitle") ?? state.publicSite.projectsTitle,
+        projectsDesc: val("pubProjectsDesc") ?? state.publicSite.projectsDesc,
         privacyNotice: val("pubPrivacyNotice") ?? state.publicSite.privacyNotice,
+        galleryKicker: val("pubGalleryKicker") ?? state.publicSite.galleryKicker,
+        galleryTitle: val("pubGalleryTitle") ?? state.publicSite.galleryTitle,
+        galleryDesc: val("pubGalleryDesc") ?? state.publicSite.galleryDesc,
+        clientsTitle: val("pubClientsTitle") ?? state.publicSite.clientsTitle,
+        clientsDesc: val("pubClientsDesc") ?? state.publicSite.clientsDesc,
+        faqKicker: val("pubFaqKicker") ?? state.publicSite.faqKicker,
+        faqTitle: val("pubFaqTitle") ?? state.publicSite.faqTitle,
+        processSteps,
+        contactKicker: val("pubContactKicker") ?? state.publicSite.contactKicker,
         contactTitle: val("pubContactTitle") ?? state.publicSite.contactTitle,
         contactSubtitle: val("pubContactSubtitle") ?? state.publicSite.contactSubtitle,
+        inquiryTitle: val("pubInquiryTitle") ?? state.publicSite.inquiryTitle,
+        inquirySubtitle: val("pubInquirySubtitle") ?? state.publicSite.inquirySubtitle,
         footerAbout: val("pubFooterAbout") ?? state.publicSite.footerAbout,
         footerCopyright: val("pubFooterCopyright") ?? state.publicSite.footerCopyright,
+        footerNote: val("pubFooterNote") ?? state.publicSite.footerNote,
+        seoTitle: val("pubSeoTitle") ?? state.publicSite.seoTitle,
+        seoDescription: val("pubSeoDesc") ?? state.publicSite.seoDescription,
         seoKeywords: val("pubSiteKeywords") ?? state.publicSite.seoKeywords,
         publicPhone: val("pubSitePhone") ?? state.publicSite.publicPhone,
+        publicMobile: val("pubSiteMobile") ?? state.publicSite.publicMobile,
         publicWhatsapp: val("pubSiteWhatsapp") ?? state.publicSite.publicWhatsapp,
         publicEmail: val("pubSiteEmail") ?? state.publicSite.publicEmail,
+        publicWebsite: val("pubSiteWebsite") ?? state.publicSite.publicWebsite,
+        publicPostalCode: val("pubSitePostalCode") ?? state.publicSite.publicPostalCode,
+        publicRegInfo: val("pubSiteRegInfo") ?? state.publicSite.publicRegInfo,
+        publicTelegram: val("pubSiteTelegram") ?? state.publicSite.publicTelegram,
+        publicInstagram: val("pubSiteInstagram") ?? state.publicSite.publicInstagram,
         statsProjectsCount: val("pubSiteStatProj") ?? state.publicSite.statsProjectsCount,
+        statsProjectsLabel: val("pubStatProjLbl") ?? state.publicSite.statsProjectsLabel,
         statsCertsCount: val("pubSiteStatCerts") ?? state.publicSite.statsCertsCount,
+        statsCertsLabel: val("pubStatCertsLbl") ?? state.publicSite.statsCertsLabel,
         statsYearsCount: val("pubSiteStatYears") ?? state.publicSite.statsYearsCount,
+        statsYearsLabel: val("pubStatYearsLbl") ?? state.publicSite.statsYearsLabel,
         publicAddress: val("pubSiteAddress") ?? state.publicSite.publicAddress,
         workingHours: val("pubSiteHours") ?? state.publicSite.workingHours,
         visibility: {
+          showErpLogin: chk("visErpLogin", baseVis.showErpLogin),
           showVerifyBox: chk("visVerifyBox", baseVis.showVerifyBox),
           showExamBox: chk("visExamBox", baseVis.showExamBox),
           showStandards: chk("visStandards", baseVis.showStandards),
@@ -3296,6 +3416,22 @@ function bindMainViewEvents() {
       capturePublicSiteFormToState();
       const idx = Number(b.dataset.delPubGallery);
       state.publicSite.gallery = (state.publicSite?.gallery || []).filter((_, i) => i !== idx);
+      renderApp();
+    };
+  });
+  document.querySelectorAll("[data-del-pub-pillar]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      const idx = Number(b.dataset.delPubPillar);
+      state.publicSite.aboutPillars = (state.publicSite?.aboutPillars || []).filter((_, i) => i !== idx);
+      renderApp();
+    };
+  });
+  document.querySelectorAll("[data-del-pub-step]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      const idx = Number(b.dataset.delPubStep);
+      state.publicSite.processSteps = (state.publicSite?.processSteps || []).filter((_, i) => i !== idx);
       renderApp();
     };
   });

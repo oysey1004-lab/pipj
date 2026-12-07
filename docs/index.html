@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>شرکت پرهام ایمن پرداز جنوب | بازرسی فنی، ایمنی صنعتی، ارتینگ، آموزش HSE و پیمانکاری تخصصی</title>
-  <meta name="description" content="شرکت پرهام ایمن پرداز جنوب (ثبت ۳۰۰۶)؛ مرجع تخصصی بازرسی فنی تجهیزات صنعتی (ارتینگ و صاعقه‌گیر، اعلام و اطفاء حریق، جرثقیل و لیفتراک، آسانسور، مخازن تحت فشار، موتورخانه، ایمنی برق Ex و کار در ارتفاع)، آموزش تخصصی HSE، پیمانکاری ستاد و سامانه استعلام آنلاین گواهینامه QR." />
+  <meta name="description" id="metaDescription" content="شرکت پرهام ایمن پرداز جنوب (ثبت ۳۰۰۶)؛ مرجع تخصصی بازرسی فنی تجهیزات صنعتی (ارتینگ و صاعقه‌گیر، اعلام و اطفاء حریق، جرثقیل و لیفتراک، آسانسور، مخازن تحت فشار، موتورخانه، ایمنی برق Ex و کار در ارتفاع)، آموزش تخصصی HSE، پیمانکاری ستاد و سامانه استعلام آنلاین گواهینامه QR." />
   <meta name="keywords" id="metaKeywords" content="پرهام ایمن پرداز جنوب, بازرسی فنی تجهیزات صنعتی, تست ارتینگ و صاعقه گیر, تست جرثقیل و لیفتراک, بازرسی مخازن تحت فشار, تاییدیه اعلام و اطفاء حریق, ایمنی کار در ارتفاع, داربست Scafftag, ایمنی برق صنعتی, ضدانفجار Ex, آموزش HSE, آزمون آنلاین HSE, استعلام اصالت گواهینامه, پیمانکاری HSE, مناقصات ستاد ایران, بازرسی ایمنی خوزستان و جنوب" />
   <meta name="author" content="شرکت پرهام ایمن پرداز جنوب" />
   <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -144,7 +144,7 @@
         </div>
 
         <div class="nav-actions">
-          <a href="./app.html" class="nav-erp-btn">ورود همکاران (ERP)</a>
+          <a href="./app.html" id="navErpBtn" class="nav-erp-btn">ورود همکاران (ERP)</a>
           <button type="button" class="nav-toggle" id="mobileMenuBtn" aria-label="باز کردن منو">☰</button>
         </div>
       </div>
@@ -156,7 +156,7 @@
         <a href="#gallery" class="nav-link">مستندات تصویری و مشتریان</a>
         <a href="#faq" class="nav-link">سوالات متداول</a>
         <a href="#contact" class="nav-link">مشاوره و تماس با ما</a>
-        <a href="./app.html" class="nav-link" style="color:var(--gold);font-weight:800;">ورود همکاران (ERP)</a>
+        <a href="./app.html" id="mobileErpBtn" class="nav-link" style="color:var(--gold);font-weight:800;">ورود همکاران (ERP)</a>
       </div>
     </nav>
 
@@ -179,15 +179,15 @@
             <div class="hero-stats">
               <div class="stat-pill">
                 <div class="stat-num" id="statProjects">۱۸۰+</div>
-                <div class="stat-lbl">پروژه و بازرسی صنعتی اجراشده</div>
+                <div class="stat-lbl" id="statProjectsLabel">پروژه و بازرسی صنعتی اجراشده</div>
               </div>
               <div class="stat-pill">
                 <div class="stat-num" id="statCerts">۴٬۵۰۰+</div>
-                <div class="stat-lbl">گواهینامه معتبر قابل استعلام QR</div>
+                <div class="stat-lbl" id="statCertsLabel">گواهینامه معتبر قابل استعلام QR</div>
               </div>
               <div class="stat-pill">
                 <div class="stat-num" id="statYears">۱۰+ سال</div>
-                <div class="stat-lbl">تجربه مهندسی HSE و بازرسی</div>
+                <div class="stat-lbl" id="statYearsLabel">تجربه مهندسی HSE و بازرسی</div>
               </div>
             </div>
 
@@ -195,7 +195,7 @@
               <img id="pubHeroBannerImg" src="./hero-hse.jpg" alt="مهندس بازرسی فنی شرکت پرهام ایمن پرداز جنوب در حال تست تجهیزات ایمنی برق و صنعتی" />
               <figcaption class="hero-banner-caption">
                 <span id="pubHeroBannerCapText">بازرسی فنی با دستگاه‌های کالیبره و گزارش‌دهی دیجیتال یکپارچه</span>
-                <span class="badge badge-gold">ISIRI • NFPA • IEC • ASME • EN</span>
+                <span class="badge badge-gold" id="pubHeroBannerBadge">ISIRI • NFPA • IEC • ASME • EN</span>
               </figcaption>
             </figure>
           </div>
@@ -204,10 +204,10 @@
           <aside class="verify-panel" id="verify" aria-label="سامانه استعلام اصالت گواهینامه">
             <div id="verifyCertSection">
               <div class="verify-panel-head">
-                <h2>استعلام آنی اصالت گواهینامه</h2>
-                <span class="badge badge-emerald">بدون نیاز به ورود</span>
+                <h2 id="pubVerifyTitle">استعلام آنی اصالت گواهینامه</h2>
+                <span class="badge badge-emerald" id="pubVerifyBadge">بدون نیاز به ورود</span>
               </div>
-              <p class="muted" style="margin:0 0 8px;">
+              <p class="muted" id="pubVerifyDesc" style="margin:0 0 8px;">
                 شماره سریال روی گواهینامه آموزشی یا گواهی ارزیابی ایمنی را وارد کنید یا بارکد QR مدرک را اسکن نمایید:
               </p>
               <div class="verify-form-row">
@@ -219,10 +219,10 @@
 
             <div class="exam-quick-box" id="verifyExamSection">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-                <strong style="font-size:0.95rem;">ورود فراگیران به آزمون آنلاین HSE</strong>
-                <span class="badge badge-primary">کد آزمون دوره</span>
+                <strong id="pubExamBoxTitle" style="font-size:0.95rem;">ورود فراگیران به آزمون آنلاین HSE</strong>
+                <span class="badge badge-primary" id="pubExamBoxBadge">کد آزمون دوره</span>
               </div>
-              <p class="muted" style="font-size:0.84rem;margin:0 0 8px;">
+              <p class="muted" id="pubExamBoxDesc" style="font-size:0.84rem;margin:0 0 8px;">
                 اگر کد جلسه آزمون آنلاین را از مدرس دریافت کرده‌اید، برای شروع آزمون زمان‌بندی‌شده وارد شوید:
               </p>
               <div class="row-2">
@@ -251,7 +251,7 @@
       <section class="section" id="about">
         <div class="wrap about-grid">
           <div>
-            <span class="section-kicker">درباره شرکت پرهام ایمن پرداز جنوب</span>
+            <span class="section-kicker" id="pubAboutKicker">درباره شرکت پرهام ایمن پرداز جنوب</span>
             <h2 class="section-title" id="pubAboutTitle">تلفیق مهندسی میدانی HSE، بازرسی دقیق تجهیزات و فناوری هوشمند استعلام</h2>
             <p class="muted" id="pubAboutText" style="font-size:0.98rem;">
               شرکت پرهام ایمن پرداز جنوب (شماره ثبت ۳۰۰۶) با تکیه بر کارشناسان مجرب ایمنی صنعتی، برق، مکانیک و بهداشت حرفه‌ای، خدمات جامع ممیزی، بازرسی فنی و آزمون دوره‌ای تجهیزات کارگاهی، آموزش نیروی انسانی و پیمانکاری تخصصی پروژه‌های ایمن‌سازی را ارائه می‌دهد. تمام پرونده‌های بازرسی و آموزش این مجموعه در سامانه یکپارچه ERP شرکت ثبت شده و خروجی‌ها با امضای مهندسان مسئول و کد QR قابل راستی‌آزمایی آنی صادر می‌گردند.
@@ -294,9 +294,9 @@
       <section class="section section-alt" id="services">
         <div class="wrap">
           <div class="section-head">
-            <span class="section-kicker">حوزه‌های تخصصی فعالیت</span>
-            <h2 class="section-title">خدمات بازرسی فنی، ایمنی صنعتی، آموزش HSE و پیمانکاری</h2>
-            <p class="section-desc">
+            <span class="section-kicker" id="pubServicesKicker">حوزه‌های تخصصی فعالیت</span>
+            <h2 class="section-title" id="pubServicesTitle">خدمات بازرسی فنی، ایمنی صنعتی، آموزش HSE و پیمانکاری</h2>
+            <p class="section-desc" id="pubServicesDesc">
               پوشش کامل ۹ سرفصل اصلی بازرسی و ایمنی با چک‌لیست‌های تخصصی منطبق بر آخرین ویرایش استانداردهای ملی و بین‌المللی
             </p>
           </div>
@@ -487,9 +487,9 @@
       <section class="section" id="projects">
         <div class="wrap">
           <div class="section-head">
-            <span class="section-kicker">سوابق اجرایی و پروژه‌ها</span>
-            <h2 class="section-title">گزیده پروژه‌ها و تجربیات اجرایی (اطلاعات عمومی و غیرمحرمانه)</h2>
-            <p class="section-desc">
+            <span class="section-kicker" id="pubProjectsKicker">سوابق اجرایی و پروژه‌ها</span>
+            <h2 class="section-title" id="pubProjectsTitle">گزیده پروژه‌ها و تجربیات اجرایی (اطلاعات عمومی و غیرمحرمانه)</h2>
+            <p class="section-desc" id="pubProjectsDesc">
               نمونه‌ای از زمینه‌های اجرای بازرسی فنی، آموزش پرسنل و پیمانکاری HSE در صنایع مختلف کشور
             </p>
           </div>
@@ -514,9 +514,9 @@
         <div class="wrap">
           <div id="gallery">
             <div class="section-head">
-              <span class="section-kicker">مستندات تصویری و مشتریان</span>
-              <h2 class="section-title">گزارش تصویری فعالیت‌ها، تجهیزات و شرکای صنعتی</h2>
-              <p class="section-desc">
+              <span class="section-kicker" id="pubGalleryKicker">مستندات تصویری و مشتریان</span>
+              <h2 class="section-title" id="pubGalleryTitle">گزارش تصویری فعالیت‌ها، تجهیزات و شرکای صنعتی</h2>
+              <p class="section-desc" id="pubGalleryDesc">
                 تصاویر میدانی بازرسی‌ها، کارگاه‌های آموزشی، مستندات معرفی و کارفرمایانی که به خدمات ما اعتماد کرده‌اند
               </p>
             </div>
@@ -525,10 +525,10 @@
           </div>
 
           <div id="clients" style="margin-top:42px;">
-            <h3 style="text-align:center;color:var(--navy-deep);font-size:1.18rem;font-weight:800;margin:0 0 6px;">
+            <h3 id="pubClientsTitle" style="text-align:center;color:var(--navy-deep);font-size:1.18rem;font-weight:800;margin:0 0 6px;">
               سازمان‌ها، صنایع و کارفرمایان همکار
             </h3>
-            <p class="muted" style="text-align:center;margin:0 auto 14px;max-width:620px;font-size:0.88rem;">
+            <p class="muted" id="pubClientsDesc" style="text-align:center;margin:0 auto 14px;max-width:620px;font-size:0.88rem;">
               ارائه خدمات در طیف گسترده‌ای از صنایع نفت و گاز، پتروشیمی، فولاد، نیروگاه‌ها، مراکز درمانی و مجتمع‌های عمرانی
             </p>
             <div class="logos-grid" id="publicClientLogosGrid"></div>
@@ -540,8 +540,8 @@
       <section class="section" id="faq">
         <div class="wrap">
           <div class="section-head">
-            <span class="section-kicker">فرآیند کار و سوالات متداول</span>
-            <h2 class="section-title">نحوه انجام خدمات و پاسخ به پرسش‌های پرتکرار</h2>
+            <span class="section-kicker" id="pubFaqKicker">فرآیند کار و سوالات متداول</span>
+            <h2 class="section-title" id="pubFaqTitle">نحوه انجام خدمات و پاسخ به پرسش‌های پرتکرار</h2>
           </div>
 
           <div class="grid-4" id="processStepsGrid" style="margin-bottom:38px;">
@@ -592,33 +592,63 @@
       <section class="section section-alt" id="contact">
         <div class="wrap contact-grid">
           <div class="card">
-            <span class="section-kicker">اطلاعات تماس رسمی</span>
+            <span class="section-kicker" id="pubContactKicker">اطلاعات تماس رسمی</span>
             <h2 class="section-title" id="pubContactTitle" style="font-size:1.35rem;">ارتباط با واحد مهندسی، آموزش و بازرگانی</h2>
             <p class="muted" id="pubContactSubtitle">برای هماهنگی بازدید کارشناسی، دریافت پیش‌فاکتور رسمی یا دعوت به مناقصه از راه‌های زیر در ارتباط باشید:</p>
             <div class="contact-info-list">
-              <div class="contact-row">
-                <div class="muted" style="font-size:0.8rem;">تلفن تماس و مشاوره</div>
-                <strong id="pubPhoneDisplay" style="direction:ltr;display:inline-block;">در حال همگام‌سازی / ثبت در پنل</strong>
+              <div class="contact-row" id="pubPhoneRow" style="display:none;">
+                <div class="muted" style="font-size:0.8rem;">تلفن ثابت / دفتر شرکت</div>
+                <a id="pubPhoneLink" class="contact-link" href="#"></a>
               </div>
-              <div class="contact-row">
+              <div class="contact-row" id="pubMobileRow" style="display:none;">
+                <div class="muted" style="font-size:0.8rem;">تلفن همراه / هماهنگی کارشناسی</div>
+                <a id="pubMobileLink" class="contact-link" href="#"></a>
+              </div>
+              <div class="contact-row" id="pubWhatsappRow" style="display:none;">
+                <div class="muted" style="font-size:0.8rem;">واتساپ رسمی شرکت (ارسال مستقیم پیام)</div>
+                <a id="pubWhatsappLink" class="contact-link" href="#" target="_blank" rel="noopener"></a>
+              </div>
+              <div class="contact-row" id="pubEmailRow">
                 <div class="muted" style="font-size:0.8rem;">پست الکترونیک رسمی</div>
-                <strong id="pubEmailDisplay" style="direction:ltr;display:inline-block;">info@pipj.ir</strong>
+                <a id="pubEmailLink" class="contact-link" href="mailto:info@pipj.ir">info@pipj.ir</a>
               </div>
-              <div class="contact-row">
+              <div class="contact-row" id="pubWebsiteRow">
+                <div class="muted" style="font-size:0.8rem;">نشانی وب‌سایت رسمی</div>
+                <a id="pubWebsiteLink" class="contact-link" href="https://oysey1004-lab.github.io/pipj/" target="_blank" rel="noopener">https://oysey1004-lab.github.io/pipj/</a>
+              </div>
+              <div class="contact-row" id="pubAddressRow">
                 <div class="muted" style="font-size:0.8rem;">نشانی دفتر</div>
                 <strong id="pubAddressDisplay">خوزستان، اهواز — خدمات بازرسی و پیمانکاری در سراسر کشور</strong>
               </div>
-              <div class="contact-row">
+              <div class="contact-row" id="pubPostalRow" style="display:none;">
+                <div class="muted" style="font-size:0.8rem;">کد پستی</div>
+                <strong id="pubPostalCodeDisplay" style="direction:ltr;display:inline-block;"></strong>
+              </div>
+              <div class="contact-row" id="pubRegRow">
+                <div class="muted" style="font-size:0.8rem;">اطلاعات ثبت و مجوز</div>
+                <strong id="pubRegInfoDisplay">شماره ثبت ۳۰۰۶</strong>
+              </div>
+              <div class="contact-row" id="pubHoursRow">
                 <div class="muted" style="font-size:0.8rem;">ساعات پاسخگویی</div>
                 <strong id="pubHoursDisplay">شنبه تا چهارشنبه ۸:۰۰ الی ۱۷:۰۰ • پنج‌شنبه ۸:۰۰ الی ۱۳:۰۰</strong>
+              </div>
+              <div class="contact-row" id="pubSocialRow" style="display:none;">
+                <div class="muted" style="font-size:0.8rem;">شبکه‌های اجتماعی رسمی</div>
+                <div class="contact-social-links">
+                  <a id="pubTelegramLink" class="social-pill" href="#" target="_blank" rel="noopener" style="display:none;">تلگرام ↗</a>
+                  <a id="pubInstagramLink" class="social-pill" href="#" target="_blank" rel="noopener" style="display:none;">اینستاگرام ↗</a>
+                </div>
+              </div>
+              <div class="alert alert-amber" id="pubContactFallbackNote" style="margin:0;">
+                شماره تلفن و واتساپ از بخش «مدیریت و تنظیمات ← وب‌سایت عمومی و سئو» همگام‌سازی می‌شوند؛ در حال حاضر می‌توانید از ایمیل رسمی یا فرم روبرو اقدام نمایید.
               </div>
             </div>
           </div>
 
           <div class="card">
-            <h3 style="margin:0 0 6px;color:var(--navy-deep);font-size:1.15rem;">تنظیم سریع درخواست استعلام قیمت / مشاوره</h3>
-            <p class="muted" style="margin:0 0 12px;font-size:0.88rem;">
-              مشخصات اولیه درخواست را انتخاب کنید تا متن رسمی آن برای ارسال مستقیم از طریق واتساپ، ایمیل یا کپی در نامه‌نگاری آماده شود:
+            <h3 id="pubInquiryTitle" style="margin:0 0 6px;color:var(--navy-deep);font-size:1.15rem;">تنظیم سریع درخواست استعلام قیمت / مشاوره</h3>
+            <p class="muted" id="pubInquirySubtitle" style="margin:0 0 12px;font-size:0.88rem;">
+              مشخصات اولیه درخواست را انتخاب کنید تا متن رسمی آن برای ارسال مستقیم به واتساپ و ایمیل شرکت آماده شود:
             </p>
             <div style="display:flex;flex-direction:column;gap:10px;">
               <div>
@@ -649,9 +679,13 @@
                 <label for="inqNotes" style="font-size:0.84rem;font-weight:700;">توضیح کوتاه (تعداد تجهیز یا فراگیر)</label>
                 <textarea id="inqNotes" class="textarea" style="margin-top:4px;" placeholder="توضیح کوتاهی درباره محدوده کار یا زمان مدنظر بنویسید..."></textarea>
               </div>
-              <div class="row-2">
-                <a id="inqWhatsappBtn" href="#contact" class="btn btn-emerald" target="_blank" rel="noopener">ارسال از طریق واتساپ</a>
-                <a id="inqEmailBtn" href="mailto:info@pipj.ir" class="btn btn-primary">ارسال از طریق ایمیل</a>
+              <div id="inqTargetDisplay" class="inq-target-banner">
+                مقصد ارسال مستقیم: <strong>ایمیل info@pipj.ir</strong>
+              </div>
+              <div class="inq-actions-grid">
+                <a id="inqWhatsappBtn" href="#contact" class="btn btn-emerald" target="_blank" rel="noopener">ارسال واتساپ</a>
+                <a id="inqEmailBtn" href="mailto:info@pipj.ir" class="btn btn-primary">ارسال ایمیل</a>
+                <a id="inqGmailBtn" href="#contact" class="btn btn-outline" target="_blank" rel="noopener">جیمیل وب ↗</a>
               </div>
               <button type="button" id="inqCopyBtn" class="btn btn-outline">کپی متن درخواست آماده</button>
               <div id="inqCopyFeedback" class="muted" style="font-size:0.82rem;text-align:center;"></div>
@@ -692,7 +726,7 @@
       </div>
       <div class="wrap footer-bottom">
         <span id="pubFooterCopyright">© تمامی حقوق متعلق به شرکت پرهام ایمن پرداز جنوب است.</span>
-        <span>طراحی شده منطبق بر استانداردهای شفافیت، امنیت داده و دسترسی‌پذیری</span>
+        <span id="pubFooterNote">طراحی شده منطبق بر استانداردهای شفافیت، امنیت داده و دسترسی‌پذیری</span>
       </div>
     </footer>
   </div>
@@ -769,8 +803,14 @@
       let publicSiteConfig = {
         companyName: "شرکت پرهام ایمن پرداز جنوب",
         publicPhone: "",
+        publicMobile: "",
         publicEmail: "info@pipj.ir",
         publicWhatsapp: "",
+        publicWebsite: "https://oysey1004-lab.github.io/pipj/",
+        publicTelegram: "",
+        publicInstagram: "",
+        publicPostalCode: "",
+        publicRegInfo: "شماره ثبت ۳۰۰۶",
         projects: [],
         gallery: [],
         clientLogos: []
@@ -1101,35 +1141,83 @@
         }).join("");
       }
 
+      function normalizeWa(raw) {
+        const digits = toLatinDigits(String(raw || "")).replace(/[^0-9]/g, "");
+        if (!digits) return "";
+        let n = digits;
+        if (n.indexOf("00") === 0 && n.length > 10) n = n.slice(2);
+        if (n.indexOf("0") === 0 && n.length === 11) n = "98" + n.slice(1);
+        else if (n.indexOf("9") === 0 && n.length === 10) n = "98" + n;
+        return n.length >= 10 && n.length <= 15 ? n : "";
+      }
+
+      function normalizeTelHref(raw) {
+        const s = toLatinDigits(String(raw || "")).trim().replace(/[^0-9+]/g, "");
+        return s ? ("tel:" + s) : "";
+      }
+
+      function normalizeSocialHref(raw, kind) {
+        const s = String(raw || "").trim();
+        if (!s) return "";
+        if (/^https?:\/\//i.test(s)) return s;
+        const cleanHandle = s.replace(/^@+/, "");
+        if (!cleanHandle) return "";
+        if (kind === "telegram") return "https://t.me/" + cleanHandle;
+        if (kind === "instagram") return "https://instagram.com/" + cleanHandle;
+        return "https://" + cleanHandle;
+      }
+
       function updateContactActions() {
         const svc = document.getElementById("inqService")?.value || "";
         const org = document.getElementById("inqOrg")?.value?.trim() || "";
         const phone = document.getElementById("inqPhone")?.value?.trim() || "";
         const notes = document.getElementById("inqNotes")?.value?.trim() || "";
+        const coName = publicSiteConfig.companyName || "پرهام ایمن پرداز جنوب";
         const text =
           "با سلام، درخواست مشاوره / استعلام قیمت خدمت زیر را دارم:\n" +
           "• خدمت: " + svc + "\n" +
           (org ? "• سازمان / شهر: " + org + "\n" : "") +
           (phone ? "• شماره تماس: " + phone + "\n" : "") +
           (notes ? "• توضیحات: " + notes + "\n" : "") +
-          "ارسال از وب‌سایت رسمی پرهام ایمن پرداز جنوب";
+          "ارسال از وب‌سایت رسمی " + coName;
 
-        const waNum = toLatinDigits(publicSiteConfig.publicWhatsapp || publicSiteConfig.publicPhone || "").replace(/[^0-9]/g, "");
-        const waNormalized = waNum.indexOf("0") === 0 ? ("98" + waNum.slice(1)) : waNum;
+        const waNormalized = normalizeWa(
+          publicSiteConfig.publicWhatsapp || publicSiteConfig.publicMobile || publicSiteConfig.publicPhone || ""
+        );
         const waBtn = document.getElementById("inqWhatsappBtn");
         if (waBtn) {
-          if (waNormalized.length >= 10) {
-            waBtn.href = "https://wa.me/" + waNormalized + "?text=" + encodeURIComponent(text);
+          if (waNormalized) {
+            waBtn.href = "https://api.whatsapp.com/send?phone=" + waNormalized + "&text=" + encodeURIComponent(text);
+            waBtn.setAttribute("data-has-wa", "1");
+            waBtn.removeAttribute("aria-disabled");
           } else {
-            waBtn.href = "https://wa.me/?text=" + encodeURIComponent(text);
+            waBtn.href = "#contact";
+            waBtn.setAttribute("data-has-wa", "0");
           }
         }
-        const emailAddr = (publicSiteConfig.publicEmail || "info@pipj.ir").trim();
+
+        const emailAddr = String(publicSiteConfig.publicEmail || "info@pipj.ir").trim();
+        const subjectLine = "درخواست استعلام خدمت: " + svc;
         const emailBtn = document.getElementById("inqEmailBtn");
         if (emailBtn) {
           emailBtn.href = "mailto:" + encodeURIComponent(emailAddr) +
-            "?subject=" + encodeURIComponent("درخواست استعلام خدمت: " + svc) +
+            "?subject=" + encodeURIComponent(subjectLine) +
             "&body=" + encodeURIComponent(text);
+        }
+        const gmailBtn = document.getElementById("inqGmailBtn");
+        if (gmailBtn) {
+          gmailBtn.href = "https://mail.google.com/mail/?view=cm&fs=1&to=" + encodeURIComponent(emailAddr) +
+            "&su=" + encodeURIComponent(subjectLine) +
+            "&body=" + encodeURIComponent(text);
+        }
+
+        const targetBanner = document.getElementById("inqTargetDisplay");
+        if (targetBanner) {
+          const waPart = waNormalized
+            ? 'واتساپ متصل: <strong style="direction:ltr;display:inline-block;">+' + escHtml(waNormalized) + '</strong>'
+            : 'واتساپ: <span class="muted">شماره واتساپ هنوز در تنظیمات شرکت ثبت نشده است</span>';
+          const emailPart = 'ایمیل متصل: <strong style="direction:ltr;display:inline-block;">' + escHtml(emailAddr) + '</strong>';
+          targetBanner.innerHTML = waPart + " &nbsp;|&nbsp; " + emailPart;
         }
         return text;
       }
@@ -1272,6 +1360,10 @@
           const el = document.getElementById(id);
           if (el && show !== undefined) el.style.display = show ? "" : "none";
         };
+        const showErp = vis.showErpLogin !== false;
+        toggle("navErpBtn", showErp);
+        toggle("mobileErpBtn", showErp);
+
         const showVerify = vis.showVerifyBox !== false;
         const showExam = vis.showExamBox !== false;
         toggle("verifyCertSection", showVerify);
@@ -1311,22 +1403,43 @@
 
           publicSiteConfig = Object.assign({}, publicSiteConfig, d);
           const setTxt = function (id, val) {
-            if (!val) return;
+            if (val === undefined || val === null || String(val).trim() === "") return;
             const el = document.getElementById(id);
-            if (el) el.textContent = val;
+            if (el) el.textContent = String(val);
           };
+          const toggleRow = function (id, show) {
+            const el = document.getElementById(id);
+            if (el) el.style.display = show ? "" : "none";
+          };
+
+          if (d.seoTitle && !getVerifyCodeFromUrl() && !getTokenFromUrl()) {
+            document.title = d.seoTitle;
+          }
+          if (d.seoDescription) {
+            const md = document.getElementById("metaDescription");
+            if (md) md.setAttribute("content", d.seoDescription);
+          }
+          if (d.seoKeywords) {
+            const kw = document.getElementById("metaKeywords");
+            if (kw) kw.setAttribute("content", d.seoKeywords);
+          }
 
           if (d.companyName) {
             setTxt("pubBrandName", d.companyName);
             setTxt("footerBrandName", d.companyName + " (ثبت ۳۰۰۶)");
           }
           setTxt("pubBrandSub", d.brandSubtitle);
+          if (d.erpLoginLabel) {
+            setTxt("navErpBtn", d.erpLoginLabel);
+            setTxt("mobileErpBtn", d.erpLoginLabel);
+          }
           setTxt("pubHeroKicker", d.heroKicker);
           setTxt("pubHeroTitle", d.heroTitle);
           setTxt("pubHeroTagline", d.tagline);
           setTxt("pubHeroCta1", d.heroPrimaryCta);
           setTxt("pubHeroCta2", d.heroSecondaryCta);
           setTxt("pubHeroBannerCapText", d.heroBannerCaption);
+          setTxt("pubHeroBannerBadge", d.heroBannerBadge);
 
           if (d.heroBannerBase64) {
             const heroImg = document.getElementById("pubHeroBannerImg");
@@ -1334,6 +1447,14 @@
             if (heroImg && src) heroImg.src = src;
           }
 
+          setTxt("pubVerifyTitle", d.verifyTitle);
+          setTxt("pubVerifyBadge", d.verifyBadge);
+          setTxt("pubVerifyDesc", d.verifyDesc);
+          setTxt("pubExamBoxTitle", d.examBoxTitle);
+          setTxt("pubExamBoxBadge", d.examBoxBadge);
+          setTxt("pubExamBoxDesc", d.examBoxDesc);
+
+          setTxt("pubAboutKicker", d.aboutKicker);
           setTxt("pubAboutTitle", d.aboutTitle);
           setTxt("pubAboutText", d.aboutText);
           if (d.aboutPhoto1Base64) {
@@ -1350,26 +1471,129 @@
           setTxt("pubAboutPhoto2Cap", d.aboutPhoto2Caption);
 
           if (d.statsProjectsCount) setTxt("statProjects", toFa(d.statsProjectsCount));
+          setTxt("statProjectsLabel", d.statsProjectsLabel);
           if (d.statsCertsCount) setTxt("statCerts", toFa(d.statsCertsCount));
+          setTxt("statCertsLabel", d.statsCertsLabel);
           if (d.statsYearsCount) setTxt("statYears", toFa(d.statsYearsCount));
+          setTxt("statYearsLabel", d.statsYearsLabel);
 
+          setTxt("pubServicesKicker", d.servicesKicker);
+          setTxt("pubServicesTitle", d.servicesTitle);
+          setTxt("pubServicesDesc", d.servicesDesc);
+
+          setTxt("pubProjectsKicker", d.projectsKicker);
+          setTxt("pubProjectsTitle", d.projectsTitle);
+          setTxt("pubProjectsDesc", d.projectsDesc);
           if (d.privacyNotice) {
             const pb = document.getElementById("pubPrivacyBanner");
             if (pb) pb.textContent = "🔒 " + d.privacyNotice;
           }
+
+          setTxt("pubGalleryKicker", d.galleryKicker);
+          setTxt("pubGalleryTitle", d.galleryTitle);
+          setTxt("pubGalleryDesc", d.galleryDesc);
+          setTxt("pubClientsTitle", d.clientsTitle);
+          setTxt("pubClientsDesc", d.clientsDesc);
+          setTxt("pubFaqKicker", d.faqKicker);
+          setTxt("pubFaqTitle", d.faqTitle);
+
+          setTxt("pubContactKicker", d.contactKicker);
           setTxt("pubContactTitle", d.contactTitle);
           setTxt("pubContactSubtitle", d.contactSubtitle);
-          if (d.publicPhone) setTxt("pubPhoneDisplay", toFa(d.publicPhone));
-          setTxt("pubEmailDisplay", d.publicEmail);
+          setTxt("pubInquiryTitle", d.inquiryTitle);
+          setTxt("pubInquirySubtitle", d.inquirySubtitle);
+
+          // Structured Official Contact Card
+          const phoneVal = String(d.publicPhone || "").trim();
+          const mobileVal = String(d.publicMobile || "").trim();
+          const waRaw = String(d.publicWhatsapp || "").trim();
+          const waNorm = normalizeWa(waRaw || mobileVal || phoneVal);
+          const emailVal = String(publicSiteConfig.publicEmail || "info@pipj.ir").trim();
+          const webVal = String(publicSiteConfig.publicWebsite || "").trim();
+          const postalVal = String(publicSiteConfig.publicPostalCode || "").trim();
+          const regVal = String(publicSiteConfig.publicRegInfo || "").trim();
+          const tgUrl = normalizeSocialHref(d.publicTelegram, "telegram");
+          const igUrl = normalizeSocialHref(d.publicInstagram, "instagram");
+
+          const phoneLink = document.getElementById("pubPhoneLink");
+          if (phoneVal && phoneLink) {
+            phoneLink.textContent = toFa(phoneVal);
+            phoneLink.href = normalizeTelHref(phoneVal) || "#contact";
+            toggleRow("pubPhoneRow", true);
+          } else {
+            toggleRow("pubPhoneRow", false);
+          }
+
+          const mobileLink = document.getElementById("pubMobileLink");
+          if (mobileVal && mobileVal !== phoneVal && mobileLink) {
+            mobileLink.textContent = toFa(mobileVal);
+            mobileLink.href = normalizeTelHref(mobileVal) || "#contact";
+            toggleRow("pubMobileRow", true);
+          } else {
+            toggleRow("pubMobileRow", false);
+          }
+
+          const waLink = document.getElementById("pubWhatsappLink");
+          if (waNorm && waLink) {
+            waLink.textContent = "+" + toFa(waNorm) + " (ارسال پیام در واتساپ ↗)";
+            waLink.href = "https://api.whatsapp.com/send?phone=" + waNorm;
+            toggleRow("pubWhatsappRow", true);
+          } else {
+            toggleRow("pubWhatsappRow", false);
+          }
+
+          const emailLink = document.getElementById("pubEmailLink");
+          if (emailVal && emailLink) {
+            emailLink.textContent = emailVal;
+            emailLink.href = "mailto:" + encodeURIComponent(emailVal);
+            toggleRow("pubEmailRow", true);
+          } else {
+            toggleRow("pubEmailRow", false);
+          }
+
+          const webLink = document.getElementById("pubWebsiteLink");
+          if (webVal && webLink) {
+            webLink.textContent = webVal;
+            webLink.href = /^https?:\/\//i.test(webVal) ? webVal : ("https://" + webVal);
+            toggleRow("pubWebsiteRow", true);
+          } else {
+            toggleRow("pubWebsiteRow", false);
+          }
+
           setTxt("pubAddressDisplay", d.publicAddress);
+          toggleRow("pubAddressRow", Boolean(d.publicAddress || document.getElementById("pubAddressDisplay")?.textContent));
+
+          if (postalVal) {
+            setTxt("pubPostalCodeDisplay", toFa(postalVal));
+            toggleRow("pubPostalRow", true);
+          } else {
+            toggleRow("pubPostalRow", false);
+          }
+
+          if (regVal) {
+            setTxt("pubRegInfoDisplay", toFa(regVal));
+            toggleRow("pubRegRow", true);
+          }
+
           if (d.workingHours) setTxt("pubHoursDisplay", toFa(d.workingHours));
+
+          const tgEl = document.getElementById("pubTelegramLink");
+          const igEl = document.getElementById("pubInstagramLink");
+          if (tgEl) {
+            tgEl.href = tgUrl || "#contact";
+            tgEl.style.display = tgUrl ? "inline-flex" : "none";
+          }
+          if (igEl) {
+            igEl.href = igUrl || "#contact";
+            igEl.style.display = igUrl ? "inline-flex" : "none";
+          }
+          toggleRow("pubSocialRow", Boolean(tgUrl || igUrl));
+
+          toggleRow("pubContactFallbackNote", !phoneVal && !mobileVal && !waNorm);
+
           setTxt("pubFooterAbout", d.footerAbout);
           setTxt("pubFooterCopyright", d.footerCopyright);
-
-          if (d.seoKeywords) {
-            const kw = document.getElementById("metaKeywords");
-            if (kw) kw.setAttribute("content", d.seoKeywords);
-          }
+          setTxt("pubFooterNote", d.footerNote);
 
           renderPublicStandards(d.standardsText);
           renderPublicPillars(d.aboutPillars);
@@ -2132,6 +2356,22 @@
         if (el) el.addEventListener("input", updateContactActions);
         if (el) el.addEventListener("change", updateContactActions);
       });
+
+      const waActionBtn = document.getElementById("inqWhatsappBtn");
+      if (waActionBtn) {
+        waActionBtn.onclick = function (e) {
+          if (waActionBtn.getAttribute("data-has-wa") === "1") return;
+          e.preventDefault();
+          const txt = updateContactActions();
+          const fb = document.getElementById("inqCopyFeedback");
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(txt).catch(function () {});
+          }
+          if (fb) {
+            fb.textContent = "شماره واتساپ شرکت هنوز در تنظیمات پنل مدیریت ثبت نشده است؛ متن درخواست کپی شد — لطفاً از دکمه ایمیل یا جیمیل وب استفاده نمایید.";
+          }
+        };
+      }
 
       document.getElementById("inqCopyBtn").onclick = function () {
         const txt = updateContactActions();

@@ -960,13 +960,22 @@ service cloud.firestore {
         ]) &&
         incoming().keys().hasOnly([
           'siteId', 'workspaceId', 'createdByUid', 'companyName', 'tagline', 'aboutText',
-          'seoKeywords', 'publicPhone', 'publicEmail', 'publicWhatsapp', 'publicAddress', 'workingHours',
-          'statsProjectsCount', 'statsCertsCount', 'statsYearsCount',
+          'seoTitle', 'seoDescription', 'seoKeywords', 'erpLoginLabel',
+          'publicPhone', 'publicMobile', 'publicEmail', 'publicWhatsapp', 'publicWebsite',
+          'publicTelegram', 'publicInstagram', 'publicAddress', 'publicPostalCode', 'publicRegInfo', 'workingHours',
+          'statsProjectsCount', 'statsProjectsLabel', 'statsCertsCount', 'statsCertsLabel', 'statsYearsCount', 'statsYearsLabel',
           'brandSubtitle', 'heroKicker', 'heroTitle', 'heroPrimaryCta', 'heroSecondaryCta',
-          'heroBannerBase64', 'heroBannerCaption', 'aboutTitle',
+          'heroBannerBase64', 'heroBannerCaption', 'heroBannerBadge',
+          'verifyTitle', 'verifyBadge', 'verifyDesc', 'examBoxTitle', 'examBoxBadge', 'examBoxDesc',
+          'aboutKicker', 'aboutTitle',
           'aboutPhoto1Base64', 'aboutPhoto1Caption', 'aboutPhoto2Base64', 'aboutPhoto2Caption',
-          'standardsText', 'aboutPillars', 'services', 'processSteps', 'faqs',
-          'privacyNotice', 'contactTitle', 'contactSubtitle', 'footerAbout', 'footerCopyright', 'visibility',
+          'standardsText', 'aboutPillars',
+          'servicesKicker', 'servicesTitle', 'servicesDesc', 'services',
+          'projectsKicker', 'projectsTitle', 'projectsDesc', 'privacyNotice',
+          'galleryKicker', 'galleryTitle', 'galleryDesc', 'clientsTitle', 'clientsDesc',
+          'faqKicker', 'faqTitle', 'processSteps', 'faqs',
+          'contactKicker', 'contactTitle', 'contactSubtitle', 'inquiryTitle', 'inquirySubtitle',
+          'footerAbout', 'footerCopyright', 'footerNote', 'visibility',
           'projects', 'gallery', 'clientLogos', 'createdAt', 'updatedAt'
         ]) &&
         isValidPublicSite(incoming());
@@ -979,14 +988,23 @@ service cloud.firestore {
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'companyName', 'tagline', 'aboutText', 'seoKeywords',
-          'publicPhone', 'publicEmail', 'publicWhatsapp', 'publicAddress', 'workingHours',
-          'statsProjectsCount', 'statsCertsCount', 'statsYearsCount',
+          'companyName', 'tagline', 'aboutText',
+          'seoTitle', 'seoDescription', 'seoKeywords', 'erpLoginLabel',
+          'publicPhone', 'publicMobile', 'publicEmail', 'publicWhatsapp', 'publicWebsite',
+          'publicTelegram', 'publicInstagram', 'publicAddress', 'publicPostalCode', 'publicRegInfo', 'workingHours',
+          'statsProjectsCount', 'statsProjectsLabel', 'statsCertsCount', 'statsCertsLabel', 'statsYearsCount', 'statsYearsLabel',
           'brandSubtitle', 'heroKicker', 'heroTitle', 'heroPrimaryCta', 'heroSecondaryCta',
-          'heroBannerBase64', 'heroBannerCaption', 'aboutTitle',
+          'heroBannerBase64', 'heroBannerCaption', 'heroBannerBadge',
+          'verifyTitle', 'verifyBadge', 'verifyDesc', 'examBoxTitle', 'examBoxBadge', 'examBoxDesc',
+          'aboutKicker', 'aboutTitle',
           'aboutPhoto1Base64', 'aboutPhoto1Caption', 'aboutPhoto2Base64', 'aboutPhoto2Caption',
-          'standardsText', 'aboutPillars', 'services', 'processSteps', 'faqs',
-          'privacyNotice', 'contactTitle', 'contactSubtitle', 'footerAbout', 'footerCopyright', 'visibility',
+          'standardsText', 'aboutPillars',
+          'servicesKicker', 'servicesTitle', 'servicesDesc', 'services',
+          'projectsKicker', 'projectsTitle', 'projectsDesc', 'privacyNotice',
+          'galleryKicker', 'galleryTitle', 'galleryDesc', 'clientsTitle', 'clientsDesc',
+          'faqKicker', 'faqTitle', 'processSteps', 'faqs',
+          'contactKicker', 'contactTitle', 'contactSubtitle', 'inquiryTitle', 'inquirySubtitle',
+          'footerAbout', 'footerCopyright', 'footerNote', 'visibility',
           'projects', 'gallery', 'clientLogos', 'updatedAt'
         ]) &&
         isValidPublicSite(incoming());
