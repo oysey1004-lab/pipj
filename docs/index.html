@@ -685,7 +685,6 @@
               <div class="inq-actions-grid">
                 <a id="inqWhatsappBtn" href="#contact" class="btn btn-emerald" target="_blank" rel="noopener">ارسال واتساپ</a>
                 <a id="inqEmailBtn" href="mailto:info@pipj.ir" class="btn btn-primary">ارسال ایمیل</a>
-                <a id="inqGmailBtn" href="#contact" class="btn btn-outline" target="_blank" rel="noopener">جیمیل وب ↗</a>
               </div>
               <button type="button" id="inqCopyBtn" class="btn btn-outline">کپی متن درخواست آماده</button>
               <div id="inqCopyFeedback" class="muted" style="font-size:0.82rem;text-align:center;"></div>
@@ -1202,12 +1201,6 @@
         if (emailBtn) {
           emailBtn.href = "mailto:" + encodeURIComponent(emailAddr) +
             "?subject=" + encodeURIComponent(subjectLine) +
-            "&body=" + encodeURIComponent(text);
-        }
-        const gmailBtn = document.getElementById("inqGmailBtn");
-        if (gmailBtn) {
-          gmailBtn.href = "https://mail.google.com/mail/?view=cm&fs=1&to=" + encodeURIComponent(emailAddr) +
-            "&su=" + encodeURIComponent(subjectLine) +
             "&body=" + encodeURIComponent(text);
         }
 
@@ -2368,7 +2361,7 @@
             navigator.clipboard.writeText(txt).catch(function () {});
           }
           if (fb) {
-            fb.textContent = "شماره واتساپ شرکت هنوز در تنظیمات پنل مدیریت ثبت نشده است؛ متن درخواست کپی شد — لطفاً از دکمه ایمیل یا جیمیل وب استفاده نمایید.";
+            fb.textContent = "شماره واتساپ شرکت هنوز در تنظیمات پنل مدیریت ثبت نشده است؛ متن درخواست کپی شد — لطفاً از دکمه ارسال ایمیل استفاده نمایید.";
           }
         };
       }
