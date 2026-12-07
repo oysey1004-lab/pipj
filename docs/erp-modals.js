@@ -4215,4 +4215,95 @@ export function showPublicClientLogoModal(onAdd) {
   };
 }
 
+export function showPublicServiceModal(existingSvc, onSave) {
+  const s = existingSvc || {};
+  const bulletsText = Array.isArray(s.bullets) ? s.bullets.join("\n") : "";
+  openModal(
+    existingSvc ? "ویرایش خدمت در وب‌سایت عمومی" : "افزودن خدمت جدید به وب‌سایت عمومی",
+    `
+      <div class="grid-3">
+        <div class="field"><label>آیکون (ایموجی)</label>
+          <input class="input" id="psIcon" value="${escHtml(s.icon || "🛡️")}" placeholder="⚡" />
+        </div>
+        <div class="field"><label>برچسب حوزه</label>
+          <input class="input" id="psBadge" value="${escHtml(s.badge || "بازرسی فنی")}" />
+        </div>
+        <div class="field"><label>گروه فیلتر سایت</label>
+          <select class="select" id="psCat">
+            <option value="INSPECTION" ${s.category === "INSPECTION" ? "selected" : ""}>بازرسی فنی و ایمنی</option>
+            <option value="TRAINING" ${s.category === "TRAINING" ? "selected" : ""}>آموزش و آزمون HSE</option>
+            <option value="CONTRACTING" ${s.category === "CONTRACTING" ? "selected" : ""}>پیمانکاری و سامانه ستاد</option>
+            <option value="TRAINING CONTRACTING" ${s.category === "TRAINING CONTRACTING" ? "selected" : ""}>آموزش و پیمانکاری (مشترک)</option>
+          </select>
+        </div>
+      </div>
+      <div class="field"><label>عنوان خدمت *</label>
+        <input class="input" id="psTitle" value="${escHtml(s.title || "")}" placeholder="مثال: تست و بازرسی سیستم ارتینگ..." />
+      </div>
+      <div class="field"><label>شرح موارد و دامنه خدمت (هر مورد در یک خط، حداکثر ۶ خط)</label>
+        <textarea class="textarea" id="psBullets" style="min-height:110px;" placeholder="سنجش مقاومت چاه ارت...&#10;تست کلید محافظ جان...">${escHtml(bulletsText)}</textarea>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>استانداردهای مرجع</label>
+          <input class="input input-ltr" id="psStd" value="${escHtml(s.standards || "")}" placeholder="IEC 60364 • IEEE 80" />
+        </div>
+        <div class="field"><label>عنوان در فرم استعلام تماس</label>
+          <input class="input" id="psInq" value="${escHtml(s.inquiryLabel || s.title || "")}" />
+        </div>
+      </div>
+    `,
+    `<button class="btn btn-outline" id="psCancel">انصراف</button><button class="btn btn-primary" id="psSave">ثبت در پیش‌نویس سایت</button>`
+  );
+  document.getElementById("psCancel").onclick = closeModal;
+  document.getElementById("psSave").onclick = () => {
+    const title = document.getElementById("psTitle").value.trim();
+    if (!title) return alert("عنوان خدمت را وارد کنید.");
+    const bullets = document.getElementById("psBullets").value
+      .split(/\r?\n/)
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    onSave({
+      id: s.id || newDocId("svc"),
+      icon: document.getElementById("psIcon").value.trim().slice(0, 16) || "🛡️",
+      badge: document.getElementById("psBadge").value.trim().slice(0, 40) || "بازرسی فنی",
+      category: document.getElementById("psCat").value,
+      title: title.slice(0, 180),
+      bullets,
+      standards: document.getElementById("psStd").value.trim().slice(0, 180),
+      inquiryLabel: document.getElementById("psInq").value.trim().slice(0, 180) || title.slice(0, 180)
+    });
+    closeModal();
+  };
+}
+
+export function showPublicFaqModal(existingFaq, onSave) {
+  const f = existingFaq || {};
+  openModal(
+    existingFaq ? "ویرایش سوال متداول سایت" : "افزودن سوال متداول جدید به سایت",
+    `
+      <div class="field"><label>پرسش *</label>
+        <input class="input" id="pfQuestion" value="${escHtml(f.question || "")}" placeholder="مثلاً: نحوه استعلام گواهینامه چگونه است؟" />
+      </div>
+      <div class="field"><label>پاسخ کامل *</label>
+        <textarea class="textarea" id="pfAnswer" style="min-height:120px;">${escHtml(f.answer || "")}</textarea>
+      </div>
+    `,
+    `<button class="btn btn-outline" id="pfCancel">انصراف</button><button class="btn btn-primary" id="pfSave">ثبت در پیش‌نویس سایت</button>`
+  );
+  document.getElementById("pfCancel").onclick = closeModal;
+  document.getElementById("pfSave").onclick = () => {
+    const question = document.getElementById("pfQuestion").value.trim();
+    const answer = document.getElementById("pfAnswer").value.trim();
+    if (!question || !answer) return alert("پرسش و پاسخ هر دو الزامی هستند.");
+    onSave({
+      id: f.id || newDocId("faq"),
+      question: question.slice(0, 260),
+      answer: answer.slice(0, 1200)
+    });
+    closeModal();
+  };
+}
+
+
 

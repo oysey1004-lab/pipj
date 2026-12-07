@@ -31,11 +31,15 @@
 
 html {
   scroll-behavior: smooth;
+  max-width: 100%;
+  overflow-x: clip;
 }
 
 body {
   margin: 0;
   padding: 0;
+  max-width: 100%;
+  overflow-x: clip;
   font-family: "Vazirmatn", Tahoma, "Segoe UI", system-ui, -apple-system, sans-serif;
   background: var(--bg);
   color: var(--text);
@@ -85,7 +89,8 @@ img {
   align-items: center;
   gap: 11px;
   text-decoration: none;
-  flex-shrink: 0;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .nav-logo {
@@ -96,12 +101,14 @@ img {
   padding: 3px;
   border: 1.5px solid var(--gold);
   object-fit: contain;
+  flex-shrink: 0;
 }
 
 .nav-brand-title {
   font-weight: 800;
   font-size: 1rem;
   line-height: 1.25;
+  overflow-wrap: anywhere;
 }
 
 .nav-brand-sub {
@@ -185,6 +192,8 @@ img {
   flex-direction: column;
   gap: 6px;
   padding-top: 10px;
+  max-height: 75vh;
+  overflow-y: auto;
 }
 
 /* ==================== BUTTONS, INPUTS, BADGES ==================== */
@@ -352,6 +361,10 @@ img {
   align-items: start;
 }
 
+.hero-grid.hero-single-col {
+  grid-template-columns: 1fr;
+}
+
 .hero-kicker {
   display: inline-flex;
   align-items: center;
@@ -506,6 +519,8 @@ img {
   padding: 6px 12px;
   border-radius: 999px;
   direction: ltr;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 /* ==================== SECTIONS & CARDS ==================== */
@@ -547,6 +562,27 @@ img {
   margin: 0;
   color: var(--muted);
   font-size: 0.96rem;
+}
+
+.card,
+.verify-panel,
+.service-card,
+.project-card,
+.step-box,
+.contact-row,
+.faq-item,
+.hero-grid > *,
+.about-grid > *,
+.contact-grid > *,
+.footer-grid > *,
+.grid-2 > *,
+.grid-3 > *,
+.grid-4 > *,
+.pillar-list > *,
+.about-photos > *,
+.row-2 > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .card {
@@ -757,7 +793,7 @@ img {
 /* Gallery */
 .gallery-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: 16px;
 }
 
@@ -795,7 +831,7 @@ img {
 /* Client Logos */
 .logos-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 145px), 1fr));
   gap: 14px;
   margin-top: 22px;
 }
@@ -1238,7 +1274,50 @@ img {
 }
 
 @media (max-width: 640px) {
-  .hero-stats,
+  .wrap {
+    padding: 0 12px;
+  }
+  .site-nav-inner {
+    gap: 8px;
+    min-height: 60px;
+  }
+  .nav-logo {
+    width: 38px;
+    height: 38px;
+  }
+  .nav-brand-title {
+    font-size: 0.88rem;
+  }
+  .hero-section {
+    padding: 24px 0 30px;
+  }
+  .hero-kicker {
+    font-size: 0.75rem;
+    padding: 5px 10px;
+  }
+  .hero-title {
+    font-size: 1.35rem;
+  }
+  .hero-cta-row .btn {
+    width: 100%;
+  }
+  .hero-stats {
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 8px;
+  }
+  .section {
+    padding: 34px 0;
+  }
+  .verify-panel {
+    padding: 14px;
+    border-radius: 16px;
+  }
+  .card,
+  .service-card,
+  .project-card,
+  .step-box {
+    padding: 14px;
+  }
   .grid-2,
   .grid-3,
   .grid-4,
@@ -1251,7 +1330,8 @@ img {
     display: none;
   }
   .nav-erp-btn {
-    padding: 8px 11px;
-    font-size: 0.8rem;
+    padding: 6px 10px;
+    font-size: 0.78rem;
+    min-height: 40px;
   }
 }

@@ -1702,14 +1702,261 @@ export function remainingAnnualLeaveDays(staffMember, leaveRequests = [], shamsi
   return { quota, used, remaining: Math.max(0, quota - used) };
 }
 
+export const DEFAULT_SITE_STANDARDS = [
+  "NFPA 10 / 13 / 70E / 72",
+  "IEC 60364 & IEC 60079 (Ex)",
+  "IEEE 80 / 1100",
+  "ASME Sec I & VIII / API 510",
+  "EN 81 / ISIRI 6303",
+  "EN 12811 / EN 795 (Scafftag)",
+  "OSHA 1926 / مبحث ۳ و ۱۳ مقررات ملی"
+].join("\n");
+
+export const DEFAULT_SITE_PILLARS = [
+  {
+    title: "تجهیزات اندازه‌گیری کالیبره",
+    desc: "انجام تست‌های ارت، ترموگرافی، ضخامت‌سنجی التراسونیک و ارتعاش با مستندات کالیبراسیون معتبر."
+  },
+  {
+    title: "مدیریت ریشه عدم انطباق (NC)",
+    desc: "ارائه گزارش مغایرت‌های فنی همراه با مستندسازی تصویری، اولویت‌بندی ریسک و پیگیری تا رفع کامل نقص."
+  },
+  {
+    title: "آموزش و آزمون آنلاین کد ملی",
+    desc: "برگزاری دوره‌های HSE کارگاهی و سنجش آنلاین فراگیران با ثبت خودکار نمره و صدور گواهینامه دیجیتال."
+  },
+  {
+    title: "آمادگی مناقصات و سامانه ستاد",
+    desc: "اجرای قراردادهای پیمانکاری HSE، صورت‌وضعیت فهرست‌بها و تامین تجهیزات ایمنی مطابق ضوابط کارفرمایان."
+  }
+];
+
+export const DEFAULT_SITE_PROCESS = [
+  {
+    step: "۱",
+    title: "ثبت نیاز و مشاوره فنی",
+    desc: "تعیین دقیق کاربری سایت، نوع تجهیزات، استاندارد مرجع و زمان اعزام تیم مهندسی."
+  },
+  {
+    step: "۲",
+    title: "بازرسی میدانی و آزمون کالیبره",
+    desc: "اجرای چک‌لیست استاندارد و اندازه‌گیری دقیق مقادیر با دستگاه‌های دارای گواهی کالیبراسیون."
+  },
+  {
+    step: "۳",
+    title: "گزارش فنی و رفع عدم انطباق",
+    desc: "تحویل گزارش کامل مهندسی به همراه فهرست موارد اصلاحی (NC) و پشتیبانی تا رفع نهایی."
+  },
+  {
+    step: "۴",
+    title: "صدور گواهینامه QR آنلاین",
+    desc: "ثبت مدرک در پرتال شرکت و امکان استعلام آنی اصالت توسط کارفرما و بازرسان قانونی."
+  }
+];
+
+export const DEFAULT_SITE_SERVICES = [
+  {
+    id: "svc_earthing",
+    icon: "⚡",
+    badge: "بازرسی فنی",
+    category: "INSPECTION",
+    title: "تست و بازرسی سیستم ارتینگ، هم‌بندی و صاعقه‌گیر",
+    bullets: [
+      "سنجش مقاومت چاه ارت و هم‌بندی در ۱۳ کاربری تخصصی (بیمارستانی IT، پتروشیمی و Ex، اسکله و پایانه نفتی، دیتاسنتر، نیروگاه، کارخانه و جایگاه سوخت)",
+      "تست عملکرد کلید محافظ جان (RCD)، امپدانس حلقه خطا و تفاوت N-PE",
+      "بازرسی صاعقه‌گیر و هم‌بندی الکترواستاتیک بازوهای بارگیری و مخازن"
+    ],
+    standards: "IEC 60364 • IEEE 80 • ISGOTT • مبحث ۱۳",
+    inquiryLabel: "بازرسی سیستم ارتینگ، هم‌بندی و صاعقه‌گیر"
+  },
+  {
+    id: "svc_fire",
+    icon: "🔥",
+    badge: "بازرسی فنی",
+    category: "INSPECTION",
+    title: "بازرسی سیستم‌های اعلام و اطفاء حریق و ایمنی ساختمان",
+    bullets: [
+      "تست دتکتورهای دود، حرارت و شعله، آژیر و باتری بک‌آپ پنل اعلام حریق",
+      "ارزیابی پمپ‌خانه آتش‌نشانی، اسپرینکلر، جعبه F-Box و تست هیدرواستاتیک کپسول‌ها",
+      "ممیزی سیستم اطفاء گازی (FM200 / CO2)، فوم تانک‌فارم و مسیرهای خروج اضطراری"
+    ],
+    standards: "NFPA 10 / 13 / 20 / 72 • مبحث ۳",
+    inquiryLabel: "بازرسی سیستم‌های اعلام و اطفاء حریق"
+  },
+  {
+    id: "svc_lifting",
+    icon: "🏗️",
+    badge: "بازرسی فنی",
+    category: "INSPECTION",
+    title: "بازرسی فنی جرثقیل، لیفتراک، تاورکرین و ادوات باربرداری",
+    bullets: [
+      "تست بار استاتیک و دینامیک ۱۲۵٪، اندازه‌گیری خیز تیر و بررسی لیمیت‌سوئیچ‌ها",
+      "بازرسی جرثقیل سقفی، دروازه‌ای، بازویی، موبایل، تاورکرین و تله‌هندلر",
+      "تست لیفتراک، ریچتراک و کنترل سلامت اسلینگ، سیم‌بکسل، زنجیر و شگل‌ها"
+    ],
+    standards: "ASME B30 • CMAA 70 • EN 13000 • ISIRI 11103",
+    inquiryLabel: "بازرسی فنی جرثقیل، لیفتراک و ادوات باربرداری"
+  },
+  {
+    id: "svc_elevator",
+    icon: "🛗",
+    badge: "بازرسی فنی",
+    category: "INSPECTION",
+    title: "بازرسی ایمنی آسانسور، بالابر کارگاهی و پله‌برقی",
+    bullets: [
+      "آزمون عملکرد پاراشوت، گاورنر، تعلیق سیم‌بکسل و قفل‌های ایمنی درب طبقات",
+      "بازرسی آسانسور کششی، MRL، هیدرولیک، باربر، غذابر و پله‌برقی مجتمع‌ها",
+      "کنترل هم‌ترازی توقف، حفاظت اضافه بار و سیستم نجات اضطراری"
+    ],
+    standards: "ISIRI 6303-1/2 • EN 81-20 • EN 115",
+    inquiryLabel: "بازرسی ایمنی آسانسور و پله‌برقی"
+  },
+  {
+    id: "svc_pressure",
+    icon: "🛢️",
+    badge: "بازرسی فنی",
+    category: "INSPECTION",
+    title: "بازرسی ظروف تحت فشار، دیگ بخار، اتوکلاو و مخازن",
+    bullets: [
+      "ضخامت‌سنجی التراسونیک (UT / NDT) مخازن هوای فشرده، LPG، کرایوژنیک و مخازن ذخیره",
+      "تست کالیبراسیون شیر اطمینان (PSV)، کنترلر سطح آب و اینترلاک ایمنی دیگ بخار",
+      "ارزیابی اتوکلاوهای بیمارستانی/صنعتی و مبدل‌های حرارتی پوسته و لوله"
+    ],
+    standards: "ASME Sec I & VIII • API 510 / 653 • ISIRI 7911",
+    inquiryLabel: "بازرسی مخازن تحت فشار، دیگ بخار و اتوکلاو"
+  },
+  {
+    id: "svc_boiler",
+    icon: "⚙️",
+    badge: "بازرسی فنی",
+    category: "INSPECTION",
+    title: "بازرسی ایمنی موتورخانه، چیلر، برج خنک‌کن و قطار گاز",
+    bullets: [
+      "کنترل ایمنی مشعل، پرشرسوئیچ مین/ماکس گاز، دتکتور نشت و فتوسل شعله",
+      "ممیزی دیگ‌های بخار و آبگرم، Flow Switch، ترموستات حدی و منبع انبساط",
+      "ارزیابی پمپ‌خانه، حفاظ کوپلینگ‌ها، کدبندی کلکتور و عایق‌کاری ایمن"
+    ],
+    standards: "NFPA 85 • ASHRAE 15 • مبحث ۱۴ و ۱۷",
+    inquiryLabel: "بازرسی ایمنی موتورخانه و تأسیسات حرارتی"
+  },
+  {
+    id: "svc_elec_ex",
+    icon: "🔌",
+    badge: "بازرسی فنی",
+    category: "INSPECTION",
+    title: "ایمنی برق صنعتی، ترموگرافی و تجهیزات ضدانفجار Ex",
+    bullets: [
+      "ترموگرافی مادون قرمز تابلوهای توزیع LV، سلول‌های فشار متوسط MV، MCC و VFD",
+      "بازرسی تأسیسات ضدانفجار Ex d / Ex e در پالایشگاه و پتروشیمی و دستورالعمل LOTO",
+      "بررسی دیزل‌ژنراتور، ATS، اتاق باتری UPS و نیروگاه‌های خورشیدی DC"
+    ],
+    standards: "IEC 60079 • IEC 61439 • NFPA 70E",
+    inquiryLabel: "ایمنی برق صنعتی، ترموگرافی و مناطق ضدانفجار Ex"
+  },
+  {
+    id: "svc_height",
+    icon: "🪜",
+    badge: "بازرسی فنی",
+    category: "INSPECTION",
+    title: "ایمنی کار در ارتفاع، داربست Scafftag، لایف‌لاین و راپل",
+    bullets: [
+      "بازرسی مهندسی داربست فلزی، مهاربندی سازه و صدور تگ ایمنی Scafftag",
+      "آزمون خطوط حیات (لایف‌لاین افقی/عمودی)، نقاط انکر ۲۲ کیلونیوتن و هارنس",
+      "ممیزی کلایمر برقی، بالابر نفربر متحرک (MEWP) و تجهیزات کار با طناب"
+    ],
+    standards: "EN 12811 • EN 795 • OSHA 1926.451 • ISO 22846",
+    inquiryLabel: "ایمنی کار در ارتفاع، داربست و لایف‌لاین"
+  },
+  {
+    id: "svc_training_contract",
+    icon: "🎓",
+    badge: "آموزش و پیمانکاری",
+    category: "TRAINING CONTRACTING",
+    title: "آموزش تخصصی HSE، آزمون آنلاین و پیمانکاری ایمنی (ستاد)",
+    bullets: [
+      "برگزاری دوره‌های عمومی و تخصصی HSE، برق، کار در ارتفاع، اطفاء حریق و LOTO",
+      "آزمون آنلاین زمان‌بندی‌شده با کد ملی و صدور گواهینامه QR قابل استعلام عمومی",
+      "اجرای پیمان‌های تأمین نیروی HSE، نصب ارت/اعلام و اطفاء حریق و پروژه‌های سامانه ستاد"
+    ],
+    standards: "گواهی معتبر QR • قراردادهای فهرست‌بها و ستاد",
+    inquiryLabel: "دوره‌های آموزشی HSE و پیمانکاری تخصصی"
+  }
+];
+
+export const DEFAULT_SITE_FAQS = [
+  {
+    id: "faq_1",
+    question: "چگونه می‌توانیم اصالت گواهینامه آموزشی یا گواهی ارزیابی ایمنی را تأیید کنیم؟",
+    answer:
+      "بارکد QR چاپ‌شده روی برگه گواهینامه را اسکن کنید یا شماره سریال مدرک را در کادر «استعلام آنی اصالت گواهینامه» در بالای همین صفحه وارد نمایید تا مشخصات، تاریخ اعتبار و وضعیت ابطال یا صحت به‌صورت لحظه‌ای و بدون نیاز به ورود نمایش داده شود."
+  },
+  {
+    id: "faq_2",
+    question: "تست ارتینگ، صاعقه‌گیر و ایمنی برق شامل چه بخش‌هایی است؟",
+    answer:
+      "تیم بازرسی برق شرکت متناسب با کاربری محیط (بیمارستانی IT، مناطق ضدانفجار پتروشیمی، اسکله نفتی، صنعتی، نیروگاهی، دیتاسنتر و ساختمانی) مقاومت چاه ارت، تداوم هم‌بندی اصلی و اضافی، عملکرد کلیدهای RCD، امپدانس حلقه خطا و ترموگرافی تابلوها را اندازه‌گیری و گزارش می‌کند."
+  },
+  {
+    id: "faq_3",
+    question: "مدارک مورد نیاز برای تست جرثقیل، لیفتراک و ظروف تحت فشار چیست؟",
+    answer:
+      "در بازدید میدانی اطلاعات پلاک تجهیز، ظرفیت نامی (SWL یا فشار کاری)، سوابق تعمیرات و بار استاندارد جهت آزمون ۱۲۵٪ یا تست ضخامت‌سنجی التراسونیک بررسی می‌شود و تگ/گزارش سلامت تجهیز با تاریخ سررسید دوره‌ای صادر می‌گردد."
+  },
+  {
+    id: "faq_4",
+    question: "آیا شرکت پرهام ایمن پرداز جنوب در مناقصات سامانه ستاد ایران و پیمان‌های HSE شرکت می‌کند؟",
+    answer:
+      "بله؛ شرکت دارای ساختار کامل پیمانکاری پروژه‌های HSE، صورت‌وضعیت فهرست‌بها، ضمانت‌نامه‌ها و دفترچه گزارش روزانه سایت است و آماده عقد قرارداد با شرکت‌های دولتی، نفتی و خصوصی است."
+  }
+];
+
+export const DEFAULT_SITE_VISIBILITY = {
+  showVerifyBox: true,
+  showExamBox: true,
+  showStandards: true,
+  showAbout: true,
+  showServices: true,
+  showProjects: true,
+  showGallery: true,
+  showClients: true,
+  showProcess: true,
+  showFaq: true,
+  showContact: true
+};
+
 export function defaultPublicSiteData(workspace = {}) {
+  const companyName = String(workspace?.name || "شرکت پرهام ایمن پرداز جنوب").trim().slice(0, 200);
   return {
     siteId: "main",
-    companyName: String(workspace?.name || "شرکت پرهام ایمن پرداز جنوب").trim().slice(0, 200),
+    companyName,
+    brandSubtitle: "شماره ثبت ۳۰۰۶ • بازرسی فنی، آموزش HSE و پیمانکاری تخصصی",
+    heroKicker: "شماره ثبت ۳۰۰۶ • مرجع تخصصی HSE، بازرسی فنی و ایمنی صنعتی ایران",
+    heroTitle: "بازرسی فنی تجهیزات صنعتی، مهندسی ایمنی برق و ارتینگ، آموزش HSE و پیمانکاری تخصصی",
     tagline:
       "همراه مطمئن صنایع نفت، گاز، پتروشیمی، نیروگاه‌ها، فولاد و مراکز درمانی کشور در بازرسی فنی، ایمنی صنعتی، آموزش تخصصی HSE و پیمانکاری ستاد.",
+    heroPrimaryCta: "درخواست مشاوره و بازرسی فنی",
+    heroSecondaryCta: "مشاهده فهرست خدمات تخصصی",
+    heroBannerBase64: "",
+    heroBannerCaption: "بازرسی فنی با دستگاه‌های کالیبره و گزارش‌دهی دیجیتال یکپارچه",
+    aboutTitle: "تلفیق مهندسی میدانی HSE، بازرسی دقیق تجهیزات و فناوری هوشمند استعلام",
     aboutText:
       "شرکت پرهام ایمن پرداز جنوب (شماره ثبت ۳۰۰۶) با تکیه بر کارشناسان مجرب ایمنی صنعتی، برق، مکانیک و بهداشت حرفه‌ای، خدمات جامع ممیزی، بازرسی فنی و آزمون دوره‌ای تجهیزات کارگاهی، آموزش نیروی انسانی و پیمانکاری تخصصی پروژه‌های ایمن‌سازی را مطابق آخرین استانداردهای ملی و بین‌المللی ارائه می‌دهد.",
+    aboutPhoto1Base64: "",
+    aboutPhoto1Caption: "بازرسی فنی پایپینگ، مخازن و تست‌های غیرمخرب",
+    aboutPhoto2Base64: "",
+    aboutPhoto2Caption: "آموزش عملی ایمنی کار در ارتفاع و ارزیابی مهارتی",
+    standardsText: DEFAULT_SITE_STANDARDS,
+    aboutPillars: DEFAULT_SITE_PILLARS.map((p) => ({ ...p })),
+    services: DEFAULT_SITE_SERVICES.map((s) => ({ ...s, bullets: [...s.bullets] })),
+    processSteps: DEFAULT_SITE_PROCESS.map((st) => ({ ...st })),
+    faqs: DEFAULT_SITE_FAQS.map((f) => ({ ...f })),
+    privacyNotice:
+      "تعهد محرمانگی اطلاعات کارفرمایان: مطابق استانداردهای حرفه‌ای و قراردادهای عدم افشا (NDA)، در وب‌سایت عمومی تنها عناوین کلی و دستاوردهای فنی منتشر شده و هیچ‌گونه مبلغ قرارداد، گزارش عدم انطباق داخلی یا اطلاعات شخصی پرسنل نمایش داده نمی‌شود.",
+    contactTitle: "ارتباط با واحد مهندسی، آموزش و بازرگانی",
+    contactSubtitle: "برای هماهنگی بازدید کارشناسی، دریافت پیش‌فاکتور رسمی یا دعوت به مناقصه از راه‌های زیر در ارتباط باشید:",
+    footerAbout:
+      "ارائه‌دهنده خدمات تخصصی مهندسی ایمنی، بازرسی فنی تجهیزات صنعتی، برگزاری دوره‌های آموزشی HSE، پیمانکاری تخصصی و سامانه شفاف استعلام اصالت گواهینامه‌های QR.",
+    footerCopyright: "© تمامی حقوق متعلق به شرکت پرهام ایمن پرداز جنوب است.",
     seoKeywords:
       "بازرسی فنی، ایمنی صنعتی، تست ارتینگ و صاعقه‌گیر، تست جرثقیل و لیفتراک، مخازن تحت فشار، اعلام و اطفاء حریق، آموزش HSE، پیمانکاری ستاد، استعلام گواهینامه QR",
     publicPhone: String(workspace?.phone || "").trim().slice(0, 80),
@@ -1720,6 +1967,7 @@ export function defaultPublicSiteData(workspace = {}) {
     statsProjectsCount: "۱۸۰+",
     statsCertsCount: "۴۵۰۰+",
     statsYearsCount: "۱۰+ سال",
+    visibility: { ...DEFAULT_SITE_VISIBILITY },
     projects: [],
     gallery: [],
     clientLogos: []
@@ -1732,6 +1980,8 @@ export function normalizePublicSitePayload(raw = {}, workspace = {}) {
     const s = String(val == null ? fb : val).trim();
     return (s || fb).slice(0, max);
   };
+  const clipExact = (val, max, fb = "") => String(val == null ? fb : val).trim().slice(0, max);
+
   const projects = (Array.isArray(raw.projects) ? raw.projects : [])
     .slice(0, 25)
     .map((p, idx) => ({
@@ -1763,20 +2013,92 @@ export function normalizePublicSitePayload(raw = {}, workspace = {}) {
     }))
     .filter((l) => l.name.length > 0 || l.imageBase64.length > 0);
 
+  const aboutPillars = (Array.isArray(raw.aboutPillars) ? raw.aboutPillars : def.aboutPillars)
+    .slice(0, 8)
+    .map((pl) => ({
+      title: clip(pl?.title || "", 120),
+      desc: clip(pl?.desc || "", 320)
+    }))
+    .filter((pl) => pl.title.length > 0);
+
+  const processSteps = (Array.isArray(raw.processSteps) ? raw.processSteps : def.processSteps)
+    .slice(0, 8)
+    .map((st, idx) => ({
+      step: clip(st?.step || toPersianDigits(idx + 1), 12),
+      title: clip(st?.title || "", 120),
+      desc: clip(st?.desc || "", 320)
+    }))
+    .filter((st) => st.title.length > 0);
+
+  const services = (Array.isArray(raw.services) ? raw.services : def.services)
+    .slice(0, 24)
+    .map((s, idx) => ({
+      id: clip(s?.id || `svc_${idx + 1}`, 64),
+      icon: clip(s?.icon || "🛡️", 16),
+      badge: clip(s?.badge || "بازرسی فنی", 40),
+      category: clip(s?.category || "INSPECTION", 48),
+      title: clip(s?.title || "", 180),
+      bullets: (Array.isArray(s?.bullets) ? s.bullets : [])
+        .slice(0, 6)
+        .map((b) => String(b || "").trim().slice(0, 280))
+        .filter(Boolean),
+      standards: clipExact(s?.standards, 180, ""),
+      inquiryLabel: clip(s?.inquiryLabel || s?.title || "", 180)
+    }))
+    .filter((s) => s.title.length > 0);
+
+  const faqs = (Array.isArray(raw.faqs) ? raw.faqs : def.faqs)
+    .slice(0, 24)
+    .map((f, idx) => ({
+      id: clip(f?.id || `faq_${idx + 1}`, 64),
+      question: clip(f?.question || "", 260),
+      answer: clip(f?.answer || "", 1200)
+    }))
+    .filter((f) => f.question.length > 0 && f.answer.length > 0);
+
+  const rawVis = raw.visibility && typeof raw.visibility === "object" ? raw.visibility : {};
+  const visibility = {};
+  for (const key of Object.keys(DEFAULT_SITE_VISIBILITY)) {
+    visibility[key] = rawVis[key] !== undefined ? Boolean(rawVis[key]) : DEFAULT_SITE_VISIBILITY[key];
+  }
+
   return {
     siteId: "main",
     companyName: clip(raw.companyName, 200, def.companyName),
+    brandSubtitle: clip(raw.brandSubtitle, 200, def.brandSubtitle),
+    heroKicker: clip(raw.heroKicker, 240, def.heroKicker),
+    heroTitle: clip(raw.heroTitle, 320, def.heroTitle),
     tagline: clip(raw.tagline, 300, def.tagline),
+    heroPrimaryCta: clip(raw.heroPrimaryCta, 100, def.heroPrimaryCta),
+    heroSecondaryCta: clip(raw.heroSecondaryCta, 100, def.heroSecondaryCta),
+    heroBannerBase64: clipExact(raw.heroBannerBase64, 160000, ""),
+    heroBannerCaption: clip(raw.heroBannerCaption, 240, def.heroBannerCaption),
+    aboutTitle: clip(raw.aboutTitle, 300, def.aboutTitle),
     aboutText: clip(raw.aboutText, 4000, def.aboutText),
+    aboutPhoto1Base64: clipExact(raw.aboutPhoto1Base64, 140000, ""),
+    aboutPhoto1Caption: clip(raw.aboutPhoto1Caption, 200, def.aboutPhoto1Caption),
+    aboutPhoto2Base64: clipExact(raw.aboutPhoto2Base64, 140000, ""),
+    aboutPhoto2Caption: clip(raw.aboutPhoto2Caption, 200, def.aboutPhoto2Caption),
+    standardsText: clipExact(raw.standardsText, 800, def.standardsText),
+    aboutPillars,
+    services,
+    processSteps,
+    faqs,
+    privacyNotice: clip(raw.privacyNotice, 800, def.privacyNotice),
+    contactTitle: clip(raw.contactTitle, 240, def.contactTitle),
+    contactSubtitle: clip(raw.contactSubtitle, 400, def.contactSubtitle),
+    footerAbout: clip(raw.footerAbout, 600, def.footerAbout),
+    footerCopyright: clip(raw.footerCopyright, 240, def.footerCopyright),
     seoKeywords: clip(raw.seoKeywords, 1000, def.seoKeywords),
-    publicPhone: String(raw.publicPhone ?? def.publicPhone).trim().slice(0, 80),
-    publicEmail: String(raw.publicEmail ?? def.publicEmail).trim().slice(0, 160),
-    publicWhatsapp: String(raw.publicWhatsapp ?? def.publicWhatsapp).trim().slice(0, 80),
+    publicPhone: clipExact(raw.publicPhone, 80, def.publicPhone),
+    publicEmail: clipExact(raw.publicEmail, 160, def.publicEmail),
+    publicWhatsapp: clipExact(raw.publicWhatsapp, 80, def.publicWhatsapp),
     publicAddress: clip(raw.publicAddress, 500, def.publicAddress),
     workingHours: clip(raw.workingHours, 160, def.workingHours),
     statsProjectsCount: clip(raw.statsProjectsCount, 40, def.statsProjectsCount),
     statsCertsCount: clip(raw.statsCertsCount, 40, def.statsCertsCount),
     statsYearsCount: clip(raw.statsYearsCount, 40, def.statsYearsCount),
+    visibility,
     projects,
     gallery,
     clientLogos
@@ -1790,6 +2112,7 @@ export function estimatePublicSiteBytes(payload) {
   }
   return json.length * 2;
 }
+
 
 
 

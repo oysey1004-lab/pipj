@@ -1983,10 +1983,40 @@ test("17. Public Website Showcase (/publicSites/{siteId} public get, blocked lis
     adminDb.collection("publicSites").doc("main").update({ createdAt: pastTs(400), updatedAt: pastTs(300) })
   );
 
-  // Admin CAN update showcase fields
+  // Admin CAN update showcase & extended CMS fields (hero, pillars, services, process, faqs, visibility)
   await assertSucceeds(
     adminDb.collection("publicSites").doc("main").update({
       tagline: "مرجع تخصصی HSE و بازرسی فنی جنوب",
+      brandSubtitle: "شماره ثبت ۳۰۰۶ • مرجع بازرسی فنی",
+      heroKicker: "بازرسی فنی و مهندسی HSE",
+      heroTitle: "مرجع مهندسی بازرسی فنی و ایمنی صنایع کشور",
+      heroPrimaryCta: "درخواست مشاوره",
+      heroSecondaryCta: "مشاهده خدمات",
+      heroBannerCaption: "بازرسی تجهیزات با دستگاه‌های کالیبره",
+      aboutTitle: "درباره ما و استانداردها",
+      standardsText: "IEC 60364\nNFPA 72",
+      aboutPillars: [
+        { title: "دقت فنی", desc: "اندازه‌گیری کالیبره" }
+      ],
+      services: [
+        {
+          id: "s1",
+          icon: "⚡",
+          badge: "بازرسی فنی",
+          category: "INSPECTION",
+          title: "تست ارتینگ و صاعقه‌گیر",
+          bullets: ["تست مقاومت ارت", "سنجش هم‌بندی"],
+          standards: "IEC 60364",
+          inquiryLabel: "تست ارتینگ و صاعقه‌گیر"
+        }
+      ],
+      processSteps: [
+        { step: "۱", title: "مشاوره", desc: "بررسی نیاز سایت" }
+      ],
+      faqs: [
+        { id: "f1", question: "استعلام چگونه است؟", answer: "از صفحه اول بدون ورود." }
+      ],
+      visibility: { showVerifyBox: true, showServices: true, showProjects: true, showFaq: true },
       projects: [
         { id: "p1", title: "پایش ایمنی برق و ارتینگ واحد صنعتی", domain: "بازرسی فنی", sector: "نفت و گاز", year: "۱۴۰۴", scopeSummary: "بازرسی ارتینگ و ترموگرافی تابلوهای برق" },
         { id: "p2", title: "آموزش ایمنی کار در ارتفاع", domain: "آموزش HSE", sector: "پتروشیمی", year: "۱۴۰۵", scopeSummary: "برگزاری دوره عملی و آزمون QR" }

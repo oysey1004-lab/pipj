@@ -771,17 +771,19 @@ service cloud.firestore {
         d.workspaceId is string && d.workspaceId.size() >= 1 && d.workspaceId.size() <= 128 &&
         d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128 &&
         d.companyName is string && d.companyName.size() >= 1 && d.companyName.size() <= 200 &&
-        (!('tagline' in d) || (d.tagline is string && d.tagline.size() <= 300)) &&
         (!('aboutText' in d) || (d.aboutText is string && d.aboutText.size() <= 4000)) &&
         (!('seoKeywords' in d) || (d.seoKeywords is string && d.seoKeywords.size() <= 1000)) &&
-        (!('publicPhone' in d) || (d.publicPhone is string && d.publicPhone.size() <= 80)) &&
-        (!('publicEmail' in d) || (d.publicEmail is string && d.publicEmail.size() <= 160)) &&
-        (!('publicWhatsapp' in d) || (d.publicWhatsapp is string && d.publicWhatsapp.size() <= 80)) &&
-        (!('publicAddress' in d) || (d.publicAddress is string && d.publicAddress.size() <= 500)) &&
-        (!('workingHours' in d) || (d.workingHours is string && d.workingHours.size() <= 160)) &&
-        (!('statsProjectsCount' in d) || (d.statsProjectsCount is string && d.statsProjectsCount.size() <= 40)) &&
-        (!('statsCertsCount' in d) || (d.statsCertsCount is string && d.statsCertsCount.size() <= 40)) &&
-        (!('statsYearsCount' in d) || (d.statsYearsCount is string && d.statsYearsCount.size() <= 40)) &&
+        (!('heroBannerBase64' in d) || (d.heroBannerBase64 is string && d.heroBannerBase64.size() <= 160000)) &&
+        (!('aboutPhoto1Base64' in d) || (d.aboutPhoto1Base64 is string && d.aboutPhoto1Base64.size() <= 140000)) &&
+        (!('aboutPhoto2Base64' in d) || (d.aboutPhoto2Base64 is string && d.aboutPhoto2Base64.size() <= 140000)) &&
+        (!('standardsText' in d) || (d.standardsText is string && d.standardsText.size() <= 800)) &&
+        (!('privacyNotice' in d) || (d.privacyNotice is string && d.privacyNotice.size() <= 800)) &&
+        (!('footerAbout' in d) || (d.footerAbout is string && d.footerAbout.size() <= 600)) &&
+        (!('aboutPillars' in d) || (d.aboutPillars is list && d.aboutPillars.size() <= 8)) &&
+        (!('services' in d) || (d.services is list && d.services.size() <= 24)) &&
+        (!('processSteps' in d) || (d.processSteps is list && d.processSteps.size() <= 8)) &&
+        (!('faqs' in d) || (d.faqs is list && d.faqs.size() <= 24)) &&
+        (!('visibility' in d) || (d.visibility is map)) &&
         d.projects is list && d.projects.size() <= 25 && (d.projects.size() == 0 || d.projects[0] is map) &&
         d.gallery is list && d.gallery.size() <= 24 && (d.gallery.size() == 0 || d.gallery[0] is map) &&
         d.clientLogos is list && d.clientLogos.size() <= 36 && (d.clientLogos.size() == 0 || d.clientLogos[0] is map) &&
@@ -951,6 +953,7 @@ service cloud.firestore {
         isValidId(siteId) &&
         incoming().siteId == siteId &&
         incoming().createdByUid == request.auth.uid &&
+        isWorkspaceAdmin(incoming().workspaceId) &&
         incoming().keys().hasAll([
           'siteId', 'workspaceId', 'createdByUid', 'companyName',
           'projects', 'gallery', 'clientLogos', 'createdAt', 'updatedAt'
@@ -959,25 +962,34 @@ service cloud.firestore {
           'siteId', 'workspaceId', 'createdByUid', 'companyName', 'tagline', 'aboutText',
           'seoKeywords', 'publicPhone', 'publicEmail', 'publicWhatsapp', 'publicAddress', 'workingHours',
           'statsProjectsCount', 'statsCertsCount', 'statsYearsCount',
+          'brandSubtitle', 'heroKicker', 'heroTitle', 'heroPrimaryCta', 'heroSecondaryCta',
+          'heroBannerBase64', 'heroBannerCaption', 'aboutTitle',
+          'aboutPhoto1Base64', 'aboutPhoto1Caption', 'aboutPhoto2Base64', 'aboutPhoto2Caption',
+          'standardsText', 'aboutPillars', 'services', 'processSteps', 'faqs',
+          'privacyNotice', 'contactTitle', 'contactSubtitle', 'footerAbout', 'footerCopyright', 'visibility',
           'projects', 'gallery', 'clientLogos', 'createdAt', 'updatedAt'
         ]) &&
-        isValidPublicSite(incoming()) &&
-        isWorkspaceAdmin(incoming().workspaceId);
+        isValidPublicSite(incoming());
 
       allow update: if isSignedIn() &&
         isValidId(siteId) &&
-        isValidPublicSite(incoming()) &&
+        isWorkspaceAdmin(existing().workspaceId) &&
         incoming().siteId == existing().siteId &&
         incoming().workspaceId == existing().workspaceId &&
         incoming().createdByUid == existing().createdByUid &&
         incoming().createdAt == existing().createdAt &&
-        isWorkspaceAdmin(existing().workspaceId) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'companyName', 'tagline', 'aboutText', 'seoKeywords',
           'publicPhone', 'publicEmail', 'publicWhatsapp', 'publicAddress', 'workingHours',
           'statsProjectsCount', 'statsCertsCount', 'statsYearsCount',
+          'brandSubtitle', 'heroKicker', 'heroTitle', 'heroPrimaryCta', 'heroSecondaryCta',
+          'heroBannerBase64', 'heroBannerCaption', 'aboutTitle',
+          'aboutPhoto1Base64', 'aboutPhoto1Caption', 'aboutPhoto2Base64', 'aboutPhoto2Caption',
+          'standardsText', 'aboutPillars', 'services', 'processSteps', 'faqs',
+          'privacyNotice', 'contactTitle', 'contactSubtitle', 'footerAbout', 'footerCopyright', 'visibility',
           'projects', 'gallery', 'clientLogos', 'updatedAt'
-        ]);
+        ]) &&
+        isValidPublicSite(incoming());
 
       allow delete: if isSignedIn() && isValidId(siteId) && isWorkspaceAdmin(existing().workspaceId);
     }

@@ -570,10 +570,18 @@ test("Public certificate QR verification URLs, legacy payload parsing, and doc I
   assert.equal(normalizeCertDocId("https://oysey1004-lab.github.io/pipj/?verify=pip_1405-99"), "PIP_1405-99");
 });
 
-test("Public website showcase defaults, payload bounds & size estimation", () => {
+test("Public website showcase defaults, extended CMS fields, payload bounds & size estimation", () => {
   const def = defaultPublicSiteData({ name: "پرهام ایمن پرداز جنوب", phone: "061-3333", email: "info@pipj.ir", addr: "اهواز" });
   assert.equal(def.siteId, "main");
   assert.equal(def.companyName, "پرهام ایمن پرداز جنوب");
+  assert.ok(def.heroTitle.length > 10);
+  assert.ok(def.brandSubtitle.length > 5);
+  assert.equal(def.services.length, 9);
+  assert.equal(def.aboutPillars.length, 4);
+  assert.equal(def.processSteps.length, 4);
+  assert.equal(def.faqs.length, 4);
+  assert.equal(def.visibility.showVerifyBox, true);
+  assert.equal(def.visibility.showContact, true);
 
   const oversizedProjects = Array.from({ length: 40 }, (_, i) => ({
     id: `p_${i}`,
@@ -586,20 +594,34 @@ test("Public website showcase defaults, payload bounds & size estimation", () =>
   const clean = normalizePublicSitePayload(
     {
       companyName: "  ",
+      heroTitle: "عنوان سفارشی صفحه اول",
+      brandSubtitle: "زیرعنوان جدید برند",
+      visibility: { showExamBox: false, showGallery: false },
       projects: [...oversizedProjects, { title: "" }],
       gallery: [{ title: "empty" }, { title: "valid", imageBase64: "AAA" }],
-      clientLogos: [{ name: "شرکت الف", imageBase64: "BBB" }, { name: "", imageBase64: "" }]
+      clientLogos: [{ name: "شرکت الف", imageBase64: "BBB" }, { name: "", imageBase64: "" }],
+      services: [
+        { title: "خدمت تستی اول", category: "INSPECTION", bullets: ["بند ۱", "بند ۲"] },
+        { title: "" }
+      ],
+      faqs: [
+        { question: "سوال اول؟", answer: "پاسخ اول" },
+        { question: "ناقص", answer: "" }
+      ]
     },
     { name: "شرکت پرهام ایمن پرداز جنوب" }
   );
 
   assert.equal(clean.companyName, "شرکت پرهام ایمن پرداز جنوب");
+  assert.equal(clean.heroTitle, "عنوان سفارشی صفحه اول");
+  assert.equal(clean.brandSubtitle, "زیرعنوان جدید برند");
+  assert.equal(clean.visibility.showExamBox, false);
+  assert.equal(clean.visibility.showGallery, false);
+  assert.equal(clean.visibility.showServices, true);
   assert.equal(clean.projects.length, 25);
   assert.equal(clean.gallery.length, 1);
   assert.equal(clean.clientLogos.length, 1);
+  assert.equal(clean.services.length, 1);
+  assert.equal(clean.faqs.length, 1);
   assert.ok(estimatePublicSiteBytes(clean) > 200);
 });
-
-
-
-

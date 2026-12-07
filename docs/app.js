@@ -28,6 +28,9 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 import {
+  DEFAULT_SITE_FAQS,
+  DEFAULT_SITE_SERVICES,
+  DEFAULT_SITE_VISIBILITY,
   FIREBASE_CONFIG,
   FIRESTORE_DATABASE_ID,
   GOOGLE_WEB_CLIENT_ID,
@@ -109,8 +112,10 @@ import {
   showEditStaffModal,
   showPayrollRunModal,
   showPublicClientLogoModal,
+  showPublicFaqModal,
   showPublicGalleryModal,
   showPublicProjectModal,
+  showPublicServiceModal,
   showSetLockDateModal,
   showVerifyCertificateModal
 } from "./erp-modals.js";
@@ -2765,6 +2770,7 @@ function renderApp() {
     ` : ""}
     <button class="btn btn-ghost btn-sm" id="topbarJoinCodeBtn">+ کد دعوت</button>
     <button class="btn btn-ghost btn-sm" id="topbarSignOutBtn">خروج</button>
+    <button class="btn btn-ghost btn-sm erp-mobile-menu-btn" id="erpMobileMenuBtn" type="button" aria-label="منوی دسترسی کامل">منو ☰</button>
   `;
 
   document.getElementById("topbarSignOutBtn").onclick = () => signOut(auth);
@@ -2792,9 +2798,32 @@ function renderApp() {
     .join("");
 
   document.getElementById("bottomNav").innerHTML = navItems
-    .slice(0, 5)
     .map((n) => `<button class="bottom-nav-btn ${state.activeNav === n.key ? "active" : ""}" data-nav="${n.key}"><span>${n.icon}</span><span>${n.label}</span></button>`)
     .join("");
+
+  const mobileDrawer = document.getElementById("erpMobileDrawer");
+  if (mobileDrawer) {
+    mobileDrawer.classList.remove("open");
+    mobileDrawer.innerHTML = `
+      ${navItems.map((n) => `<button type="button" class="erp-drawer-item ${state.activeNav === n.key ? "active" : ""}" data-nav="${n.key}"><span>${n.icon} ${n.label}</span><span>${state.activeNav === n.key ? "فعال" : "←"}</span></button>`).join("")}
+      ${perm.isAdmin ? `<button type="button" class="erp-drawer-item" id="drawerWebsiteShortcut"><span>🌐 مدیریت و ویرایش سایت عمومی</span><span>←</span></button>` : ""}
+      <a class="erp-drawer-item" href="./index.html" target="_blank" rel="noopener"><span>🔗 مشاهده وب‌سایت عمومی شرکت</span><span>↗</span></a>
+    `;
+  }
+
+  const mobileMenuBtn = document.getElementById("erpMobileMenuBtn");
+  if (mobileMenuBtn && mobileDrawer) {
+    mobileMenuBtn.onclick = () => mobileDrawer.classList.toggle("open");
+  }
+  const drawerWebBtn = document.getElementById("drawerWebsiteShortcut");
+  if (drawerWebBtn) {
+    drawerWebBtn.onclick = () => {
+      state.activeNav = "MANAGE";
+      state.ui.manageSubTab = "WEBSITE";
+      mobileDrawer?.classList.remove("open");
+      renderApp();
+    };
+  }
 
   const main = document.getElementById("mainView");
   switch (state.activeNav) {
@@ -2830,6 +2859,7 @@ function bindMainViewEvents() {
   document.querySelectorAll("[data-nav]").forEach((btn) => {
     btn.onclick = () => {
       state.activeNav = btn.dataset.nav;
+      document.getElementById("erpMobileDrawer")?.classList.remove("open");
       renderApp();
     };
   });
@@ -3012,6 +3042,52 @@ function bindMainViewEvents() {
           capturePublicSiteFormToState();
           return actions.savePublicSite(state.publicSite);
         }
+        case "reset-public-site-defaults": {
+          const prev = normalizePublicSitePayload(state.publicSite || {}, state.workspace);
+          const fresh = defaultPublicSiteData(state.workspace);
+          state.publicSite = {
+            ...fresh,
+            projects: prev.projects,
+            gallery: prev.gallery,
+            clientLogos: prev.clientLogos
+          };
+          renderApp();
+          return toast("متن‌های وب‌سایت به مقادیر پیش‌فرض بازگردانی شد؛ برای انتشار ذخیره را بزنید.");
+        }
+        case "reset-public-services": {
+          capturePublicSiteFormToState();
+          state.publicSite.services = DEFAULT_SITE_SERVICES.map((s) => ({ ...s, bullets: [...s.bullets] }));
+          renderApp();
+          return toast("۹ خدمت تخصصی پیش‌فرض در پیش‌نویس بارگذاری شد.");
+        }
+        case "add-public-service": {
+          capturePublicSiteFormToState();
+          return showPublicServiceModal(null, (svc) => {
+            if ((state.publicSite.services || []).length >= 24) {
+              return toast("حداکثر ۲۴ خدمت قابل ثبت در سایت عمومی است.");
+            }
+            state.publicSite.services = [...(state.publicSite.services || []), svc];
+            renderApp();
+            toast("خدمت جدید اضافه شد؛ برای انتشار دکمه ذخیره را بزنید.");
+          });
+        }
+        case "reset-public-faqs": {
+          capturePublicSiteFormToState();
+          state.publicSite.faqs = DEFAULT_SITE_FAQS.map((f) => ({ ...f }));
+          renderApp();
+          return toast("سوالات متداول پیش‌فرض در پیش‌نویس بارگذاری شد.");
+        }
+        case "add-public-faq": {
+          capturePublicSiteFormToState();
+          return showPublicFaqModal(null, (faq) => {
+            if ((state.publicSite.faqs || []).length >= 24) {
+              return toast("حداکثر ۲۴ سوال متداول قابل ثبت است.");
+            }
+            state.publicSite.faqs = [...(state.publicSite.faqs || []), faq];
+            renderApp();
+            toast("سوال متداول اضافه شد؛ برای انتشار دکمه ذخیره را بزنید.");
+          });
+        }
         case "add-public-project": {
           capturePublicSiteFormToState();
           return showPublicProjectModal(null, (proj) => {
@@ -3050,14 +3126,50 @@ function bindMainViewEvents() {
   });
 
   function capturePublicSiteFormToState() {
-    if (!state.publicSite) state.publicSite = defaultPublicSiteData(state.workspace);
+    state.publicSite = normalizePublicSitePayload(state.publicSite || defaultPublicSiteData(state.workspace), state.workspace);
     const val = (id) => document.getElementById(id)?.value;
+    const chk = (id, fb) => {
+      const el = document.getElementById(id);
+      return el ? Boolean(el.checked) : fb;
+    };
     if (document.getElementById("pubSiteName")) {
+      const baseVis = state.publicSite.visibility || DEFAULT_SITE_VISIBILITY;
+      const aboutPillars = [0, 1, 2, 3]
+        .map((i) => ({
+          title: val(`pubPillarTitle_${i}`) ?? state.publicSite.aboutPillars?.[i]?.title ?? "",
+          desc: val(`pubPillarDesc_${i}`) ?? state.publicSite.aboutPillars?.[i]?.desc ?? ""
+        }))
+        .filter((p) => String(p.title || "").trim().length > 0);
+      const processSteps = [0, 1, 2, 3]
+        .map((i) => ({
+          step: toPersianDigits(i + 1),
+          title: val(`pubStepTitle_${i}`) ?? state.publicSite.processSteps?.[i]?.title ?? "",
+          desc: val(`pubStepDesc_${i}`) ?? state.publicSite.processSteps?.[i]?.desc ?? ""
+        }))
+        .filter((st) => String(st.title || "").trim().length > 0);
+
       state.publicSite = {
         ...state.publicSite,
         companyName: val("pubSiteName") ?? state.publicSite.companyName,
+        brandSubtitle: val("pubBrandSub") ?? state.publicSite.brandSubtitle,
+        heroKicker: val("pubHeroKicker") ?? state.publicSite.heroKicker,
+        heroTitle: val("pubHeroTitle") ?? state.publicSite.heroTitle,
         tagline: val("pubSiteTagline") ?? state.publicSite.tagline,
+        heroPrimaryCta: val("pubHeroCta1") ?? state.publicSite.heroPrimaryCta,
+        heroSecondaryCta: val("pubHeroCta2") ?? state.publicSite.heroSecondaryCta,
+        heroBannerCaption: val("pubHeroBannerCaption") ?? state.publicSite.heroBannerCaption,
+        aboutTitle: val("pubAboutTitle") ?? state.publicSite.aboutTitle,
         aboutText: val("pubSiteAbout") ?? state.publicSite.aboutText,
+        aboutPhoto1Caption: val("pubAboutPhoto1Cap") ?? state.publicSite.aboutPhoto1Caption,
+        aboutPhoto2Caption: val("pubAboutPhoto2Cap") ?? state.publicSite.aboutPhoto2Caption,
+        standardsText: val("pubStandardsText") ?? state.publicSite.standardsText,
+        aboutPillars,
+        processSteps,
+        privacyNotice: val("pubPrivacyNotice") ?? state.publicSite.privacyNotice,
+        contactTitle: val("pubContactTitle") ?? state.publicSite.contactTitle,
+        contactSubtitle: val("pubContactSubtitle") ?? state.publicSite.contactSubtitle,
+        footerAbout: val("pubFooterAbout") ?? state.publicSite.footerAbout,
+        footerCopyright: val("pubFooterCopyright") ?? state.publicSite.footerCopyright,
         seoKeywords: val("pubSiteKeywords") ?? state.publicSite.seoKeywords,
         publicPhone: val("pubSitePhone") ?? state.publicSite.publicPhone,
         publicWhatsapp: val("pubSiteWhatsapp") ?? state.publicSite.publicWhatsapp,
@@ -3066,11 +3178,97 @@ function bindMainViewEvents() {
         statsCertsCount: val("pubSiteStatCerts") ?? state.publicSite.statsCertsCount,
         statsYearsCount: val("pubSiteStatYears") ?? state.publicSite.statsYearsCount,
         publicAddress: val("pubSiteAddress") ?? state.publicSite.publicAddress,
-        workingHours: val("pubSiteHours") ?? state.publicSite.workingHours
+        workingHours: val("pubSiteHours") ?? state.publicSite.workingHours,
+        visibility: {
+          showVerifyBox: chk("visVerifyBox", baseVis.showVerifyBox),
+          showExamBox: chk("visExamBox", baseVis.showExamBox),
+          showStandards: chk("visStandards", baseVis.showStandards),
+          showAbout: chk("visAbout", baseVis.showAbout),
+          showServices: chk("visServices", baseVis.showServices),
+          showProjects: chk("visProjects", baseVis.showProjects),
+          showGallery: chk("visGallery", baseVis.showGallery),
+          showClients: chk("visClients", baseVis.showClients),
+          showProcess: chk("visProcess", baseVis.showProcess),
+          showFaq: chk("visFaq", baseVis.showFaq),
+          showContact: chk("visContact", baseVis.showContact)
+        }
       };
     }
   }
 
+  const bindSiteImgUpload = (inputId, fieldKey, maxDim, maxChars, label) => {
+    const inp = document.getElementById(inputId);
+    if (!inp) return;
+    inp.onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        capturePublicSiteFormToState();
+        const { base64 } = await fileToCompressedPngOrJpegBase64(f, { removeWhiteBg: false, maxDim, maxChars });
+        state.publicSite[fieldKey] = base64;
+        renderApp();
+        toast(`${label} بارگذاری شد؛ برای انتشار دکمه ذخیره را بزنید.`);
+      } catch (err) {
+        toast(err?.message || "خطا در پردازش تصویر");
+      }
+    };
+  };
+  bindSiteImgUpload("pubHeroBannerFile", "heroBannerBase64", 760, 95000, "بنر اصلی صفحه اول");
+  bindSiteImgUpload("pubAboutPhoto1File", "aboutPhoto1Base64", 680, 85000, "تصویر ۱ درباره ما");
+  bindSiteImgUpload("pubAboutPhoto2File", "aboutPhoto2Base64", 680, 85000, "تصویر ۲ درباره ما");
+
+  document.querySelectorAll("[data-clear-site-img]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      state.publicSite[b.dataset.clearSiteImg] = "";
+      renderApp();
+    };
+  });
+
+  document.querySelectorAll("[data-edit-pub-service]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      const idx = Number(b.dataset.editPubService);
+      const curr = (state.publicSite?.services || [])[idx];
+      if (!curr) return;
+      showPublicServiceModal(curr, (updated) => {
+        const next = [...(state.publicSite.services || [])];
+        next[idx] = updated;
+        state.publicSite.services = next;
+        renderApp();
+      });
+    };
+  });
+  document.querySelectorAll("[data-del-pub-service]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      const idx = Number(b.dataset.delPubService);
+      state.publicSite.services = (state.publicSite?.services || []).filter((_, i) => i !== idx);
+      renderApp();
+    };
+  });
+  document.querySelectorAll("[data-edit-pub-faq]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      const idx = Number(b.dataset.editPubFaq);
+      const curr = (state.publicSite?.faqs || [])[idx];
+      if (!curr) return;
+      showPublicFaqModal(curr, (updated) => {
+        const next = [...(state.publicSite.faqs || [])];
+        next[idx] = updated;
+        state.publicSite.faqs = next;
+        renderApp();
+      });
+    };
+  });
+  document.querySelectorAll("[data-del-pub-faq]").forEach((b) => {
+    b.onclick = () => {
+      capturePublicSiteFormToState();
+      const idx = Number(b.dataset.delPubFaq);
+      state.publicSite.faqs = (state.publicSite?.faqs || []).filter((_, i) => i !== idx);
+      renderApp();
+    };
+  });
   document.querySelectorAll("[data-edit-pub-project]").forEach((b) => {
     b.onclick = () => {
       capturePublicSiteFormToState();

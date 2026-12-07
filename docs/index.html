@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>شرکت پرهام ایمن پرداز جنوب | بازرسی فنی، ایمنی صنعتی، ارتینگ، آموزش HSE و پیمانکاری تخصصی</title>
   <meta name="description" content="شرکت پرهام ایمن پرداز جنوب (ثبت ۳۰۰۶)؛ مرجع تخصصی بازرسی فنی تجهیزات صنعتی (ارتینگ و صاعقه‌گیر، اعلام و اطفاء حریق، جرثقیل و لیفتراک، آسانسور، مخازن تحت فشار، موتورخانه، ایمنی برق Ex و کار در ارتفاع)، آموزش تخصصی HSE، پیمانکاری ستاد و سامانه استعلام آنلاین گواهینامه QR." />
-  <meta name="keywords" content="پرهام ایمن پرداز جنوب, بازرسی فنی تجهیزات صنعتی, تست ارتینگ و صاعقه گیر, تست جرثقیل و لیفتراک, بازرسی مخازن تحت فشار, تاییدیه اعلام و اطفاء حریق, ایمنی کار در ارتفاع, داربست Scafftag, ایمنی برق صنعتی, ضدانفجار Ex, آموزش HSE, آزمون آنلاین HSE, استعلام اصالت گواهینامه, پیمانکاری HSE, مناقصات ستاد ایران, بازرسی ایمنی خوزستان و جنوب" />
+  <meta name="keywords" id="metaKeywords" content="پرهام ایمن پرداز جنوب, بازرسی فنی تجهیزات صنعتی, تست ارتینگ و صاعقه گیر, تست جرثقیل و لیفتراک, بازرسی مخازن تحت فشار, تاییدیه اعلام و اطفاء حریق, ایمنی کار در ارتفاع, داربست Scafftag, ایمنی برق صنعتی, ضدانفجار Ex, آموزش HSE, آزمون آنلاین HSE, استعلام اصالت گواهینامه, پیمانکاری HSE, مناقصات ستاد ایران, بازرسی ایمنی خوزستان و جنوب" />
   <meta name="author" content="شرکت پرهام ایمن پرداز جنوب" />
   <meta name="robots" content="index, follow, max-image-preview:large" />
   <meta name="theme-color" content="#021d66" />
@@ -129,7 +129,7 @@
           <img src="./logo-hse.png" alt="لوگوی رسمی شرکت پرهام ایمن پرداز جنوب" class="nav-logo" />
           <div>
             <div class="nav-brand-title" id="pubBrandName">شرکت پرهام ایمن پرداز جنوب</div>
-            <div class="nav-brand-sub">شماره ثبت ۳۰۰۶ • بازرسی فنی، آموزش HSE و پیمانکاری تخصصی</div>
+            <div class="nav-brand-sub" id="pubBrandSub">شماره ثبت ۳۰۰۶ • بازرسی فنی، آموزش HSE و پیمانکاری تخصصی</div>
           </div>
         </a>
 
@@ -156,23 +156,24 @@
         <a href="#gallery" class="nav-link">مستندات تصویری و مشتریان</a>
         <a href="#faq" class="nav-link">سوالات متداول</a>
         <a href="#contact" class="nav-link">مشاوره و تماس با ما</a>
+        <a href="./app.html" class="nav-link" style="color:var(--gold);font-weight:800;">ورود همکاران (ERP)</a>
       </div>
     </nav>
 
     <main id="top">
       <!-- Section 1: Hero + First-Screen Live Certificate Verification -->
       <header class="hero-section">
-        <div class="wrap hero-grid">
+        <div class="wrap hero-grid" id="pubHeroGrid">
           <div>
-            <div class="hero-kicker">شماره ثبت ۳۰۰۶ • مرجع تخصصی HSE، بازرسی فنی و ایمنی صنعتی ایران</div>
+            <div class="hero-kicker" id="pubHeroKicker">شماره ثبت ۳۰۰۶ • مرجع تخصصی HSE، بازرسی فنی و ایمنی صنعتی ایران</div>
             <h1 class="hero-title" id="pubHeroTitle">بازرسی فنی تجهیزات صنعتی، مهندسی ایمنی برق و ارتینگ، آموزش HSE و پیمانکاری تخصصی</h1>
             <p class="hero-lead" id="pubHeroTagline">
               همراه مطمئن صنایع نفت، گاز، پتروشیمی، نیروگاه‌ها، فولاد، مراکز درمانی و پروژه‌های عمرانی کشور در ارزیابی ریسک، تست تجهیزات کالیبره، صدور تاییدیه‌های ایمنی دارای کد QR و اجرای پروژه‌های پیمانکاری ستاد ایران.
             </p>
 
             <div class="hero-cta-row">
-              <a href="#contact" class="btn btn-gold">درخواست مشاوره و بازرسی فنی</a>
-              <a href="#services" class="btn btn-ghost-light">مشاهده فهرست خدمات تخصصی</a>
+              <a href="#contact" class="btn btn-gold" id="pubHeroCta1">درخواست مشاوره و بازرسی فنی</a>
+              <a href="#services" class="btn btn-ghost-light" id="pubHeroCta2">مشاهده فهرست خدمات تخصصی</a>
             </div>
 
             <div class="hero-stats">
@@ -191,9 +192,9 @@
             </div>
 
             <figure class="hero-banner-frame">
-              <img src="./hero-hse.jpg" alt="مهندس بازرسی فنی شرکت پرهام ایمن پرداز جنوب در حال تست تجهیزات ایمنی برق و صنعتی" />
+              <img id="pubHeroBannerImg" src="./hero-hse.jpg" alt="مهندس بازرسی فنی شرکت پرهام ایمن پرداز جنوب در حال تست تجهیزات ایمنی برق و صنعتی" />
               <figcaption class="hero-banner-caption">
-                <span>بازرسی فنی با دستگاه‌های کالیبره و گزارش‌دهی دیجیتال یکپارچه</span>
+                <span id="pubHeroBannerCapText">بازرسی فنی با دستگاه‌های کالیبره و گزارش‌دهی دیجیتال یکپارچه</span>
                 <span class="badge badge-gold">ISIRI • NFPA • IEC • ASME • EN</span>
               </figcaption>
             </figure>
@@ -201,21 +202,23 @@
 
           <!-- Instant Public Verification & Exam Box directly on Page 1 -->
           <aside class="verify-panel" id="verify" aria-label="سامانه استعلام اصالت گواهینامه">
-            <div class="verify-panel-head">
-              <h2>استعلام آنی اصالت گواهینامه</h2>
-              <span class="badge badge-emerald">بدون نیاز به ورود</span>
+            <div id="verifyCertSection">
+              <div class="verify-panel-head">
+                <h2>استعلام آنی اصالت گواهینامه</h2>
+                <span class="badge badge-emerald">بدون نیاز به ورود</span>
+              </div>
+              <p class="muted" style="margin:0 0 8px;">
+                شماره سریال روی گواهینامه آموزشی یا گواهی ارزیابی ایمنی را وارد کنید یا بارکد QR مدرک را اسکن نمایید:
+              </p>
+              <div class="verify-form-row">
+                <input id="homeVerifyInput" class="input input-ltr" placeholder="مثال: PIP-1405-1001" aria-label="شماره سریال گواهینامه" />
+                <button type="button" id="homeVerifyBtn" class="btn btn-emerald btn-full">بررسی و تصدیق اصالت گواهینامه</button>
+              </div>
+              <div id="verifyInlineResult" style="margin-top:12px;"></div>
             </div>
-            <p class="muted" style="margin:0 0 8px;">
-              شماره سریال روی گواهینامه آموزشی یا گواهی ارزیابی ایمنی را وارد کنید یا بارکد QR مدرک را اسکن نمایید:
-            </p>
-            <div class="verify-form-row">
-              <input id="homeVerifyInput" class="input input-ltr" placeholder="مثال: PIP-1405-1001" aria-label="شماره سریال گواهینامه" />
-              <button type="button" id="homeVerifyBtn" class="btn btn-emerald btn-full">بررسی و تصدیق اصالت گواهینامه</button>
-            </div>
-            <div id="verifyInlineResult" style="margin-top:12px;"></div>
 
-            <div class="exam-quick-box">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">
+            <div class="exam-quick-box" id="verifyExamSection">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
                 <strong style="font-size:0.95rem;">ورود فراگیران به آزمون آنلاین HSE</strong>
                 <span class="badge badge-primary">کد آزمون دوره</span>
               </div>
@@ -232,8 +235,8 @@
       </header>
 
       <!-- Standards & Accreditation Strip -->
-      <div class="standards-strip" aria-label="استانداردهای مرجع بازرسی و ایمنی">
-        <div class="wrap standards-row">
+      <div class="standards-strip" id="standardsSection" aria-label="استانداردهای مرجع بازرسی و ایمنی">
+        <div class="wrap standards-row" id="standardsRow">
           <span class="std-tag">NFPA 10 / 13 / 70E / 72</span>
           <span class="std-tag">IEC 60364 &amp; IEC 60079 (Ex)</span>
           <span class="std-tag">IEEE 80 / 1100</span>
@@ -254,7 +257,7 @@
               شرکت پرهام ایمن پرداز جنوب (شماره ثبت ۳۰۰۶) با تکیه بر کارشناسان مجرب ایمنی صنعتی، برق، مکانیک و بهداشت حرفه‌ای، خدمات جامع ممیزی، بازرسی فنی و آزمون دوره‌ای تجهیزات کارگاهی، آموزش نیروی انسانی و پیمانکاری تخصصی پروژه‌های ایمن‌سازی را ارائه می‌دهد. تمام پرونده‌های بازرسی و آموزش این مجموعه در سامانه یکپارچه ERP شرکت ثبت شده و خروجی‌ها با امضای مهندسان مسئول و کد QR قابل راستی‌آزمایی آنی صادر می‌گردند.
             </p>
 
-            <div class="pillar-list">
+            <div class="pillar-list" id="aboutPillarsList">
               <div class="pillar-item">
                 <strong>تجهیزات اندازه‌گیری کالیبره</strong>
                 <span class="muted" style="font-size:0.84rem;">انجام تست‌های ارت، ترموگرافی، ضخامت‌سنجی التراسونیک و ارتعاش با مستندات کالیبراسیون معتبر.</span>
@@ -276,12 +279,12 @@
 
           <div class="about-photos">
             <figure class="about-photo-card">
-              <img src="./activity-inspection.jpg" alt="بازرسی فنی پایپینگ صنعتی، مخازن تحت فشار و شیرآلات ایمنی با تجهیزات پیشرفته" loading="lazy" />
-              <figcaption>بازرسی فنی پایپینگ، مخازن و تست‌های غیرمخرب</figcaption>
+              <img id="pubAboutPhoto1Img" src="./activity-inspection.jpg" alt="بازرسی فنی پایپینگ صنعتی، مخازن تحت فشار و شیرآلات ایمنی با تجهیزات پیشرفته" loading="lazy" />
+              <figcaption id="pubAboutPhoto1Cap">بازرسی فنی پایپینگ، مخازن و تست‌های غیرمخرب</figcaption>
             </figure>
             <figure class="about-photo-card">
-              <img src="./activity-training.jpg" alt="کارگاه عملی آموزش ایمنی کار در ارتفاع، استفاده از هارنس و لایف‌لاین HSE" loading="lazy" />
-              <figcaption>آموزش عملی ایمنی کار در ارتفاع و ارزیابی مهارتی</figcaption>
+              <img id="pubAboutPhoto2Img" src="./activity-training.jpg" alt="کارگاه عملی آموزش ایمنی کار در ارتفاع، استفاده از هارنس و لایف‌لاین HSE" loading="lazy" />
+              <figcaption id="pubAboutPhoto2Cap">آموزش عملی ایمنی کار در ارتفاع و ارزیابی مهارتی</figcaption>
             </figure>
           </div>
         </div>
@@ -500,24 +503,26 @@
 
           <div class="grid-3" id="publicProjectsGrid"></div>
 
-          <div class="privacy-banner">
+          <div class="privacy-banner" id="pubPrivacyBanner">
             🔒 <strong>تعهد محرمانگی اطلاعات کارفرمایان:</strong> مطابق استانداردهای حرفه‌ای و قراردادهای عدم افشا (NDA)، در وب‌سایت عمومی تنها عناوین کلی و دستاوردهای فنی منتشر شده و هیچ‌گونه مبلغ قرارداد، گزارش عدم انطباق داخلی یا اطلاعات شخصی پرسنل نمایش داده نمی‌شود.
           </div>
         </div>
       </section>
 
       <!-- Section 5: Promotional Visual Gallery & Client Logos -->
-      <section class="section section-alt" id="gallery">
+      <section class="section section-alt" id="galleryShowcaseSection">
         <div class="wrap">
-          <div class="section-head">
-            <span class="section-kicker">مستندات تصویری و مشتریان</span>
-            <h2 class="section-title">گزارش تصویری فعالیت‌ها، تجهیزات و شرکای صنعتی</h2>
-            <p class="section-desc">
-              تصاویر میدانی بازرسی‌ها، کارگاه‌های آموزشی، مستندات معرفی و کارفرمایانی که به خدمات ما اعتماد کرده‌اند
-            </p>
-          </div>
+          <div id="gallery">
+            <div class="section-head">
+              <span class="section-kicker">مستندات تصویری و مشتریان</span>
+              <h2 class="section-title">گزارش تصویری فعالیت‌ها، تجهیزات و شرکای صنعتی</h2>
+              <p class="section-desc">
+                تصاویر میدانی بازرسی‌ها، کارگاه‌های آموزشی، مستندات معرفی و کارفرمایانی که به خدمات ما اعتماد کرده‌اند
+              </p>
+            </div>
 
-          <div class="gallery-grid" id="publicGalleryGrid"></div>
+            <div class="gallery-grid" id="publicGalleryGrid"></div>
+          </div>
 
           <div id="clients" style="margin-top:42px;">
             <h3 style="text-align:center;color:var(--navy-deep);font-size:1.18rem;font-weight:800;margin:0 0 6px;">
@@ -539,7 +544,7 @@
             <h2 class="section-title">نحوه انجام خدمات و پاسخ به پرسش‌های پرتکرار</h2>
           </div>
 
-          <div class="grid-4" style="margin-bottom:38px;">
+          <div class="grid-4" id="processStepsGrid" style="margin-bottom:38px;">
             <div class="step-box">
               <div class="step-num">۱</div>
               <strong style="display:block;color:var(--navy-deep);margin-bottom:4px;">ثبت نیاز و مشاوره فنی</strong>
@@ -562,7 +567,7 @@
             </div>
           </div>
 
-          <div class="faq-list">
+          <div class="faq-list" id="publicFaqList">
             <details class="faq-item" open>
               <summary>چگونه می‌توانیم اصالت گواهینامه آموزشی یا گواهی ارزیابی ایمنی را تأیید کنیم؟</summary>
               <p>بارکد QR چاپ‌شده روی برگه گواهینامه را اسکن کنید یا شماره سریال مدرک را در کادر «استعلام آنی اصالت گواهینامه» در بالای همین صفحه وارد نمایید تا مشخصات، تاریخ اعتبار و وضعیت ابطال یا صحت به‌صورت لحظه‌ای و بدون نیاز به ورود نمایش داده شود.</p>
@@ -588,8 +593,8 @@
         <div class="wrap contact-grid">
           <div class="card">
             <span class="section-kicker">اطلاعات تماس رسمی</span>
-            <h2 class="section-title" style="font-size:1.35rem;">ارتباط با واحد مهندسی، آموزش و بازرگانی</h2>
-            <p class="muted">برای هماهنگی بازدید کارشناسی، دریافت پیش‌فاکتور رسمی یا دعوت به مناقصه از راه‌های زیر در ارتباط باشید:</p>
+            <h2 class="section-title" id="pubContactTitle" style="font-size:1.35rem;">ارتباط با واحد مهندسی، آموزش و بازرگانی</h2>
+            <p class="muted" id="pubContactSubtitle">برای هماهنگی بازدید کارشناسی، دریافت پیش‌فاکتور رسمی یا دعوت به مناقصه از راه‌های زیر در ارتباط باشید:</p>
             <div class="contact-info-list">
               <div class="contact-row">
                 <div class="muted" style="font-size:0.8rem;">تلفن تماس و مشاوره</div>
@@ -661,7 +666,7 @@
       <div class="wrap footer-grid">
         <div>
           <strong style="font-size:1.05rem;color:#ffffff;" id="footerBrandName">شرکت پرهام ایمن پرداز جنوب (ثبت ۳۰۰۶)</strong>
-          <p style="font-size:0.86rem;margin:8px 0 0;color:rgba(255,255,255,0.78);">
+          <p id="pubFooterAbout" style="font-size:0.86rem;margin:8px 0 0;color:rgba(255,255,255,0.78);">
             ارائه‌دهنده خدمات تخصصی مهندسی ایمنی، بازرسی فنی تجهیزات صنعتی، برگزاری دوره‌های آموزشی HSE، پیمانکاری تخصصی و سامانه شفاف استعلام اصالت گواهینامه‌های QR.
           </p>
         </div>
@@ -686,7 +691,7 @@
         </div>
       </div>
       <div class="wrap footer-bottom">
-        <span>© تمامی حقوق متعلق به شرکت پرهام ایمن پرداز جنوب است.</span>
+        <span id="pubFooterCopyright">© تمامی حقوق متعلق به شرکت پرهام ایمن پرداز جنوب است.</span>
         <span>طراحی شده منطبق بر استانداردهای شفافیت، امنیت داده و دسترسی‌پذیری</span>
       </div>
     </footer>
@@ -771,6 +776,7 @@
         clientLogos: []
       };
       let activeProjectDomain = "ALL";
+      let activeServiceCat = "ALL";
 
       const DEFAULT_PUBLIC_PROJECTS = [
         {
@@ -1128,6 +1134,172 @@
         return text;
       }
 
+      function bindInquiryServiceLinks() {
+        document.querySelectorAll("[data-inquiry-svc]").forEach(function (a) {
+          a.onclick = function () {
+            const sel = document.getElementById("inqService");
+            const v = a.getAttribute("data-inquiry-svc");
+            if (sel && v) {
+              const hasOption = Array.from(sel.options || []).some(function (o) { return o.value === v; });
+              if (!hasOption) {
+                const opt = document.createElement("option");
+                opt.value = v;
+                opt.textContent = v;
+                sel.appendChild(opt);
+              }
+              sel.value = v;
+              updateContactActions();
+            }
+          };
+        });
+      }
+
+      function applyServiceFilter(cat) {
+        activeServiceCat = cat || activeServiceCat || "ALL";
+        document.querySelectorAll("#servicesGrid .service-card").forEach(function (card) {
+          const c = card.getAttribute("data-cat") || "";
+          card.style.display = (activeServiceCat === "ALL" || c.indexOf(activeServiceCat) !== -1) ? "flex" : "none";
+        });
+      }
+
+      function renderPublicServices(servicesList) {
+        if (!Array.isArray(servicesList) || servicesList.length === 0) return;
+        const grid = document.getElementById("servicesGrid");
+        if (grid) {
+          grid.innerHTML = servicesList.map(function (s) {
+            const cat = String(s.category || "INSPECTION").trim();
+            const bullets = Array.isArray(s.bullets) ? s.bullets : [];
+            const inqLabel = s.inquiryLabel || s.title || "";
+            const isTrainOrCont = cat.indexOf("TRAINING") !== -1 || cat.indexOf("CONTRACTING") !== -1;
+            return (
+              '<article class="service-card" data-cat="' + escHtml(cat) + '">' +
+                '<div>' +
+                  '<div class="service-icon-row">' +
+                    '<div class="service-icon">' + escHtml(s.icon || "🛡️") + '</div>' +
+                    '<span class="badge ' + (isTrainOrCont ? "badge-emerald" : "badge-primary") + '">' + escHtml(s.badge || "بازرسی فنی") + '</span>' +
+                  '</div>' +
+                  '<h3 style="margin-top:10px;">' + escHtml(s.title || "") + '</h3>' +
+                  (bullets.length ? (
+                    '<ul class="service-bullets">' +
+                      bullets.map(function (b) { return '<li>' + escHtml(b) + '</li>'; }).join("") +
+                    '</ul>'
+                  ) : '') +
+                '</div>' +
+                '<div>' +
+                  (s.standards ? '<div class="service-std">' + escHtml(s.standards) + '</div>' : '') +
+                  '<a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="' + escHtml(inqLabel) + '">' +
+                    (isTrainOrCont ? "درخواست برگزاری دوره یا مشارکت مناقصه" : "استعلام تعرفه و زمان‌بندی بازرسی") +
+                  '</a>' +
+                '</div>' +
+              '</article>'
+            );
+          }).join("");
+          applyServiceFilter(activeServiceCat);
+          bindInquiryServiceLinks();
+        }
+        const sel = document.getElementById("inqService");
+        if (sel) {
+          const prev = sel.value;
+          sel.innerHTML = servicesList.map(function (s) {
+            const val = s.inquiryLabel || s.title || "";
+            return '<option value="' + escHtml(val) + '">' + escHtml(val) + '</option>';
+          }).join("");
+          if (prev && Array.from(sel.options).some(function (o) { return o.value === prev; })) {
+            sel.value = prev;
+          }
+          updateContactActions();
+        }
+      }
+
+      function renderPublicStandards(standardsText) {
+        const raw = String(standardsText || "").trim();
+        if (!raw) return;
+        const row = document.getElementById("standardsRow");
+        if (!row) return;
+        const tags = raw.split(/\r?\n/).map(function (t) { return t.trim(); }).filter(Boolean);
+        if (!tags.length) return;
+        row.innerHTML = tags.map(function (t) {
+          return '<span class="std-tag">' + escHtml(t) + '</span>';
+        }).join("");
+      }
+
+      function renderPublicPillars(pillars) {
+        if (!Array.isArray(pillars) || !pillars.length) return;
+        const wrap = document.getElementById("aboutPillarsList");
+        if (!wrap) return;
+        wrap.innerHTML = pillars.map(function (p) {
+          return (
+            '<div class="pillar-item">' +
+              '<strong>' + escHtml(p.title || "") + '</strong>' +
+              '<span class="muted" style="font-size:0.84rem;">' + escHtml(p.desc || "") + '</span>' +
+            '</div>'
+          );
+        }).join("");
+      }
+
+      function renderPublicProcessSteps(steps) {
+        if (!Array.isArray(steps) || !steps.length) return;
+        const grid = document.getElementById("processStepsGrid");
+        if (!grid) return;
+        grid.innerHTML = steps.map(function (st, idx) {
+          return (
+            '<div class="step-box">' +
+              '<div class="step-num">' + escHtml(toFa(st.step || String(idx + 1))) + '</div>' +
+              '<strong style="display:block;color:var(--navy-deep);margin-bottom:4px;">' + escHtml(st.title || "") + '</strong>' +
+              '<span class="muted" style="font-size:0.84rem;">' + escHtml(st.desc || "") + '</span>' +
+            '</div>'
+          );
+        }).join("");
+      }
+
+      function renderPublicFaqs(faqs) {
+        if (!Array.isArray(faqs) || !faqs.length) return;
+        const list = document.getElementById("publicFaqList");
+        if (!list) return;
+        list.innerHTML = faqs.map(function (f, idx) {
+          return (
+            '<details class="faq-item"' + (idx === 0 ? " open" : "") + '>' +
+              '<summary>' + escHtml(f.question || "") + '</summary>' +
+              '<p>' + escHtml(f.answer || "") + '</p>' +
+            '</details>'
+          );
+        }).join("");
+      }
+
+      function applySiteVisibility(vis) {
+        if (!vis || typeof vis !== "object") return;
+        const toggle = function (id, show) {
+          const el = document.getElementById(id);
+          if (el && show !== undefined) el.style.display = show ? "" : "none";
+        };
+        const showVerify = vis.showVerifyBox !== false;
+        const showExam = vis.showExamBox !== false;
+        toggle("verifyCertSection", showVerify);
+        toggle("verifyExamSection", showExam);
+        toggle("verify", showVerify || showExam);
+        const heroGrid = document.getElementById("pubHeroGrid");
+        if (heroGrid) heroGrid.classList.toggle("hero-single-col", !showVerify && !showExam);
+
+        toggle("standardsSection", vis.showStandards !== false);
+        toggle("about", vis.showAbout !== false);
+        toggle("services", vis.showServices !== false);
+        toggle("projects", vis.showProjects !== false);
+
+        const showGal = vis.showGallery !== false;
+        const showCli = vis.showClients !== false;
+        toggle("gallery", showGal);
+        toggle("clients", showCli);
+        toggle("galleryShowcaseSection", showGal || showCli);
+
+        const showProc = vis.showProcess !== false;
+        const showFaq = vis.showFaq !== false;
+        toggle("processStepsGrid", showProc);
+        toggle("publicFaqList", showFaq);
+        toggle("faq", showProc || showFaq);
+
+        toggle("contact", vis.showContact !== false);
+      }
+
       async function hydratePublicSiteFromFirestore() {
         try {
           const url = BASE_URL + "/documents/publicSites/main?key=" + encodeURIComponent(API_KEY);
@@ -1138,31 +1310,76 @@
           if (!d || typeof d !== "object") return;
 
           publicSiteConfig = Object.assign({}, publicSiteConfig, d);
-          if (d.companyName) {
-            const bn = document.getElementById("pubBrandName");
-            const fn = document.getElementById("footerBrandName");
-            if (bn) bn.textContent = d.companyName;
-            if (fn) fn.textContent = d.companyName + " (ثبت ۳۰۰۶)";
-          }
-          if (d.tagline) {
-            const tl = document.getElementById("pubHeroTagline");
-            if (tl) tl.textContent = d.tagline;
-          }
-          if (d.aboutText) {
-            const ab = document.getElementById("pubAboutText");
-            if (ab) ab.textContent = d.aboutText;
-          }
-          if (d.statsProjectsCount) document.getElementById("statProjects").textContent = toFa(d.statsProjectsCount);
-          if (d.statsCertsCount) document.getElementById("statCerts").textContent = toFa(d.statsCertsCount);
-          if (d.statsYearsCount) document.getElementById("statYears").textContent = toFa(d.statsYearsCount);
-          if (d.publicPhone) document.getElementById("pubPhoneDisplay").textContent = toFa(d.publicPhone);
-          if (d.publicEmail) document.getElementById("pubEmailDisplay").textContent = d.publicEmail;
-          if (d.publicAddress) document.getElementById("pubAddressDisplay").textContent = d.publicAddress;
-          if (d.workingHours) document.getElementById("pubHoursDisplay").textContent = toFa(d.workingHours);
+          const setTxt = function (id, val) {
+            if (!val) return;
+            const el = document.getElementById(id);
+            if (el) el.textContent = val;
+          };
 
+          if (d.companyName) {
+            setTxt("pubBrandName", d.companyName);
+            setTxt("footerBrandName", d.companyName + " (ثبت ۳۰۰۶)");
+          }
+          setTxt("pubBrandSub", d.brandSubtitle);
+          setTxt("pubHeroKicker", d.heroKicker);
+          setTxt("pubHeroTitle", d.heroTitle);
+          setTxt("pubHeroTagline", d.tagline);
+          setTxt("pubHeroCta1", d.heroPrimaryCta);
+          setTxt("pubHeroCta2", d.heroSecondaryCta);
+          setTxt("pubHeroBannerCapText", d.heroBannerCaption);
+
+          if (d.heroBannerBase64) {
+            const heroImg = document.getElementById("pubHeroBannerImg");
+            const src = safeImgSrc(d.heroBannerBase64, false);
+            if (heroImg && src) heroImg.src = src;
+          }
+
+          setTxt("pubAboutTitle", d.aboutTitle);
+          setTxt("pubAboutText", d.aboutText);
+          if (d.aboutPhoto1Base64) {
+            const img1 = document.getElementById("pubAboutPhoto1Img");
+            const src1 = safeImgSrc(d.aboutPhoto1Base64, false);
+            if (img1 && src1) img1.src = src1;
+          }
+          setTxt("pubAboutPhoto1Cap", d.aboutPhoto1Caption);
+          if (d.aboutPhoto2Base64) {
+            const img2 = document.getElementById("pubAboutPhoto2Img");
+            const src2 = safeImgSrc(d.aboutPhoto2Base64, false);
+            if (img2 && src2) img2.src = src2;
+          }
+          setTxt("pubAboutPhoto2Cap", d.aboutPhoto2Caption);
+
+          if (d.statsProjectsCount) setTxt("statProjects", toFa(d.statsProjectsCount));
+          if (d.statsCertsCount) setTxt("statCerts", toFa(d.statsCertsCount));
+          if (d.statsYearsCount) setTxt("statYears", toFa(d.statsYearsCount));
+
+          if (d.privacyNotice) {
+            const pb = document.getElementById("pubPrivacyBanner");
+            if (pb) pb.textContent = "🔒 " + d.privacyNotice;
+          }
+          setTxt("pubContactTitle", d.contactTitle);
+          setTxt("pubContactSubtitle", d.contactSubtitle);
+          if (d.publicPhone) setTxt("pubPhoneDisplay", toFa(d.publicPhone));
+          setTxt("pubEmailDisplay", d.publicEmail);
+          setTxt("pubAddressDisplay", d.publicAddress);
+          if (d.workingHours) setTxt("pubHoursDisplay", toFa(d.workingHours));
+          setTxt("pubFooterAbout", d.footerAbout);
+          setTxt("pubFooterCopyright", d.footerCopyright);
+
+          if (d.seoKeywords) {
+            const kw = document.getElementById("metaKeywords");
+            if (kw) kw.setAttribute("content", d.seoKeywords);
+          }
+
+          renderPublicStandards(d.standardsText);
+          renderPublicPillars(d.aboutPillars);
+          renderPublicServices(d.services);
+          renderPublicProcessSteps(d.processSteps);
+          renderPublicFaqs(d.faqs);
           renderPublicProjects(activeProjectDomain);
           renderPublicGallery();
           renderPublicClientLogos();
+          applySiteVisibility(d.visibility);
           updateContactActions();
         } catch (_) {}
       }
@@ -1894,11 +2111,7 @@
         chip.onclick = function () {
           document.querySelectorAll("#serviceFilterChips .chip").forEach(function (c) { c.classList.remove("active"); });
           chip.classList.add("active");
-          const cat = chip.getAttribute("data-svc-cat");
-          document.querySelectorAll("#servicesGrid .service-card").forEach(function (card) {
-            const c = card.getAttribute("data-cat") || "";
-            card.style.display = (cat === "ALL" || c.indexOf(cat) !== -1) ? "flex" : "none";
-          });
+          applyServiceFilter(chip.getAttribute("data-svc-cat") || "ALL");
         };
       });
 
@@ -1912,16 +2125,7 @@
       });
 
       // Inquiry builder pre-fill from service CTA buttons
-      document.querySelectorAll("[data-inquiry-svc]").forEach(function (a) {
-        a.onclick = function () {
-          const sel = document.getElementById("inqService");
-          const v = a.getAttribute("data-inquiry-svc");
-          if (sel && v) {
-            sel.value = v;
-            updateContactActions();
-          }
-        };
-      });
+      bindInquiryServiceLinks();
 
       ["inqService", "inqOrg", "inqPhone", "inqNotes"].forEach(function (id) {
         const el = document.getElementById(id);
