@@ -180,7 +180,7 @@ export function isValidFirestoreId(id) {
   return typeof id === "string" && id.length >= 1 && id.length <= 128 && /^[a-zA-Z0-9_\-]+$/.test(id);
 }
 
-export const DEFAULT_PORTAL_BASE_URL = "https://oysey1004-lab.github.io/pipj/";
+export const DEFAULT_PORTAL_BASE_URL = "https://pipj.ir/";
 
 export function normalizeDocId(raw, fallback = "") {
   const ascii = toLatinDigits(String(raw == null ? "" : raw))

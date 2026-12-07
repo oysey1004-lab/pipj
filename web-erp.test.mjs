@@ -543,7 +543,7 @@ test("Operator-based test evaluation, itemized VAT math, exact splitting, CSV & 
 test("Public certificate QR verification URLs, legacy payload parsing, and doc ID normalization", () => {
   assert.equal(
     buildCertificateVerifyUrl("pip-1405/1001"),
-    "https://oysey1004-lab.github.io/pipj/?verify=PIP-1405-1001"
+    "https://pipj.ir/?verify=PIP-1405-1001"
   );
   assert.equal(
     buildCertificateVerifyUrl("PIP-1405-1001", "https://example.com/portal/index.html"),
@@ -554,7 +554,11 @@ test("Public certificate QR verification URLs, legacy payload parsing, and doc I
     "https://example.com/portal?mode=public&verify=PIP-1405-1001"
   );
 
-  // Extract from new URL QR payloads, legacy PARHAM-CERT payloads, and Persian digits
+  // Extract from pipj.ir URL QR payloads, legacy github.io / PARHAM-CERT payloads, and Persian digits
+  assert.equal(
+    extractCertCodeFromScan("https://pipj.ir/?verify=PIP-1405-1001"),
+    "PIP-1405-1001"
+  );
   assert.equal(
     extractCertCodeFromScan("https://oysey1004-lab.github.io/pipj/?verify=PIP-1405-1001"),
     "PIP-1405-1001"
@@ -568,7 +572,7 @@ test("Public certificate QR verification URLs, legacy payload parsing, and doc I
     "PIP-1405-303"
   );
   assert.equal(normalizeCertDocId("PARHAM-CERT|pip/۱۴۰۵-۴۰۴|P-1405-101"), "PIP-1405-404");
-  assert.equal(normalizeCertDocId("https://oysey1004-lab.github.io/pipj/?verify=pip_1405-99"), "PIP_1405-99");
+  assert.equal(normalizeCertDocId("https://pipj.ir/?verify=pip_1405-99"), "PIP_1405-99");
 });
 
 test("Public website showcase defaults, extended CMS fields, WhatsApp normalization & size estimation", () => {

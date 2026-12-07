@@ -2064,7 +2064,7 @@ export function showCourseDetailModal(course, state, actions) {
     const questions = Array.isArray(course.examQuestions) ? JSON.parse(JSON.stringify(course.examQuestions)) : [];
     const expenses = Array.isArray(course.courseExpenses) ? JSON.parse(JSON.stringify(course.courseExpenses)) : [];
     const invoices = Array.isArray(course.courseInvoices) ? JSON.parse(JSON.stringify(course.courseInvoices)) : [];
-    const examPortalBase = (workspace?.examPortalBaseUrl || "https://oysey1004-lab.github.io/pipj/").replace(/\/+$/, "");
+    const examPortalBase = (workspace?.examPortalBaseUrl || "https://pipj.ir/").replace(/\/+$/, "");
 
     const topTabs = canManage
       ? `

@@ -1190,7 +1190,7 @@ export function renderManageView(state) {
             <div class="field"><label>پیشوند شماره گواهینامه</label><input class="input input-ltr" id="wsCertPrefix" value="${escHtml(workspace.certPrefix || "PIP")}" /></div>
             <div class="field"><label>شماره سریال بعدی گواهینامه</label><input class="input input-ltr" id="wsCertSeq" value="${escHtml(workspace.certNextSeq || 1001)}" /></div>
             <div class="field"><label>تاریخ قفل دوره مالی (شمسی)</label><input class="input input-ltr" id="wsLockDate" value="${escHtml(workspace.lockDateShamsi || "")}" placeholder="مثلاً 1404/12/29" /></div>
-            <div class="field"><label>لینک پرتال وب (آزمون آنلاین و استعلام QR گواهینامه)</label><input class="input input-ltr" id="wsExamUrl" value="${escHtml(workspace.examPortalBaseUrl || "https://oysey1004-lab.github.io/pipj/")}" /></div>
+            <div class="field"><label>لینک پرتال وب (آزمون آنلاین و استعلام QR گواهینامه)</label><input class="input input-ltr" id="wsExamUrl" value="${escHtml(workspace.examPortalBaseUrl || "https://pipj.ir/")}" /></div>
           </div>
           <div class="grid-2">
             <div class="field"><label>نام مدیرعامل</label><input class="input" id="wsDirName" value="${escHtml(workspace.directorName || "")}" /></div>
@@ -1282,7 +1282,7 @@ export function renderManageView(state) {
             <div class="field"><label>شماره همراه / موبایل واحد کارشناسی</label><input class="input input-ltr" id="pubSiteMobile" value="${escHtml(pubSite.publicMobile || "")}" placeholder="0916..." /></div>
             <div class="field"><label>شماره واتساپ متصل به فرم استعلام (0916... یا 98916...)</label><input class="input input-ltr" id="pubSiteWhatsapp" value="${escHtml(pubSite.publicWhatsapp || "")}" placeholder="09161112233" /></div>
             <div class="field"><label>ایمیل رسمی متصل به فرم استعلام</label><input class="input input-ltr" id="pubSiteEmail" value="${escHtml(pubSite.publicEmail || "")}" placeholder="info@pipj.ir" /></div>
-            <div class="field"><label>نشانی وب‌سایت رسمی</label><input class="input input-ltr" id="pubSiteWebsite" value="${escHtml(pubSite.publicWebsite || "")}" placeholder="https://oysey1004-lab.github.io/pipj/" /></div>
+            <div class="field"><label>نشانی وب‌سایت رسمی</label><input class="input input-ltr" id="pubSiteWebsite" value="${escHtml(pubSite.publicWebsite || "")}" placeholder="https://pipj.ir/" /></div>
             <div class="field"><label>کدپستی دفتر مرکزی</label><input class="input input-ltr" id="pubSitePostalCode" value="${escHtml(pubSite.publicPostalCode || "")}" placeholder="61..." /></div>
             <div class="field"><label>مشخصات ثبت و مجوز صلاحیت</label><input class="input" id="pubSiteRegInfo" value="${escHtml(pubSite.publicRegInfo || "")}" placeholder="شماره ثبت ۳۰۰۶ • گواهینامه صلاحیت ..." /></div>
             <div class="field"><label>لینک یا شناسه تلگرام (اختیاری)</label><input class="input input-ltr" id="pubSiteTelegram" value="${escHtml(pubSite.publicTelegram || "")}" placeholder="@parham_hse یا https://t.me/..." /></div>
