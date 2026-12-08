@@ -25,8 +25,6 @@
   <meta name="twitter:description" content="مرجع بازرسی فنی، ایمنی برق و ارتینگ، مخازن تحت فشار، جرثقیل، آموزش HSE و استعلام گواهینامه QR" />
   <meta name="twitter:image" content="https://pipj.ir/hero-hse.jpg" />
 
-  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" />
   <link rel="stylesheet" href="./styles-site.css" />
 
   <!-- Structured Data: Organization & Service Catalog -->
@@ -779,7 +777,16 @@
       const DATABASE_ID = "ai-studio-android-59e6a630-f5d8-4876-bc03-49a655a6f5cb";
       const API_KEY = "AIzaSyCT83xhc5lUBpBPI8i4g44c2XGY2HXtr8Y";
       const DOC_PATH_PREFIX = "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/publicExams/";
-      const BASE_URL = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/" + DATABASE_ID;
+      const PROXY_BASE_URL = "https://fb.pipj.ir/firestore/v1/projects/" + PROJECT_ID + "/databases/" + DATABASE_ID;
+      const DIRECT_BASE_URL = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/" + DATABASE_ID;
+      async function fetchFirestore(pathAndQuery, init) {
+        const opts = init || { cache: "no-store" };
+        try {
+          return await fetch(PROXY_BASE_URL + pathAndQuery, opts);
+        } catch (_) {
+          return await fetch(DIRECT_BASE_URL + pathAndQuery, opts);
+        }
+      }
 
       const sitePortalView = document.getElementById("sitePortalView");
       const focusedPortalView = document.getElementById("focusedPortalView");
@@ -1387,8 +1394,7 @@
 
       async function hydratePublicSiteFromFirestore() {
         try {
-          const url = BASE_URL + "/documents/publicSites/main?key=" + encodeURIComponent(API_KEY);
-          const res = await fetch(url, { cache: "no-store" });
+          const res = await fetchFirestore("/documents/publicSites/main?key=" + encodeURIComponent(API_KEY), { cache: "no-store" });
           if (!res.ok) return;
           const json = await res.json();
           const d = decodeFirestoreDoc(json);
@@ -1611,8 +1617,7 @@
         if (altId && candidates.indexOf(altId) === -1) candidates.push(altId);
 
         for (let i = 0; i < candidates.length; i++) {
-          const url = BASE_URL + "/documents/publicCertificates/" + encodeURIComponent(candidates[i]) + "?key=" + encodeURIComponent(API_KEY);
-          const res = await fetch(url, { cache: "no-store" });
+          const res = await fetchFirestore("/documents/publicCertificates/" + encodeURIComponent(candidates[i]) + "?key=" + encodeURIComponent(API_KEY), { cache: "no-store" });
           if (res.status === 404) continue;
           if (!res.ok) {
             const txt = await res.text();
@@ -1847,17 +1852,15 @@
       }
 
       async function fetchExamDoc(token) {
-        const url = BASE_URL + "/documents/publicExams/" + encodeURIComponent(token) + "?key=" + encodeURIComponent(API_KEY);
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await fetchFirestore("/documents/publicExams/" + encodeURIComponent(token) + "?key=" + encodeURIComponent(API_KEY), { cache: "no-store" });
         if (res.status === 404) return { notFound: true };
         if (!res.ok) throw new Error("خطا در ارتباط با سرور (" + res.status + "): " + (await res.text()));
         return { doc: decodeFirestoreDoc(await res.json()) };
       }
 
       async function fetchParticipantDoc(token, nationalId) {
-        const url = BASE_URL + "/documents/publicExams/" + encodeURIComponent(token) +
-          "/participants/" + encodeURIComponent(nationalId) + "?key=" + encodeURIComponent(API_KEY);
-        const res = await fetch(url, { cache: "no-store" });
+        const res = await fetchFirestore("/documents/publicExams/" + encodeURIComponent(token) +
+          "/participants/" + encodeURIComponent(nationalId) + "?key=" + encodeURIComponent(API_KEY), { cache: "no-store" });
         if (res.status === 404) return { notFound: true };
         if (!res.ok) throw new Error("خطا در بررسی کد ملی (" + res.status + "): " + (await res.text()));
         return { doc: decodeFirestoreDoc(await res.json()) };
@@ -2151,7 +2154,7 @@
             ]
           };
 
-          const res = await fetch(BASE_URL + "/documents:commit?key=" + encodeURIComponent(API_KEY), {
+          const res = await fetchFirestore("/documents:commit?key=" + encodeURIComponent(API_KEY), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify(commitBody)

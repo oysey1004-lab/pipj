@@ -1,6 +1,6 @@
-// Firebase SDK modules are loaded dynamically inside bootErp() with automatic CDN fallback
+// Firebase SDK modules are loaded dynamically inside bootErp() from local vendor files with CDN fallback
 let initializeApp;
-let GoogleAuthProvider, getAuth, getRedirectResult, onAuthStateChanged, signInWithCredential, signInWithPopup, signInWithRedirect, signOut;
+let GoogleAuthProvider, EmailAuthProvider, getAuth, getRedirectResult, onAuthStateChanged, signInWithCredential, signInWithPopup, signInWithRedirect, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, linkWithCredential, updatePassword, signOut;
 let arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, setDoc, updateDoc, where, onSnapshot;
 
 import {
@@ -160,6 +160,9 @@ const state = {
   },
   pendingInviteCode: "",
   pendingVerifyCode: "",
+  pendingDisplayName: "",
+  authMode: "LOGIN",
+  authNotice: "",
   authBusy: false,
   authError: ""
 };
@@ -268,7 +271,7 @@ async function ensureUserProfile(user) {
   const ref = doc(db, "users", user.uid);
   const snap = await getDoc(ref);
   if (!snap.exists()) {
-    const displayName = (user.displayName || user.email?.split("@")[0] || "کاربر پرهام").slice(0, 120);
+    const displayName = (user.displayName || state.pendingDisplayName || user.email?.split("@")[0] || "کاربر پرهام").slice(0, 120);
     await setDoc(ref, {
       userId: user.uid,
       displayName,
@@ -285,7 +288,7 @@ async function joinWorkspaceByInvite(rawCode) {
     throw new Error("فرمت کد دعوت معتبر نیست (مثال: PIP-A1B2C3).");
   }
   const user = auth.currentUser;
-  if (!user) throw new Error("ابتدا با حساب گوگل خود وارد شوید.");
+  if (!user) throw new Error("ابتدا وارد حساب کاربری خود شوید.");
   const uid = user.uid;
 
   const invSnap = await getDoc(doc(db, "workspaceInvites", code));
@@ -318,7 +321,8 @@ async function joinWorkspaceByInvite(rawCode) {
   if (!freshWsSnap.exists()) throw new Error("فضای کاری شرکت یافت نشد.");
   const ws = { id: freshWsSnap.id, ...freshWsSnap.data() };
 
-  const safeName = (user.displayName || user.email?.split("@")[0] || "همکار جدید").slice(0, 160);
+  const safeName = (user.displayName || state.pendingDisplayName || user.email?.split("@")[0] || "همکار جدید").slice(0, 160);
+  state.pendingDisplayName = "";
   const safeEmail = (user.email || "").slice(0, 200);
   const effectiveRoles = rolesForUid(ws, uid);
   const rolesToWrite = effectiveRoles.length ? effectiveRoles : [invite.role || "INSPECTOR"];
@@ -2537,13 +2541,81 @@ function mapAuthErrorFa(err) {
     case "auth/unauthorized-domain":
       return `دامنه ${window.location.hostname} در Firebase Authentication ← Settings ← Authorized domains ثبت نشده است.`;
     case "auth/network-request-failed":
-      return "خطا در برقراری ارتباط شبکه با سرور گوگل/فایربیس. اتصال اینترنت یا VPN را بررسی کنید.";
+      return "خطا در برقراری ارتباط شبکه با سرور فایربیس. اتصال اینترنت یا تنظیم پراکسی را بررسی کنید.";
     case "auth/popup-closed-by-user":
     case "auth/cancelled-popup-request":
       return "پنجره ورود گوگل قبل از تکمیل بسته شد.";
+    case "auth/invalid-credential":
+    case "auth/wrong-password":
+    case "auth/user-not-found":
+      return "ایمیل یا رمز عبور اشتباه است (اگر قبلاً فقط با گوگل وارد می‌شدید، ابتدا یک بار وارد شده و از دکمه «🔑 رمز عبور» در بالای صفحه رمز تنظیم کنید).";
+    case "auth/email-already-in-use":
+      return "این ایمیل قبلاً ثبت شده است؛ از بخش ورود یا فراموشی رمز عبور استفاده کنید.";
+    case "auth/weak-password":
+      return "رمز عبور باید حداقل ۶ کاراکتر باشد.";
+    case "auth/invalid-email":
+      return "فرمت ایمیل واردشده معتبر نیست.";
+    case "auth/requires-recent-login":
+      return "برای تغییر امنیت حساب، یک بار از سامانه خارج شده و مجدد وارد شوید.";
+    case "auth/operation-not-allowed":
+      return "روش ورود Email/Password در Firebase Authentication ← Sign-in method هنوز فعال نشده است.";
     default:
-      return err?.message || "خطا در ورود با حساب گوگل.";
+      return err?.message || "خطا در ورود به حساب کاربری.";
   }
+}
+
+function showSetAccountPasswordModal() {
+  const user = auth?.currentUser;
+  if (!user) return toast("ابتدا وارد حساب خود شوید.");
+  const hasPasswordProvider = (user.providerData || []).some((p) => p?.providerId === "password");
+  openModal(
+    hasPasswordProvider ? "تغییر رمز عبور حساب (ورود بدون گوگل)" : "تنظیم رمز عبور برای ورود بدون گوگل",
+    `
+      <div class="alert alert-teal" style="margin-bottom:12px;">
+        با تنظیم رمز عبور برای ایمیل <strong dir="ltr">${escHtml(user.email || "-")}</strong>، از این به بعد می‌توانید بدون نیاز به دکمه گوگل و مستقیم با ایمیل و رمز عبور (از مسیر <strong>fb.pipj.ir</strong>) وارد سامانه شوید.
+      </div>
+      <div class="field">
+        <label>رمز عبور جدید (حداقل ۶ کاراکتر) *</label>
+        <input class="input input-ltr" id="accPassInp1" type="password" autocomplete="new-password" placeholder="حداقل ۶ کاراکتر" />
+      </div>
+      <div class="field">
+        <label>تکرار رمز عبور جدید *</label>
+        <input class="input input-ltr" id="accPassInp2" type="password" autocomplete="new-password" placeholder="تکرار رمز عبور" />
+      </div>
+    `,
+    `<button class="btn btn-outline" id="accPassCancel">انصراف</button><button class="btn btn-primary" id="accPassSave">ذخیره رمز عبور</button>`
+  );
+  document.getElementById("accPassCancel").onclick = closeModal;
+  document.getElementById("accPassSave").onclick = async () => {
+    const p1 = document.getElementById("accPassInp1").value || "";
+    const p2 = document.getElementById("accPassInp2").value || "";
+    if (p1.length < 6) return toast("رمز عبور باید حداقل ۶ کاراکتر باشد.");
+    if (p1 !== p2) return toast("رمز عبور و تکرار آن یکسان نیستند.");
+    if (!user.email) return toast("این حساب فاقد ایمیل است.");
+    const btn = document.getElementById("accPassSave");
+    if (btn) btn.disabled = true;
+    try {
+      if (hasPasswordProvider) {
+        await updatePassword(user, p1);
+      } else {
+        try {
+          const cred = EmailAuthProvider.credential(user.email, p1);
+          await linkWithCredential(user, cred);
+        } catch (linkErr) {
+          if (linkErr?.code === "auth/provider-already-linked") {
+            await updatePassword(user, p1);
+          } else {
+            throw linkErr;
+          }
+        }
+      }
+      closeModal();
+      toast("رمز عبور با موفقیت تنظیم شد؛ اکنون ورود بدون گوگل فعال است ✓");
+    } catch (err) {
+      toast(mapAuthErrorFa(err));
+      if (btn) btn.disabled = false;
+    }
+  };
 }
 
 function mountDirectGoogleButton() {
@@ -2560,6 +2632,7 @@ function mountDirectGoogleButton() {
           if (!response?.credential) return;
           state.authBusy = true;
           state.authError = "";
+          state.authNotice = "";
           renderAuthOrOnboarding();
           try {
             const cred = GoogleAuthProvider.credential(response.credential);
@@ -2578,7 +2651,7 @@ function mountDirectGoogleButton() {
         shape: "pill",
         text: "signin_with",
         locale: "fa",
-        width: 300
+        width: 280
       });
       return true;
     } catch (_) {
@@ -2591,13 +2664,13 @@ function mountDirectGoogleButton() {
       attempts += 1;
       if (initGis()) {
         clearInterval(t);
-      } else if (attempts >= 10) {
+      } else if (attempts >= 8) {
         clearInterval(t);
         if (!wrap.querySelector("iframe")) {
-          wrap.innerHTML = `<span class="muted" style="font-size:0.82rem;">دکمه مستقیم گوگل در این اتصال بارگذاری نشد؛ از دکمه ورود زیر استفاده کنید.</span>`;
+          wrap.innerHTML = `<span class="muted" style="font-size:0.78rem;">دکمه یک‌کلیکی گوگل بدون VPN در دسترس نیست.</span>`;
         }
       }
-    }, 500);
+    }, 450);
   }
 }
 
@@ -2608,29 +2681,98 @@ function renderAuthOrOnboarding() {
 
   if (!state.user) {
     setSyncStatus("offline", "در انتظار ورود");
+    const mode = state.authMode || "LOGIN";
     authBox.innerHTML = `
       <div class="card">
-        <div class="badge badge-teal">نسخه تحت وب سامانه ERP شرکت</div>
-        <h1 class="page-title" style="margin-top:10px;">ورود همکاران و مدیران</h1>
+        <div class="badge badge-teal">نسخه تحت وب سامانه ERP شرکت • مسیر پرسرعت</div>
+        <h1 class="page-title" style="margin-top:10px;">
+          ${mode === "REGISTER" ? "ثبت‌نام همکار جدید" : mode === "RESET" ? "بازیابی رمز عبور" : "ورود همکاران و مدیران"}
+        </h1>
         <p class="muted">
-          برای استفاده از پنل تحت وب «پرهام ایمن پرداز جنوب»، با حساب گوگل خود وارد شوید و در صورت عضویت جدید، کد دعوت (مثلاً <strong style="direction:ltr;">PIP-XXXXXX</strong>) را وارد کنید.
+          ${mode === "REGISTER"
+            ? "مشخصات خود را وارد کنید و کد دعوت دریافت‌شده از مدیر (مانند PIP-XXXXXX) را بنویسید:"
+            : mode === "RESET"
+              ? "ایمیل حساب کاربری خود را وارد کنید تا لینک تغییر رمز برایتان ارسال شود:"
+              : "با ایمیل و رمز عبور (بدون نیاز به گوگل و فیلترشکن) یا با حساب گوگل وارد شوید:"}
         </p>
         ${state.pendingInviteCode ? `
           <div class="alert alert-emerald">
-            کد دعوت <strong>${escHtml(state.pendingInviteCode)}</strong> شناسایی شد؛ بلافاصله پس از ورود با گوگل به شرکت متصل می‌شوید.
+            کد دعوت <strong>${escHtml(state.pendingInviteCode)}</strong> شناسایی شد؛ بلافاصله پس از ورود به شرکت متصل می‌شوید.
           </div>
         ` : ""}
+        ${state.authNotice ? `<div class="alert alert-emerald">${escHtml(state.authNotice)}</div>` : ""}
         ${state.authError ? `<div class="alert alert-crimson">${escHtml(state.authError)}</div>` : ""}
 
-        <button class="btn btn-primary" id="googleLoginBtn" style="width:100%;min-height:48px;font-size:1rem;margin:14px 0 10px;" ${state.authBusy ? "disabled" : ""}>
+        ${mode === "LOGIN" ? `
+          <form id="emailLoginForm" style="margin-top:10px;">
+            <div class="field">
+              <label>ایمیل سازمانی یا شخصی</label>
+              <input class="input input-ltr" id="emailLoginInp" type="email" required autocomplete="username" placeholder="name@example.com" />
+            </div>
+            <div class="field">
+              <label>رمز عبور</label>
+              <input class="input input-ltr" id="passLoginInp" type="password" required autocomplete="current-password" placeholder="••••••" />
+            </div>
+            <button type="submit" class="btn btn-primary" id="emailLoginSubmitBtn" style="width:100%;min-height:48px;font-size:1rem;" ${state.authBusy ? "disabled" : ""}>
+              ${state.authBusy ? "در حال بررسی و ورود..." : "ورود با ایمیل و رمز عبور"}
+            </button>
+          </form>
+          <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0 4px;">
+            <button type="button" class="btn btn-outline btn-sm" id="switchToRegBtn">ثبت‌نام با کد دعوت</button>
+            <button type="button" class="btn btn-outline btn-sm" id="switchToResetBtn">فراموشی رمز عبور</button>
+          </div>
+        ` : mode === "REGISTER" ? `
+          <form id="emailRegForm" style="margin-top:10px;">
+            <div class="field">
+              <label>نام و نام خانوادگی *</label>
+              <input class="input" id="regNameInp" type="text" required placeholder="مثال: علی رضایی" />
+            </div>
+            <div class="field">
+              <label>ایمیل *</label>
+              <input class="input input-ltr" id="regEmailInp" type="email" required autocomplete="email" placeholder="name@example.com" />
+            </div>
+            <div class="field">
+              <label>رمز عبور (حداقل ۶ کاراکتر) *</label>
+              <input class="input input-ltr" id="regPassInp" type="password" required minlength="6" autocomplete="new-password" placeholder="حداقل ۶ کاراکتر" />
+            </div>
+            <div class="field">
+              <label>کد دعوت همکاران (اختیاری - مثال: PIP-A1B2C3)</label>
+              <input class="input input-ltr" id="regInviteInp" style="text-align:center;font-weight:700;" placeholder="PIP-XXXXXX" value="${escHtml(state.pendingInviteCode || "")}" />
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;min-height:48px;font-size:1rem;" ${state.authBusy ? "disabled" : ""}>
+              ${state.authBusy ? "در حال ساخت حساب..." : "ثبت‌نام و ورود به سامانه"}
+            </button>
+          </form>
+          <div style="margin:10px 0 4px;text-align:center;">
+            <button type="button" class="btn btn-outline btn-sm" id="switchToLoginBtn" style="width:100%;">حساب دارید؟ بازگشت به ورود</button>
+          </div>
+        ` : `
+          <form id="emailResetForm" style="margin-top:10px;">
+            <div class="field">
+              <label>ایمیل حساب کاربری *</label>
+              <input class="input input-ltr" id="resetEmailInp" type="email" required placeholder="name@example.com" />
+            </div>
+            <button type="submit" class="btn btn-primary" style="width:100%;min-height:46px;" ${state.authBusy ? "disabled" : ""}>
+              ${state.authBusy ? "در حال ارسال..." : "ارسال ایمیل بازیابی رمز عبور"}
+            </button>
+          </form>
+          <div style="margin:10px 0 4px;text-align:center;">
+            <button type="button" class="btn btn-outline btn-sm" id="switchToLoginBtn" style="width:100%;">بازگشت به صفحه ورود</button>
+          </div>
+        `}
+
+        <div style="display:flex;align-items:center;gap:10px;margin:14px 0 10px;">
+          <div style="flex:1;height:1px;background:var(--border);"></div>
+          <span class="muted" style="font-size:0.78rem;">یا ورود از طریق گوگل</span>
+          <div style="flex:1;height:1px;background:var(--border);"></div>
+        </div>
+
+        <button class="btn btn-outline" id="googleLoginBtn" style="width:100%;min-height:44px;" ${state.authBusy ? "disabled" : ""}>
           ${state.authBusy ? "در حال اتصال به گوگل..." : "ورود با حساب گوگل"}
         </button>
 
-        <div style="text-align:center;margin:10px 0 6px;">
-          <span class="muted" style="font-size:0.78rem;">روش جایگزین (در صورت ثبت دامنه در Google Cloud):</span>
-        </div>
-        <div id="gisGoogleBtnWrap" style="display:flex;justify-content:center;align-items:center;min-height:40px;margin-bottom:8px;">
-          <span class="muted" style="font-size:0.78rem;">در حال آماده‌سازی دکمه جایگزین...</span>
+        <div id="gisGoogleBtnWrap" style="display:flex;justify-content:center;align-items:center;min-height:36px;margin-top:8px;">
+          <span class="muted" style="font-size:0.76rem;">در حال بررسی ورود سریع گوگل...</span>
         </div>
 
         <div style="margin-top:14px;text-align:center;">
@@ -2640,6 +2782,94 @@ function renderAuthOrOnboarding() {
     `;
 
     mountDirectGoogleButton();
+
+    document.getElementById("switchToRegBtn")?.addEventListener("click", () => {
+      state.authMode = "REGISTER";
+      state.authError = "";
+      state.authNotice = "";
+      renderAuthOrOnboarding();
+    });
+    document.getElementById("switchToResetBtn")?.addEventListener("click", () => {
+      state.authMode = "RESET";
+      state.authError = "";
+      state.authNotice = "";
+      renderAuthOrOnboarding();
+    });
+    document.getElementById("switchToLoginBtn")?.addEventListener("click", () => {
+      state.authMode = "LOGIN";
+      state.authError = "";
+      state.authNotice = "";
+      renderAuthOrOnboarding();
+    });
+
+    document.getElementById("emailLoginForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("emailLoginInp").value.trim();
+      const pass = document.getElementById("passLoginInp").value || "";
+      if (!email || !pass) return;
+      state.authBusy = true;
+      state.authError = "";
+      state.authNotice = "";
+      renderAuthOrOnboarding();
+      try {
+        await signInWithEmailAndPassword(auth, email, pass);
+      } catch (err) {
+        state.authBusy = false;
+        state.authError = mapAuthErrorFa(err);
+        renderAuthOrOnboarding();
+      }
+    });
+
+    document.getElementById("emailRegForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("regNameInp").value.trim();
+      const email = document.getElementById("regEmailInp").value.trim();
+      const pass = document.getElementById("regPassInp").value || "";
+      const rawInv = document.getElementById("regInviteInp").value || "";
+      const normInv = normalizeInviteCode(rawInv);
+      if (normInv) {
+        state.pendingInviteCode = normInv;
+        try { sessionStorage.setItem("pip_pending_invite", normInv); } catch (_) {}
+      }
+      state.authBusy = true;
+      state.authError = "";
+      state.authNotice = "";
+      state.pendingDisplayName = name;
+      renderAuthOrOnboarding();
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email, pass);
+        if (name && cred?.user) {
+          await updateProfile(cred.user, { displayName: name }).catch(() => {});
+        }
+      } catch (err) {
+        state.pendingDisplayName = "";
+        state.authBusy = false;
+        state.authError = mapAuthErrorFa(err);
+        renderAuthOrOnboarding();
+      }
+    });
+
+    document.getElementById("emailResetForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const email = document.getElementById("resetEmailInp").value.trim();
+      if (!email) return;
+      state.authBusy = true;
+      state.authError = "";
+      state.authNotice = "";
+      renderAuthOrOnboarding();
+      try {
+        await sendPasswordResetEmail(auth, email);
+        state.authBusy = false;
+        state.authMode = "LOGIN";
+        state.authNotice = "لینک تغییر رمز عبور به ایمیل شما ارسال شد؛ پوشه Inbox و Spam را بررسی کنید.";
+        renderAuthOrOnboarding();
+      } catch (err) {
+        state.authBusy = false;
+        state.authError = mapAuthErrorFa(err);
+        renderAuthOrOnboarding();
+      }
+    });
+
     document.getElementById("googleLoginBtn").onclick = async () => {
       const btn = document.getElementById("googleLoginBtn");
       if (btn) {
@@ -2648,6 +2878,7 @@ function renderAuthOrOnboarding() {
       }
       state.authBusy = true;
       state.authError = "";
+      state.authNotice = "";
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: "select_account" });
       try {
@@ -2664,7 +2895,7 @@ function renderAuthOrOnboarding() {
               state.authError = mapAuthErrorFa(redErr);
             }
           } else {
-            state.authError = `پنجره بازشو در مرورگر مسدود است و دامنه ${FIREBASE_CONFIG.authDomain} در این شبکه پاسخ نداد؛ دسترسی Pop-up مرورگر را باز کنید.`;
+            state.authError = `پنجره بازشو مسدود است یا دسترسی مستقیم به ${FIREBASE_CONFIG.authDomain} برقرار نیست؛ از ورود با ایمیل و رمز عبور در بالا استفاده کنید.`;
           }
         } else {
           state.authError = mapAuthErrorFa(err);
@@ -2676,7 +2907,7 @@ function renderAuthOrOnboarding() {
     return;
   }
 
-  setSyncStatus("online", "متصل به گوگل ✓");
+  setSyncStatus("online", "احراز هویت انجام شد ✓");
   authBox.innerHTML = `
     <div class="card">
       <div class="section-header" style="margin-bottom:6px;">
@@ -2684,7 +2915,10 @@ function renderAuthOrOnboarding() {
           <h2 class="page-title">پیوستن به فضای کاری شرکت</h2>
           <div class="muted">${escHtml(state.user.email || state.user.displayName)}</div>
         </div>
-        <button class="btn btn-outline btn-sm" id="logoutBtn">خروج از حساب</button>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-outline btn-sm" id="onboardSetPassBtn">🔑 رمز عبور</button>
+          <button class="btn btn-outline btn-sm" id="logoutBtn">خروج از حساب</button>
+        </div>
       </div>
       ${state.authError ? `<div class="alert alert-crimson">${escHtml(state.authError)}</div>` : ""}
       <p class="muted">
@@ -2700,6 +2934,7 @@ function renderAuthOrOnboarding() {
     </div>
   `;
 
+  document.getElementById("onboardSetPassBtn").onclick = showSetAccountPasswordModal;
   document.getElementById("logoutBtn").onclick = () => signOut(auth);
   document.getElementById("joinInviteBtn").onclick = async () => {
     const code = document.getElementById("onboardInviteInp").value;
@@ -2743,12 +2978,14 @@ function renderApp() {
         ${state.workspaces.map((w) => `<option value="${escHtml(w.id)}" ${w.id === ws.id ? "selected" : ""}>${escHtml(w.name)}</option>`).join("")}
       </select>
     ` : ""}
+    <button class="btn btn-ghost btn-sm" id="topbarPasswordBtn">🔑 رمز عبور</button>
     <button class="btn btn-ghost btn-sm" id="topbarJoinCodeBtn">+ کد دعوت</button>
     <button class="btn btn-ghost btn-sm" id="topbarSignOutBtn">خروج</button>
     <button class="btn btn-ghost btn-sm erp-mobile-menu-btn" id="erpMobileMenuBtn" type="button" aria-label="منوی دسترسی کامل">منو ☰</button>
   `;
 
   document.getElementById("topbarSignOutBtn").onclick = () => signOut(auth);
+  document.getElementById("topbarPasswordBtn").onclick = showSetAccountPasswordModal;
   document.getElementById("topbarJoinCodeBtn").onclick = showJoinWorkspaceModal;
   const sw = document.getElementById("wsSwitcher");
   if (sw) {
@@ -2782,6 +3019,7 @@ function renderApp() {
     mobileDrawer.innerHTML = `
       ${navItems.map((n) => `<button type="button" class="erp-drawer-item ${state.activeNav === n.key ? "active" : ""}" data-nav="${n.key}"><span>${n.icon} ${n.label}</span><span>${state.activeNav === n.key ? "فعال" : "←"}</span></button>`).join("")}
       ${perm.isAdmin ? `<button type="button" class="erp-drawer-item" id="drawerWebsiteShortcut"><span>🌐 مدیریت و ویرایش سایت عمومی</span><span>←</span></button>` : ""}
+      <button type="button" class="erp-drawer-item" id="drawerPasswordShortcut"><span>🔑 تنظیم / تغییر رمز عبور</span><span>←</span></button>
       <a class="erp-drawer-item" href="./index.html" target="_blank" rel="noopener"><span>🔗 مشاهده وب‌سایت عمومی شرکت</span><span>↗</span></a>
     `;
   }
@@ -2789,6 +3027,13 @@ function renderApp() {
   const mobileMenuBtn = document.getElementById("erpMobileMenuBtn");
   if (mobileMenuBtn && mobileDrawer) {
     mobileMenuBtn.onclick = () => mobileDrawer.classList.toggle("open");
+  }
+  const drawerPassBtn = document.getElementById("drawerPasswordShortcut");
+  if (drawerPassBtn) {
+    drawerPassBtn.onclick = () => {
+      mobileDrawer?.classList.remove("open");
+      showSetAccountPasswordModal();
+    };
   }
   const drawerWebBtn = document.getElementById("drawerWebsiteShortcut");
   if (drawerWebBtn) {
@@ -3587,40 +3832,102 @@ function bindMainViewEvents() {
   });
 }
 
-// ==================== RESILIENT BOOT & AUTH STATE LISTENER ====================
+// ==================== RESILIENT PROXY & BOOT LISTENER ====================
 
-function importWithTimeout(url, ms = 5000) {
+const FIREBASE_PROXY_BASE = "https://fb.pipj.ir";
+const PROXY_TARGET_PREFIXES = [
+  ["https://firestore.googleapis.com/", `${FIREBASE_PROXY_BASE}/firestore/`],
+  ["https://identitytoolkit.googleapis.com/", `${FIREBASE_PROXY_BASE}/identitytoolkit/`],
+  ["https://securetoken.googleapis.com/", `${FIREBASE_PROXY_BASE}/securetoken/`]
+];
+
+function rewriteToFirebaseProxy(rawUrl) {
+  if (typeof rawUrl !== "string") return rawUrl;
+  for (let i = 0; i < PROXY_TARGET_PREFIXES.length; i += 1) {
+    const [fromPrefix, toPrefix] = PROXY_TARGET_PREFIXES[i];
+    if (rawUrl.startsWith(fromPrefix)) {
+      return toPrefix + rawUrl.slice(fromPrefix.length);
+    }
+  }
+  return rawUrl;
+}
+
+function installFirebaseProxyShim() {
+  if (window.__pipFbProxyInstalled || window.location.protocol !== "https:") return;
+  window.__pipFbProxyInstalled = true;
+
+  if (typeof window.fetch === "function") {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = async function patchedFetch(input, init) {
+      const rawUrl = typeof input === "string" ? input : input instanceof Request ? input.url : String(input || "");
+      const proxiedUrl = rewriteToFirebaseProxy(rawUrl);
+      if (proxiedUrl === rawUrl) {
+        return origFetch(input, init);
+      }
+      try {
+        if (input instanceof Request) {
+          const clonedForFallback = input.clone();
+          const proxiedReq = new Request(proxiedUrl, input);
+          try {
+            return await origFetch(proxiedReq, init);
+          } catch (_) {
+            return await origFetch(clonedForFallback, init);
+          }
+        }
+        return await origFetch(proxiedUrl, init);
+      } catch (_) {
+        return origFetch(input, init);
+      }
+    };
+  }
+
+  if (typeof XMLHttpRequest !== "undefined" && XMLHttpRequest.prototype?.open) {
+    const origOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function patchedXhrOpen(method, url, ...rest) {
+      const rewritten = typeof url === "string" ? rewriteToFirebaseProxy(url) : url;
+      return origOpen.call(this, method, rewritten, ...rest);
+    };
+  }
+}
+
+function importWithTimeout(url, ms = 6000) {
   return Promise.race([
     import(url),
-    new Promise((_, reject) => setTimeout(() => reject(new Error(`مهلت اتصال به ${new URL(url).hostname} به پایان رسید.`)), ms))
+    new Promise((_, reject) => {
+      let host = url;
+      try {
+        host = new URL(url, window.location.href).hostname;
+      } catch (_) {}
+      setTimeout(() => reject(new Error(`مهلت اتصال به ${host} به پایان رسید.`)), ms);
+    })
   ]);
 }
 
 const FIREBASE_CDN_SOURCES = [
   {
+    key: "local",
+    app: "./vendor/firebase/firebase-app.js",
+    auth: "./vendor/firebase/firebase-auth.js",
+    firestore: "./vendor/firebase/firebase-firestore.js",
+    timeoutMs: 6000
+  },
+  {
+    key: "proxy",
+    app: "https://fb.pipj.ir/gstatic/firebasejs/10.14.1/firebase-app.js",
+    auth: "https://fb.pipj.ir/gstatic/firebasejs/10.14.1/firebase-auth.js",
+    firestore: "https://fb.pipj.ir/gstatic/firebasejs/10.14.1/firebase-firestore.js",
+    timeoutMs: 6500
+  },
+  {
     key: "gstatic",
     app: "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js",
     auth: "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js",
     firestore: "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js",
-    timeoutMs: 4500
-  },
-  {
-    key: "esm",
-    app: "https://esm.sh/firebase@10.14.1/app",
-    auth: "https://esm.sh/firebase@10.14.1/auth",
-    firestore: "https://esm.sh/firebase@10.14.1/firestore",
-    timeoutMs: 9000
+    timeoutMs: 6500
   }
 ];
 
 function orderedFirebaseSources() {
-  let preferred = "";
-  try {
-    preferred = sessionStorage.getItem("pip_fb_cdn") || "";
-  } catch (_) {}
-  if (preferred === "esm") {
-    return [FIREBASE_CDN_SOURCES[1], FIREBASE_CDN_SOURCES[0]];
-  }
   return FIREBASE_CDN_SOURCES;
 }
 
@@ -3638,9 +3945,6 @@ async function loadFirebaseAuthCore() {
         importWithTimeout(src.app, src.timeoutMs),
         importWithTimeout(src.auth, src.timeoutMs)
       ]);
-      try {
-        sessionStorage.setItem("pip_fb_cdn", src.key);
-      } catch (_) {}
       return { src, appMod, authMod };
     } catch (err) {
       lastErr = err;
@@ -3702,7 +4006,7 @@ function renderBootFailure(err) {
       <div class="badge badge-amber">اختلال در برقراری اتصال ابری</div>
       <h1 class="page-title" style="margin-top:10px;">امکان اتصال به سرورهای احراز هویت و پایگاه‌داده برقرار نشد</h1>
       <p class="muted">
-        بخش نرم‌افزار برای اتصال ایمن به پایگاه‌داده ابری نیازمند دسترسی شبکه یا VPN پایدار است. در صورت استفاده از فیلترشکن یا شبکه موبایل، یک بار اتصال را بررسی کرده و دوباره تلاش کنید.
+        لطفاً اتصال اینترنت را بررسی کرده و دوباره تلاش کنید.
       </p>
       <div class="alert alert-crimson" dir="ltr" style="font-size:0.78rem;word-break:break-word;">
         ${escHtml(err?.message || "Network or Firebase SDK load failure")}
@@ -3722,6 +4026,7 @@ function renderBootFailure(err) {
 
 async function bootErp() {
   window.__erpBooted = true;
+  installFirebaseProxyShim();
   setSyncStatus("pending", "در حال اتصال به سرور ابری...");
   try {
     const { src, appMod, authMod } = await loadFirebaseAuthCore();
@@ -3729,12 +4034,19 @@ async function bootErp() {
     ({ initializeApp } = appMod);
     ({
       GoogleAuthProvider,
+      EmailAuthProvider,
       getAuth,
       getRedirectResult,
       onAuthStateChanged,
       signInWithCredential,
       signInWithPopup,
       signInWithRedirect,
+      signInWithEmailAndPassword,
+      createUserWithEmailAndPassword,
+      sendPasswordResetEmail,
+      updateProfile,
+      linkWithCredential,
+      updatePassword,
       signOut
     } = authMod);
 

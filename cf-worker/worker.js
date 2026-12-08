@@ -17,11 +17,12 @@ function isAllowedOrigin(origin) {
   );
 }
 
-function applyCors(headers, origin) {
+function applyCors(headers, origin, reqHeaders = null) {
   const allowOrigin = isAllowedOrigin(origin) ? origin : "https://pipj.ir";
+  const reqAllowHeaders = reqHeaders ? reqHeaders.get("Access-Control-Request-Headers") : "";
   headers.set("Access-Control-Allow-Origin", allowOrigin);
   headers.set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-  headers.set("Access-Control-Allow-Headers", "*");
+  headers.set("Access-Control-Allow-Headers", reqAllowHeaders || "*");
   headers.set("Access-Control-Expose-Headers", "*");
   headers.set("Access-Control-Max-Age", "86400");
   headers.set("Vary", "Origin");
@@ -34,7 +35,7 @@ export default {
 
     if (request.method === "OPTIONS") {
       const h = new Headers();
-      applyCors(h, origin);
+      applyCors(h, origin, request.headers);
       return new Response(null, { status: 204, headers: h });
     }
 
