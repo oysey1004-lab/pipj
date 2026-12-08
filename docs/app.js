@@ -2724,7 +2724,6 @@ function renderAuthOrOnboarding() {
   if (!state.user) {
     setSyncStatus("offline", "در انتظار ورود");
     const mode = state.authMode || "LOGIN";
-    const bypassProxy = isProxyBypassed();
     authBox.innerHTML = `
       <div class="card">
         <div class="badge badge-teal">نسخه تحت وب سامانه ERP شرکت • مسیر پرسرعت</div>
@@ -2763,9 +2762,6 @@ function renderAuthOrOnboarding() {
           <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0 4px;">
             <button type="button" class="btn btn-outline btn-sm" id="switchToRegBtn">ثبت‌نام با کد دعوت</button>
             <button type="button" class="btn btn-outline btn-sm" id="switchToResetBtn">فراموشی / ساخت رمز عبور</button>
-          </div>
-          <div class="alert alert-amber" style="margin-top:10px;font-size:0.83rem;">
-            <strong>قبلاً فقط با دکمه گوگل وارد می‌شدید؟</strong> رمز جیمیل با رمز این سامانه یکی نیست. روی <strong>«فراموشی / ساخت رمز عبور»</strong> بزنید تا بدون نیاز به VPN برای ایمیلتان رمز تعیین کنید.
           </div>
         ` : mode === "REGISTER" ? `
           <form id="emailRegForm" style="margin-top:10px;">
@@ -2813,25 +2809,9 @@ function renderAuthOrOnboarding() {
           <div style="flex:1;height:1px;background:var(--border);"></div>
         </div>
 
-        <button class="btn btn-outline" id="googleLoginBtn" style="width:100%;min-height:44px;" ${state.authBusy ? "disabled" : ""}>
-          ${state.authBusy ? "در حال اتصال به گوگل..." : "ورود با حساب گوگل"}
-        </button>
-
         <div id="gisGoogleBtnWrap" style="display:flex;justify-content:center;align-items:center;min-height:36px;margin-top:8px;">
           <span class="muted" style="font-size:0.76rem;">در حال بررسی ورود سریع گوگل...</span>
         </div>
-
-        <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
-          <button type="button" class="btn btn-outline btn-sm" id="runNetDiagBtn" ${state.netDiagBusy ? "disabled" : ""}>
-            ${state.netDiagBusy ? "در حال تست..." : "بررسی وضعیت اتصال سرور"}
-          </button>
-          <button type="button" class="btn btn-outline btn-sm" id="toggleProxyModeBtn">
-            ${bypassProxy ? "بازگشت به مسیر واسط (fb.pipj.ir)" : "تغییر به اتصال مستقیم (در صورت نیاز)"}
-          </button>
-        </div>
-        ${state.netDiagResult ? `
-          <pre dir="ltr" style="margin-top:10px;padding:10px;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:0.75rem;white-space:pre-wrap;text-align:left;">${escHtml(state.netDiagResult)}</pre>
-        ` : ""}
 
         <div style="margin-top:14px;text-align:center;">
           <a href="./index.html" class="muted" style="font-size:0.84rem;">فراگیر هستید؟ ورود به صفحه آزمون آنلاین ←</a>
@@ -2840,15 +2820,6 @@ function renderAuthOrOnboarding() {
     `;
 
     mountDirectGoogleButton();
-
-    document.getElementById("runNetDiagBtn")?.addEventListener("click", runConnectionDiagnostics);
-    document.getElementById("toggleProxyModeBtn")?.addEventListener("click", () => {
-      try {
-        if (isProxyBypassed()) localStorage.removeItem("pip_bypass_proxy");
-        else localStorage.setItem("pip_bypass_proxy", "1");
-      } catch (_) {}
-      window.location.reload();
-    });
 
     document.getElementById("switchToRegBtn")?.addEventListener("click", () => {
       state.authMode = "REGISTER";
@@ -2941,40 +2912,6 @@ function renderAuthOrOnboarding() {
       }
     });
 
-    document.getElementById("googleLoginBtn").onclick = async () => {
-      const btn = document.getElementById("googleLoginBtn");
-      if (btn) {
-        btn.disabled = true;
-        btn.textContent = "در حال باز کردن پنجره گوگل...";
-      }
-      state.authBusy = true;
-      state.authError = "";
-      state.authNotice = "";
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      try {
-        await signInWithPopup(auth, provider);
-      } catch (err) {
-        const code = err?.code || "";
-        if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
-          const reachable = await isAuthHandlerReachable(3500);
-          if (reachable) {
-            try {
-              await signInWithRedirect(auth, provider);
-              return;
-            } catch (redErr) {
-              state.authError = mapAuthErrorFa(redErr);
-            }
-          } else {
-            state.authError = `پنجره بازشو مسدود است یا دسترسی مستقیم به ${FIREBASE_CONFIG.authDomain} برقرار نیست؛ از ورود با ایمیل و رمز عبور در بالا استفاده کنید.`;
-          }
-        } else {
-          state.authError = mapAuthErrorFa(err);
-        }
-        state.authBusy = false;
-        renderAuthOrOnboarding();
-      }
-    };
     return;
   }
 
