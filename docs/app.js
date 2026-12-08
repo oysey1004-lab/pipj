@@ -164,12 +164,18 @@ const state = {
   authMode: "LOGIN",
   authNotice: "",
   authBusy: false,
-  authError: ""
+  authError: "",
+  wsLoading: false,
+  wsSlowHint: false,
+  wsLoadError: "",
+  netDiagBusy: false,
+  netDiagResult: ""
 };
 
 let unsubscribers = [];
 let userUnsub = null;
 let wsUnsub = null;
+let wsSlowTimer = null;
 
 // Capture ?invite=PIP-XXXXXX and ?verify=PIP-1405-1001 cleanly
 (function captureUrlParams() {
@@ -2541,20 +2547,24 @@ function mapAuthErrorFa(err) {
     case "auth/unauthorized-domain":
       return `دامنه ${window.location.hostname} در Firebase Authentication ← Settings ← Authorized domains ثبت نشده است.`;
     case "auth/network-request-failed":
-      return "خطا در برقراری ارتباط شبکه با سرور فایربیس. اتصال اینترنت یا تنظیم پراکسی را بررسی کنید.";
+      return "خطا در برقراری ارتباط شبکه با سرور احراز هویت. اتصال اینترنت، فیلترشکن یا وضعیت fb.pipj.ir را بررسی کنید.";
     case "auth/popup-closed-by-user":
     case "auth/cancelled-popup-request":
       return "پنجره ورود گوگل قبل از تکمیل بسته شد.";
     case "auth/invalid-credential":
     case "auth/wrong-password":
     case "auth/user-not-found":
-      return "ایمیل یا رمز عبور اشتباه است (اگر قبلاً فقط با گوگل وارد می‌شدید، ابتدا یک بار وارد شده و از دکمه «🔑 رمز عبور» در بالای صفحه رمز تنظیم کنید).";
+      return "ایمیل یا رمز عبور اشتباه است. نکته مهم: اگر قبلاً فقط با دکمه گوگل وارد می‌شدید و هنوز برای سامانه رمز عبور نساخته‌اید، از دکمه «فراموشی / ساخت رمز عبور» استفاده کنید (رمز جیمیل گوگل با رمز سامانه یکی نیست).";
     case "auth/email-already-in-use":
-      return "این ایمیل قبلاً ثبت شده است؛ از بخش ورود یا فراموشی رمز عبور استفاده کنید.";
+      return "این ایمیل قبلاً ثبت شده است؛ اگر رمز عبور ندارید از «فراموشی رمز عبور» استفاده کنید.";
     case "auth/weak-password":
       return "رمز عبور باید حداقل ۶ کاراکتر باشد.";
     case "auth/invalid-email":
       return "فرمت ایمیل واردشده معتبر نیست.";
+    case "auth/user-disabled":
+      return "این حساب کاربری غیرفعال شده است.";
+    case "auth/missing-email":
+      return "لطفاً ابتدا ایمیل خود را وارد کنید.";
     case "auth/requires-recent-login":
       return "برای تغییر امنیت حساب، یک بار از سامانه خارج شده و مجدد وارد شوید.";
     case "auth/operation-not-allowed":
@@ -2562,6 +2572,38 @@ function mapAuthErrorFa(err) {
     default:
       return err?.message || "خطا در ورود به حساب کاربری.";
   }
+}
+
+async function runConnectionDiagnostics() {
+  state.netDiagBusy = true;
+  state.netDiagResult = "در حال بررسی مسیرهای ارتباطی...";
+  renderAuthOrOnboarding();
+
+  const checkUrl = async (label, url, opts = {}) => {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const t = ctrl ? setTimeout(() => ctrl.abort(), 5000) : null;
+    const started = Date.now();
+    try {
+      const res = await fetch(url, { cache: "no-store", signal: ctrl?.signal, ...opts });
+      const ms = Date.now() - started;
+      return `${label}: متصل ✓ (${res.status} - ${ms}ms)`;
+    } catch (e) {
+      const msg = e?.name === "AbortError" ? "پاسخ دریافت نشد (Timeout)" : (e?.message || "قطع");
+      return `${label}: ناموفق ✕ (${msg})`;
+    } finally {
+      if (t) clearTimeout(t);
+    }
+  };
+
+  const results = await Promise.all([
+    checkUrl("سرور واسط (fb.pipj.ir)", `${FIREBASE_PROXY_BASE}/health`),
+    checkUrl("پایگاه‌داده از طریق واسط", `${FIREBASE_PROXY_BASE}/firestore/v1/projects/${FIREBASE_CONFIG.projectId}/databases/${FIRESTORE_DATABASE_ID}/documents/publicSites/main`),
+    checkUrl("سرویس ورود (Identity)", `${FIREBASE_PROXY_BASE}/identitytoolkit/v1/projects?key=${encodeURIComponent(FIREBASE_CONFIG.apiKey)}`)
+  ]);
+
+  state.netDiagBusy = false;
+  state.netDiagResult = results.join("\n");
+  renderAuthOrOnboarding();
 }
 
 function showSetAccountPasswordModal() {
@@ -2682,18 +2724,19 @@ function renderAuthOrOnboarding() {
   if (!state.user) {
     setSyncStatus("offline", "در انتظار ورود");
     const mode = state.authMode || "LOGIN";
+    const bypassProxy = isProxyBypassed();
     authBox.innerHTML = `
       <div class="card">
         <div class="badge badge-teal">نسخه تحت وب سامانه ERP شرکت • مسیر پرسرعت</div>
         <h1 class="page-title" style="margin-top:10px;">
-          ${mode === "REGISTER" ? "ثبت‌نام همکار جدید" : mode === "RESET" ? "بازیابی رمز عبور" : "ورود همکاران و مدیران"}
+          ${mode === "REGISTER" ? "ثبت‌نام همکار جدید" : mode === "RESET" ? "ساخت یا بازیابی رمز عبور" : "ورود همکاران و مدیران"}
         </h1>
         <p class="muted">
           ${mode === "REGISTER"
             ? "مشخصات خود را وارد کنید و کد دعوت دریافت‌شده از مدیر (مانند PIP-XXXXXX) را بنویسید:"
             : mode === "RESET"
-              ? "ایمیل حساب کاربری خود را وارد کنید تا لینک تغییر رمز برایتان ارسال شود:"
-              : "با ایمیل و رمز عبور (بدون نیاز به گوگل و فیلترشکن) یا با حساب گوگل وارد شوید:"}
+              ? "ایمیل (یا جیمیل) خود را وارد کنید تا لینک ساخت/تغییر رمز عبور برایتان ارسال شود. اگر قبلاً فقط با گوگل وارد می‌شدید، همین روش برای شما رمز عبور می‌سازد:"
+              : "با ایمیل و رمز عبور سامانه (بدون نیاز به فیلترشکن) یا با حساب گوگل وارد شوید:"}
         </p>
         ${state.pendingInviteCode ? `
           <div class="alert alert-emerald">
@@ -2706,11 +2749,11 @@ function renderAuthOrOnboarding() {
         ${mode === "LOGIN" ? `
           <form id="emailLoginForm" style="margin-top:10px;">
             <div class="field">
-              <label>ایمیل سازمانی یا شخصی</label>
-              <input class="input input-ltr" id="emailLoginInp" type="email" required autocomplete="username" placeholder="name@example.com" />
+              <label>ایمیل سازمانی یا جیمیل</label>
+              <input class="input input-ltr" id="emailLoginInp" type="email" required autocomplete="username" placeholder="name@gmail.com" value="${escHtml(state.lastEnteredEmail || "")}" />
             </div>
             <div class="field">
-              <label>رمز عبور</label>
+              <label>رمز عبور سامانه</label>
               <input class="input input-ltr" id="passLoginInp" type="password" required autocomplete="current-password" placeholder="••••••" />
             </div>
             <button type="submit" class="btn btn-primary" id="emailLoginSubmitBtn" style="width:100%;min-height:48px;font-size:1rem;" ${state.authBusy ? "disabled" : ""}>
@@ -2719,7 +2762,10 @@ function renderAuthOrOnboarding() {
           </form>
           <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:10px 0 4px;">
             <button type="button" class="btn btn-outline btn-sm" id="switchToRegBtn">ثبت‌نام با کد دعوت</button>
-            <button type="button" class="btn btn-outline btn-sm" id="switchToResetBtn">فراموشی رمز عبور</button>
+            <button type="button" class="btn btn-outline btn-sm" id="switchToResetBtn">فراموشی / ساخت رمز عبور</button>
+          </div>
+          <div class="alert alert-amber" style="margin-top:10px;font-size:0.83rem;">
+            <strong>قبلاً فقط با دکمه گوگل وارد می‌شدید؟</strong> رمز جیمیل با رمز این سامانه یکی نیست. روی <strong>«فراموشی / ساخت رمز عبور»</strong> بزنید تا بدون نیاز به VPN برای ایمیلتان رمز تعیین کنید.
           </div>
         ` : mode === "REGISTER" ? `
           <form id="emailRegForm" style="margin-top:10px;">
@@ -2749,11 +2795,11 @@ function renderAuthOrOnboarding() {
         ` : `
           <form id="emailResetForm" style="margin-top:10px;">
             <div class="field">
-              <label>ایمیل حساب کاربری *</label>
-              <input class="input input-ltr" id="resetEmailInp" type="email" required placeholder="name@example.com" />
+              <label>ایمیل یا جیمیل حساب کاربری *</label>
+              <input class="input input-ltr" id="resetEmailInp" type="email" required placeholder="name@gmail.com" value="${escHtml(state.lastEnteredEmail || "")}" />
             </div>
             <button type="submit" class="btn btn-primary" style="width:100%;min-height:46px;" ${state.authBusy ? "disabled" : ""}>
-              ${state.authBusy ? "در حال ارسال..." : "ارسال ایمیل بازیابی رمز عبور"}
+              ${state.authBusy ? "در حال ارسال..." : "ارسال ایمیل ساخت / بازیابی رمز عبور"}
             </button>
           </form>
           <div style="margin:10px 0 4px;text-align:center;">
@@ -2775,6 +2821,18 @@ function renderAuthOrOnboarding() {
           <span class="muted" style="font-size:0.76rem;">در حال بررسی ورود سریع گوگل...</span>
         </div>
 
+        <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+          <button type="button" class="btn btn-outline btn-sm" id="runNetDiagBtn" ${state.netDiagBusy ? "disabled" : ""}>
+            ${state.netDiagBusy ? "در حال تست..." : "بررسی وضعیت اتصال سرور"}
+          </button>
+          <button type="button" class="btn btn-outline btn-sm" id="toggleProxyModeBtn">
+            ${bypassProxy ? "بازگشت به مسیر واسط (fb.pipj.ir)" : "تغییر به اتصال مستقیم (در صورت نیاز)"}
+          </button>
+        </div>
+        ${state.netDiagResult ? `
+          <pre dir="ltr" style="margin-top:10px;padding:10px;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:0.75rem;white-space:pre-wrap;text-align:left;">${escHtml(state.netDiagResult)}</pre>
+        ` : ""}
+
         <div style="margin-top:14px;text-align:center;">
           <a href="./index.html" class="muted" style="font-size:0.84rem;">فراگیر هستید؟ ورود به صفحه آزمون آنلاین ←</a>
         </div>
@@ -2783,6 +2841,15 @@ function renderAuthOrOnboarding() {
 
     mountDirectGoogleButton();
 
+    document.getElementById("runNetDiagBtn")?.addEventListener("click", runConnectionDiagnostics);
+    document.getElementById("toggleProxyModeBtn")?.addEventListener("click", () => {
+      try {
+        if (isProxyBypassed()) localStorage.removeItem("pip_bypass_proxy");
+        else localStorage.setItem("pip_bypass_proxy", "1");
+      } catch (_) {}
+      window.location.reload();
+    });
+
     document.getElementById("switchToRegBtn")?.addEventListener("click", () => {
       state.authMode = "REGISTER";
       state.authError = "";
@@ -2790,6 +2857,8 @@ function renderAuthOrOnboarding() {
       renderAuthOrOnboarding();
     });
     document.getElementById("switchToResetBtn")?.addEventListener("click", () => {
+      const typed = document.getElementById("emailLoginInp")?.value?.trim();
+      if (typed) state.lastEnteredEmail = typed;
       state.authMode = "RESET";
       state.authError = "";
       state.authNotice = "";
@@ -2806,6 +2875,7 @@ function renderAuthOrOnboarding() {
       e.preventDefault();
       const email = document.getElementById("emailLoginInp").value.trim();
       const pass = document.getElementById("passLoginInp").value || "";
+      state.lastEnteredEmail = email;
       if (!email || !pass) return;
       state.authBusy = true;
       state.authError = "";
@@ -2852,6 +2922,7 @@ function renderAuthOrOnboarding() {
     document.getElementById("emailResetForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
       const email = document.getElementById("resetEmailInp").value.trim();
+      state.lastEnteredEmail = email;
       if (!email) return;
       state.authBusy = true;
       state.authError = "";
@@ -2861,7 +2932,7 @@ function renderAuthOrOnboarding() {
         await sendPasswordResetEmail(auth, email);
         state.authBusy = false;
         state.authMode = "LOGIN";
-        state.authNotice = "لینک تغییر رمز عبور به ایمیل شما ارسال شد؛ پوشه Inbox و Spam را بررسی کنید.";
+        state.authNotice = "لینک ساخت / تغییر رمز عبور به ایمیل شما ارسال شد؛ پوشه Inbox و Spam را بررسی کنید، رمز دلخواه را ثبت کرده و سپس با همین ایمیل وارد شوید.";
         renderAuthOrOnboarding();
       } catch (err) {
         state.authBusy = false;
@@ -2903,6 +2974,51 @@ function renderAuthOrOnboarding() {
         state.authBusy = false;
         renderAuthOrOnboarding();
       }
+    };
+    return;
+  }
+
+  if (state.wsLoading || state.wsLoadError) {
+    setSyncStatus(state.wsLoadError ? "offline" : "pending", state.wsLoadError ? "خطا در دریافت فضای کاری" : "در حال دریافت فضای کاری...");
+    authBox.innerHTML = `
+      <div class="card">
+        <div class="section-header" style="margin-bottom:8px;">
+          <div>
+            <div class="badge ${state.wsLoadError ? "badge-amber" : "badge-teal"}">
+              ${state.wsLoadError ? "اختلال در ارتباط با پایگاه‌داده" : "احراز هویت موفق ✓"}
+            </div>
+            <h2 class="page-title" style="margin-top:8px;">
+              ${state.wsLoadError ? "دریافت اطلاعات فضای کاری انجام نشد" : "در حال دریافت اطلاعات فضای کاری..."}
+            </h2>
+            <div class="muted">${escHtml(state.user.email || state.user.displayName)}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-outline btn-sm" id="wsLoadSetPassBtn">🔑 رمز عبور</button>
+            <button class="btn btn-outline btn-sm" id="wsLoadLogoutBtn">خروج</button>
+          </div>
+        </div>
+        ${state.wsLoadError ? `<div class="alert alert-crimson">${escHtml(state.wsLoadError)}</div>` : ""}
+        ${state.wsSlowHint && !state.wsLoadError ? `
+          <div class="alert alert-amber">
+            دریافت اطلاعات از سرور کمی طولانی شد. می‌توانید اتصال اینترنت را بررسی کرده یا دکمه «تلاش مجدد» را بزنید.
+          </div>
+        ` : ""}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+          <button type="button" class="btn btn-primary" id="wsRetryLoadBtn">تلاش مجدد اتصال</button>
+          <button type="button" class="btn btn-outline" id="wsDiagBtn" ${state.netDiagBusy ? "disabled" : ""}>
+            ${state.netDiagBusy ? "در حال تست..." : "بررسی وضعیت اتصال سرور"}
+          </button>
+        </div>
+        ${state.netDiagResult ? `
+          <pre dir="ltr" style="margin-top:10px;padding:10px;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:0.75rem;white-space:pre-wrap;text-align:left;">${escHtml(state.netDiagResult)}</pre>
+        ` : ""}
+      </div>
+    `;
+    document.getElementById("wsLoadSetPassBtn").onclick = showSetAccountPasswordModal;
+    document.getElementById("wsLoadLogoutBtn").onclick = () => signOut(auth);
+    document.getElementById("wsDiagBtn").onclick = runConnectionDiagnostics;
+    document.getElementById("wsRetryLoadBtn").onclick = () => {
+      if (state.user) startWorkspaceSubscription(state.user);
     };
     return;
   }
@@ -3841,8 +3957,16 @@ const PROXY_TARGET_PREFIXES = [
   ["https://securetoken.googleapis.com/", `${FIREBASE_PROXY_BASE}/securetoken/`]
 ];
 
+function isProxyBypassed() {
+  try {
+    return localStorage.getItem("pip_bypass_proxy") === "1";
+  } catch (_) {
+    return false;
+  }
+}
+
 function rewriteToFirebaseProxy(rawUrl) {
-  if (typeof rawUrl !== "string") return rawUrl;
+  if (typeof rawUrl !== "string" || isProxyBypassed()) return rawUrl;
   for (let i = 0; i < PROXY_TARGET_PREFIXES.length; i += 1) {
     const [fromPrefix, toPrefix] = PROXY_TARGET_PREFIXES[i];
     if (rawUrl.startsWith(fromPrefix)) {
@@ -3850,6 +3974,10 @@ function rewriteToFirebaseProxy(rawUrl) {
     }
   }
   return rawUrl;
+}
+
+function isLongPollStreamUrl(url) {
+  return url.includes("/Listen/channel") || url.includes("/Write/channel");
 }
 
 function installFirebaseProxyShim() {
@@ -3864,19 +3992,38 @@ function installFirebaseProxyShim() {
       if (proxiedUrl === rawUrl) {
         return origFetch(input, init);
       }
+
+      const longPoll = isLongPollStreamUrl(rawUrl);
+      const hasCallerSignal = Boolean(init?.signal || (input instanceof Request && input.signal));
+      const ctrl = !longPoll && !hasCallerSignal && typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => ctrl.abort(), 8500) : null;
+
       try {
         if (input instanceof Request) {
           const clonedForFallback = input.clone();
           const proxiedReq = new Request(proxiedUrl, input);
+          const reqOpts = ctrl ? Object.assign({}, init || {}, { signal: ctrl.signal }) : init;
           try {
-            return await origFetch(proxiedReq, init);
+            const res = await origFetch(proxiedReq, reqOpts);
+            if (res && res.status >= 502 && res.status <= 504) {
+              throw new Error(`Proxy ${res.status}`);
+            }
+            return res;
           } catch (_) {
             return await origFetch(clonedForFallback, init);
           }
         }
-        return await origFetch(proxiedUrl, init);
+
+        const proxyOpts = ctrl ? Object.assign({}, init || {}, { signal: ctrl.signal }) : init;
+        const res = await origFetch(proxiedUrl, proxyOpts);
+        if (res && res.status >= 502 && res.status <= 504) {
+          throw new Error(`Proxy ${res.status}`);
+        }
+        return res;
       } catch (_) {
         return origFetch(input, init);
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     };
   }
@@ -3983,17 +4130,106 @@ function ensureFirestore() {
       db = initializeFirestore(
         app,
         {
-          experimentalAutoDetectLongPolling: true,
+          experimentalForceLongPolling: true,
+          useFetchStreams: false,
           localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
         },
         FIRESTORE_DATABASE_ID
       );
     } catch (_) {
-      db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, FIRESTORE_DATABASE_ID);
+      db = initializeFirestore(app, { experimentalForceLongPolling: true, useFetchStreams: false }, FIRESTORE_DATABASE_ID);
     }
     return db;
   })();
   return firestoreInitPromise;
+}
+
+async function startWorkspaceSubscription(user) {
+  if (userUnsub) { userUnsub(); userUnsub = null; }
+  if (wsUnsub) { wsUnsub(); wsUnsub = null; }
+  if (wsSlowTimer) { clearTimeout(wsSlowTimer); wsSlowTimer = null; }
+  clearSubcollections();
+
+  state.wsLoading = true;
+  state.wsSlowHint = false;
+  state.wsLoadError = "";
+  renderAuthOrOnboarding();
+
+  wsSlowTimer = setTimeout(() => {
+    if (state.wsLoading && state.user) {
+      state.wsSlowHint = true;
+      renderAuthOrOnboarding();
+    }
+  }, 7000);
+
+  try {
+    await ensureFirestore();
+  } catch (fsErr) {
+    if (wsSlowTimer) { clearTimeout(wsSlowTimer); wsSlowTimer = null; }
+    state.wsLoading = false;
+    state.wsLoadError = fsErr?.message || "خطا در بارگذاری پایگاه‌داده ابری";
+    renderAuthOrOnboarding();
+    return;
+  }
+
+  userUnsub = onSnapshot(doc(db, "users", user.uid), (snap) => {
+    state.userProfile = snap.exists() ? snap.data() : null;
+  });
+
+  const wsQuery = query(collection(db, "workspaces"), where("memberUids", "array-contains", user.uid));
+  wsUnsub = onSnapshot(
+    wsQuery,
+    async (snap) => {
+      if (wsSlowTimer) { clearTimeout(wsSlowTimer); wsSlowTimer = null; }
+      state.wsLoading = false;
+      state.wsSlowHint = false;
+      state.wsLoadError = "";
+      state.workspaces = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+      if (state.pendingInviteCode) {
+        const pending = state.pendingInviteCode;
+        state.pendingInviteCode = "";
+        try {
+          sessionStorage.removeItem("pip_pending_invite");
+        } catch (_) {}
+        try {
+          await joinWorkspaceByInvite(pending);
+          toast("با کد دعوت به فضای کاری متصل شدید ✓");
+          return;
+        } catch (err) {
+          state.authError = err?.message || "خطا در اتصال با کد دعوت";
+        }
+      }
+
+      if (state.workspaces.length > 0) {
+        const activeId = state.userProfile?.activeWorkspaceId;
+        const chosen = state.workspaces.find((w) => w.id === activeId) || state.workspaces[0];
+        const prevId = state.workspace?.id;
+        state.workspace = chosen;
+        const nextPerm = refreshPermissions();
+        const nextSig = listenerSignatureForPerm(nextPerm);
+        if (chosen.id !== prevId || nextSig !== listenerModeKey) {
+          subscribeWorkspaceData();
+        }
+      } else {
+        state.workspace = null;
+        state.perm = computePermissions(null, user.uid, []);
+      }
+      renderApp();
+      if (state.pendingVerifyCode && state.workspace) {
+        const pendingCode = state.pendingVerifyCode;
+        state.pendingVerifyCode = "";
+        showVerifyCertificateModal(state, actions, pendingCode);
+      }
+    },
+    (err) => {
+      if (wsSlowTimer) { clearTimeout(wsSlowTimer); wsSlowTimer = null; }
+      state.wsLoading = false;
+      state.wsSlowHint = false;
+      state.wsLoadError = err?.message || "خطا در دریافت اطلاعات فضای کاری";
+      renderApp();
+    }
+  );
 }
 
 function renderBootFailure(err) {
@@ -4080,6 +4316,7 @@ async function bootErp() {
       clearTimeout(authFallbackTimer);
       if (userUnsub) { userUnsub(); userUnsub = null; }
       if (wsUnsub) { wsUnsub(); wsUnsub = null; }
+      if (wsSlowTimer) { clearTimeout(wsSlowTimer); wsSlowTimer = null; }
       clearSubcollections();
 
       state.user = user;
@@ -4096,6 +4333,9 @@ async function bootErp() {
           window.location.replace(`./index.html?verify=${encodeURIComponent(state.pendingVerifyCode)}`);
           return;
         }
+        state.wsLoading = false;
+        state.wsSlowHint = false;
+        state.wsLoadError = "";
         state.workspaces = [];
         state.workspace = null;
         state.perm = computePermissions(null, "", []);
@@ -4103,65 +4343,7 @@ async function bootErp() {
         return;
       }
 
-      try {
-        await ensureFirestore();
-      } catch (fsErr) {
-        state.authError = fsErr?.message || "خطا در بارگذاری پایگاه‌داده ابری";
-        renderAuthOrOnboarding();
-        return;
-      }
-
-      userUnsub = onSnapshot(doc(db, "users", user.uid), (snap) => {
-        state.userProfile = snap.exists() ? snap.data() : null;
-      });
-
-      const wsQuery = query(collection(db, "workspaces"), where("memberUids", "array-contains", user.uid));
-      wsUnsub = onSnapshot(
-        wsQuery,
-        async (snap) => {
-          state.workspaces = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-
-          if (state.pendingInviteCode) {
-            const pending = state.pendingInviteCode;
-            state.pendingInviteCode = "";
-            try {
-              sessionStorage.removeItem("pip_pending_invite");
-            } catch (_) {}
-            try {
-              await joinWorkspaceByInvite(pending);
-              toast("با کد دعوت به فضای کاری متصل شدید ✓");
-              return;
-            } catch (err) {
-              state.authError = err?.message || "خطا در اتصال با کد دعوت";
-            }
-          }
-
-          if (state.workspaces.length > 0) {
-            const activeId = state.userProfile?.activeWorkspaceId;
-            const chosen = state.workspaces.find((w) => w.id === activeId) || state.workspaces[0];
-            const prevId = state.workspace?.id;
-            state.workspace = chosen;
-            const nextPerm = refreshPermissions();
-            const nextSig = listenerSignatureForPerm(nextPerm);
-            if (chosen.id !== prevId || nextSig !== listenerModeKey) {
-              subscribeWorkspaceData();
-            }
-          } else {
-            state.workspace = null;
-            state.perm = computePermissions(null, user.uid, []);
-          }
-          renderApp();
-          if (state.pendingVerifyCode && state.workspace) {
-            const pendingCode = state.pendingVerifyCode;
-            state.pendingVerifyCode = "";
-            showVerifyCertificateModal(state, actions, pendingCode);
-          }
-        },
-        (err) => {
-          state.authError = err?.message || "خطا در دریافت فضای کاری";
-          renderApp();
-        }
-      );
+      await startWorkspaceSubscription(user);
     });
   } catch (err) {
     renderBootFailure(err);
