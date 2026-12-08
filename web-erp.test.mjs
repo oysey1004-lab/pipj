@@ -29,11 +29,14 @@ import {
   defaultPermissionsForRoles,
   defaultPublicSiteData,
   defaultSealConfigForScope,
+  distinctTestIdentifiers,
   distributeAmountExact,
+  duplicateTestResultRow,
   effectiveContractTotal,
   estimatePublicSiteBytes,
   evaluateTestItem,
   evaluateTestValue,
+  expandEquipmentIdentifiers,
   extractCertCodeFromScan,
   formatRial,
   generateQrSvg,
@@ -46,6 +49,7 @@ import {
   nextLetterNumber,
   normalizeCertDocId,
   normalizeDocId,
+  normalizeIdentifierKey,
   normalizeInviteCode,
   normalizePublicSitePayload,
   normalizeWhatsappNumber,
@@ -58,6 +62,7 @@ import {
   resolveSealConfig,
   rolesForUid,
   serializeSealLayouts,
+  suggestNextEquipmentIdentifier,
   syncAttendeesWithInvoices,
   toLatinDigits,
   toPersianDigits
@@ -671,4 +676,27 @@ test("Public website showcase defaults, extended CMS fields, WhatsApp normalizat
   assert.equal(clean.services.length, 1);
   assert.equal(clean.faqs.length, 1);
   assert.ok(estimatePublicSiteBytes(clean) > 200);
+});
+
+test("Multi-equipment identifiers, duplicate rows, batch expansion, and cross-platform test evaluation", () => {
+  assert.equal(suggestNextEquipmentIdentifier("", []), "مورد ۲");
+  assert.equal(suggestNextEquipmentIdentifier("MDP-01", ["MDP-01", "mdp-02"]), "MDP-03");
+  assert.equal(suggestNextEquipmentIdentifier("چاه ارت کمکی ۱", ["چاه ارت کمکی 1"]), "چاه ارت کمکی ۲");
+
+  assert.deepEqual(expandEquipmentIdentifiers("تابلو برق", 3, []), ["تابلو برق ۱", "تابلو برق ۲", "تابلو برق ۳"]);
+  assert.deepEqual(expandEquipmentIdentifiers("RCD-01", 3, ["RCD-02"]), ["RCD-01", "RCD-03", "RCD-04"]);
+
+  const rows = [
+    { label: "تست RCD", operator: "<=", limit: "300", measured: "210", value: "210", identifier: "RCD-01", note: "طبقه اول" }
+  ];
+  const dup = duplicateTestResultRow(rows, 0);
+  assert.equal(dup.length, 2);
+  assert.equal(dup[1].identifier, "RCD-02");
+  assert.equal(dup[1].value, "");
+  assert.equal(dup[1].measured, "");
+  assert.equal(dup[0].measured, "210");
+
+  assert.deepEqual(distinctTestIdentifiers(dup), ["RCD-01", "RCD-02"]);
+  assert.equal(evaluateTestItem({ operator: "<=", measured: "210", limit: "300" }).status, "PASS");
+  assert.equal(evaluateTestItem({ operator: "manual", manualResult: "مردود" }).status, "FAIL");
 });

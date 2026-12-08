@@ -1472,4 +1472,86 @@ class ExampleUnitTest {
     )
     assertTrue(bottom > top)
   }
+
+  @Test
+  fun `TestResultItem identifier, note, ncSourceKey, and serialization preserve multi-equipment tracking`() {
+    val base = TestResultItem(
+      label = "تست عملکرد کلید محافظ جان (RCD)",
+      unit = "ms",
+      operator = "<=",
+      limit = "300",
+      measured = "340",
+      identifier = "RCD-02",
+      note = "تابلو طبقات دوم"
+    )
+    assertEquals("تست عملکرد کلید محافظ جان (RCD) — شناسه: RCD-02", base.displayTitle())
+    assertEquals("تست عملکرد کلید محافظ جان (RCD) [شناسه: RCD-02]", base.ncSourceKey())
+    assertEquals("مردود", base.evaluate())
+
+    val serialized = base.toMap()
+    assertEquals("RCD-02", serialized["identifier"])
+    assertEquals("تابلو طبقات دوم", serialized["note"])
+
+    val untagged = base.copy(identifier = "   ")
+    assertEquals("تست عملکرد کلید محافظ جان (RCD)", untagged.displayTitle())
+    assertEquals("تست عملکرد کلید محافظ جان (RCD)", untagged.ncSourceKey())
+
+    val huge = base.copy(identifier = "A".repeat(250))
+    assertTrue(huge.ncSourceKey().length <= 160)
+  }
+
+  @Test
+  fun `suggestNextEquipmentIdentifier and expandEquipmentIdentifiers handle digits, Persian text, and collisions`() {
+    assertEquals("مورد ۲", InspectionReportFilter.suggestNextEquipmentIdentifier("", emptyList()))
+    assertEquals(
+      "MDP-03",
+      InspectionReportFilter.suggestNextEquipmentIdentifier("MDP-01", listOf("MDP-01", "mdp-02"))
+    )
+    assertEquals(
+      "چاه ارت کمکی ۲",
+      InspectionReportFilter.suggestNextEquipmentIdentifier("چاه ارت کمکی ۱", listOf("چاه ارت کمکی 1"))
+    )
+    assertEquals(
+      "تابلو فرعی ۲",
+      InspectionReportFilter.suggestNextEquipmentIdentifier("تابلو فرعی", emptyList())
+    )
+
+    val expandedPanels = InspectionReportFilter.expandEquipmentIdentifiers("تابلو برق", 3, emptyList())
+    assertEquals(listOf("تابلو برق ۱", "تابلو برق ۲", "تابلو برق ۳"), expandedPanels)
+
+    val expandedRcd = InspectionReportFilter.expandEquipmentIdentifiers("RCD-01", 3, listOf("RCD-02"))
+    assertEquals(listOf("RCD-01", "RCD-03", "RCD-04"), expandedRcd)
+
+    assertEquals(listOf("POST-A"), InspectionReportFilter.expandEquipmentIdentifiers("POST-A", 1, listOf("POST-A")))
+  }
+
+  @Test
+  fun `mergeTemplateTestsPreservingDuplicates and duplicateTestResultWithNextIdentifier keep multiple units intact`() {
+    val existing = listOf(
+      TestResultItem(label = "مقاومت چاه ارت", unit = "Ω", operator = "<=", limit = "2", measured = "1.4", identifier = "چاه اصلی"),
+      TestResultItem(label = "مقاومت چاه ارت", unit = "Ω", operator = "<=", limit = "2", measured = "1.9", identifier = "چاه ارت کمکی ۱")
+    )
+    val std = listOf(
+      TestTemplateDef(label = "مقاومت چاه ارت", unit = "Ω", operator = "<=", defaultLimit = "2"),
+      TestTemplateDef(label = "تست عملکرد کلید محافظ جان (RCD)", unit = "ms", operator = "<=", defaultLimit = "300")
+    )
+
+    val merged = InspectionReportFilter.mergeTemplateTestsPreservingDuplicates(existing, std)
+    assertEquals(3, merged.size)
+    assertEquals("چاه اصلی", merged[0].identifier)
+    assertEquals("1.4", merged[0].measured)
+    assertEquals("چاه ارت کمکی ۱", merged[1].identifier)
+    assertEquals("1.9", merged[1].measured)
+    assertEquals("تست عملکرد کلید محافظ جان (RCD)", merged[2].label)
+
+    val duplicated = InspectionReportFilter.duplicateTestResultWithNextIdentifier(merged, 1)
+    assertEquals(4, duplicated.size)
+    assertEquals("چاه ارت کمکی ۲", duplicated[2].identifier)
+    assertEquals("", duplicated[2].measured)
+    assertEquals("چاه ارت کمکی ۱", duplicated[1].identifier)
+    assertEquals("1.9", duplicated[1].measured)
+
+    val distinctIds = InspectionReportFilter.distinctEvaluatedIdentifiers(duplicated)
+    assertEquals(listOf("چاه اصلی", "چاه ارت کمکی ۱", "چاه ارت کمکی ۲"), distinctIds)
+  }
 }

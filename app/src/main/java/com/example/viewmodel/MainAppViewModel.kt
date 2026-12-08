@@ -1766,13 +1766,19 @@ class MainAppViewModel(
                 val due = ShamsiCalendar.addDaysShamsi(today, 14)
                 val inspectorAuthor = caseItem.expertName.ifBlank { "بازرس" }
                 val failedTests = testResults.filter { it.evaluate() == "مردود" }
-                val failedTestMap = failedTests.associateBy { it.label }
-                val testLabelSet = testResults.map { it.label }.toSet()
+                val failedTestMap = failedTests.associateBy { it.ncSourceKey() }
+                val testSourceKeySet = testResults.map { it.ncSourceKey() }.toSet()
                 val nonCompliantMap = checklistAnswers.filterValues { it == "نامنطبق" }
 
                 failedTests.forEach { tr ->
-                    val desc = "مقدار ثبت‌شده (${tr.measured} ${tr.unit}) خارج از حد مجاز (${tr.operator} ${tr.limit}) است."
-                    val existing = existingNcs.firstOrNull { it.source == tr.label }
+                    val srcKey = tr.ncSourceKey()
+                    val idSuffix = if (tr.identifier.isNotBlank()) " (شناسه تجهیز: ${tr.identifier.trim()})" else ""
+                    val desc = if (tr.operator.equals("manual", ignoreCase = true)) {
+                        "نتیجه آزمون چشمی/عملکردی «${tr.label}»$idSuffix به صورت «مردود» ثبت شده است."
+                    } else {
+                        "مقدار ثبت‌شده (${tr.measured} ${tr.unit})$idSuffix خارج از حد مجاز (${tr.operator} ${tr.limit}) است."
+                    }
+                    val existing = existingNcs.firstOrNull { it.source == srcKey }
                     if (existing == null) {
                         opsRepo.createNonConformity(
                             wsId,
@@ -1782,7 +1788,7 @@ class MainAppViewModel(
                                 caseNo = caseItem.caseNo,
                                 clientName = caseItem.clientName,
                                 equipmentId = equipmentId,
-                                source = tr.label,
+                                source = srcKey,
                                 description = desc,
                                 dueDateShamsi = due,
                                 status = NcStatus.OPEN.name,
@@ -1846,7 +1852,7 @@ class MainAppViewModel(
                     }
                 }
                 existingNcs.filter { it.statusEnum() != NcStatus.CLOSED }.forEach { nc ->
-                    val isReconciledTest = nc.source in testLabelSet && nc.source !in failedTestMap
+                    val isReconciledTest = nc.source in testSourceKeySet && nc.source !in failedTestMap
                     val checkCode = if (nc.source.startsWith("بند چک‌لیست ")) {
                         nc.source.removePrefix("بند چک‌لیست ").trim()
                     } else null

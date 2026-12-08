@@ -214,7 +214,9 @@ data class TestResultItem(
     val limit: String = "",
     val measured: String = "",
     val manualResult: String = "",
-    val equipTypeFilter: String = ""
+    val equipTypeFilter: String = "",
+    val identifier: String = "",
+    val note: String = ""
 ) {
     fun evaluate(): String {
         if (operator == "manual") return manualResult
@@ -239,6 +241,21 @@ data class TestResultItem(
         }
     }
 
+    fun displayTitle(): String {
+        val cleanId = identifier.trim()
+        return if (cleanId.isNotBlank()) "${label.trim()} — شناسه: $cleanId" else label.trim()
+    }
+
+    fun ncSourceKey(): String {
+        val cleanLabel = label.trim()
+        val cleanId = identifier.trim()
+        return if (cleanId.isBlank()) {
+            cleanLabel.take(160)
+        } else {
+            "$cleanLabel [شناسه: $cleanId]".take(160)
+        }
+    }
+
     fun toMap(): Map<String, Any> = mapOf(
         "label" to label,
         "unit" to unit,
@@ -246,11 +263,214 @@ data class TestResultItem(
         "limit" to limit,
         "measured" to measured,
         "manualResult" to manualResult,
-        "equipTypeFilter" to equipTypeFilter
+        "equipTypeFilter" to equipTypeFilter,
+        "identifier" to identifier,
+        "note" to note
     )
 }
 
 object InspectionReportFilter {
+    private fun toLatinDigitsRaw(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        for (ch in raw) {
+            when (ch) {
+                in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    private fun toPersianDigitsRaw(raw: String): String {
+        val sb = StringBuilder(raw.length)
+        for (ch in raw) {
+            when (ch) {
+                in '0'..'9' -> sb.append(('۰'.code + (ch.code - '0'.code)).toChar())
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    fun normalizeIdentifierKey(raw: String): String =
+        toLatinDigitsRaw(raw.trim())
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .replace(Regex("\\s+"), " ")
+            .lowercase()
+
+    fun suggestNextEquipmentIdentifier(
+        currentIdentifier: String,
+        existingIdentifiers: Collection<String>
+    ): String {
+        val used = existingIdentifiers.map { normalizeIdentifierKey(it) }.filter { it.isNotBlank() }.toSet()
+        val base = currentIdentifier.trim()
+        if (base.isBlank()) {
+            var n = 2
+            while (n <= 500) {
+                val candidate = "مورد ${toPersianDigitsRaw(n.toString())}"
+                if (normalizeIdentifierKey(candidate) !in used) return candidate
+                n++
+            }
+            return "مورد ${toPersianDigitsRaw((used.size + 2).toString())}"
+        }
+        val trailingMatch = Regex("^(.*?)([0-9۰-۹٠-٩]+)$").find(base)
+        if (trailingMatch != null) {
+            val prefix = trailingMatch.groupValues[1]
+            val numRaw = trailingMatch.groupValues[2]
+            val usesPersian = numRaw.any { it in '۰'..'۹' }
+            val padWidth = if (numRaw.startsWith("0") || numRaw.startsWith("۰") || numRaw.startsWith("٠")) numRaw.length else 0
+            val startNum = toLatinDigitsRaw(numRaw).toIntOrNull() ?: 1
+            var nextNum = startNum + 1
+            while (nextNum <= startNum + 500) {
+                val rawDigits = if (padWidth > 1) nextNum.toString().padStart(padWidth, '0') else nextNum.toString()
+                val formattedDigits = if (usesPersian) toPersianDigitsRaw(rawDigits) else rawDigits
+                val candidate = "$prefix$formattedDigits"
+                if (normalizeIdentifierKey(candidate) !in used) return candidate
+                nextNum++
+            }
+        }
+        val useLatinStyle = base.any { it in 'A'..'Z' || it in 'a'..'z' } && base.none { it in '\u0600'..'\u06FF' }
+        val sep = if (base.endsWith("-") || base.endsWith("_") || base.endsWith(" ")) "" else if (useLatinStyle) "-" else " "
+        var seq = 2
+        while (seq <= 500) {
+            val suffix = if (useLatinStyle) seq.toString() else toPersianDigitsRaw(seq.toString())
+            val candidate = "$base$sep$suffix"
+            if (normalizeIdentifierKey(candidate) !in used) return candidate
+            seq++
+        }
+        return "$base$sep${toPersianDigitsRaw((used.size + 2).toString())}"
+    }
+
+    fun expandEquipmentIdentifiers(
+        baseIdentifier: String,
+        count: Int,
+        existingIdentifiers: Collection<String> = emptyList()
+    ): List<String> {
+        val safeCount = count.coerceIn(1, 20)
+        val cleanBase = baseIdentifier.trim()
+        if (safeCount == 1) {
+            return listOf(cleanBase)
+        }
+        val tracking = existingIdentifiers.toMutableList()
+        val result = ArrayList<String>(safeCount)
+        if (cleanBase.isBlank()) {
+            var n = 1
+            while (result.size < safeCount && n <= 500) {
+                val cand = "مورد ${toPersianDigitsRaw(n.toString())}"
+                val key = normalizeIdentifierKey(cand)
+                if (tracking.none { normalizeIdentifierKey(it) == key }) {
+                    result += cand
+                    tracking += cand
+                }
+                n++
+            }
+            return result
+        }
+        val hasTrailingDigits = Regex("[0-9۰-۹٠-٩]+$").containsMatchIn(cleanBase)
+        val initialCandidate = if (hasTrailingDigits) {
+            cleanBase
+        } else {
+            val useLatinStyle = cleanBase.any { it in 'A'..'Z' || it in 'a'..'z' } && cleanBase.none { it in '\u0600'..'\u06FF' }
+            val sep = if (cleanBase.endsWith("-") || cleanBase.endsWith("_") || cleanBase.endsWith(" ")) "" else if (useLatinStyle) "-" else " "
+            val firstDigit = if (useLatinStyle) "1" else "۱"
+            "$cleanBase$sep$firstDigit"
+        }
+        var current = initialCandidate
+        if (tracking.any { normalizeIdentifierKey(it) == normalizeIdentifierKey(current) }) {
+            current = suggestNextEquipmentIdentifier(current, tracking)
+        }
+        result += current
+        tracking += current
+        while (result.size < safeCount) {
+            val next = suggestNextEquipmentIdentifier(current, tracking)
+            result += next
+            tracking += next
+            current = next
+        }
+        return result
+    }
+
+    fun mergeTemplateTestsPreservingDuplicates(
+        sourceList: List<TestResultItem>,
+        stdTests: List<TestTemplateDef>
+    ): List<TestResultItem> {
+        if (sourceList.isEmpty()) {
+            return stdTests.map { st ->
+                TestResultItem(
+                    label = st.label,
+                    unit = st.unit,
+                    operator = st.operator,
+                    limit = st.defaultLimit,
+                    equipTypeFilter = st.equipTypeFilter
+                )
+            }
+        }
+        val stdByLabel = stdTests.associateBy { it.label.trim() }
+        val enrichedExisting = sourceList.map { prev ->
+            val st = stdByLabel[prev.label.trim()]
+            if (st != null) {
+                prev.copy(
+                    unit = st.unit.ifBlank { prev.unit },
+                    operator = st.operator.ifBlank { prev.operator },
+                    limit = prev.limit.ifBlank { st.defaultLimit },
+                    equipTypeFilter = st.equipTypeFilter.ifBlank { prev.equipTypeFilter }
+                )
+            } else {
+                prev
+            }
+        }
+        val existingLabels = sourceList.map { it.label.trim() }.toSet()
+        val missingStandard = stdTests
+            .filter { it.label.trim() !in existingLabels }
+            .map { st ->
+                TestResultItem(
+                    label = st.label,
+                    unit = st.unit,
+                    operator = st.operator,
+                    limit = st.defaultLimit,
+                    equipTypeFilter = st.equipTypeFilter
+                )
+            }
+        return enrichedExisting + missingStandard
+    }
+
+    fun duplicateTestResultWithNextIdentifier(
+        allTests: List<TestResultItem>,
+        targetIndex: Int
+    ): List<TestResultItem> {
+        if (targetIndex !in allTests.indices) return allTests
+        val target = allTests[targetIndex]
+        val existingSameLabelIds = allTests
+            .filter { it.label.trim() == target.label.trim() }
+            .map { it.identifier }
+        val nextId = suggestNextEquipmentIdentifier(target.identifier, existingSameLabelIds)
+        val clone = target.copy(
+            measured = "",
+            manualResult = "",
+            identifier = nextId
+        )
+        val mutable = allTests.toMutableList()
+        mutable.add(targetIndex + 1, clone)
+        return mutable
+    }
+
+    fun distinctEvaluatedIdentifiers(tests: List<TestResultItem>): List<String> {
+        val seenKeys = LinkedHashSet<String>()
+        val result = ArrayList<String>()
+        tests.forEach { t ->
+            val clean = t.identifier.trim()
+            if (clean.isNotBlank()) {
+                val key = normalizeIdentifierKey(clean)
+                if (seenKeys.add(key)) {
+                    result += clean
+                }
+            }
+        }
+        return result
+    }
+
     fun printableTests(tests: List<TestResultItem>): List<TestResultItem> =
         tests.filter { it.hasEnteredValue() }
 

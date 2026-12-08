@@ -596,15 +596,143 @@ export function evaluateTestItem(testItem) {
   if (!testItem) return { status: null, labelFa: "" };
   const op = String(testItem.operator || "").trim();
   if (op === "manual") {
-    const manual = String(testItem.manualResult || "").trim();
+    const manual = String(testItem.manualResult || testItem.value || "").trim();
+    const st = String(testItem.status || "").trim();
+    if (st === "PASS" || manual === "قبول") return { status: "PASS", labelFa: "قبول" };
+    if (st === "FAIL" || manual === "مردود") return { status: "FAIL", labelFa: "مردود" };
     return { status: manual ? "MANUAL" : null, labelFa: manual };
   }
+  const rawVal = testItem.measured ?? testItem.value;
   const res = op
-    ? evaluateTestValue(testItem.measured ?? testItem.value, op, testItem.limit ?? testItem.maxLimit)
-    : evaluateTestValue(testItem.measured ?? testItem.value, testItem.minLimit, testItem.maxLimit);
+    ? evaluateTestValue(rawVal, op, testItem.limit ?? testItem.defaultLimit ?? testItem.maxLimit)
+    : evaluateTestValue(rawVal, testItem.minLimit, testItem.maxLimit);
   if (res === "PASS") return { status: "PASS", labelFa: "قبول" };
   if (res === "FAIL") return { status: "FAIL", labelFa: "مردود" };
   return { status: null, labelFa: "" };
+}
+
+export function normalizeIdentifierKey(raw) {
+  return toLatinDigits(String(raw == null ? "" : raw).trim())
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+export function suggestNextEquipmentIdentifier(currentIdentifier, existingIdentifiers = []) {
+  const used = new Set(
+    (existingIdentifiers || [])
+      .map((x) => normalizeIdentifierKey(x))
+      .filter(Boolean)
+  );
+  const base = String(currentIdentifier == null ? "" : currentIdentifier).trim();
+  if (!base) {
+    for (let n = 2; n <= 500; n++) {
+      const candidate = `مورد ${toPersianDigits(n)}`;
+      if (!used.has(normalizeIdentifierKey(candidate))) return candidate;
+    }
+    return `مورد ${toPersianDigits(used.size + 2)}`;
+  }
+  const trailingMatch = /^(.*?)([0-9۰-۹٠-٩]+)$/.exec(base);
+  if (trailingMatch) {
+    const prefix = trailingMatch[1];
+    const numRaw = trailingMatch[2];
+    const usesPersian = /[۰-۹]/.test(numRaw);
+    const padWidth = /^[0۰٠]/.test(numRaw) ? numRaw.length : 0;
+    const startNum = parseInt(toLatinDigits(numRaw), 10) || 1;
+    for (let nextNum = startNum + 1; nextNum <= startNum + 500; nextNum++) {
+      const rawDigits = padWidth > 1 ? String(nextNum).padStart(padWidth, "0") : String(nextNum);
+      const formattedDigits = usesPersian ? toPersianDigits(rawDigits) : rawDigits;
+      const candidate = `${prefix}${formattedDigits}`;
+      if (!used.has(normalizeIdentifierKey(candidate))) return candidate;
+    }
+  }
+  const useLatinStyle = /[A-Za-z]/.test(base) && !/[\u0600-\u06FF]/.test(base);
+  const sep = /[-_\s]$/.test(base) ? "" : useLatinStyle ? "-" : " ";
+  for (let seq = 2; seq <= 500; seq++) {
+    const suffix = useLatinStyle ? String(seq) : toPersianDigits(seq);
+    const candidate = `${base}${sep}${suffix}`;
+    if (!used.has(normalizeIdentifierKey(candidate))) return candidate;
+  }
+  return `${base}${sep}${toPersianDigits(used.size + 2)}`;
+}
+
+export function expandEquipmentIdentifiers(baseIdentifier, count = 1, existingIdentifiers = []) {
+  const safeCount = Math.min(20, Math.max(1, Number(count) || 1));
+  const cleanBase = String(baseIdentifier == null ? "" : baseIdentifier).trim();
+  if (safeCount === 1) return [cleanBase];
+
+  const tracking = [...(existingIdentifiers || [])];
+  const result = [];
+  if (!cleanBase) {
+    let n = 1;
+    while (result.length < safeCount && n <= 500) {
+      const cand = `مورد ${toPersianDigits(n)}`;
+      const key = normalizeIdentifierKey(cand);
+      if (!tracking.some((x) => normalizeIdentifierKey(x) === key)) {
+        result.push(cand);
+        tracking.push(cand);
+      }
+      n++;
+    }
+    return result;
+  }
+  const hasTrailingDigits = /[0-9۰-۹٠-٩]+$/.test(cleanBase);
+  let current = hasTrailingDigits
+    ? cleanBase
+    : (() => {
+        const useLatinStyle = /[A-Za-z]/.test(cleanBase) && !/[\u0600-\u06FF]/.test(cleanBase);
+        const sep = /[-_\s]$/.test(cleanBase) ? "" : useLatinStyle ? "-" : " ";
+        return `${cleanBase}${sep}${useLatinStyle ? "1" : "۱"}`;
+      })();
+  if (tracking.some((x) => normalizeIdentifierKey(x) === normalizeIdentifierKey(current))) {
+    current = suggestNextEquipmentIdentifier(current, tracking);
+  }
+  result.push(current);
+  tracking.push(current);
+  while (result.length < safeCount) {
+    const next = suggestNextEquipmentIdentifier(current, tracking);
+    result.push(next);
+    tracking.push(next);
+    current = next;
+  }
+  return result;
+}
+
+export function duplicateTestResultRow(allTests = [], targetIndex) {
+  if (!Array.isArray(allTests) || targetIndex < 0 || targetIndex >= allTests.length) return allTests;
+  const target = allTests[targetIndex];
+  const targetLabel = String(target.label || "").trim();
+  const sameLabelIds = allTests
+    .filter((t) => String(t.label || "").trim() === targetLabel)
+    .map((t) => t.identifier || "");
+  const nextId = suggestNextEquipmentIdentifier(target.identifier || "", sameLabelIds);
+  const clone = {
+    ...target,
+    value: "",
+    measured: "",
+    manualResult: "",
+    status: "",
+    identifier: nextId
+  };
+  const copy = allTests.slice();
+  copy.splice(targetIndex + 1, 0, clone);
+  return copy;
+}
+
+export function distinctTestIdentifiers(tests = []) {
+  const seen = new Set();
+  const out = [];
+  for (const t of tests || []) {
+    const clean = String(t?.identifier || "").trim();
+    if (!clean) continue;
+    const key = normalizeIdentifierKey(clean);
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out;
 }
 
 // ==================== ACCOUNTING & TRIAL BALANCE ====================

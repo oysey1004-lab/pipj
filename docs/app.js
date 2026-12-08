@@ -764,7 +764,7 @@ const actions = {
       description: `تمدید سالانه پرونده ${caseItem.caseNo}`,
       specs: caseItem.specs || {},
       instrumentIds: caseItem.instrumentIds || [],
-      testResults: (caseItem.testResults || []).map((t) => ({ ...t, value: "", status: "" })),
+      testResults: (caseItem.testResults || []).map((t) => ({ ...t, value: "", measured: "", manualResult: "", status: "" })),
       contractId: caseItem.contractId || "",
       contractCode: caseItem.contractCode || "",
       contractTitle: caseItem.contractTitle || ""

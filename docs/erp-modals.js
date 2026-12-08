@@ -11,11 +11,14 @@ import {
   computePayrollSlip,
   computeProgressStatementNumbers,
   defaultPermissionsForRoles,
+  distinctTestIdentifiers,
   distributeAmountExact,
+  duplicateTestResultRow,
   effectiveContractTotal,
   escHtml,
   evaluateTestItem,
   evaluateTestValue,
+  expandEquipmentIdentifiers,
   exportTableToCsv,
   extractCertCodeFromScan,
   formatPlainNumber,
@@ -27,6 +30,7 @@ import {
   nextCourseCode,
   nextLetterNumber,
   nextMinuteNumber,
+  normalizeIdentifierKey,
   parseNum,
   parseRosterCsv,
   syncAttendeesWithInvoices,
@@ -222,7 +226,8 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
         value: "",
         status: "",
         manualResult: "",
-        note: "",
+        identifier: t.identifier || "",
+        note: t.note || "",
         equipTypeFilter: t.equipTypeFilter || ""
       })),
       contractId: ct ? ct.id : "",
@@ -427,6 +432,8 @@ export async function showCaseDetailModal(caseItem, state, actions) {
   let draftInspSig = caseItem.inspectorSignature || "";
   let draftClientSig = caseItem.clientSignature || "";
 
+  let identifierFilter = "";
+  let showBatchAddPanel = false;
   const tplTests = template?.tests || [];
   let draftTests = (Array.isArray(caseItem.testResults) && caseItem.testResults.length)
     ? caseItem.testResults.map((t) => {
@@ -437,6 +444,8 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           operator: t.operator || match?.operator || "",
           defaultLimit: t.defaultLimit || t.limit || match?.defaultLimit || "",
           limit: t.limit || t.defaultLimit || match?.defaultLimit || t.maxLimit || t.minLimit || "",
+          identifier: t.identifier || "",
+          note: t.note || "",
           equipTypeFilter: t.equipTypeFilter || match?.equipTypeFilter || ""
         };
       })
@@ -452,6 +461,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         value: "",
         status: "",
         manualResult: "",
+        identifier: "",
         note: "",
         equipTypeFilter: t.equipTypeFilter || ""
       }));
@@ -469,8 +479,26 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     draftHours = document.getElementById("cfHours")?.value ?? draftHours;
     draftNote = document.getElementById("cfNote")?.value?.trim() ?? draftNote;
     draftInstrumentSet = new Set(Array.from(document.querySelectorAll(".cf-inst-chk:checked")).map((c) => c.value));
+    const equipTagEl = document.getElementById("cfEquipTag");
+    if (equipTagEl) {
+      const tagVal = equipTagEl.value.trim();
+      if (tagVal) draftSpecs.equipmentTag = tagVal;
+      else delete draftSpecs.equipmentTag;
+    }
     document.querySelectorAll(".cf-spec-val").forEach((inp) => {
       draftSpecs[inp.dataset.specKey] = inp.value;
+    });
+    document.querySelectorAll(".cf-test-id").forEach((inp) => {
+      const idx = Number(inp.dataset.idx);
+      if (draftTests[idx]) draftTests[idx].identifier = inp.value;
+    });
+    document.querySelectorAll(".cf-test-note").forEach((inp) => {
+      const idx = Number(inp.dataset.idx);
+      if (draftTests[idx]) draftTests[idx].note = inp.value;
+    });
+    document.querySelectorAll(".cf-test-lim").forEach((inp) => {
+      const idx = Number(inp.dataset.idx);
+      if (draftTests[idx]) draftTests[idx].limit = inp.value;
     });
     document.querySelectorAll(".cf-test-val").forEach((inp) => {
       const idx = Number(inp.dataset.idx);
@@ -508,9 +536,23 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     const specDefs = template?.specFields || [];
     const filterOpts = filterOptionsForService(caseItem.serviceCode);
     const guidance = usageGuidanceFor(caseItem.serviceCode, usageFilter);
-    const visibleTests = draftTests
+    const usageFilteredTests = draftTests
       .map((t, idx) => ({ t, idx }))
       .filter(({ t }) => matchesUsageFilter(t.equipTypeFilter, usageFilter, showAllSections));
+    const distinctIds = distinctTestIdentifiers(usageFilteredTests.map((x) => x.t));
+    const activeIdKey =
+      identifierFilter && distinctIds.some((id) => normalizeIdentifierKey(id) === normalizeIdentifierKey(identifierFilter))
+        ? normalizeIdentifierKey(identifierFilter)
+        : "";
+    const visibleTests = activeIdKey
+      ? usageFilteredTests.filter(({ t }) => normalizeIdentifierKey(t.identifier) === activeIdKey)
+      : usageFilteredTests;
+    const stdLabelSet = new Set(tplTests.map((t) => String(t.label || "").trim()));
+    const labelCounts = new Map();
+    draftTests.forEach((t) => {
+      const lbl = String(t.label || "").trim();
+      labelCounts.set(lbl, (labelCounts.get(lbl) || 0) + 1);
+    });
     const visibleSections = sections.filter((sec) => matchesUsageFilter(sec.equipTypeFilter, usageFilter, showAllSections));
     const labInstruments = (equipment || []).filter((e) => e.equipmentKind === "LAB_INSTRUMENT");
     const roAttr = canField ? "" : "disabled";
@@ -588,13 +630,17 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         </div>
       </div>
 
-      <div class="grid-2">
+      <div class="grid-3">
         <div class="field">
           <label>تجهیز اصلی مورد بازرسی</label>
           <select class="select" id="cfEquipId" ${roAttr}>
             <option value="">-- انتخاب تجهیز --</option>
             ${(equipment || []).map((eq) => `<option value="${escHtml(eq.id)}" ${eq.id === draftEquipmentId ? "selected" : ""}>${escHtml(eq.name)} (${escHtml(eq.qrCode)})</option>`).join("")}
           </select>
+        </div>
+        <div class="field">
+          <label>شناسه / کد پلاک تجهیز اصلی (درج در گزارش)</label>
+          <input class="input" id="cfEquipTag" placeholder="مثلاً: POST-01، تابلو MDF-1" value="${escHtml(draftSpecs.equipmentTag || "")}" ${roAttr} />
         </div>
         <div class="field"><label>ساعت کار میدانی</label><input class="input input-ltr" id="cfHours" value="${escHtml(draftHours)}" ${roAttr} /></div>
       </div>
@@ -627,25 +673,110 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         </div>
       ` : ""}
 
-      ${visibleTests.length ? `
-        <div class="card" style="background:var(--surface-alt);">
-          <strong style="display:block;margin-bottom:8px;">اندازه‌گیری‌ها و تست‌های فنی (${toPersianDigits(visibleTests.length)})</strong>
-          ${visibleTests.map(({ t, idx }) => {
-            const isManual = t.operator === "manual";
-            const limText = isManual
-              ? `کنترل چشمی / دستی: ${t.defaultLimit || "-"}`
-              : (t.operator && (t.defaultLimit || t.limit || t.maxLimit || t.minLimit))
-                ? `حد مجاز: ${t.operator} ${t.defaultLimit || t.limit || t.maxLimit || t.minLimit} ${t.unit || ""}`
-                : `حد مجاز: ${t.minLimit || t.limit || "-"} تا ${t.maxLimit || "-"} ${t.unit || ""}`;
-            return `
-              <div class="grid-3" style="border-bottom:1px solid var(--border);padding-bottom:8px;margin-bottom:8px;align-items:center;">
+      <div class="card" style="background:var(--surface-alt);">
+        <div class="section-header" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+          <div>
+            <strong>اندازه‌گیری‌ها و تست‌های فنی (${toPersianDigits(visibleTests.length)} مورد)</strong>
+            ${distinctIds.length ? `<div class="muted" style="font-size:0.75rem;">${toPersianDigits(distinctIds.length)} شناسه تجهیز ثبت‌شده</div>` : ""}
+          </div>
+          ${canField ? `<button type="button" class="btn btn-outline btn-sm" id="cfToggleBatchAddBtn">+ افزودن مجدد / تجهیز جدید</button>` : ""}
+        </div>
+
+        ${distinctIds.length ? `
+          <div class="chips-row" style="margin-bottom:10px;">
+            <button type="button" class="chip cf-id-chip ${!activeIdKey ? "active" : ""}" data-id-val="">همه موارد (${toPersianDigits(usageFilteredTests.length)})</button>
+            ${distinctIds.map((idLbl) => {
+              const idKey = normalizeIdentifierKey(idLbl);
+              const cnt = usageFilteredTests.filter(({ t }) => normalizeIdentifierKey(t.identifier) === idKey).length;
+              return `<button type="button" class="chip cf-id-chip ${activeIdKey === idKey ? "active" : ""}" data-id-val="${escHtml(idLbl)}">${escHtml(idLbl)} (${toPersianDigits(cnt)})</button>`;
+            }).join("")}
+          </div>
+        ` : ""}
+
+        ${showBatchAddPanel && canField ? `
+          <div id="cfBatchAddPanel" style="border:1px solid var(--primary);border-radius:8px;padding:10px;margin-bottom:12px;background:var(--surface);">
+            <strong style="display:block;font-size:0.86rem;margin-bottom:8px;color:var(--primary-dark);">افزودن مجدد تجهیز (تابلو برق، RCD، چاه ارت کمکی و...) یا آزمون سفارشی</strong>
+            <div class="grid-2">
+              <div class="field" style="margin-bottom:6px;">
+                <label>حالت افزودن</label>
+                <select class="select" id="cfBatchMode">
+                  ${(tplTests.length || draftTests.length) ? `<option value="SINGLE">تکرار یک آزمون مشخص</option>` : ""}
+                  ${usageFilteredTests.length ? `<option value="PACK">بسته کامل آزمون‌های بخش فعال (${toPersianDigits(usageFilteredTests.length)} آزمون)</option>` : ""}
+                  <option value="CUSTOM">تعریف آزمون / تجهیز سفارشی</option>
+                </select>
+              </div>
+              <div class="field" id="cfBatchSingleWrap" style="margin-bottom:6px;">
+                <label>انتخاب آزمون مرجع</label>
+                <select class="select" id="cfBatchSingleIdx">
+                  ${(tplTests.length ? tplTests : draftTests).map((bt, bi) => `<option value="${bi}">${escHtml(bt.label)}</option>`).join("")}
+                </select>
+              </div>
+            </div>
+            <div id="cfBatchCustomWrap" style="display:none;">
+              <div class="grid-3">
+                <div class="field" style="margin-bottom:6px;"><label>عنوان آزمون / تجهیز *</label><input class="input" id="cfBatchCustomLabel" placeholder="مثلاً: تست مقاومت عایقی فیدر" /></div>
+                <div class="field" style="margin-bottom:6px;">
+                  <label>نوع ارزیابی</label>
+                  <select class="select" id="cfBatchCustomOp">
+                    <option value="<=">&lt;=</option>
+                    <option value=">=">&gt;=</option>
+                    <option value="<">&lt;</option>
+                    <option value=">">&gt;</option>
+                    <option value="==">==</option>
+                    <option value="manual">چشمی / کیفی (manual)</option>
+                  </select>
+                </div>
+                <div class="field" style="margin-bottom:6px;"><label>واحد و حد مجاز</label><div style="display:flex;gap:4px;"><input class="input" id="cfBatchCustomUnit" placeholder="Ω/mA" style="width:45%;" /><input class="input input-ltr" id="cfBatchCustomLimit" placeholder="حد" style="width:55%;" /></div></div>
+              </div>
+            </div>
+            <div class="grid-3">
+              <div class="field" style="margin-bottom:6px;"><label>شناسه تجهیز / پیشوند تگ</label><input class="input" id="cfBatchBaseId" placeholder="مثلاً: تابلو MDF یا RCD یا چاه ارت کمکی" /></div>
+              <div class="field" style="margin-bottom:6px;"><label>تعداد تکرار (۱ تا ۲۰)</label><input class="input input-ltr" type="number" min="1" max="20" id="cfBatchCount" value="1" /></div>
+              <div class="field" style="margin-bottom:6px;"><label>محل استقرار / توضیح مشترک</label><input class="input" id="cfBatchNote" placeholder="اختیاری" /></div>
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px;">
+              <button type="button" class="btn btn-outline btn-sm" id="cfBatchCancelBtn">انصراف</button>
+              <button type="button" class="btn btn-primary btn-sm" id="cfBatchConfirmBtn">افزودن به لیست آزمون‌ها</button>
+            </div>
+          </div>
+        ` : ""}
+
+        ${visibleTests.length ? visibleTests.map(({ t, idx }) => {
+          const isManual = t.operator === "manual";
+          const curLim = t.limit || t.defaultLimit || t.maxLimit || t.minLimit || "";
+          const limText = isManual
+            ? `کنترل چشمی / دستی: ${curLim || "-"}`
+            : (t.operator && curLim)
+              ? `حد مجاز: ${t.operator} ${curLim} ${t.unit || ""}`
+              : `حد مجاز: ${t.minLimit || t.limit || "-"} تا ${t.maxLimit || "-"} ${t.unit || ""}`;
+          const lblTrim = String(t.label || "").trim();
+          const canDelRow = canField && ((labelCounts.get(lblTrim) || 0) > 1 || !stdLabelSet.has(lblTrim));
+          return `
+            <div style="border-bottom:1px solid var(--border);padding-bottom:10px;margin-bottom:10px;">
+              <div class="list-row" style="margin-bottom:6px;gap:8px;flex-wrap:wrap;">
                 <div>
-                  <strong style="font-size:0.86rem;">${escHtml(t.label)}</strong>
+                  <strong style="font-size:0.88rem;">${escHtml(t.label)}</strong>
+                  ${t.identifier ? `<span class="badge badge-teal" style="margin-right:6px;">شناسه: ${escHtml(t.identifier)}</span>` : ""}
                   <div class="muted" style="font-size:0.76rem;">${escHtml(limText)}</div>
                 </div>
+                ${canField ? `
+                  <div style="display:flex;gap:6px;">
+                    <button type="button" class="btn btn-outline btn-sm cf-test-dup" data-idx="${idx}">+ افزودن مجدد</button>
+                    ${canDelRow ? `<button type="button" class="btn btn-outline btn-sm cf-test-del" data-idx="${idx}" style="color:var(--crimson);">حذف</button>` : ""}
+                  </div>
+                ` : ""}
+              </div>
+              <div class="grid-2" style="margin-bottom:6px;">
+                <input class="input cf-test-id" data-idx="${idx}" placeholder="شناسه تجهیز / کد نقطه (مثلاً: MDP-01، RCD-2، چاه ارت کمکی ۱)" value="${escHtml(t.identifier || "")}" ${roAttr} />
+                <input class="input cf-test-note" data-idx="${idx}" placeholder="محل استقرار / توضیح تجهیز (اختیاری)" value="${escHtml(t.note || "")}" ${roAttr} />
+              </div>
+              <div class="grid-3" style="align-items:center;">
                 ${isManual
                   ? `<input class="input cf-test-manual" data-idx="${idx}" placeholder="شرح نتیجه مشاهده / تایید" value="${escHtml(t.manualResult || t.value || "")}" ${roAttr} />`
                   : `<input class="input input-ltr cf-test-val" data-idx="${idx}" placeholder="مقدار (${escHtml(t.unit || "-")})" value="${escHtml(t.value ?? t.measured ?? "")}" ${roAttr} />`}
+                ${isManual
+                  ? `<div class="muted" style="font-size:0.76rem;">ارزیابی کیفی/عملکردی</div>`
+                  : `<input class="input input-ltr cf-test-lim" data-idx="${idx}" placeholder="حد (${escHtml(t.operator || "<=")})" value="${escHtml(curLim)}" ${roAttr} />`}
                 <select class="select cf-test-st" data-idx="${idx}" ${roAttr}>
                   <option value="" ${!t.status ? "selected" : ""}>وضعیت تست</option>
                   <option value="PASS" ${t.status === "PASS" ? "selected" : ""}>PASS (تأیید)</option>
@@ -653,10 +784,10 @@ export async function showCaseDetailModal(caseItem, state, actions) {
                   <option value="NA" ${t.status === "NA" ? "selected" : ""}>غیرمرتبط</option>
                 </select>
               </div>
-            `;
-          }).join("")}
-        </div>
-      ` : ""}
+            </div>
+          `;
+        }).join("") : `<div class="muted" style="font-size:0.84rem;">آزمونی مطابق فیلتر انتخابی یافت نشد؛ برای تعریف یا افزودن از «افزودن مجدد / تجهیز جدید» استفاده کنید.</div>`}
+      </div>
 
       ${visibleSections.length ? `
         <div class="card" style="background:var(--surface-alt);">
@@ -857,18 +988,186 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         };
       }
 
+      const autoEvalRow = (idx) => {
+        const t = draftTests[idx];
+        if (!t) return;
+        const valInp = document.querySelector(`.cf-test-val[data-idx="${idx}"]`);
+        const limInp = document.querySelector(`.cf-test-lim[data-idx="${idx}"]`);
+        const curVal = valInp ? valInp.value : (t.measured ?? t.value);
+        const curLim = limInp ? limInp.value : t.limit;
+        const evaluated = evaluateTestItem({ ...t, measured: curVal, value: curVal, limit: curLim });
+        const stSel = document.querySelector(`.cf-test-st[data-idx="${idx}"]`);
+        if ((evaluated.status === "PASS" || evaluated.status === "FAIL") && stSel) {
+          stSel.value = evaluated.status;
+        }
+      };
+
       document.querySelectorAll(".cf-test-val").forEach((inp) => {
-        inp.addEventListener("input", () => {
-          const i = Number(inp.dataset.idx);
-          const t = draftTests[i];
-          if (!t) return;
-          const evaluated = evaluateTestItem({ ...t, measured: inp.value, value: inp.value });
-          const stSel = document.querySelector(`.cf-test-st[data-idx="${i}"]`);
-          if ((evaluated.status === "PASS" || evaluated.status === "FAIL") && stSel) {
-            stSel.value = evaluated.status;
-          }
-        });
+        inp.addEventListener("input", () => autoEvalRow(Number(inp.dataset.idx)));
       });
+      document.querySelectorAll(".cf-test-lim").forEach((inp) => {
+        inp.addEventListener("input", () => autoEvalRow(Number(inp.dataset.idx)));
+      });
+
+      document.querySelectorAll(".cf-id-chip").forEach((chip) => {
+        chip.onclick = () => {
+          captureFieldDraft();
+          const chosen = chip.dataset.idVal || "";
+          identifierFilter = normalizeIdentifierKey(identifierFilter) === normalizeIdentifierKey(chosen) ? "" : chosen;
+          renderModal();
+        };
+      });
+
+      document.querySelectorAll(".cf-test-dup").forEach((btn) => {
+        btn.onclick = () => {
+          captureFieldDraft();
+          if (draftTests.length >= 200) {
+            return actions.toast("حداکثر ۲۰۰ ردیف آزمون در هر پرونده مجاز است.");
+          }
+          const idx = Number(btn.dataset.idx);
+          draftTests = duplicateTestResultRow(draftTests, idx);
+          identifierFilter = "";
+          renderModal();
+        };
+      });
+
+      document.querySelectorAll(".cf-test-del").forEach((btn) => {
+        btn.onclick = () => {
+          captureFieldDraft();
+          const idx = Number(btn.dataset.idx);
+          if (idx >= 0 && idx < draftTests.length) {
+            draftTests.splice(idx, 1);
+            renderModal();
+          }
+        };
+      });
+
+      const toggleBatchBtn = document.getElementById("cfToggleBatchAddBtn");
+      if (toggleBatchBtn) {
+        toggleBatchBtn.onclick = () => {
+          captureFieldDraft();
+          showBatchAddPanel = !showBatchAddPanel;
+          renderModal();
+        };
+      }
+      const batchCancelBtn = document.getElementById("cfBatchCancelBtn");
+      if (batchCancelBtn) {
+        batchCancelBtn.onclick = () => {
+          captureFieldDraft();
+          showBatchAddPanel = false;
+          renderModal();
+        };
+      }
+      const batchModeEl = document.getElementById("cfBatchMode");
+      if (batchModeEl) {
+        const syncBatchVisibility = () => {
+          const m = batchModeEl.value;
+          const sw = document.getElementById("cfBatchSingleWrap");
+          const cw = document.getElementById("cfBatchCustomWrap");
+          if (sw) sw.style.display = m === "SINGLE" ? "block" : "none";
+          if (cw) cw.style.display = m === "CUSTOM" ? "block" : "none";
+        };
+        batchModeEl.onchange = syncBatchVisibility;
+        syncBatchVisibility();
+      }
+      const batchConfirmBtn = document.getElementById("cfBatchConfirmBtn");
+      if (batchConfirmBtn) {
+        batchConfirmBtn.onclick = () => {
+          captureFieldDraft();
+          const mode = document.getElementById("cfBatchMode")?.value || "CUSTOM";
+          const baseId = document.getElementById("cfBatchBaseId")?.value?.trim() || "";
+          const count = Math.min(20, Math.max(1, parseInt(document.getElementById("cfBatchCount")?.value || "1", 10) || 1));
+          const commonNote = document.getElementById("cfBatchNote")?.value?.trim() || "";
+          const activeFilterTag = showAllSections ? "" : usageFilter;
+
+          let templates = [];
+          if (mode === "SINGLE") {
+            const sIdx = Number(document.getElementById("cfBatchSingleIdx")?.value || 0);
+            const pool = tplTests.length ? tplTests : draftTests;
+            const picked = pool[sIdx];
+            if (picked) {
+              templates = [{
+                key: picked.key || picked.label,
+                label: picked.label,
+                unit: picked.unit || "",
+                operator: picked.operator || "<=",
+                defaultLimit: picked.defaultLimit || picked.limit || "",
+                limit: picked.limit || picked.defaultLimit || "",
+                minLimit: picked.minLimit || "",
+                maxLimit: picked.maxLimit || "",
+                value: "",
+                measured: "",
+                manualResult: "",
+                status: "",
+                equipTypeFilter: picked.equipTypeFilter || activeFilterTag
+              }];
+            }
+          } else if (mode === "PACK") {
+            const seenLabels = new Set();
+            templates = usageFilteredTests
+              .map(({ t }) => t)
+              .filter((t) => {
+                const k = String(t.label || "").trim();
+                if (!k || seenLabels.has(k)) return false;
+                seenLabels.add(k);
+                return true;
+              })
+              .map((t) => ({
+                ...t,
+                value: "",
+                measured: "",
+                manualResult: "",
+                status: ""
+              }));
+          } else {
+            const cLabel = document.getElementById("cfBatchCustomLabel")?.value?.trim() || "";
+            if (!cLabel) return actions.toast("عنوان آزمون سفارشی را وارد کنید.");
+            const cOp = document.getElementById("cfBatchCustomOp")?.value || "<=";
+            const cUnit = document.getElementById("cfBatchCustomUnit")?.value?.trim() || "";
+            const cLimit = document.getElementById("cfBatchCustomLimit")?.value?.trim() || "";
+            templates = [{
+              key: cLabel,
+              label: cLabel,
+              unit: cUnit,
+              operator: cOp,
+              defaultLimit: cLimit,
+              limit: cLimit,
+              minLimit: "",
+              maxLimit: "",
+              value: "",
+              measured: "",
+              manualResult: "",
+              status: "",
+              equipTypeFilter: activeFilterTag
+            }];
+          }
+
+          const existingIds = mode === "SINGLE" && templates[0]
+            ? draftTests.filter((x) => x.label === templates[0].label).map((x) => x.identifier || "")
+            : draftTests.map((x) => x.identifier || "");
+          const idTags = expandEquipmentIdentifiers(baseId, count, existingIds);
+          const newRows = [];
+          for (const tag of idTags) {
+            for (const tpl of templates) {
+              newRows.push({
+                ...tpl,
+                identifier: tag,
+                note: commonNote
+              });
+            }
+          }
+          const cap = Math.max(0, 200 - draftTests.length);
+          if (newRows.length > cap) {
+            actions.toast(`حداکثر ۲۰۰ ردیف آزمون مجاز است؛ ${toPersianDigits(cap)} ردیف اضافه شد.`);
+          }
+          if (cap > 0 && newRows.length) {
+            draftTests = [...draftTests, ...newRows.slice(0, cap)];
+            identifierFilter = "";
+            showBatchAddPanel = false;
+            renderModal();
+          }
+        };
+      }
 
       const photoInp = document.getElementById("cfPhotoInput");
       if (photoInp) {

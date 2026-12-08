@@ -41,9 +41,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddAPhoto
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ClearAll
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DoneAll
@@ -198,31 +200,11 @@ fun CaseDetailSheet(
     LaunchedEffect(caseItem.id, service?.tests) {
         val currentSnapshot = testList.value
         val sourceList = if (currentSnapshot.isNotEmpty()) currentSnapshot else caseItem.testResults
-        val byLabel = sourceList.associateBy { it.label.trim() }
         val stdTests = service?.tests.orEmpty()
-        val stdOrdered = stdTests.map { st ->
-            val prev = byLabel[st.label.trim()]
-            if (prev != null) {
-                prev.copy(
-                    unit = st.unit.ifBlank { prev.unit },
-                    operator = st.operator.ifBlank { prev.operator },
-                    limit = prev.limit.ifBlank { st.defaultLimit },
-                    equipTypeFilter = st.equipTypeFilter
-                )
-            } else {
-                TestResultItem(
-                    label = st.label,
-                    unit = st.unit,
-                    operator = st.operator,
-                    limit = st.defaultLimit,
-                    equipTypeFilter = st.equipTypeFilter
-                )
-            }
-        }
-        val stdLabels = stdTests.map { it.label.trim() }.toSet()
-        val customExtras = sourceList.filter { it.label.trim() !in stdLabels }
-        testList.value = stdOrdered + customExtras
+        testList.value = InspectionReportFilter.mergeTemplateTestsPreservingDuplicates(sourceList, stdTests)
     }
+    var selectedIdentifierFilter by remember(caseItem.id) { mutableStateOf("") }
+    var showAddEquipmentTestsDialog by remember { mutableStateOf(false) }
     val checkAnswers = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.checklistAnswers) } }
     val checkNotes = remember(caseItem.id) { mutableStateMapOf<String, String>().apply { putAll(caseItem.checklistNotes) } }
     var inspectorNote by remember(caseItem.id) { mutableStateOf(caseItem.inspectorNote) }
@@ -825,19 +807,42 @@ fun CaseDetailSheet(
                     // Tab 1: Field Inspection Execution
                     val canEditField = viewModel.canEditCaseFieldInspection
                     val filterOpts = DefaultTemplates.filterOptionsForService(caseItem.serviceCode)
-                    val missingStandardTests = service?.tests.orEmpty().filter { st ->
-                        testList.value.none { it.label == st.label }
+                    val stdLabels = remember(service?.tests) {
+                        service?.tests.orEmpty().map { it.label.trim() }.toSet()
                     }
-                    val visibleTests = testList.value.mapIndexed { idx, t -> idx to t }.filter { (_, t) ->
+                    val missingStandardTests = service?.tests.orEmpty().filter { st ->
+                        testList.value.none { it.label.trim() == st.label.trim() }
+                    }
+                    val usageFilteredTests = testList.value.mapIndexed { idx, t -> idx to t }.filter { (_, t) ->
                         InspectionReportFilter.matchesUsageFilter(t.equipTypeFilter, equipTypeFilter, showAllFiltered)
+                    }
+                    val distinctIdentifiers = InspectionReportFilter.distinctEvaluatedIdentifiers(
+                        usageFilteredTests.map { it.second }
+                    )
+                    val effectiveIdFilterKey = if (selectedIdentifierFilter.isNotBlank() &&
+                        distinctIdentifiers.any {
+                            InspectionReportFilter.normalizeIdentifierKey(it) ==
+                                InspectionReportFilter.normalizeIdentifierKey(selectedIdentifierFilter)
+                        }
+                    ) {
+                        InspectionReportFilter.normalizeIdentifierKey(selectedIdentifierFilter)
+                    } else {
+                        ""
+                    }
+                    val visibleTests = if (effectiveIdFilterKey.isBlank()) {
+                        usageFilteredTests
+                    } else {
+                        usageFilteredTests.filter { (_, t) ->
+                            InspectionReportFilter.normalizeIdentifierKey(t.identifier) == effectiveIdFilterKey
+                        }
                     }
                     val visibleSections = service?.sections.orEmpty().filter { sec ->
                         InspectionReportFilter.matchesUsageFilter(sec.equipTypeFilter, equipTypeFilter, showAllFiltered)
                     }
 
-                    val totalInspectItems = visibleTests.size + visibleSections.sumOf { it.items.size }
-                    val completedTests = visibleTests.count { (_, t) ->
-                        if (t.operator == "manual") t.manualResult.isNotBlank() else t.measured.isNotBlank()
+                    val totalInspectItems = usageFilteredTests.size + visibleSections.sumOf { it.items.size }
+                    val completedTests = usageFilteredTests.count { (_, t) ->
+                        t.hasEnteredValue()
                     }
                     val completedChecks = visibleSections.sumOf { sec ->
                         sec.items.count { ci -> !checkAnswers[ci.code].isNullOrBlank() }
@@ -913,10 +918,19 @@ fun CaseDetailSheet(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                        val prevTestsByLabel = previousEquipCase.testResults.associateBy { it.label }
+                                        val prevTests = previousEquipCase.testResults.filter { it.hasEnteredValue() }
                                         val comparable = testList.value.mapNotNull { cur ->
-                                            val prev = prevTestsByLabel[cur.label]
-                                            if (prev != null && (prev.measured.isNotBlank() || prev.manualResult.isNotBlank())) cur to prev else null
+                                            val curLabel = cur.label.trim()
+                                            val curIdKey = InspectionReportFilter.normalizeIdentifierKey(cur.identifier)
+                                            val prev = if (curIdKey.isNotBlank()) {
+                                                prevTests.firstOrNull {
+                                                    it.label.trim() == curLabel &&
+                                                        InspectionReportFilter.normalizeIdentifierKey(it.identifier) == curIdKey
+                                                } ?: prevTests.firstOrNull { it.label.trim() == curLabel }
+                                            } else {
+                                                prevTests.firstOrNull { it.label.trim() == curLabel }
+                                            }
+                                            if (prev != null) cur to prev else null
                                         }.take(4)
                                         comparable.forEach { (cur, prev) ->
                                             val prevValStr = if (prev.operator == "manual") prev.manualResult else "${prev.measured} ${prev.unit}"
@@ -928,7 +942,7 @@ fun CaseDetailSheet(
                                                 " (تغییر: ${sign}${String.format(Locale.US, "%.2f", diff)})"
                                             } else ""
                                             Text(
-                                                ShamsiCalendar.toPersianDigits("• ${cur.label}: قبلی $prevValStr$deltaStr"),
+                                                ShamsiCalendar.toPersianDigits("• ${cur.displayTitle()}: قبلی $prevValStr$deltaStr"),
                                                 style = MaterialTheme.typography.bodySmall
                                             )
                                         }
@@ -937,11 +951,17 @@ fun CaseDetailSheet(
                             }
                         }
 
-                        // GPS, Filter, & Calibrated Instruments
+                        // GPS, Equipment Tag, Filter, & Calibrated Instruments
                         item {
+                            val clientAssets = remember(equipment, caseItem.clientId) {
+                                equipment.filter {
+                                    it.kindEnum() == EquipmentKind.CLIENT_ASSET &&
+                                        (it.clientId.isBlank() || it.clientId == caseItem.clientId)
+                                }
+                            }
                             Card(shape = MaterialTheme.shapes.medium) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("اطلاعات میدانی و فیلتر هوشمند", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    Text("اطلاعات میدانی، تجهیز و فیلتر هوشمند", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -972,6 +992,58 @@ fun CaseDetailSheet(
                                             Text("ثبت GPS")
                                         }
                                     }
+
+                                    if (clientAssets.isNotEmpty()) {
+                                        var eqExpanded by remember { mutableStateOf(false) }
+                                        val pickedEq = clientAssets.firstOrNull { it.id == selectedEquipId }
+                                        ExposedDropdownMenuBox(
+                                            expanded = eqExpanded && canEditField,
+                                            onExpandedChange = { if (canEditField) eqExpanded = it }
+                                        ) {
+                                            OutlinedTextField(
+                                                value = pickedEq?.let { "${it.name} (${it.qrCode})" } ?: "— انتخاب تجهیز ثبت‌شده (اختیاری) —",
+                                                onValueChange = {},
+                                                readOnly = true,
+                                                enabled = canEditField,
+                                                label = { Text("تجهیز / دارایی اصلی کارفرما") },
+                                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(eqExpanded && canEditField) },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                                    .testTag("case_client_equipment_selector")
+                                            )
+                                            ExposedDropdownMenu(
+                                                expanded = eqExpanded && canEditField,
+                                                onDismissRequest = { eqExpanded = false }
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = { Text("— بدون تجهیز متصل —") },
+                                                    onClick = { selectedEquipId = ""; eqExpanded = false }
+                                                )
+                                                clientAssets.forEach { eq ->
+                                                    DropdownMenuItem(
+                                                        text = { Text("${eq.name} • ${eq.qrCode}") },
+                                                        onClick = { selectedEquipId = eq.id; eqExpanded = false }
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    OutlinedTextField(
+                                        value = specsMap["equipmentTag"].orEmpty(),
+                                        onValueChange = { v ->
+                                            if (!canEditField) return@OutlinedTextField
+                                            if (v.isBlank()) specsMap.remove("equipmentTag") else specsMap["equipmentTag"] = v
+                                        },
+                                        enabled = canEditField,
+                                        label = { Text("شناسه / کد پلاک تجهیز یا سامانه اصلی (درج در گزارش)") },
+                                        placeholder = { Text("مثلاً: POST-01، تابلو اصلی کارگاه ۲ یا جرثقیل C-04") },
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("case_primary_equipment_tag_input")
+                                    )
 
                                     if (filterOpts.isNotEmpty()) {
                                         var exp by remember { mutableStateOf(false) }
@@ -1024,7 +1096,7 @@ fun CaseDetailSheet(
                                             ) {
                                                 Text(
                                                     ShamsiCalendar.toPersianDigits(
-                                                        "دامنه فعال ($activeLbl): ${visibleTests.size} آزمون • $activeCheckTotal بند چک‌لیست در ${visibleSections.size} بخش"
+                                                        "دامنه فعال ($activeLbl): ${usageFilteredTests.size} آزمون • $activeCheckTotal بند چک‌لیست در ${visibleSections.size} بخش"
                                                     ),
                                                     style = MaterialTheme.typography.labelLarge,
                                                     fontWeight = FontWeight.Bold,
@@ -1228,7 +1300,7 @@ fun CaseDetailSheet(
                             }
                         }
 
-                        // Dynamic Filtered Tests
+                        // Dynamic Filtered Tests + Multi-Equipment Controls
                         if (missingStandardTests.isNotEmpty() && canEditField) {
                             item {
                                 OutlinedButton(
@@ -1258,27 +1330,134 @@ fun CaseDetailSheet(
                                 }
                             }
                         }
-                        if (visibleTests.isNotEmpty()) {
-                            item {
-                                Text("نتایج اندازه‌گیری و آزمون‌ها (${ShamsiCalendar.toPersianDigits(visibleTests.size.toString())} مورد)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        item {
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                ShamsiCalendar.toPersianDigits(
+                                                    "نتایج اندازه‌گیری و آزمون‌ها (${visibleTests.size} مورد)"
+                                                ),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            if (distinctIdentifiers.isNotEmpty()) {
+                                                Text(
+                                                    ShamsiCalendar.toPersianDigits(
+                                                        "${distinctIdentifiers.size} شناسه تجهیز ثبت‌شده — برای افزودن تابلو/RCD/چاه ارت بیشتر از «افزودن مجدد» استفاده کنید."
+                                                    ),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                        if (canEditField) {
+                                            OutlinedButton(
+                                                onClick = { showAddEquipmentTestsDialog = true },
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("open_add_equipment_tests_dialog_button")
+                                            ) {
+                                                Icon(
+                                                    Icons.Default.Add,
+                                                    contentDescription = "افزودن تجهیز یا تکرار آزمون",
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("افزودن مجدد / تجهیز")
+                                            }
+                                        }
+                                    }
+                                    if (distinctIdentifiers.isNotEmpty()) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            item {
+                                                FilterChip(
+                                                    selected = effectiveIdFilterKey.isBlank(),
+                                                    onClick = { selectedIdentifierFilter = "" },
+                                                    label = {
+                                                        Text(
+                                                            ShamsiCalendar.toPersianDigits(
+                                                                "همه موارد (${usageFilteredTests.size})"
+                                                            )
+                                                        )
+                                                    },
+                                                    modifier = Modifier.testTag("identifier_filter_chip_all")
+                                                )
+                                            }
+                                            items(distinctIdentifiers, key = { InspectionReportFilter.normalizeIdentifierKey(it) }) { idLabel ->
+                                                val idKey = InspectionReportFilter.normalizeIdentifierKey(idLabel)
+                                                val idCount = usageFilteredTests.count { (_, t) ->
+                                                    InspectionReportFilter.normalizeIdentifierKey(t.identifier) == idKey
+                                                }
+                                                FilterChip(
+                                                    selected = effectiveIdFilterKey == idKey,
+                                                    onClick = {
+                                                        selectedIdentifierFilter = if (effectiveIdFilterKey == idKey) "" else idLabel
+                                                    },
+                                                    label = {
+                                                        Text(ShamsiCalendar.toPersianDigits("$idLabel ($idCount)"))
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            items(visibleTests, key = { "${it.first}_${it.second.label}" }) { (origIdx, test) ->
-                                val prevReading = previousEquipCase?.testResults
-                                    ?.firstOrNull { it.label.trim() == test.label.trim() }
-                                    ?.takeIf { it.measured.isNotBlank() || it.manualResult.isNotBlank() }
+                        }
+                        if (visibleTests.isNotEmpty()) {
+                            val labelCounts = testList.value.groupingBy { it.label.trim() }.eachCount()
+                            items(visibleTests, key = { "test_row_${it.first}_${it.second.label}" }) { (origIdx, test) ->
+                                val curLabel = test.label.trim()
+                                val curIdKey = InspectionReportFilter.normalizeIdentifierKey(test.identifier)
+                                val prevTests = previousEquipCase?.testResults
+                                    .orEmpty()
+                                    .filter { it.hasEnteredValue() }
+                                val prevReading = if (curIdKey.isNotBlank()) {
+                                    prevTests.firstOrNull {
+                                        it.label.trim() == curLabel &&
+                                            InspectionReportFilter.normalizeIdentifierKey(it.identifier) == curIdKey
+                                    } ?: prevTests.firstOrNull { it.label.trim() == curLabel }
+                                } else {
+                                    prevTests.firstOrNull { it.label.trim() == curLabel }
+                                }
+                                val canRemoveRow = canEditField &&
+                                    ((labelCounts[curLabel] ?: 0) > 1 || curLabel !in stdLabels)
                                 Card(shape = MaterialTheme.shapes.small) {
                                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                                 Text(test.label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+                                                if (test.identifier.isNotBlank()) {
+                                                    Surface(
+                                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                                        shape = RoundedCornerShape(6.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "شناسه تجهیز: ${test.identifier.trim()}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
                                                 if (prevReading != null) {
                                                     val prevStr = if (prevReading.operator == "manual") {
                                                         prevReading.manualResult
                                                     } else {
                                                         "${prevReading.measured} ${prevReading.unit}".trim()
                                                     }
+                                                    val prevTagSuffix = if (prevReading.identifier.isNotBlank()) " [${prevReading.identifier}]" else ""
                                                     Text(
-                                                        ShamsiCalendar.toPersianDigits("دوره قبل (${previousEquipCase?.dateShamsi.orEmpty()}): $prevStr"),
+                                                        ShamsiCalendar.toPersianDigits("دوره قبل (${previousEquipCase?.dateShamsi.orEmpty()})$prevTagSuffix: $prevStr"),
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = MaterialTheme.colorScheme.primary
                                                     )
@@ -1286,6 +1465,42 @@ fun CaseDetailSheet(
                                             }
                                             ResultChip(test.evaluate())
                                         }
+                                        OutlinedTextField(
+                                            value = test.identifier,
+                                            onValueChange = { idVal ->
+                                                if (!canEditField) return@OutlinedTextField
+                                                val mutable = testList.value.toMutableList()
+                                                if (origIdx in mutable.indices) {
+                                                    mutable[origIdx] = mutable[origIdx].copy(identifier = idVal)
+                                                    testList.value = mutable
+                                                }
+                                            },
+                                            enabled = canEditField,
+                                            label = { Text("شناسه تجهیز / کد نقطه") },
+                                            placeholder = { Text("مثلاً: تابلو MDP-01، RCD-2 یا چاه ارت کمکی ۱") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("test_identifier_input_$origIdx")
+                                        )
+                                        OutlinedTextField(
+                                            value = test.note,
+                                            onValueChange = { noteVal ->
+                                                if (!canEditField) return@OutlinedTextField
+                                                val mutable = testList.value.toMutableList()
+                                                if (origIdx in mutable.indices) {
+                                                    mutable[origIdx] = mutable[origIdx].copy(note = noteVal)
+                                                    testList.value = mutable
+                                                }
+                                            },
+                                            enabled = canEditField,
+                                            label = { Text("محل استقرار / توضیح تجهیز (اختیاری)") },
+                                            placeholder = { Text("مثلاً: سوله تولید - راهرو شمالی") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("test_note_input_$origIdx")
+                                        )
                                         if (test.operator == "manual") {
                                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 listOf("قبول", "مردود").forEach { opt ->
@@ -1295,8 +1510,10 @@ fun CaseDetailSheet(
                                                         onClick = {
                                                             if (!canEditField) return@FilterChip
                                                             val mutable = testList.value.toMutableList()
-                                                            mutable[origIdx] = test.copy(manualResult = opt)
-                                                            testList.value = mutable
+                                                            if (origIdx in mutable.indices) {
+                                                                mutable[origIdx] = mutable[origIdx].copy(manualResult = opt)
+                                                                testList.value = mutable
+                                                            }
                                                         },
                                                         label = { Text(opt) }
                                                     )
@@ -1309,8 +1526,10 @@ fun CaseDetailSheet(
                                                     onValueChange = { v ->
                                                         if (!canEditField) return@OutlinedTextField
                                                         val mutable = testList.value.toMutableList()
-                                                        mutable[origIdx] = test.copy(measured = v)
-                                                        testList.value = mutable
+                                                        if (origIdx in mutable.indices) {
+                                                            mutable[origIdx] = mutable[origIdx].copy(measured = v)
+                                                            testList.value = mutable
+                                                        }
                                                     },
                                                     enabled = canEditField,
                                                     label = { Text(if (test.unit.isNotBlank()) "مقدار (${test.unit})" else "مقدار") },
@@ -1322,14 +1541,71 @@ fun CaseDetailSheet(
                                                     onValueChange = { l ->
                                                         if (!canEditField) return@OutlinedTextField
                                                         val mutable = testList.value.toMutableList()
-                                                        mutable[origIdx] = test.copy(limit = l)
-                                                        testList.value = mutable
+                                                        if (origIdx in mutable.indices) {
+                                                            mutable[origIdx] = mutable[origIdx].copy(limit = l)
+                                                            testList.value = mutable
+                                                        }
                                                     },
                                                     enabled = canEditField,
                                                     label = { Text("حد (${test.operator})") },
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                                     modifier = Modifier.weight(0.9f)
                                                 )
+                                            }
+                                        }
+                                        if (canEditField) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                TextButton(
+                                                    onClick = {
+                                                        if (testList.value.size >= 200) {
+                                                            Toast.makeText(context, "حداکثر ۲۰۰ ردیف آزمون در هر پرونده مجاز است.", Toast.LENGTH_SHORT).show()
+                                                            return@TextButton
+                                                        }
+                                                        testList.value = InspectionReportFilter.duplicateTestResultWithNextIdentifier(
+                                                            testList.value,
+                                                            origIdx
+                                                        )
+                                                        selectedIdentifierFilter = ""
+                                                    },
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("duplicate_test_button_$origIdx")
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.ContentCopy,
+                                                        contentDescription = "افزودن مجدد این تجهیز",
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("افزودن مجدد این تجهیز")
+                                                }
+                                                if (canRemoveRow) {
+                                                    TextButton(
+                                                        onClick = {
+                                                            val mutable = testList.value.toMutableList()
+                                                            if (origIdx in mutable.indices) {
+                                                                mutable.removeAt(origIdx)
+                                                                testList.value = mutable
+                                                            }
+                                                        },
+                                                        colors = ButtonDefaults.textButtonColors(contentColor = FailCrimson),
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("remove_test_button_$origIdx")
+                                                    ) {
+                                                        Icon(
+                                                            Icons.Default.Delete,
+                                                            contentDescription = "حذف ردیف تکراری",
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("حذف")
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -2030,6 +2306,312 @@ fun CaseDetailSheet(
                 ) { Text("ایجاد و اتصال پیمان") }
             },
             dismissButton = { OutlinedButton(onClick = { showConvertToContractDialog = false }) { Text("انصراف") } }
+        )
+    }
+
+    if (showAddEquipmentTestsDialog && viewModel.canEditCaseFieldInspection) {
+        val basePackTests = remember(service?.tests, equipTypeFilter, showAllFiltered, testList.value) {
+            val stdFiltered = service?.tests.orEmpty().filter { st ->
+                InspectionReportFilter.matchesUsageFilter(st.equipTypeFilter, equipTypeFilter, showAllFiltered)
+            }.map { st ->
+                TestResultItem(
+                    label = st.label,
+                    unit = st.unit,
+                    operator = st.operator,
+                    limit = st.defaultLimit,
+                    equipTypeFilter = st.equipTypeFilter
+                )
+            }
+            if (stdFiltered.isNotEmpty()) stdFiltered
+            else testList.value.distinctBy { it.label.trim() }.map { it.copy(measured = "", manualResult = "", identifier = "", note = "") }
+        }
+        val singleTestTemplates = remember(service?.tests, testList.value) {
+            val combined = LinkedHashMap<String, TestResultItem>()
+            service?.tests.orEmpty().forEach { st ->
+                combined.putIfAbsent(
+                    st.label.trim(),
+                    TestResultItem(
+                        label = st.label,
+                        unit = st.unit,
+                        operator = st.operator,
+                        limit = st.defaultLimit,
+                        equipTypeFilter = st.equipTypeFilter
+                    )
+                )
+            }
+            testList.value.forEach { t ->
+                combined.putIfAbsent(t.label.trim(), t.copy(measured = "", manualResult = "", identifier = "", note = ""))
+            }
+            combined.values.toList()
+        }
+        var addMode by remember { mutableStateOf(if (basePackTests.isNotEmpty()) "SINGLE" else "CUSTOM") }
+        var selectedSingleIdx by remember { mutableIntStateOf(0) }
+        var singleDropdownExpanded by remember { mutableStateOf(false) }
+        var baseIdentifier by remember { mutableStateOf("") }
+        var commonNote by remember { mutableStateOf("") }
+        var repeatCount by remember { mutableIntStateOf(1) }
+        var customLabel by remember { mutableStateOf("") }
+        var customUnit by remember { mutableStateOf("") }
+        var customOp by remember { mutableStateOf("<=") }
+        var customOpExpanded by remember { mutableStateOf(false) }
+        var customLimit by remember { mutableStateOf("") }
+
+        val existingIds = remember(testList.value, selectedSingleIdx, addMode, singleTestTemplates) {
+            if (addMode == "SINGLE" && selectedSingleIdx in singleTestTemplates.indices) {
+                val lbl = singleTestTemplates[selectedSingleIdx].label.trim()
+                testList.value.filter { it.label.trim() == lbl }.map { it.identifier }
+            } else {
+                testList.value.map { it.identifier }
+            }
+        }
+        val previewIds = remember(baseIdentifier, repeatCount, existingIds) {
+            InspectionReportFilter.expandEquipmentIdentifiers(baseIdentifier, repeatCount, existingIds)
+        }
+
+        AlertDialog(
+            onDismissRequest = { showAddEquipmentTestsDialog = false },
+            title = { Text("افزودن مجدد تجهیز / آزمون جدید", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "برای ارزیابی چند تجهیز هم‌نام (مانند چند تابلو برق، کلید RCD، چاه ارت کمکی یا جرثقیل)، شناسه و تعداد را مشخص کنید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (singleTestTemplates.isNotEmpty()) {
+                            FilterChip(
+                                selected = addMode == "SINGLE",
+                                onClick = { addMode = "SINGLE" },
+                                label = { Text("یک آزمون مشخص") }
+                            )
+                        }
+                        if (basePackTests.isNotEmpty()) {
+                            FilterChip(
+                                selected = addMode == "PACK",
+                                onClick = { addMode = "PACK" },
+                                label = {
+                                    Text(ShamsiCalendar.toPersianDigits("بسته بخش فعال (${basePackTests.size})"))
+                                }
+                            )
+                        }
+                        FilterChip(
+                            selected = addMode == "CUSTOM",
+                            onClick = { addMode = "CUSTOM" },
+                            label = { Text("آزمون سفارشی") }
+                        )
+                    }
+
+                    when (addMode) {
+                        "SINGLE" -> {
+                            val picked = singleTestTemplates.getOrNull(selectedSingleIdx)
+                            ExposedDropdownMenuBox(
+                                expanded = singleDropdownExpanded,
+                                onExpandedChange = { singleDropdownExpanded = it }
+                            ) {
+                                OutlinedTextField(
+                                    value = picked?.label ?: "انتخاب آزمون",
+                                    onValueChange = {},
+                                    readOnly = true,
+                                    label = { Text("انتخاب آزمون جهت افزودن مجدد") },
+                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(singleDropdownExpanded) },
+                                    modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                )
+                                ExposedDropdownMenu(
+                                    expanded = singleDropdownExpanded,
+                                    onDismissRequest = { singleDropdownExpanded = false }
+                                ) {
+                                    singleTestTemplates.forEachIndexed { i, tpl ->
+                                        DropdownMenuItem(
+                                            text = { Text(tpl.label) },
+                                            onClick = { selectedSingleIdx = i; singleDropdownExpanded = false }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        "PACK" -> {
+                            Surface(
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    ShamsiCalendar.toPersianDigits(
+                                        "تمام ${basePackTests.size} آزمونِ فیلتر فعال برای هر شناسه جدید تکرار می‌شود."
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                        "CUSTOM" -> {
+                            OutlinedTextField(
+                                value = customLabel,
+                                onValueChange = { customLabel = it },
+                                label = { Text("عنوان تجهیز / آزمون سفارشی *") },
+                                placeholder = { Text("مثلاً: مقاومت عایقی فیدر پمپ") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("custom_test_label_input")
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ExposedDropdownMenuBox(
+                                    expanded = customOpExpanded,
+                                    onExpandedChange = { customOpExpanded = it },
+                                    modifier = Modifier.weight(0.9f)
+                                ) {
+                                    OutlinedTextField(
+                                        value = if (customOp == "manual") "چشمی/کیفی" else customOp,
+                                        onValueChange = {},
+                                        readOnly = true,
+                                        label = { Text("نوع ارزیابی") },
+                                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(customOpExpanded) },
+                                        modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                    )
+                                    ExposedDropdownMenu(
+                                        expanded = customOpExpanded,
+                                        onDismissRequest = { customOpExpanded = false }
+                                    ) {
+                                        listOf("<=", ">=", "<", ">", "==", "manual").forEach { op ->
+                                            DropdownMenuItem(
+                                                text = { Text(if (op == "manual") "چشمی / کیفی (manual)" else op) },
+                                                onClick = { customOp = op; customOpExpanded = false }
+                                            )
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = customUnit,
+                                    onValueChange = { customUnit = it },
+                                    label = { Text("واحد") },
+                                    placeholder = { Text("Ω / mA") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.8f)
+                                )
+                            }
+                            if (customOp != "manual") {
+                                OutlinedTextField(
+                                    value = customLimit,
+                                    onValueChange = { customLimit = it },
+                                    label = { Text("حد مجاز استاندارد") },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = baseIdentifier,
+                        onValueChange = { baseIdentifier = it },
+                        label = { Text("شناسه تجهیز / پیشوند تگ") },
+                        placeholder = { Text("مثلاً: تابلو MDF یا RCD یا چاه ارت کمکی") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("batch_equipment_identifier_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("تعداد تکرار:", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OutlinedButton(
+                                onClick = { if (repeatCount > 1) repeatCount-- },
+                                enabled = repeatCount > 1,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("-") }
+                            Text(
+                                ShamsiCalendar.toPersianDigits(repeatCount.toString()),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            OutlinedButton(
+                                onClick = { if (repeatCount < 20) repeatCount++ },
+                                enabled = repeatCount < 20,
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Text("+") }
+                        }
+                    }
+
+                    if (previewIds.any { it.isNotBlank() }) {
+                        Text(
+                            ShamsiCalendar.toPersianDigits("پیش‌نمایش شناسه‌ها: ${previewIds.filter { it.isNotBlank() }.joinToString("، ")}"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = commonNote,
+                        onValueChange = { commonNote = it },
+                        label = { Text("محل استقرار / توضیح مشترک (اختیاری)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                val canConfirm = addMode != "CUSTOM" || customLabel.trim().isNotEmpty()
+                Button(
+                    enabled = canConfirm,
+                    onClick = {
+                        val filterTag = if (showAllFiltered) "" else equipTypeFilter
+                        val templatesToAdd: List<TestResultItem> = when (addMode) {
+                            "SINGLE" -> listOfNotNull(singleTestTemplates.getOrNull(selectedSingleIdx))
+                            "PACK" -> basePackTests
+                            else -> listOf(
+                                TestResultItem(
+                                    label = customLabel.trim(),
+                                    unit = customUnit.trim(),
+                                    operator = customOp,
+                                    limit = customLimit.trim(),
+                                    equipTypeFilter = filterTag
+                                )
+                            )
+                        }
+                        val generatedRows = previewIds.flatMap { idTag ->
+                            templatesToAdd.map { tpl ->
+                                tpl.copy(
+                                    measured = "",
+                                    manualResult = "",
+                                    identifier = idTag,
+                                    note = commonNote.trim(),
+                                    equipTypeFilter = tpl.equipTypeFilter.ifBlank { filterTag }
+                                )
+                            }
+                        }
+                        val remainingCapacity = (200 - testList.value.size).coerceAtLeast(0)
+                        if (generatedRows.size > remainingCapacity) {
+                            Toast.makeText(
+                                context,
+                                "حداکثر ۲۰۰ ردیف آزمون در هر پرونده مجاز است؛ ${remainingCapacity} ردیف اضافه شد.",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        if (remainingCapacity > 0 && generatedRows.isNotEmpty()) {
+                            testList.value = testList.value + generatedRows.take(remainingCapacity)
+                            selectedIdentifierFilter = ""
+                        }
+                        showAddEquipmentTestsDialog = false
+                    },
+                    modifier = Modifier.testTag("confirm_add_equipment_tests_button")
+                ) { Text("افزودن به پرونده") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showAddEquipmentTestsDialog = false }) { Text("انصراف") }
+            }
         )
     }
 }

@@ -1011,9 +1011,10 @@ private fun EquipmentHistoryDialog(
                                     fontWeight = FontWeight.Bold,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
-                                c.testResults.filter { it.measured.isNotBlank() }.forEach { tr ->
+                                c.testResults.filter { it.hasEnteredValue() }.forEach { tr ->
+                                    val valStr = if (tr.operator == "manual") tr.manualResult else "${tr.measured} ${tr.unit}".trim()
                                     Text(
-                                        ShamsiCalendar.toPersianDigits("• ${tr.label}: ${tr.measured} ${tr.unit} [${tr.evaluate()}]"),
+                                        ShamsiCalendar.toPersianDigits("• ${tr.displayTitle()}: $valStr [${tr.evaluate()}]"),
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }

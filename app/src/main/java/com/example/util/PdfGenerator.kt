@@ -1038,7 +1038,10 @@ object PdfGenerator {
         if (nonBlankSpecs.isNotEmpty()) {
             w.drawSectionHeading("مشخصات فنی محل / تجهیز مورد بازرسی")
             val specPairs = nonBlankSpecs.map { (k, v) ->
-                val lbl = service?.specFields?.firstOrNull { it.key == k }?.label ?: k
+                val lbl = when (k) {
+                    "equipmentTag" -> "شناسه / کد تجهیز اصلی"
+                    else -> service?.specFields?.firstOrNull { it.key == k }?.label ?: k
+                }
                 lbl to v
             }
             w.drawTwoColumnInfoGrid(specPairs)
@@ -1067,15 +1070,28 @@ object PdfGenerator {
 
         val printableTests = com.example.model.InspectionReportFilter.printableTests(caseItem.testResults)
         if (printableTests.isNotEmpty()) {
+            val hasTestIdentifiers = printableTests.any { it.identifier.isNotBlank() }
             w.drawSectionHeading("جدول نتایج اندازه‌گیری و آزمون‌های فنی")
-            w.drawRtlTable(
-                headers = listOf(
+            val testHeaders = if (hasTestIdentifiers) {
+                listOf(
+                    TableCell("#", 0.4f, center = true),
+                    TableCell("عنوان آزمون / پارامتر", 1.95f),
+                    TableCell("شناسه تجهیز", 1.15f, center = true),
+                    TableCell("مقدار اندازه‌گیری", 1.15f, center = true),
+                    TableCell("حد مجاز استاندارد", 1.15f, center = true),
+                    TableCell("وضعیت", 0.85f, center = true)
+                )
+            } else {
+                listOf(
                     TableCell("#", 0.45f, center = true),
                     TableCell("عنوان آزمون / پارامتر", 2.5f),
                     TableCell("مقدار اندازه‌گیری", 1.3f, center = true),
                     TableCell("حد مجاز استاندارد", 1.3f, center = true),
                     TableCell("وضعیت", 0.9f, center = true)
-                ),
+                )
+            }
+            w.drawRtlTable(
+                headers = testHeaders,
                 rows = printableTests.mapIndexed { idx, tr ->
                     val ev = tr.evaluate()
                     val statusColor = when (ev) {
@@ -1091,20 +1107,36 @@ object PdfGenerator {
                     val measuredDisplay = if (tr.operator == "manual") {
                         tr.manualResult.ifBlank { "-" }
                     } else {
-                        if (tr.measured.isBlank()) "-" else "${tr.measured} ${tr.unit}"
+                        if (tr.measured.isBlank()) "-" else "${tr.measured} ${tr.unit}".trim()
                     }
                     val limitDisplay = if (tr.operator == "manual") {
                         tr.limit.ifBlank { "کنترل کیفی" }
                     } else {
-                        "${tr.operator} ${tr.limit} ${tr.unit}"
+                        "${tr.operator} ${tr.limit} ${tr.unit}".trim()
                     }
-                    listOf(
-                        TableCell((idx + 1).toString(), 0.45f, center = true),
-                        TableCell(tr.label, 2.5f),
-                        TableCell(measuredDisplay, 1.3f, center = true, bold = true),
-                        TableCell(limitDisplay, 1.3f, center = true),
-                        TableCell(ev.ifBlank { "-" }, 0.9f, center = true, textColor = statusColor, bgColor = statusBg, bold = true)
-                    )
+                    val labelWithNote = if (tr.note.isNotBlank()) {
+                        "${tr.label}\nمحل/توضیح: ${tr.note.trim()}"
+                    } else {
+                        tr.label
+                    }
+                    if (hasTestIdentifiers) {
+                        listOf(
+                            TableCell((idx + 1).toString(), 0.4f, center = true),
+                            TableCell(labelWithNote, 1.95f),
+                            TableCell(tr.identifier.ifBlank { "-" }, 1.15f, center = true, bold = true),
+                            TableCell(measuredDisplay, 1.15f, center = true, bold = true),
+                            TableCell(limitDisplay, 1.15f, center = true),
+                            TableCell(ev.ifBlank { "-" }, 0.85f, center = true, textColor = statusColor, bgColor = statusBg, bold = true)
+                        )
+                    } else {
+                        listOf(
+                            TableCell((idx + 1).toString(), 0.45f, center = true),
+                            TableCell(labelWithNote, 2.5f),
+                            TableCell(measuredDisplay, 1.3f, center = true, bold = true),
+                            TableCell(limitDisplay, 1.3f, center = true),
+                            TableCell(ev.ifBlank { "-" }, 0.9f, center = true, textColor = statusColor, bgColor = statusBg, bold = true)
+                        )
+                    }
                 }
             )
         }

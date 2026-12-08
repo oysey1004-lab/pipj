@@ -8,6 +8,7 @@ import {
   defaultCertLayout,
   defaultSealConfigForScope,
   escHtml,
+  evaluateTestItem,
   formatPlainNumber,
   formatRial,
   generateQrSvg,
@@ -832,7 +833,13 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
   const tpl = resolveEffectiveService(caseItem.serviceCode, services);
   const specEntries = Object.entries(caseItem.specs || {}).filter(([, v]) => String(v || "").trim());
   const usedInstruments = (equipment || []).filter((e) => (caseItem.instrumentIds || []).includes(e.id) || e.id === caseItem.equipmentId);
-  const tests = (caseItem.testResults || []).filter((t) => String(t.value || "").trim() || String(t.status || "").trim());
+  const tests = (caseItem.testResults || []).filter(
+    (t) =>
+      String(t.value ?? t.measured ?? "").trim() ||
+      String(t.manualResult ?? "").trim() ||
+      String(t.status || "").trim()
+  );
+  const hasTestIdentifiers = tests.some((t) => String(t.identifier || "").trim());
   const checkEntries = Object.entries(caseItem.checklistAnswers || {}).filter(([, v]) => v && v !== "NA");
   const findCheckLabel = (k) => {
     for (const sec of tpl?.sections || []) {
@@ -869,7 +876,8 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
             <div class="print-grid-2" style="margin-top:4px;">
               ${specEntries.map(([k, v]) => {
                 const fDef = (tpl?.specFields || []).find((sf) => sf.key === k);
-                return `<div><strong>${escHtml(fDef?.label || k)}:</strong> ${escHtml(v)}</div>`;
+                const lbl = k === "equipmentTag" ? "شناسه / کد تجهیز اصلی" : (fDef?.label || k);
+                return `<div><strong>${escHtml(lbl)}:</strong> ${escHtml(v)}</div>`;
               }).join("")}
             </div>
           </div>
@@ -884,22 +892,38 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
 
         ${tests.length ? `
           <table style="margin-bottom:10px;">
-            <thead><tr><th>آیتم اندازه‌گیری</th><th>مقدار قرائت‌شده</th><th>حد مجاز</th><th>نتیجه</th></tr></thead>
+            <thead><tr><th>#</th><th>آیتم اندازه‌گیری</th>${hasTestIdentifiers ? "<th>شناسه تجهیز</th>" : ""}<th>مقدار قرائت‌شده</th><th>حد مجاز</th><th>نتیجه</th></tr></thead>
             <tbody>
-              ${tests.map((t) => {
-                const limitStr = t.operator === "manual"
-                  ? (t.defaultLimit || "-")
-                  : (t.operator && (t.defaultLimit || t.maxLimit || t.minLimit))
-                    ? `${t.operator} ${t.defaultLimit || t.maxLimit || t.minLimit}`
+              ${tests.map((t, idx) => {
+                const isManual = t.operator === "manual";
+                const rawVal = isManual ? (t.manualResult || t.value || "-") : (t.value ?? t.measured ?? "-");
+                const limRaw = t.limit || t.defaultLimit || t.maxLimit || t.minLimit || "";
+                const limitStr = isManual
+                  ? (limRaw || "کنترل کیفی")
+                  : (t.operator && limRaw)
+                    ? `${t.operator} ${limRaw}`
                     : (t.minLimit || t.maxLimit)
                       ? `${t.minLimit || "-"} .. ${t.maxLimit || "-"}`
-                      : (t.defaultLimit || "-");
+                      : (limRaw || "-");
+                const autoEval = evaluateTestItem(t);
+                const stText = t.status === "PASS"
+                  ? "قبول ✓"
+                  : t.status === "FAIL"
+                    ? "مردود ✕"
+                    : t.status === "NA"
+                      ? "غیرمرتبط"
+                      : (autoEval.labelFa || t.status || "-");
+                const noteLine = String(t.note || "").trim()
+                  ? `<div class="muted" style="font-size:0.74rem;">محل/توضیح: ${escHtml(t.note)}</div>`
+                  : "";
                 return `
                   <tr>
-                    <td>${escHtml(t.label)}</td>
-                    <td style="direction:ltr;">${toPersianDigits(t.value || "-")} ${escHtml(t.unit || "")}</td>
-                    <td style="direction:ltr;">${toPersianDigits(limitStr)} ${escHtml(t.unit || "")}</td>
-                    <td><strong>${escHtml(t.status || "-")}</strong></td>
+                    <td>${toPersianDigits(idx + 1)}</td>
+                    <td>${escHtml(t.label)}${noteLine}</td>
+                    ${hasTestIdentifiers ? `<td><strong>${escHtml(t.identifier || "-")}</strong></td>` : ""}
+                    <td style="direction:ltr;">${toPersianDigits(rawVal || "-")} ${!isManual ? escHtml(t.unit || "") : ""}</td>
+                    <td style="direction:ltr;">${toPersianDigits(limitStr)} ${!isManual ? escHtml(t.unit || "") : ""}</td>
+                    <td><strong>${escHtml(stText)}</strong></td>
                   </tr>
                 `;
               }).join("")}

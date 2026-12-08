@@ -514,6 +514,7 @@ class OperationsRepository(
                 "kind" to c.kind.take(120),
                 "equipTypeFilter" to c.equipTypeFilter.take(120),
                 "equipmentId" to c.equipmentId.take(128),
+                "specs" to c.specs,
                 "testResults" to c.testResults.take(200).map { it.toMap() },
                 "renewed" to false,
                 "contractId" to c.contractId.trim().take(128),
