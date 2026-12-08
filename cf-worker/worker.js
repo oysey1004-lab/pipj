@@ -63,7 +63,7 @@ function mergeHeaderList(existingRaw, defaults) {
 }
 
 function applyCors(headers, origin, reqHeaders = null) {
-  const allowOrigin = isAllowedOrigin(origin) ? origin : "https://pipj.ir";
+  const allowOrigin = isAllowedOrigin(origin) ? origin : "https://oysey1004-lab.github.io";
   const reqAllowHeaders = reqHeaders ? reqHeaders.get("Access-Control-Request-Headers") : "";
   const upstreamExpose = headers.get("Access-Control-Expose-Headers") || "";
 

@@ -3008,6 +3008,9 @@ function renderAuthOrOnboarding() {
           <button type="button" class="btn btn-outline" id="wsDiagBtn" ${state.netDiagBusy ? "disabled" : ""}>
             ${state.netDiagBusy ? "در حال تست..." : "بررسی وضعیت اتصال سرور"}
           </button>
+          <button type="button" class="btn btn-outline" id="wsToggleProxyBtn">
+            ${isProxyBypassed() ? "بازگشت به مسیر واسط (fb.pipj.ir)" : "تغییر به اتصال مستقیم"}
+          </button>
         </div>
         ${state.netDiagResult ? `
           <pre dir="ltr" style="margin-top:10px;padding:10px;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:0.75rem;white-space:pre-wrap;text-align:left;">${escHtml(state.netDiagResult)}</pre>
@@ -3017,6 +3020,13 @@ function renderAuthOrOnboarding() {
     document.getElementById("wsLoadSetPassBtn").onclick = showSetAccountPasswordModal;
     document.getElementById("wsLoadLogoutBtn").onclick = () => signOut(auth);
     document.getElementById("wsDiagBtn").onclick = runConnectionDiagnostics;
+    document.getElementById("wsToggleProxyBtn").onclick = () => {
+      try {
+        if (isProxyBypassed()) localStorage.removeItem("pip_bypass_proxy");
+        else localStorage.setItem("pip_bypass_proxy", "1");
+      } catch (_) {}
+      window.location.reload();
+    };
     document.getElementById("wsRetryLoadBtn").onclick = () => {
       if (state.user) startWorkspaceSubscription(state.user);
     };

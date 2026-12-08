@@ -543,7 +543,7 @@ test("Operator-based test evaluation, itemized VAT math, exact splitting, CSV & 
 test("Public certificate QR verification URLs, legacy payload parsing, and doc ID normalization", () => {
   assert.equal(
     buildCertificateVerifyUrl("pip-1405/1001"),
-    "https://pipj.ir/?verify=PIP-1405-1001"
+    "https://oysey1004-lab.github.io/pipj/?verify=PIP-1405-1001"
   );
   assert.equal(
     buildCertificateVerifyUrl("PIP-1405-1001", "https://example.com/portal/index.html"),

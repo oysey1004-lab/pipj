@@ -564,7 +564,7 @@ data class Workspace(
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
     companion object {
-        const val DEFAULT_EXAM_PORTAL_URL = "https://pipj.ir/"
+        const val DEFAULT_EXAM_PORTAL_URL = "https://oysey1004-lab.github.io/pipj/"
     }
 
     fun effectiveExamPortalBaseUrl(): String =
