@@ -463,6 +463,7 @@ class CloudSyncTracker {
         synchronized(lock) {
             queuedOfflineWrite = false
             explicitProbeError = null
+            snapshots.remove("write")
             publishLocked()
         }
     }

@@ -56,7 +56,8 @@ class OperationsRepository(
             task = task,
             timeoutMs = timeoutMs,
             onQueuedOffline = { syncTracker?.reportQueuedOfflineWrite() },
-            onSynced = { syncTracker?.reportServerWriteConfirmed() }
+            onSynced = { syncTracker?.reportServerWriteConfirmed() },
+            onSyncError = { err -> syncTracker?.reportStreamError("write", err) }
         )
 
     private fun safeMemberUids(memberUids: List<String>, uid: String): List<String> =

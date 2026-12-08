@@ -2339,6 +2339,108 @@ export function estimatePublicSiteBytes(payload) {
   return json.length * 2;
 }
 
+export function summarizeWebSyncState(snapshotsMap = {}, isOnline = true, isChecking = false) {
+  const entries = Object.entries(snapshotsMap || {})
+    .filter(([, v]) => v && typeof v === "object")
+    .map(([key, v]) => ({ key, ...v }));
+  const errEntries = entries.filter((e) => typeof e.error === "string" && e.error.trim().length > 0);
+  const pendingCount = entries.filter((e) => Boolean(e.hasPendingWrites)).length;
+  const serverConfirmedCount = entries.filter((e) => !e.fromCache && !e.error).length;
+  const cacheOnlyCount = entries.filter((e) => Boolean(e.fromCache)).length;
+  const firstErr = errEntries[0] || null;
+
+  if (firstErr) {
+    return {
+      mode: "offline",
+      kind: "ERROR",
+      label: "خطا در همگام‌سازی ابری",
+      errorMessage: firstErr.error,
+      errorKey: firstErr.key,
+      errorCount: errEntries.length,
+      pendingCount,
+      serverConfirmedCount,
+      cacheOnlyCount
+    };
+  }
+  if (isOnline === false) {
+    return {
+      mode: "offline",
+      kind: "OFFLINE",
+      label: "حالت آفلاین (ذخیره موقت مرورگر)",
+      errorMessage: "",
+      errorKey: "",
+      errorCount: 0,
+      pendingCount,
+      serverConfirmedCount,
+      cacheOnlyCount
+    };
+  }
+  if (isChecking) {
+    return {
+      mode: "pending",
+      kind: "CHECKING",
+      label: "در حال همگام‌سازی با سرور...",
+      errorMessage: "",
+      errorKey: "",
+      errorCount: 0,
+      pendingCount,
+      serverConfirmedCount,
+      cacheOnlyCount
+    };
+  }
+  if (pendingCount > 0) {
+    return {
+      mode: "pending",
+      kind: "PENDING_UPLOAD",
+      label: "در حال ارسال تغییرات به سرور...",
+      errorMessage: "",
+      errorKey: "",
+      errorCount: 0,
+      pendingCount,
+      serverConfirmedCount,
+      cacheOnlyCount
+    };
+  }
+  if (entries.length === 0 || serverConfirmedCount === 0) {
+    return {
+      mode: "pending",
+      kind: "CACHE_ONLY",
+      label: "در انتظار تایید سرور ابری...",
+      errorMessage: "",
+      errorKey: "",
+      errorCount: 0,
+      pendingCount,
+      serverConfirmedCount,
+      cacheOnlyCount
+    };
+  }
+  if (cacheOnlyCount > 0) {
+    return {
+      mode: "pending",
+      kind: "PARTIAL_CACHE",
+      label: "بخشی از داده‌ها در انتظار همگام‌سازی...",
+      errorMessage: "",
+      errorKey: "",
+      errorCount: 0,
+      pendingCount,
+      serverConfirmedCount,
+      cacheOnlyCount
+    };
+  }
+  return {
+    mode: "online",
+    kind: "SYNCED",
+    label: "همگام‌سازی ابری فعال ✓",
+    errorMessage: "",
+    errorKey: "",
+    errorCount: 0,
+    pendingCount,
+    serverConfirmedCount,
+    cacheOnlyCount
+  };
+}
+
+
 
 
 

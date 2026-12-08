@@ -63,6 +63,7 @@ import {
   rolesForUid,
   serializeSealLayouts,
   suggestNextEquipmentIdentifier,
+  summarizeWebSyncState,
   syncAttendeesWithInvoices,
   toLatinDigits,
   toPersianDigits
@@ -700,3 +701,19 @@ test("Multi-equipment identifiers, duplicate rows, batch expansion, and cross-pl
   assert.equal(evaluateTestItem({ operator: "<=", measured: "210", limit: "300" }).status, "PASS");
   assert.equal(evaluateTestItem({ operator: "manual", manualResult: "مردود" }).status, "FAIL");
 });
+
+test("summarizeWebSyncState accurately reflects server sync, cache-only, pending writes, offline, and listener errors", () => {
+  assert.equal(summarizeWebSyncState({}, true, false).kind, "CACHE_ONLY");
+  assert.equal(summarizeWebSyncState({ cases: { fromCache: true, hasPendingWrites: false, error: "" } }, true, false).mode, "pending");
+  assert.equal(summarizeWebSyncState({ cases: { fromCache: false, hasPendingWrites: true, error: "" } }, true, false).kind, "PENDING_UPLOAD");
+  assert.equal(summarizeWebSyncState({ cases: { fromCache: false, hasPendingWrites: false, error: "" } }, true, false).kind, "SYNCED");
+  assert.equal(summarizeWebSyncState({ cases: { fromCache: false, hasPendingWrites: false, error: "" } }, false, false).kind, "OFFLINE");
+  const errState = summarizeWebSyncState({
+    workspaces: { fromCache: false, hasPendingWrites: false, error: "" },
+    cases: { fromCache: true, hasPendingWrites: false, error: "permission-denied" }
+  }, true, false);
+  assert.equal(errState.kind, "ERROR");
+  assert.equal(errState.mode, "offline");
+  assert.equal(errState.errorMessage, "permission-denied");
+});
+

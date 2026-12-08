@@ -777,24 +777,10 @@
       const DATABASE_ID = "ai-studio-android-59e6a630-f5d8-4876-bc03-49a655a6f5cb";
       const API_KEY = "AIzaSyCT83xhc5lUBpBPI8i4g44c2XGY2HXtr8Y";
       const DOC_PATH_PREFIX = "projects/" + PROJECT_ID + "/databases/" + DATABASE_ID + "/documents/publicExams/";
-      const PROXY_BASE_URL = "https://fb.pipj.ir/firestore/v1/projects/" + PROJECT_ID + "/databases/" + DATABASE_ID;
       const DIRECT_BASE_URL = "https://firestore.googleapis.com/v1/projects/" + PROJECT_ID + "/databases/" + DATABASE_ID;
       async function fetchFirestore(pathAndQuery, init) {
         const baseOpts = init || { cache: "no-store" };
-        const ctrl = typeof AbortController !== "undefined" && !baseOpts.signal ? new AbortController() : null;
-        const timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 8000) : null;
-        const proxyOpts = ctrl ? Object.assign({}, baseOpts, { signal: ctrl.signal }) : baseOpts;
-        try {
-          const res = await fetch(PROXY_BASE_URL + pathAndQuery, proxyOpts);
-          if (res && res.status >= 502 && res.status <= 504) {
-            throw new Error("Proxy " + res.status);
-          }
-          return res;
-        } catch (_) {
-          return await fetch(DIRECT_BASE_URL + pathAndQuery, baseOpts);
-        } finally {
-          if (timer) clearTimeout(timer);
-        }
+        return await fetch(DIRECT_BASE_URL + pathAndQuery, baseOpts);
       }
 
       const sitePortalView = document.getElementById("sitePortalView");

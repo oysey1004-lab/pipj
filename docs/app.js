@@ -1,7 +1,7 @@
 // Firebase SDK modules are loaded dynamically inside bootErp() from local vendor files with CDN fallback
 let initializeApp;
 let GoogleAuthProvider, EmailAuthProvider, getAuth, getRedirectResult, onAuthStateChanged, signInWithCredential, signInWithPopup, signInWithRedirect, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail, updateProfile, linkWithCredential, updatePassword, signOut;
-let arrayUnion, collection, deleteDoc, doc, getDoc, getDocs, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, setDoc, updateDoc, where, onSnapshot;
+let arrayUnion, collection, deleteDoc, doc, enableNetwork, getDoc, getDocFromServer, getDocs, getDocsFromServer, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, serverTimestamp, setDoc, updateDoc, waitForPendingWrites, where, onSnapshot;
 
 import {
   DEFAULT_SITE_FAQS,
@@ -44,6 +44,7 @@ import {
   roleMeta,
   rolesForUid,
   rolesLabelFa,
+  summarizeWebSyncState,
   toLatinDigits,
   toPersianDigits,
   todayShamsi
@@ -169,7 +170,13 @@ const state = {
   wsSlowHint: false,
   wsLoadError: "",
   netDiagBusy: false,
-  netDiagResult: ""
+  netDiagResult: "",
+  syncMeta: {
+    snapshots: {},
+    isChecking: false,
+    lastServerSyncTimeStr: "",
+    lastCheckMessage: ""
+  }
 };
 
 let unsubscribers = [];
@@ -226,8 +233,57 @@ function setSyncStatus(mode, text) {
   lbl.textContent = text;
 }
 
-window.addEventListener("online", () => setSyncStatus("online", "متصل به سرور ابری"));
-window.addEventListener("offline", () => setSyncStatus("offline", "حالت آفلاین (ذخیره موقت مرورگر)"));
+function getWebSyncSummary() {
+  return summarizeWebSyncState(
+    state.syncMeta?.snapshots || {},
+    typeof navigator === "undefined" ? true : navigator.onLine !== false,
+    Boolean(state.syncMeta?.isChecking)
+  );
+}
+
+function refreshSyncStatusDom() {
+  if (!state.user || !state.workspace) return;
+  const sum = getWebSyncSummary();
+  setSyncStatus(sum.mode, sum.label);
+}
+
+function recordCollectionSync(key, snap, errMsg = "") {
+  if (!state.syncMeta) {
+    state.syncMeta = { snapshots: {}, isChecking: false, lastServerSyncTimeStr: "", lastCheckMessage: "" };
+  }
+  const prev = state.syncMeta.snapshots[key] || {};
+  if (errMsg) {
+    state.syncMeta.snapshots[key] = {
+      fromCache: prev.fromCache ?? true,
+      hasPendingWrites: prev.hasPendingWrites ?? false,
+      error: String(errMsg)
+    };
+  } else if (snap) {
+    const fromCache = Boolean(snap.metadata?.fromCache);
+    const hasPendingWrites = Boolean(snap.metadata?.hasPendingWrites);
+    state.syncMeta.snapshots[key] = {
+      fromCache,
+      hasPendingWrites,
+      error: ""
+    };
+    if (!fromCache && !hasPendingWrites) {
+      state.syncMeta.lastServerSyncTimeStr = nowTimeStr();
+    }
+  }
+  refreshSyncStatusDom();
+}
+
+window.addEventListener("online", () => {
+  if (db) {
+    enableNetwork?.(db).catch(() => {});
+  }
+  if (state.user && state.workspace) refreshSyncStatusDom();
+  else setSyncStatus("online", "متصل به سرور ابری");
+});
+window.addEventListener("offline", () => {
+  if (state.user && state.workspace) refreshSyncStatusDom();
+  else setSyncStatus("offline", "حالت آفلاین (ذخیره موقت مرورگر)");
+});
 
 document.getElementById("modalCloseBtn")?.addEventListener("click", closeModal);
 document.getElementById("modalBackdrop")?.addEventListener("click", (e) => {
@@ -384,6 +440,12 @@ async function joinWorkspaceByInvite(rawCode) {
 function clearSubcollections() {
   unsubscribers.forEach((u) => { try { u(); } catch (_) {} });
   unsubscribers = [];
+  if (state.syncMeta?.snapshots) {
+    const next = {};
+    if (state.syncMeta.snapshots.workspaces) next.workspaces = state.syncMeta.snapshots.workspaces;
+    if (state.syncMeta.snapshots.userProfile) next.userProfile = state.syncMeta.snapshots.userProfile;
+    state.syncMeta.snapshots = next;
+  }
 }
 
 let listenerModeKey = "";
@@ -410,13 +472,13 @@ function subscribeWorkspaceData() {
       (snap) => {
         state[stateKey] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         if (onLoaded) onLoaded();
-        const pending = snap.metadata.hasPendingWrites;
-        if (!navigator.onLine) setSyncStatus("offline", "حالت آفلاین");
-        else if (pending) setSyncStatus("pending", "در حال همگام‌سازی...");
-        else setSyncStatus("online", "همگام‌سازی ابری فعال ✓");
+        recordCollectionSync(colName, snap);
         renderApp();
       },
-      (err) => console.warn(`Listener ${colName}:`, err?.message)
+      (err) => {
+        console.warn(`Listener ${colName}:`, err?.message);
+        recordCollectionSync(colName, null, err?.message || `خطا در دریافت ${colName}`);
+      }
     );
     unsubscribers.push(u);
   };
@@ -428,9 +490,13 @@ function subscribeWorkspaceData() {
       { includeMetadataChanges: true },
       (snap) => {
         state[stateKey] = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        recordCollectionSync(colName, snap);
         renderApp();
       },
-      (err) => console.warn(`Finance listener ${colName}:`, err?.message)
+      (err) => {
+        console.warn(`Finance listener ${colName}:`, err?.message);
+        recordCollectionSync(colName, null, err?.message || `خطا در دریافت ${colName}`);
+      }
     );
     unsubscribers.push(u);
   };
@@ -2547,7 +2613,7 @@ function mapAuthErrorFa(err) {
     case "auth/unauthorized-domain":
       return `دامنه ${window.location.hostname} در Firebase Authentication ← Settings ← Authorized domains ثبت نشده است.`;
     case "auth/network-request-failed":
-      return "خطا در برقراری ارتباط شبکه با سرور احراز هویت. اتصال اینترنت، فیلترشکن یا وضعیت fb.pipj.ir را بررسی کنید.";
+      return "خطا در برقراری ارتباط شبکه با سرور احراز هویت. اتصال اینترنت یا فیلترشکن خود را بررسی کنید.";
     case "auth/popup-closed-by-user":
     case "auth/cancelled-popup-request":
       return "پنجره ورود گوگل قبل از تکمیل بسته شد.";
@@ -2576,7 +2642,7 @@ function mapAuthErrorFa(err) {
 
 async function runConnectionDiagnostics() {
   state.netDiagBusy = true;
-  state.netDiagResult = "در حال بررسی مسیرهای ارتباطی...";
+  state.netDiagResult = "در حال بررسی اتصال مستقیم به سرورهای فایربیس...";
   renderAuthOrOnboarding();
 
   const checkUrl = async (label, url, opts = {}) => {
@@ -2596,9 +2662,8 @@ async function runConnectionDiagnostics() {
   };
 
   const results = await Promise.all([
-    checkUrl("سرور واسط (fb.pipj.ir)", `${FIREBASE_PROXY_BASE}/health`),
-    checkUrl("پایگاه‌داده از طریق واسط", `${FIREBASE_PROXY_BASE}/firestore/v1/projects/${FIREBASE_CONFIG.projectId}/databases/${FIRESTORE_DATABASE_ID}/documents/publicSites/main`),
-    checkUrl("سرویس ورود (Identity)", `${FIREBASE_PROXY_BASE}/identitytoolkit/v1/projects?key=${encodeURIComponent(FIREBASE_CONFIG.apiKey)}`)
+    checkUrl("پایگاه‌داده مستقیم (Firestore)", `https://firestore.googleapis.com/v1/projects/${FIREBASE_CONFIG.projectId}/databases/${FIRESTORE_DATABASE_ID}/documents/publicSites/main`),
+    checkUrl("سرویس احراز هویت (Identity)", `https://identitytoolkit.googleapis.com/v1/projects?key=${encodeURIComponent(FIREBASE_CONFIG.apiKey)}`)
   ]);
 
   state.netDiagBusy = false;
@@ -2611,10 +2676,10 @@ function showSetAccountPasswordModal() {
   if (!user) return toast("ابتدا وارد حساب خود شوید.");
   const hasPasswordProvider = (user.providerData || []).some((p) => p?.providerId === "password");
   openModal(
-    hasPasswordProvider ? "تغییر رمز عبور حساب (ورود بدون گوگل)" : "تنظیم رمز عبور برای ورود بدون گوگل",
+    hasPasswordProvider ? "تغییر رمز عبور حساب (ورود با ایمیل)" : "تنظیم رمز عبور برای ورود با ایمیل",
     `
       <div class="alert alert-teal" style="margin-bottom:12px;">
-        با تنظیم رمز عبور برای ایمیل <strong dir="ltr">${escHtml(user.email || "-")}</strong>، از این به بعد می‌توانید بدون نیاز به دکمه گوگل و مستقیم با ایمیل و رمز عبور (از مسیر <strong>fb.pipj.ir</strong>) وارد سامانه شوید.
+        با تنظیم رمز عبور برای ایمیل <strong dir="ltr">${escHtml(user.email || "-")}</strong>، از این به بعد می‌توانید علاوه بر دکمه گوگل، مستقیم با ایمیل و رمز عبور نیز وارد سامانه شوید.
       </div>
       <div class="field">
         <label>رمز عبور جدید (حداقل ۶ کاراکتر) *</label>
@@ -2945,9 +3010,6 @@ function renderAuthOrOnboarding() {
           <button type="button" class="btn btn-outline" id="wsDiagBtn" ${state.netDiagBusy ? "disabled" : ""}>
             ${state.netDiagBusy ? "در حال تست..." : "بررسی وضعیت اتصال سرور"}
           </button>
-          <button type="button" class="btn btn-outline" id="wsToggleProxyBtn">
-            ${isProxyBypassed() ? "بازگشت به مسیر واسط (fb.pipj.ir)" : "تغییر به اتصال مستقیم"}
-          </button>
         </div>
         ${state.netDiagResult ? `
           <pre dir="ltr" style="margin-top:10px;padding:10px;border-radius:10px;background:#0f172a;color:#e2e8f0;font-size:0.75rem;white-space:pre-wrap;text-align:left;">${escHtml(state.netDiagResult)}</pre>
@@ -2957,13 +3019,6 @@ function renderAuthOrOnboarding() {
     document.getElementById("wsLoadSetPassBtn").onclick = showSetAccountPasswordModal;
     document.getElementById("wsLoadLogoutBtn").onclick = () => signOut(auth);
     document.getElementById("wsDiagBtn").onclick = runConnectionDiagnostics;
-    document.getElementById("wsToggleProxyBtn").onclick = () => {
-      try {
-        if (isProxyBypassed()) localStorage.removeItem("pip_bypass_proxy");
-        else localStorage.setItem("pip_bypass_proxy", "1");
-      } catch (_) {}
-      window.location.reload();
-    };
     document.getElementById("wsRetryLoadBtn").onclick = () => {
       if (state.user) startWorkspaceSubscription(state.user);
     };
@@ -3030,12 +3085,13 @@ function renderApp() {
   document.getElementById("hdrWorkspaceName").textContent = ws.name || "پرهام ایمن پرداز جنوب";
   document.getElementById("hdrUserMeta").textContent = `${state.user.displayName || state.user.email} • ${rolesLabelFa(perm.roles, true)}`;
 
+  const syncSummary = getWebSyncSummary();
   const topActions = document.getElementById("topbarActions");
   topActions.innerHTML = `
-    <span class="sync-pill" id="syncStatusPill">
-      <span class="sync-dot" id="syncDot"></span>
-      <span id="syncText">${navigator.onLine ? "همگام‌سازی ابری فعال ✓" : "حالت آفلاین"}</span>
-    </span>
+    <button type="button" class="sync-pill" id="syncStatusPill" title="بررسی وضعیت همگام‌سازی و فضای کاری">
+      <span class="sync-dot ${syncSummary.mode === "offline" ? "offline" : syncSummary.mode === "pending" ? "pending" : ""}" id="syncDot"></span>
+      <span id="syncText">${escHtml(syncSummary.label)}</span>
+    </button>
     ${state.workspaces.length > 1 ? `
       <select class="select" id="wsSwitcher" style="width:auto;min-height:36px;padding:4px 10px;font-size:0.82rem;">
         ${state.workspaces.map((w) => `<option value="${escHtml(w.id)}" ${w.id === ws.id ? "selected" : ""}>${escHtml(w.name)}</option>`).join("")}
@@ -3047,6 +3103,7 @@ function renderApp() {
     <button class="btn btn-ghost btn-sm erp-mobile-menu-btn" id="erpMobileMenuBtn" type="button" aria-label="منوی دسترسی کامل">منو ☰</button>
   `;
 
+  document.getElementById("syncStatusPill").onclick = showWebSyncDiagnosticsModal;
   document.getElementById("topbarSignOutBtn").onclick = () => signOut(auth);
   document.getElementById("topbarPasswordBtn").onclick = showSetAccountPasswordModal;
   document.getElementById("topbarJoinCodeBtn").onclick = showJoinWorkspaceModal;
@@ -3058,7 +3115,12 @@ function renderApp() {
         state.workspace = target;
         subscribeWorkspaceData();
         renderApp();
-        await updateDoc(doc(db, "users", state.uid), { activeWorkspaceId: target.id, updatedAt: serverTimestamp() });
+        try {
+          await ensureUserProfile(auth.currentUser);
+          await updateDoc(doc(db, "users", state.uid), { activeWorkspaceId: target.id, updatedAt: serverTimestamp() });
+        } catch (err) {
+          toast(err?.message || "خطا در ذخیره فضای کاری فعال");
+        }
       }
     };
   }
@@ -3895,93 +3957,97 @@ function bindMainViewEvents() {
   });
 }
 
-// ==================== RESILIENT PROXY & BOOT LISTENER ====================
+// ==================== DIRECT CLOUD SYNC & BOOT LISTENER ====================
 
-const FIREBASE_PROXY_BASE = "https://fb.pipj.ir";
-const PROXY_TARGET_PREFIXES = [
-  ["https://firestore.googleapis.com/", `${FIREBASE_PROXY_BASE}/firestore/`],
-  ["https://identitytoolkit.googleapis.com/", `${FIREBASE_PROXY_BASE}/identitytoolkit/`],
-  ["https://securetoken.googleapis.com/", `${FIREBASE_PROXY_BASE}/securetoken/`]
-];
-
-function isProxyBypassed() {
-  try {
-    return localStorage.getItem("pip_bypass_proxy") === "1";
-  } catch (_) {
+function reconcileActiveWorkspace(forceResubscribe = false) {
+  if (!state.workspaces || state.workspaces.length === 0) {
+    state.workspace = null;
+    state.perm = computePermissions(null, state.uid, []);
     return false;
   }
+  const activeId = state.userProfile?.activeWorkspaceId;
+  const chosen = state.workspaces.find((w) => w.id === activeId) || state.workspaces[0];
+  const prevId = state.workspace?.id;
+  state.workspace = chosen;
+  const nextPerm = refreshPermissions();
+  const nextSig = listenerSignatureForPerm(nextPerm);
+  if (forceResubscribe || chosen.id !== prevId || nextSig !== listenerModeKey) {
+    subscribeWorkspaceData();
+    return true;
+  }
+  return false;
 }
 
-function rewriteToFirebaseProxy(rawUrl) {
-  if (typeof rawUrl !== "string" || isProxyBypassed()) return rawUrl;
-  for (let i = 0; i < PROXY_TARGET_PREFIXES.length; i += 1) {
-    const [fromPrefix, toPrefix] = PROXY_TARGET_PREFIXES[i];
-    if (rawUrl.startsWith(fromPrefix)) {
-      return toPrefix + rawUrl.slice(fromPrefix.length);
-    }
+async function forceCloudResync() {
+  if (!db || !state.user || !state.workspace) return;
+  const wsId = state.workspace.id;
+  state.syncMeta.isChecking = true;
+  state.syncMeta.lastCheckMessage = "";
+  refreshSyncStatusDom();
+  if (document.getElementById("wsSyncForceBtn")) showWebSyncDiagnosticsModal();
+  const started = Date.now();
+  try {
+    await enableNetwork(db);
+    await Promise.race([
+      waitForPendingWrites(db),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("ارسال تغییرات محلی طول کشید؛ اتصال اینترنت یا فیلترشکن را بررسی کنید.")), 12000))
+    ]);
+    await Promise.race([
+      Promise.all([
+        getDocFromServer(doc(db, "workspaces", wsId)),
+        getDocsFromServer(query(collection(db, "workspaces", wsId, "cases"), where("memberUids", "array-contains", state.uid)))
+      ]),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("پاسخی از سرور فایربیس دریافت نشد (Timeout).")), 15000))
+    ]);
+    state.syncMeta.lastServerSyncTimeStr = nowTimeStr();
+    state.syncMeta.lastCheckMessage = `اتصال با سرور تایید شد (${toPersianDigits(Date.now() - started)} میلی‌ثانیه) ✓`;
+    subscribeWorkspaceData();
+    toast("همگام‌سازی ابری با موفقیت انجام شد ✓");
+  } catch (err) {
+    state.syncMeta.lastCheckMessage = err?.message || "خطا در ارتباط با سرور فایربیس";
+    toast(state.syncMeta.lastCheckMessage);
+  } finally {
+    state.syncMeta.isChecking = false;
+    refreshSyncStatusDom();
+    if (document.getElementById("wsSyncForceBtn")) showWebSyncDiagnosticsModal();
   }
-  return rawUrl;
 }
 
-function isLongPollStreamUrl(url) {
-  return url.includes("/Listen/channel") || url.includes("/Write/channel");
-}
-
-function installFirebaseProxyShim() {
-  if (window.__pipFbProxyInstalled || window.location.protocol !== "https:") return;
-  window.__pipFbProxyInstalled = true;
-
-  if (typeof window.fetch === "function") {
-    const origFetch = window.fetch.bind(window);
-    window.fetch = async function patchedFetch(input, init) {
-      const rawUrl = typeof input === "string" ? input : input instanceof Request ? input.url : String(input || "");
-      const proxiedUrl = rewriteToFirebaseProxy(rawUrl);
-      if (proxiedUrl === rawUrl) {
-        return origFetch(input, init);
-      }
-
-      const longPoll = isLongPollStreamUrl(rawUrl);
-      const hasCallerSignal = Boolean(init?.signal || (input instanceof Request && input.signal));
-      const ctrl = !longPoll && !hasCallerSignal && typeof AbortController !== "undefined" ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => ctrl.abort(), 8500) : null;
-
-      try {
-        if (input instanceof Request) {
-          const clonedForFallback = input.clone();
-          const proxiedReq = new Request(proxiedUrl, input);
-          const reqOpts = ctrl ? Object.assign({}, init || {}, { signal: ctrl.signal }) : init;
-          try {
-            const res = await origFetch(proxiedReq, reqOpts);
-            if (res && res.status >= 502 && res.status <= 504) {
-              throw new Error(`Proxy ${res.status}`);
-            }
-            return res;
-          } catch (_) {
-            return await origFetch(clonedForFallback, init);
-          }
-        }
-
-        const proxyOpts = ctrl ? Object.assign({}, init || {}, { signal: ctrl.signal }) : init;
-        const res = await origFetch(proxiedUrl, proxyOpts);
-        if (res && res.status >= 502 && res.status <= 504) {
-          throw new Error(`Proxy ${res.status}`);
-        }
-        return res;
-      } catch (_) {
-        return origFetch(input, init);
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-    };
-  }
-
-  if (typeof XMLHttpRequest !== "undefined" && XMLHttpRequest.prototype?.open) {
-    const origOpen = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function patchedXhrOpen(method, url, ...rest) {
-      const rewritten = typeof url === "string" ? rewriteToFirebaseProxy(url) : url;
-      return origOpen.call(this, method, rewritten, ...rest);
-    };
-  }
+function showWebSyncDiagnosticsModal() {
+  const ws = state.workspace;
+  const sum = getWebSyncSummary();
+  const statusAlertClass = sum.mode === "offline" ? "alert-crimson" : sum.mode === "pending" ? "alert-amber" : "alert-emerald";
+  openModal(
+    "وضعیت همگام‌سازی ابری و تطبیق دستگاه‌ها",
+    `
+      <div class="alert ${statusAlertClass}" style="margin-bottom:12px;">
+        <strong>${escHtml(sum.label)}</strong>
+        ${sum.errorMessage ? `<div dir="ltr" style="margin-top:6px;font-size:0.78rem;">${escHtml(sum.errorMessage)}</div>` : ""}
+      </div>
+      <div style="display:flex;flex-direction:column;gap:8px;font-size:0.86rem;">
+        <div><strong>حساب فعال (ایمیل):</strong> <span dir="ltr">${escHtml(state.user?.email || "-")}</span></div>
+        <div><strong>شناسه کاربری (UID):</strong> <span dir="ltr" style="font-family:monospace;">${escHtml(state.uid || "-")}</span></div>
+        <div><strong>فضای کاری فعال:</strong> ${escHtml(ws?.name || "-")}</div>
+        <div><strong>شناسه فضای کاری (Workspace ID):</strong> <span dir="ltr" style="font-family:monospace;">${escHtml(ws?.id || "-")}</span></div>
+        <div><strong>تعداد تغییرات در صف ارسال:</strong> ${toPersianDigits(sum.pendingCount)} مورد</div>
+        <div><strong>کلکسیون‌های همگام با سرور:</strong> ${toPersianDigits(sum.serverConfirmedCount)} ${sum.cacheOnlyCount ? `(و ${toPersianDigits(sum.cacheOnlyCount)} مورد در انتظار سرور)` : ""}</div>
+        ${state.syncMeta?.lastServerSyncTimeStr ? `<div><strong>آخرین تایید سرور:</strong> ${toPersianDigits(state.syncMeta.lastServerSyncTimeStr)}</div>` : ""}
+        ${state.workspaces.length > 1 ? `<div class="alert alert-amber">شما به ${toPersianDigits(state.workspaces.length)} فضای کاری متصل هستید. مطمئن شوید فضای کاری بالا با اپ اندروید یکسان است.</div>` : ""}
+        ${state.syncMeta?.lastCheckMessage ? `<div class="alert alert-teal">${escHtml(state.syncMeta.lastCheckMessage)}</div>` : ""}
+      </div>
+      <div class="alert alert-teal" style="margin-top:12px;font-size:0.82rem;">
+        برای اینکه تغییرات میان اپ اندروید و وب‌سایت همگام باشند، <strong>ایمیل حساب گوگل</strong> و <strong>شناسه فضای کاری</strong> بالا باید در هر دو دستگاه یکسان بوده و اتصال اینترنت/VPN برقرار باشد.
+      </div>
+    `,
+    `
+      <button type="button" class="btn btn-outline" id="wsSyncCloseBtn">بستن</button>
+      <button type="button" class="btn btn-primary" id="wsSyncForceBtn" ${state.syncMeta?.isChecking ? "disabled" : ""}>
+        ${state.syncMeta?.isChecking ? "در حال همگام‌سازی..." : "همگام‌سازی فوری با سرور"}
+      </button>
+    `
+  );
+  document.getElementById("wsSyncCloseBtn").onclick = closeModal;
+  document.getElementById("wsSyncForceBtn").onclick = forceCloudResync;
 }
 
 function importWithTimeout(url, ms = 6000) {
@@ -4004,13 +4070,6 @@ const FIREBASE_CDN_SOURCES = [
     auth: "./vendor/firebase/firebase-auth.js",
     firestore: "./vendor/firebase/firebase-firestore.js",
     timeoutMs: 6000
-  },
-  {
-    key: "proxy",
-    app: "https://fb.pipj.ir/gstatic/firebasejs/10.14.1/firebase-app.js",
-    auth: "https://fb.pipj.ir/gstatic/firebasejs/10.14.1/firebase-auth.js",
-    firestore: "https://fb.pipj.ir/gstatic/firebasejs/10.14.1/firebase-firestore.js",
-    timeoutMs: 6500
   },
   {
     key: "gstatic",
@@ -4060,8 +4119,11 @@ function ensureFirestore() {
       collection,
       deleteDoc,
       doc,
+      enableNetwork,
       getDoc,
+      getDocFromServer,
       getDocs,
+      getDocsFromServer,
       initializeFirestore,
       persistentLocalCache,
       persistentMultipleTabManager,
@@ -4069,6 +4131,7 @@ function ensureFirestore() {
       serverTimestamp,
       setDoc,
       updateDoc,
+      waitForPendingWrites,
       where,
       onSnapshot
     } = fsMod);
@@ -4077,14 +4140,13 @@ function ensureFirestore() {
       db = initializeFirestore(
         app,
         {
-          experimentalForceLongPolling: true,
-          useFetchStreams: false,
+          experimentalAutoDetectLongPolling: true,
           localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() })
         },
         FIRESTORE_DATABASE_ID
       );
     } catch (_) {
-      db = initializeFirestore(app, { experimentalForceLongPolling: true, useFetchStreams: false }, FIRESTORE_DATABASE_ID);
+      db = initializeFirestore(app, { experimentalAutoDetectLongPolling: true }, FIRESTORE_DATABASE_ID);
     }
     return db;
   })();
@@ -4096,6 +4158,7 @@ async function startWorkspaceSubscription(user) {
   if (wsUnsub) { wsUnsub(); wsUnsub = null; }
   if (wsSlowTimer) { clearTimeout(wsSlowTimer); wsSlowTimer = null; }
   clearSubcollections();
+  state.syncMeta = { snapshots: {}, isChecking: false, lastServerSyncTimeStr: "", lastCheckMessage: "" };
 
   state.wsLoading = true;
   state.wsSlowHint = false;
@@ -4119,19 +4182,32 @@ async function startWorkspaceSubscription(user) {
     return;
   }
 
-  userUnsub = onSnapshot(doc(db, "users", user.uid), (snap) => {
-    state.userProfile = snap.exists() ? snap.data() : null;
-  });
+  userUnsub = onSnapshot(
+    doc(db, "users", user.uid),
+    { includeMetadataChanges: true },
+    (snap) => {
+      state.userProfile = snap.exists() ? snap.data() : null;
+      recordCollectionSync("userProfile", snap);
+      if (state.workspaces.length > 0 && reconcileActiveWorkspace(false)) {
+        renderApp();
+      }
+    },
+    (err) => {
+      recordCollectionSync("userProfile", null, err?.message || "خطا در دریافت پروفایل کاربر");
+    }
+  );
 
   const wsQuery = query(collection(db, "workspaces"), where("memberUids", "array-contains", user.uid));
   wsUnsub = onSnapshot(
     wsQuery,
+    { includeMetadataChanges: true },
     async (snap) => {
       if (wsSlowTimer) { clearTimeout(wsSlowTimer); wsSlowTimer = null; }
       state.wsLoading = false;
       state.wsSlowHint = false;
       state.wsLoadError = "";
       state.workspaces = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      recordCollectionSync("workspaces", snap);
 
       if (state.pendingInviteCode) {
         const pending = state.pendingInviteCode;
@@ -4148,20 +4224,7 @@ async function startWorkspaceSubscription(user) {
         }
       }
 
-      if (state.workspaces.length > 0) {
-        const activeId = state.userProfile?.activeWorkspaceId;
-        const chosen = state.workspaces.find((w) => w.id === activeId) || state.workspaces[0];
-        const prevId = state.workspace?.id;
-        state.workspace = chosen;
-        const nextPerm = refreshPermissions();
-        const nextSig = listenerSignatureForPerm(nextPerm);
-        if (chosen.id !== prevId || nextSig !== listenerModeKey) {
-          subscribeWorkspaceData();
-        }
-      } else {
-        state.workspace = null;
-        state.perm = computePermissions(null, user.uid, []);
-      }
+      reconcileActiveWorkspace(false);
       renderApp();
       if (state.pendingVerifyCode && state.workspace) {
         const pendingCode = state.pendingVerifyCode;
@@ -4174,6 +4237,7 @@ async function startWorkspaceSubscription(user) {
       state.wsLoading = false;
       state.wsSlowHint = false;
       state.wsLoadError = err?.message || "خطا در دریافت اطلاعات فضای کاری";
+      recordCollectionSync("workspaces", null, state.wsLoadError);
       renderApp();
     }
   );
@@ -4209,7 +4273,6 @@ function renderBootFailure(err) {
 
 async function bootErp() {
   window.__erpBooted = true;
-  installFirebaseProxyShim();
   setSyncStatus("pending", "در حال اتصال به سرور ابری...");
   try {
     const { src, appMod, authMod } = await loadFirebaseAuthCore();

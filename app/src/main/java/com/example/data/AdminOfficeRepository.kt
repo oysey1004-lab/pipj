@@ -59,7 +59,8 @@ class AdminOfficeRepository(
             task = task,
             timeoutMs = timeoutMs,
             onQueuedOffline = { syncTracker?.reportQueuedOfflineWrite() },
-            onSynced = { syncTracker?.reportServerWriteConfirmed() }
+            onSynced = { syncTracker?.reportServerWriteConfirmed() },
+            onSyncError = { err -> syncTracker?.reportStreamError("write", err) }
         )
 
     private inline fun <reified T> observeMemberCollection(
