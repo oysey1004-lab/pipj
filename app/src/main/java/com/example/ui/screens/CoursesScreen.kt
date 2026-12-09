@@ -113,6 +113,7 @@ import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.FullScreenModalDialog
 import com.example.ui.components.InvoiceLayoutEditorDialog
 import com.example.ui.components.ShamsiDateField
+import com.example.ui.components.ThousandSeparatorVisualTransformation
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
@@ -537,7 +538,7 @@ private fun CreateCourseDialog(
                     OutlinedTextField(value = minScoreStr, onValueChange = { minScoreStr = it }, label = { Text("حد نصاب نمره") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                     OutlinedTextField(value = maxAbsStr, onValueChange = { maxAbsStr = it }, label = { Text("حداکثر غیبت") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
                 }
-                OutlinedTextField(value = instructorFeeStr, onValueChange = { instructorFeeStr = it }, label = { Text("حق‌التدریس مدرس (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = instructorFeeStr, onValueChange = { instructorFeeStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("حق‌التدریس مدرس (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
 
                 Text("طرح و تم گواهینامه PDF:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 Row(
@@ -1499,9 +1500,10 @@ private fun CourseDetailDialog(
                     }
                     OutlinedTextField(
                         value = feeStr,
-                        onValueChange = { feeStr = it },
+                        onValueChange = { feeStr = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("حق‌التدریس مدرس (ریال)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1625,9 +1627,10 @@ private fun CourseDetailDialog(
                     } else {
                         OutlinedTextField(
                             value = feeStr,
-                            onValueChange = { feeStr = it },
+                            onValueChange = { feeStr = ShamsiCalendar.stripNumericSeparators(it) },
                             label = { Text("شهریه فراگیر آزاد (ریال)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            visualTransformation = ThousandSeparatorVisualTransformation(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         if (viewModel.canCreateOrManageCourses) {
@@ -1774,9 +1777,10 @@ private fun CourseDetailDialog(
                         if (isEditFreelance) {
                             OutlinedTextField(
                                 value = feeStr,
-                                onValueChange = { feeStr = it },
+                                onValueChange = { feeStr = ShamsiCalendar.stripNumericSeparators(it) },
                                 label = { Text("شهریه فردی فراگیر آزاد (ریال)") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                visualTransformation = ThousandSeparatorVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth()
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1853,7 +1857,7 @@ private fun CourseDetailDialog(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedTextField(value = expTitle, onValueChange = { expTitle = it }, label = { Text("شرح هزینه (سالن / پذیرایی / جزوه)") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = expAmt, onValueChange = { expAmt = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = expAmt, onValueChange = { expAmt = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {

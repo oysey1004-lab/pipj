@@ -159,6 +159,7 @@ import com.example.ui.components.FullScreenModalDialog
 import com.example.ui.components.QrDisplayDialog
 import com.example.ui.components.QrScannerDialog
 import com.example.ui.components.ShamsiDateField
+import com.example.ui.components.ThousandSeparatorVisualTransformation
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
@@ -1502,7 +1503,7 @@ private fun StaffAndTeamTab(
                                 )
                             }
                             Text(
-                                ShamsiCalendar.toPersianDigits("نحوه کارمزد: ${member.commModeEnum().labelFa} (${member.commissionRate})"),
+                                ShamsiCalendar.toPersianDigits("نحوه کارمزد: ${member.commModeEnum().labelFa} (${ShamsiCalendar.formatPlainNumber(member.commissionRate)})"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -1638,7 +1639,15 @@ private fun StaffEditorDialog(
         )
     }
     var commMode by remember { mutableStateOf(initial.commModeEnum()) }
-    var commRate by remember { mutableStateOf(initial.commissionRate.toString()) }
+    var commRate by remember {
+        mutableStateOf(
+            if (initial.commissionRate == initial.commissionRate.toLong().toDouble()) {
+                initial.commissionRate.toLong().toString()
+            } else {
+                java.math.BigDecimal.valueOf(initial.commissionRate).stripTrailingZeros().toPlainString()
+            }
+        )
+    }
     var partnerShare by remember { mutableStateOf(initial.partnerSharePercent.toString()) }
     var active by remember { mutableStateOf(initial.active) }
     var modeMenu by remember { mutableStateOf(false) }
@@ -1825,10 +1834,11 @@ private fun StaffEditorDialog(
 
                 OutlinedTextField(
                     value = commRate,
-                    onValueChange = { commRate = it },
+                    onValueChange = { commRate = ShamsiCalendar.stripNumericSeparators(it) },
                     label = { Text("نرخ / درصد / مبلغ کارمزد") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    visualTransformation = ThousandSeparatorVisualTransformation(allowDecimal = true),
                     modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
@@ -1876,34 +1886,38 @@ private fun StaffEditorDialog(
                     }
                     OutlinedTextField(
                         value = baseSalaryStr,
-                        onValueChange = { baseSalaryStr = it },
+                        onValueChange = { baseSalaryStr = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("حقوق پایه ماهانه (ریال)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = housingAllowanceStr,
-                        onValueChange = { housingAllowanceStr = it },
+                        onValueChange = { housingAllowanceStr = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("حق مسکن (ریال)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = foodAllowanceStr,
-                        onValueChange = { foodAllowanceStr = it },
+                        onValueChange = { foodAllowanceStr = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("بن خواروبار (ریال)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = childAllowanceStr,
-                        onValueChange = { childAllowanceStr = it },
+                        onValueChange = { childAllowanceStr = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("حق اولاد (ریال)") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
@@ -2248,9 +2262,10 @@ private fun ServiceBuilderDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = newSubPrice,
-                        onValueChange = { newSubPrice = it },
+                        onValueChange = { newSubPrice = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("مبلغ (ریال)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedButton(

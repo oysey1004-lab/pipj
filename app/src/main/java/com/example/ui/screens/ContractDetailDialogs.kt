@@ -86,6 +86,7 @@ import com.example.model.Supplier
 import com.example.model.buildPrevCumulativeQtyMap
 import com.example.model.computeProgressStatementNumbers
 import com.example.ui.components.ShamsiDateField
+import com.example.ui.components.ThousandSeparatorVisualTransformation
 import com.example.ui.theme.PassEmerald
 import com.example.util.ShamsiCalendar
 import com.example.util.WatermarkedPhotoHelper
@@ -210,15 +211,16 @@ internal fun StatementEditorDialog(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    ShamsiCalendar.toPersianDigits("پیمان: ${line.contractQty} | تجمعی قبلی: ${line.prevCumulativeQty} | فی: ${ShamsiCalendar.formatRial(line.unitPrice, "")}"),
+                                    ShamsiCalendar.toPersianDigits("پیمان: ${ShamsiCalendar.formatPlainNumber(line.contractQty)} | تجمعی قبلی: ${ShamsiCalendar.formatPlainNumber(line.prevCumulativeQty)} | فی: ${ShamsiCalendar.formatRial(line.unitPrice, "")}"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 OutlinedTextField(
                                     value = qtyInputs[idx].orEmpty(),
-                                    onValueChange = { qtyInputs[idx] = it },
+                                    onValueChange = { qtyInputs[idx] = ShamsiCalendar.stripNumericSeparators(it) },
                                     label = { Text("کارکرد این دوره (${line.unit})") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    visualTransformation = ThousandSeparatorVisualTransformation(allowDecimal = true),
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -228,9 +230,10 @@ internal fun StatementEditorDialog(
                 }
                 OutlinedTextField(
                     value = manualGrossStr,
-                    onValueChange = { manualGrossStr = it },
+                    onValueChange = { manualGrossStr = ShamsiCalendar.stripNumericSeparators(it) },
                     label = { Text(if (updatedLines.isEmpty()) "مبلغ ناخالص کارکرد دوره (ریال) *" else "مبلغ ناخالص دستی (در صورت صفر بودن BOQ)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    visualTransformation = ThousandSeparatorVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().testTag("statement_manual_gross_input")
                 )
@@ -238,16 +241,18 @@ internal fun StatementEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = adjStr,
-                        onValueChange = { adjStr = it },
+                        onValueChange = { adjStr = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("تعدیل تاییدشده (ریال)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
                         value = penaltyStr,
-                        onValueChange = { penaltyStr = it },
+                        onValueChange = { penaltyStr = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("جرایم / خسارات") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -258,12 +263,12 @@ internal fun StatementEditorDialog(
                 }
                 if (useCustomOverrides) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = prepayOverrideStr, onValueChange = { prepayOverrideStr = it }, label = { Text("کسر پیش‌پرداخت") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = perfOverrideStr, onValueChange = { perfOverrideStr = it }, label = { Text("حسن انجام کار") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = prepayOverrideStr, onValueChange = { prepayOverrideStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("کسر پیش‌پرداخت") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = perfOverrideStr, onValueChange = { perfOverrideStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("حسن انجام کار") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = insOverrideStr, onValueChange = { insOverrideStr = it }, label = { Text("سپرده بیمه م۳۸") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                        OutlinedTextField(value = taxOverrideStr, onValueChange = { taxOverrideStr = it }, label = { Text("مالیات تکلیفی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = insOverrideStr, onValueChange = { insOverrideStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("سپرده بیمه م۳۸") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = taxOverrideStr, onValueChange = { taxOverrideStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مالیات تکلیفی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
                     }
                 }
 
@@ -380,9 +385,10 @@ internal fun SubcontractEditorDialog(
                 OutlinedTextField(value = scopeTitle, onValueChange = { scopeTitle = it }, label = { Text("موضوع عملیات پیمانکاری *") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     value = totalStr,
-                    onValueChange = { totalStr = it },
+                    onValueChange = { totalStr = ShamsiCalendar.stripNumericSeparators(it) },
                     label = { Text("مبلغ کل قرارداد (ریال)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    visualTransformation = ThousandSeparatorVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -717,7 +723,7 @@ internal fun GuaranteeEditorDialog(
                 }
                 OutlinedTextField(value = bankName, onValueChange = { bankName = it }, label = { Text("نام بانک / مؤسسه *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = guaranteeNo, onValueChange = { guaranteeNo = it }, label = { Text("شماره سپام / ضمانت‌نامه *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = amountStr, onValueChange = { amountStr = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = amountStr, onValueChange = { amountStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ShamsiDateField(value = issueDate, label = "صدور", onDateSelected = { issueDate = it }, modifier = Modifier.weight(1f))
                     ShamsiDateField(value = expiryDate, label = "سررسید", onDateSelected = { expiryDate = it }, modifier = Modifier.weight(1f))
@@ -775,7 +781,7 @@ internal fun AddendumEditorDialog(
                 OutlinedTextField(value = addNo, onValueChange = { addNo = it }, label = { Text("شماره الحاقیه") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("عنوان الحاقیه / ابلاغیه *") }, modifier = Modifier.fillMaxWidth())
                 ShamsiDateField(value = dateShamsi, label = "تاریخ ابلاغ", onDateSelected = { dateShamsi = it }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = deltaStr, onValueChange = { deltaStr = it }, label = { Text("مبلغ تغییر (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = deltaStr, onValueChange = { deltaStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ تغییر (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = isReduction, onCheckedChange = { isReduction = it })
                     Text("کاهش مبلغ پیمان (کسر از مبلغ)")

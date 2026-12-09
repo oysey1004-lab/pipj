@@ -83,6 +83,7 @@ import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ShamsiDateField
+import com.example.ui.components.ThousandSeparatorVisualTransformation
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
@@ -863,7 +864,7 @@ private fun ManualJournalDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(value = memo, onValueChange = { memo = it }, label = { Text("شرح سند") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = amountStr, onValueChange = { amountStr = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = amountStr, onValueChange = { amountStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 ShamsiDateField(
                     value = dateStr,
                     label = "تاریخ (شمسی)",
@@ -967,7 +968,7 @@ private fun NewChequeDialog(
                 }
                 OutlinedTextField(value = no, onValueChange = { no = it }, label = { Text("شماره چک / صیادی") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = party, onValueChange = { party = it }, label = { Text("طرف حساب") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = amtStr, onValueChange = { amtStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 ShamsiDateField(
                     value = due,
                     label = "تاریخ سررسید (شمسی)",
@@ -1076,8 +1077,8 @@ private fun NewPurchaseDialog(
                         }
                     }
                 }
-                OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ خالص (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = vatStr, onValueChange = { vatStr = it }, label = { Text("مالیات ورودی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = amtStr, onValueChange = { amtStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ خالص (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = vatStr, onValueChange = { vatStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مالیات ورودی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = paidNow, onCheckedChange = { paidNow = it })
                     Text("پرداخت نقدی / بانکی در لحظه")
@@ -1152,7 +1153,7 @@ private fun PettyCashSubmitDialog(
                         }
                     }
                 }
-                OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = amtStr, onValueChange = { amtStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("شرح هزینه یا بابت") }, modifier = Modifier.fillMaxWidth())
             }
         },

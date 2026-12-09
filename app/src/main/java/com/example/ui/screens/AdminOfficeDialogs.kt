@@ -84,6 +84,7 @@ import com.example.model.TaskPriority
 import com.example.model.TrainingCourse
 import com.example.model.computePayrollSlip
 import com.example.ui.components.ShamsiDateField
+import com.example.ui.components.ThousandSeparatorVisualTransformation
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
 import com.example.util.ShamsiCalendar
@@ -449,22 +450,22 @@ internal fun PayrollSlipEditorDialog(
             Column(modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = workedDaysStr, onValueChange = { workedDaysStr = it }, label = { Text("روز کارکرد (۰-۳۱)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = overtimeStr, onValueChange = { overtimeStr = it }, label = { Text("اضافه‌کاری") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = overtimeStr, onValueChange = { overtimeStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("اضافه‌کاری") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = missionStr, onValueChange = { missionStr = it }, label = { Text("فوق‌العاده مأموریت") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = commStr, onValueChange = { commStr = it }, label = { Text("کارمزد / حق‌التدریس") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = missionStr, onValueChange = { missionStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("فوق‌العاده مأموریت") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = commStr, onValueChange = { commStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("کارمزد / حق‌التدریس") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = advanceStr, onValueChange = { advanceStr = it }, label = { Text("کسر مساعده (۱۵۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = otherDedStr, onValueChange = { otherDedStr = it }, label = { Text("سایر کسورات") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = advanceStr, onValueChange = { advanceStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("کسر مساعده (۱۵۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = otherDedStr, onValueChange = { otherDedStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("سایر کسورات") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text("ورود دستی مالیات حقوق", style = MaterialTheme.typography.bodySmall)
                     Switch(checked = manualTaxToggle, onCheckedChange = { manualTaxToggle = it })
                 }
                 if (manualTaxToggle) {
-                    OutlinedTextField(value = taxStr, onValueChange = { taxStr = it }, label = { Text("مالیات حقوق (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = taxStr, onValueChange = { taxStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مالیات حقوق (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
                 OutlinedTextField(value = note, onValueChange = { note = it }, label = { Text("توضیحات فیش") }, modifier = Modifier.fillMaxWidth())
                 Surface(color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f), shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {

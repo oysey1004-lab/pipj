@@ -135,10 +135,49 @@ export function formatRial(amount, suffix = " ریال") {
 export function formatPlainNumber(value) {
   const val = Number(value) || 0;
   const rounded = Math.round(val * 100) / 100;
-  if (rounded === Math.trunc(rounded)) {
-    return toPersianDigits(String(Math.trunc(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, "٬"));
+  const sign = rounded < 0 ? "-" : "";
+  const absVal = Math.abs(rounded);
+  if (absVal === Math.trunc(absVal)) {
+    return toPersianDigits(sign + String(Math.trunc(absVal)).replace(/\B(?=(\d{3})+(?!\d))/g, "٬"));
   }
-  return toPersianDigits(rounded.toFixed(2).replace(/\.?0+$/, ""));
+  const fixed = absVal.toFixed(2).replace(/\.?0+$/, "");
+  const [intPart, fracPart] = fixed.split(".");
+  const groupedInt = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, "٬");
+  return toPersianDigits(fracPart ? `${sign}${groupedInt}.${fracPart}` : `${sign}${groupedInt}`);
+}
+
+export function formatGroupedNumericInput(raw, allowDecimal = false) {
+  const s = String(raw == null ? "" : raw).trim();
+  if (!s) return "";
+  let normalized = "";
+  for (const ch of s) {
+    const code = ch.charCodeAt(0);
+    if (code >= 0x06f0 && code <= 0x06f9) normalized += String.fromCharCode(48 + (code - 0x06f0));
+    else if (code >= 0x0660 && code <= 0x0669) normalized += String.fromCharCode(48 + (code - 0x0660));
+    else if (ch === "٫") normalized += ".";
+    else if (ch === "," || ch === "٬" || ch === " ") continue;
+    else normalized += ch;
+  }
+  const neg = normalized.startsWith("-") ? "-" : "";
+  const body = neg ? normalized.slice(1) : normalized;
+  let intDigits = "";
+  let fracDigits = "";
+  let hasDot = false;
+  for (const ch of body) {
+    if (ch >= "0" && ch <= "9") {
+      if (hasDot) fracDigits += ch;
+      else intDigits += ch;
+    } else if (allowDecimal && ch === "." && !hasDot) {
+      hasDot = true;
+    }
+  }
+  if (!intDigits && !hasDot) return neg;
+  if (intDigits.length > 1) {
+    intDigits = intDigits.replace(/^0+(?=\d)/, "");
+  }
+  if (!intDigits && hasDot) intDigits = "0";
+  const groupedInt = intDigits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return hasDot ? `${neg}${groupedInt}.${fracDigits}` : `${neg}${groupedInt}`;
 }
 
 export function newDocId(prefix = "doc") {

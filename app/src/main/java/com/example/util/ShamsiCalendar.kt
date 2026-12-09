@@ -1,6 +1,7 @@
 package com.example.util
 
 import java.text.DecimalFormat
+import java.text.DecimalFormatSymbols
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -8,6 +9,9 @@ import kotlin.math.abs
 object ShamsiCalendar {
 
     private val persianDigits = charArrayOf('۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹')
+    private val persianGroupingSymbols = DecimalFormatSymbols(Locale.US).apply {
+        groupingSeparator = '٬'
+    }
 
     fun toPersianDigits(input: String): String {
         val sb = StringBuilder(input.length)
@@ -34,6 +38,13 @@ object ShamsiCalendar {
         return sb.toString()
     }
 
+    fun stripNumericSeparators(raw: String): String =
+        buildString(raw.length) {
+            for (ch in raw) {
+                if (ch != ',' && ch != '٬' && ch != ' ') append(ch)
+            }
+        }
+
     fun parseDoubleOrNull(raw: String): Double? {
         val cleaned = toLatinDigits(raw).trim()
         if (cleaned.isEmpty()) return null
@@ -49,19 +60,30 @@ object ShamsiCalendar {
     fun parseAmount(raw: String): Double = parseDoubleOrNull(raw) ?: 0.0
 
     fun formatRial(amount: Double, suffix: String = " ریال"): String {
-        val df = DecimalFormat("#,###")
+        val df = DecimalFormat("#,###", persianGroupingSymbols)
         val absStr = df.format(kotlin.math.round(abs(amount)).toLong())
         val sign = if (amount < 0) "-" else ""
         return toPersianDigits("$sign$absStr$suffix")
     }
 
     fun formatPlainNumber(value: Double): String {
+        val df = DecimalFormat("#,###", persianGroupingSymbols)
         val rounded = kotlin.math.round(value * 100.0) / 100.0
-        val longVal = rounded.toLong()
-        val str = if (rounded == longVal.toDouble()) {
-            DecimalFormat("#,###").format(longVal)
+        val sign = if (rounded < 0) "-" else ""
+        val absVal = abs(rounded)
+        val longVal = absVal.toLong()
+        val str = if (absVal == longVal.toDouble()) {
+            sign + df.format(longVal)
         } else {
-            String.format(Locale.US, "%.2f", rounded).trimEnd('0').trimEnd('.')
+            val raw = String.format(Locale.US, "%.2f", absVal).trimEnd('0').trimEnd('.')
+            val dotIdx = raw.indexOf('.')
+            if (dotIdx >= 0) {
+                val intDigits = raw.substring(0, dotIdx).toLongOrNull() ?: 0L
+                val fracPart = raw.substring(dotIdx)
+                sign + df.format(intDigits) + fracPart
+            } else {
+                sign + df.format(longVal)
+            }
         }
         return toPersianDigits(str)
     }

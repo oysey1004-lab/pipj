@@ -275,14 +275,16 @@ fun InvoiceLineItemsEditor(
                             value = row.qtyText,
                             onValueChange = { txt ->
                                 if (!readOnly) {
+                                    val clean = ShamsiCalendar.stripNumericSeparators(txt)
                                     onItemsChange(draftItems.mapIndexed { i, it ->
-                                        if (i == idx) it.copy(qtyText = txt) else it
+                                        if (i == idx) it.copy(qtyText = clean) else it
                                     })
                                 }
                             },
                             readOnly = readOnly,
                             label = { Text("تعداد") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            visualTransformation = ThousandSeparatorVisualTransformation(allowDecimal = true),
                             singleLine = true,
                             modifier = Modifier.weight(0.9f)
                         )
@@ -335,14 +337,16 @@ fun InvoiceLineItemsEditor(
                         value = row.unitPriceText,
                         onValueChange = { txt ->
                             if (!readOnly) {
+                                val clean = ShamsiCalendar.stripNumericSeparators(txt)
                                 onItemsChange(draftItems.mapIndexed { i, it ->
-                                    if (i == idx) it.copy(unitPriceText = txt) else it
+                                    if (i == idx) it.copy(unitPriceText = clean) else it
                                 })
                             }
                         },
                         readOnly = readOnly,
                         label = { Text("مبلغ واحد (ریال)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -425,10 +429,11 @@ fun InvoiceLineItemsEditor(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = discountText,
-                        onValueChange = { if (!readOnly) onDiscountChange(it) },
+                        onValueChange = { if (!readOnly) onDiscountChange(ShamsiCalendar.stripNumericSeparators(it)) },
                         readOnly = readOnly,
                         label = { Text("تخفیف کل (ریال)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -458,10 +463,11 @@ fun InvoiceLineItemsEditor(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = discountText,
-                            onValueChange = { if (!readOnly) onDiscountChange(it) },
+                            onValueChange = { if (!readOnly) onDiscountChange(ShamsiCalendar.stripNumericSeparators(it)) },
                             readOnly = readOnly,
                             label = { Text("تخفیف کل (ریال)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            visualTransformation = ThousandSeparatorVisualTransformation(),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )

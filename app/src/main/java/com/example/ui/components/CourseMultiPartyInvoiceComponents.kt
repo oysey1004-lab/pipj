@@ -585,13 +585,15 @@ fun CourseFeeSplitDialog(
                         OutlinedTextField(
                             value = totalTargetText,
                             onValueChange = {
-                                totalTargetText = it
+                                val clean = ShamsiCalendar.stripNumericSeparators(it)
+                                totalTargetText = clean
                                 if (splitMode != CourseFeeSplitMode.CUSTOM) {
-                                    rows = recalculateRows(splitMode, ShamsiCalendar.parseAmount(it), rows)
+                                    rows = recalculateRows(splitMode, ShamsiCalendar.parseAmount(clean), rows)
                                 }
                             },
                             label = { Text("مبلغ کل دوره برای تقسیم (ریال — خالص قبل از مالیات)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            visualTransformation = ThousandSeparatorVisualTransformation(),
                             modifier = Modifier.fillMaxWidth().testTag("split_total_amount_input")
                         )
                         FlowRow(
@@ -826,12 +828,14 @@ fun CourseFeeSplitDialog(
                                     OutlinedTextField(
                                         value = row.amountText,
                                         onValueChange = { newVal ->
+                                            val clean = ShamsiCalendar.stripNumericSeparators(newVal)
                                             splitMode = CourseFeeSplitMode.CUSTOM
-                                            rows = rows.mapIndexed { i, r -> if (i == idx) r.copy(amountText = newVal) else r }
+                                            rows = rows.mapIndexed { i, r -> if (i == idx) r.copy(amountText = clean) else r }
                                         },
                                         enabled = !row.isLockedFinalized,
                                         label = { Text("سهم مبلغ خالص (ریال)") },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        visualTransformation = ThousandSeparatorVisualTransformation(),
                                         modifier = Modifier.weight(1f)
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1453,9 +1457,10 @@ fun CoursePartyPaymentDialog(
                 )
                 OutlinedTextField(
                     value = amountStr,
-                    onValueChange = { amountStr = it },
+                    onValueChange = { amountStr = ShamsiCalendar.stripNumericSeparators(it) },
                     label = { Text("مبلغ دریافتی (ریال)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    visualTransformation = ThousandSeparatorVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
                 FlowRow(

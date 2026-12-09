@@ -85,7 +85,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -660,5 +664,58 @@ fun FullScreenModalDialog(
         ) {
             content(safeInsets)
         }
+    }
+}
+
+class ThousandSeparatorVisualTransformation(
+    private val allowDecimal: Boolean = false
+) : VisualTransformation {
+    override fun filter(text: AnnotatedString): TransformedText {
+        val raw = text.text
+        if (raw.isEmpty()) return TransformedText(text, OffsetMapping.Identity)
+
+        var startIdx = 0
+        if (raw[0] == '-' || raw[0] == '+') startIdx = 1
+        var decimalIdx = -1
+        var hasPersianOrArabicDigits = false
+        for (i in startIdx until raw.length) {
+            val ch = raw[i]
+            when {
+                ch in '0'..'9' -> {}
+                ch in '۰'..'۹' || ch in '٠'..'٩' -> hasPersianOrArabicDigits = true
+                allowDecimal && (ch == '.' || ch == '٫') && decimalIdx == -1 -> decimalIdx = i
+                else -> return TransformedText(text, OffsetMapping.Identity)
+            }
+        }
+
+        val intEnd = if (decimalIdx >= 0) decimalIdx else raw.length
+        val intLen = intEnd - startIdx
+        if (intLen <= 3) return TransformedText(text, OffsetMapping.Identity)
+
+        val sep = if (hasPersianOrArabicDigits) '٬' else ','
+        val out = StringBuilder(raw.length + intLen / 3)
+        val origToTrans = IntArray(raw.length + 1)
+        val transToOrig = ArrayList<Int>(raw.length + intLen / 3 + 1)
+
+        for (i in 0 until raw.length) {
+            if (i > startIdx && i < intEnd && (intEnd - i) % 3 == 0) {
+                transToOrig.add(i)
+                out.append(sep)
+            }
+            origToTrans[i] = out.length
+            transToOrig.add(i)
+            out.append(raw[i])
+        }
+        origToTrans[raw.length] = out.length
+        transToOrig.add(raw.length)
+
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                origToTrans[offset.coerceIn(0, raw.length)]
+
+            override fun transformedToOriginal(offset: Int): Int =
+                transToOrig[offset.coerceIn(0, out.length)]
+        }
+        return TransformedText(AnnotatedString(out.toString()), offsetMapping)
     }
 }

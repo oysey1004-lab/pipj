@@ -1554,4 +1554,20 @@ class ExampleUnitTest {
     val distinctIds = InspectionReportFilter.distinctEvaluatedIdentifiers(duplicated)
     assertEquals(listOf("چاه اصلی", "چاه ارت کمکی ۱", "چاه ارت کمکی ۲"), distinctIds)
   }
+
+  @Test
+  fun `thousand separator formatting and input stripping handle integers decimals and persian digits`() {
+    assertEquals("۱٬۲۵۰٬۰۰۰ ریال", ShamsiCalendar.formatRial(1_250_000.0))
+    assertEquals("-۱٬۲۵۰٬۰۰۰ ریال", ShamsiCalendar.formatRial(-1_250_000.0))
+    assertEquals("۰ ریال", ShamsiCalendar.formatRial(0.0))
+
+    assertEquals("۱٬۲۵۰٬۰۰۰", ShamsiCalendar.formatPlainNumber(1_250_000.0))
+    assertEquals("۱۲٬۵۰۰.۵", ShamsiCalendar.formatPlainNumber(12_500.5))
+    assertEquals("-۱۲٬۵۰۰.۷۵", ShamsiCalendar.formatPlainNumber(-12_500.75))
+
+    assertEquals("12500000", ShamsiCalendar.stripNumericSeparators("12,500,000"))
+    assertEquals("۱۲۵۰۰.۵", ShamsiCalendar.stripNumericSeparators("۱۲٬۵۰۰.۵"))
+    assertEquals(12_500_000.0, ShamsiCalendar.parseAmount("12,500,000"), 0.01)
+    assertEquals(12_500.5, ShamsiCalendar.parseAmount("۱۲٬۵۰۰٫۵"), 0.01)
+  }
 }

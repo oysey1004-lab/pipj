@@ -103,6 +103,7 @@ import com.example.ui.components.FullScreenModalDialog
 import com.example.ui.components.InvoiceLayoutEditorDialog
 import com.example.ui.components.ShamsiDateField
 import com.example.ui.components.StageBadge
+import com.example.ui.components.ThousandSeparatorVisualTransformation
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
@@ -494,7 +495,7 @@ fun ContractDetailSheet(
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text("${row.rowCode}. ${row.description}", fontWeight = FontWeight.Bold)
                                         Text(
-                                            ShamsiCalendar.toPersianDigits("${row.quantity} ${row.unit} × ${ShamsiCalendar.formatRial(row.unitPrice, "")} = ${ShamsiCalendar.formatRial(row.totalAmount(contract.boqCoefficient))}"),
+                                            ShamsiCalendar.toPersianDigits("${ShamsiCalendar.formatPlainNumber(row.quantity)} ${row.unit} × ${ShamsiCalendar.formatRial(row.unitPrice, "")} = ${ShamsiCalendar.formatRial(row.totalAmount(contract.boqCoefficient))}"),
                                             style = MaterialTheme.typography.bodySmall
                                         )
                                     }
@@ -864,7 +865,7 @@ fun ContractDetailSheet(
             title = { Text("دریافت پیش‌پرداخت پیمان") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ پیش‌پرداخت (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = amtStr, onValueChange = { amtStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ پیش‌پرداخت (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = refNo, onValueChange = { refNo = it }, label = { Text("شماره فیش / ارجاع") }, modifier = Modifier.fillMaxWidth())
                     ShamsiDateField(value = dateSh, label = "تاریخ دریافت", onDateSelected = { dateSh = it }, modifier = Modifier.fillMaxWidth())
                 }
@@ -908,8 +909,8 @@ fun ContractDetailSheet(
                     }
                     OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("شرح عملیات *") }, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(value = qtyStr, onValueChange = { qtyStr = it }, label = { Text("مقدار") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.weight(0.9f))
-                        OutlinedTextField(value = priceStr, onValueChange = { priceStr = it }, label = { Text("بهای واحد (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1.1f))
+                        OutlinedTextField(value = qtyStr, onValueChange = { qtyStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مقدار") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), visualTransformation = ThousandSeparatorVisualTransformation(allowDecimal = true), modifier = Modifier.weight(0.9f))
+                        OutlinedTextField(value = priceStr, onValueChange = { priceStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("بهای واحد (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1.1f))
                     }
                 }
             },
@@ -967,7 +968,7 @@ fun ContractDetailSheet(
             title = { Text("دریافت وجه صورت‌وضعیت ${st.statementCode}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ دریافتی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = amtStr, onValueChange = { amtStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ دریافتی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = method, onValueChange = { method = it }, label = { Text("روش پرداخت") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = refNo, onValueChange = { refNo = it }, label = { Text("شماره پیگیری") }, modifier = Modifier.fillMaxWidth())
                     ShamsiDateField(value = dateSh, label = "تاریخ واریز", onDateSelected = { dateSh = it }, modifier = Modifier.fillMaxWidth())
@@ -1033,12 +1034,13 @@ fun ContractDetailSheet(
                     ShamsiDateField(value = dateSh, label = "تاریخ", onDateSelected = { dateSh = it }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = desc, onValueChange = { desc = it }, label = { Text("شرح کارکرد") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = grossStr, onValueChange = {
-                        grossStr = it
-                        val g = ShamsiCalendar.parseAmount(it)
+                        val clean = ShamsiCalendar.stripNumericSeparators(it)
+                        grossStr = clean
+                        val g = ShamsiCalendar.parseAmount(clean)
                         retStr = kotlin.math.round(g * sub.retentionPercent / 100.0).toLong().toString()
-                    }, label = { Text("مبلغ ناخالص کارکرد (ریال) *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = retStr, onValueChange = { retStr = it }, label = { Text("کسر سپرده حسن انجام / بیمه") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = otherStr, onValueChange = { otherStr = it }, label = { Text("سایر کسورات / مساعده") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    }, label = { Text("مبلغ ناخالص کارکرد (ریال) *") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = retStr, onValueChange = { retStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("کسر سپرده حسن انجام / بیمه") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = otherStr, onValueChange = { otherStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("سایر کسورات / مساعده") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
@@ -1068,7 +1070,7 @@ fun ContractDetailSheet(
             title = { Text("پرداخت به پیمانکار جزء (${ss.supplierName})") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ پرداخت (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = amtStr, onValueChange = { amtStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ پرداخت (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = refNo, onValueChange = { refNo = it }, label = { Text("شماره فیش بانکی") }, modifier = Modifier.fillMaxWidth())
                     ShamsiDateField(value = dateSh, label = "تاریخ پرداخت", onDateSelected = { dateSh = it }, modifier = Modifier.fillMaxWidth())
                 }

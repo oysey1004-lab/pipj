@@ -83,6 +83,7 @@ import com.example.model.TrainingCourse
 import com.example.model.Workspace
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ShamsiDateField
+import com.example.ui.components.ThousandSeparatorVisualTransformation
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
@@ -710,9 +711,10 @@ fun ContractEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = initialAmountStr,
-                        onValueChange = { initialAmountStr = it },
+                        onValueChange = { initialAmountStr = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("مبلغ پایه قرارداد (ریال)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         modifier = Modifier.weight(1.4f)
                     )
                     OutlinedTextField(
@@ -783,7 +785,7 @@ fun ContractEditorDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                ShamsiCalendar.toPersianDigits("${row.rowCode.ifBlank { "${idx + 1}" }}. ${row.description} (${row.quantity} ${row.unit})"),
+                                ShamsiCalendar.toPersianDigits("${row.rowCode.ifBlank { "${idx + 1}" }}. ${row.description} (${ShamsiCalendar.formatPlainNumber(row.quantity)} ${row.unit})"),
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.weight(1f)
                             )
@@ -801,16 +803,18 @@ fun ContractEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = newBoqQty,
-                        onValueChange = { newBoqQty = it },
+                        onValueChange = { newBoqQty = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("مقدار") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        visualTransformation = ThousandSeparatorVisualTransformation(allowDecimal = true),
                         modifier = Modifier.weight(0.8f)
                     )
                     OutlinedTextField(
                         value = newBoqPrice,
-                        onValueChange = { newBoqPrice = it },
+                        onValueChange = { newBoqPrice = ShamsiCalendar.stripNumericSeparators(it) },
                         label = { Text("بهای واحد") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
                         modifier = Modifier.weight(1.2f)
                     )
                     OutlinedButton(

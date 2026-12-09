@@ -38,6 +38,8 @@ import {
   evaluateTestValue,
   expandEquipmentIdentifiers,
   extractCertCodeFromScan,
+  formatGroupedNumericInput,
+  formatPlainNumber,
   formatRial,
   generateQrSvg,
   gregorianToJalali,
@@ -86,6 +88,17 @@ test("Shamsi calendar conversion, month addition, and digit helpers", () => {
   assert.equal(toLatinDigits("۱۲٬۳۴۵"), "12345");
   assert.equal(parseNum("۱۲٬۵۰۰٬۰۰۰"), 12500000);
   assert.equal(formatRial(1250000), "۱٬۲۵۰٬۰۰۰ ریال");
+  assert.equal(formatRial(-1250000), "-۱٬۲۵۰٬۰۰۰ ریال");
+  assert.equal(formatPlainNumber(1250000), "۱٬۲۵۰٬۰۰۰");
+  assert.equal(formatPlainNumber(12500.5), "۱۲٬۵۰۰.۵");
+  assert.equal(formatPlainNumber(-12500.75), "-۱۲٬۵۰۰.۷۵");
+
+  assert.equal(formatGroupedNumericInput("1250000"), "1,250,000");
+  assert.equal(formatGroupedNumericInput("۱۲٬۵۰۰٬۰۰۰"), "12,500,000");
+  assert.equal(formatGroupedNumericInput("12500.50", true), "12,500.50");
+  assert.equal(formatGroupedNumericInput("۱۲۵۰۰٫", true), "12,500.");
+  assert.equal(formatGroupedNumericInput("-2500000", false), "-2,500,000");
+  assert.equal(formatGroupedNumericInput(""), "");
 });
 
 test("Invite code and Firestore doc ID normalization handle Persian digits and special chars", () => {

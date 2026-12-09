@@ -208,7 +208,7 @@ fun DashboardScreen(
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
-                                    ShamsiCalendar.toPersianDigits("پرونده‌های فعال: $activeCasesCount"),
+                                    ShamsiCalendar.toPersianDigits("پرونده‌های فعال: ${ShamsiCalendar.formatPlainNumber(activeCasesCount.toDouble())}"),
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -220,7 +220,7 @@ fun DashboardScreen(
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
-                                    ShamsiCalendar.toPersianDigits("دوره‌های آموزشی: ${courses.size}"),
+                                    ShamsiCalendar.toPersianDigits("دوره‌های آموزشی: ${ShamsiCalendar.formatPlainNumber(courses.size.toDouble())}"),
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -232,7 +232,7 @@ fun DashboardScreen(
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
-                                    ShamsiCalendar.toPersianDigits("پیمان‌های فعال: $activeContractsCount / ${contracts.size}"),
+                                    ShamsiCalendar.toPersianDigits("پیمان‌های فعال: ${ShamsiCalendar.formatPlainNumber(activeContractsCount.toDouble())} / ${ShamsiCalendar.formatPlainNumber(contracts.size.toDouble())}"),
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -244,7 +244,7 @@ fun DashboardScreen(
                                 shape = RoundedCornerShape(10.dp)
                             ) {
                                 Text(
-                                    ShamsiCalendar.toPersianDigits("اداری (${pendingLeaves.size} مرخصی)"),
+                                    ShamsiCalendar.toPersianDigits("اداری (${ShamsiCalendar.formatPlainNumber(pendingLeaves.size.toDouble())} مرخصی)"),
                                     color = Color.White,
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -301,16 +301,16 @@ fun DashboardScreen(
                 ) {
                     KpiCard(
                         title = "پرونده‌های فعال",
-                        value = "$activeCasesCount پرونده",
-                        subtitle = "صادرشده: ${cases.count { it.stage == 4 }}",
+                        value = "${ShamsiCalendar.formatPlainNumber(activeCasesCount.toDouble())} پرونده",
+                        subtitle = "صادرشده: ${ShamsiCalendar.formatPlainNumber(cases.count { it.stage == 4 }.toDouble())}",
                         icon = Icons.Default.Assignment,
                         accentColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
                     )
                     KpiCard(
                         title = "عدم انطباق‌های باز (NC)",
-                        value = "$openNcCount مورد",
-                        subtitle = "سررسید گذشته: ${overdueNc.size}",
+                        value = "${ShamsiCalendar.formatPlainNumber(openNcCount.toDouble())} مورد",
+                        subtitle = "سررسید گذشته: ${ShamsiCalendar.formatPlainNumber(overdueNc.size.toDouble())}",
                         icon = Icons.Default.ReportProblem,
                         accentColor = if (openNcCount > 0) AmberSecondary else PassEmerald,
                         modifier = Modifier.weight(1f)
@@ -336,8 +336,8 @@ fun DashboardScreen(
                     )
                     KpiCard(
                         title = "عدم انطباق و دوره‌ها",
-                        value = "$openNcCount NC باز",
-                        subtitle = "${courses.size} دوره آموزشی فعال",
+                        value = "${ShamsiCalendar.formatPlainNumber(openNcCount.toDouble())} NC باز",
+                        subtitle = "${ShamsiCalendar.formatPlainNumber(courses.size.toDouble())} دوره آموزشی فعال",
                         icon = Icons.Default.School,
                         accentColor = SteelTertiary,
                         modifier = Modifier.weight(1f)

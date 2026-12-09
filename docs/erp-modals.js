@@ -21,6 +21,7 @@ import {
   expandEquipmentIdentifiers,
   exportTableToCsv,
   extractCertCodeFromScan,
+  formatGroupedNumericInput,
   formatPlainNumber,
   formatRial,
   isJournalBalanced,
@@ -66,13 +67,65 @@ import {
 
 // ==================== MODAL SHELL ====================
 
+function countSigNumChars(str) {
+  let c = 0;
+  for (const ch of String(str || "")) {
+    if ((ch >= "0" && ch <= "9") || (ch >= "۰" && ch <= "۹") || (ch >= "٠" && ch <= "٩") || ch === "-" || ch === "." || ch === "٫") {
+      c++;
+    }
+  }
+  return c;
+}
+
+export function setFormattedNumericValue(el, rawVal) {
+  if (!el) return;
+  const allowDec = el.dataset?.decimal === "1";
+  const formatted = formatGroupedNumericInput(rawVal == null ? "" : String(rawVal), allowDec);
+  el.value = formatted;
+}
+
+export function attachThousandSeparatorInputs(root) {
+  if (!root || typeof root.querySelectorAll !== "function") return;
+  root.querySelectorAll("input.num-sep").forEach((el) => {
+    const allowDec = el.dataset?.decimal === "1";
+    if (!el.getAttribute("inputmode")) {
+      el.setAttribute("inputmode", allowDec ? "decimal" : "numeric");
+    }
+    const initVal = formatGroupedNumericInput(el.value, allowDec);
+    if (initVal !== el.value) el.value = initVal;
+    if (el.dataset.numSepBound === "1") return;
+    el.dataset.numSepBound = "1";
+    el.addEventListener("input", () => {
+      const selStart = typeof el.selectionStart === "number" ? el.selectionStart : el.value.length;
+      const sigBefore = countSigNumChars(el.value.slice(0, selStart));
+      const formatted = formatGroupedNumericInput(el.value, allowDec);
+      if (formatted === el.value) return;
+      el.value = formatted;
+      if (document.activeElement === el && typeof el.setSelectionRange === "function") {
+        let count = 0;
+        let caret = 0;
+        while (caret < formatted.length && count < sigBefore) {
+          const ch = formatted[caret];
+          if ((ch >= "0" && ch <= "9") || ch === "-" || ch === ".") count++;
+          caret++;
+        }
+        try {
+          el.setSelectionRange(caret, caret);
+        } catch (_) {}
+      }
+    });
+  });
+}
+
 export function openModal(title, bodyHtml, footerHtml = "", wide = false) {
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
   if (panel) panel.style.maxWidth = wide ? "980px" : "";
   document.getElementById("modalTitle").textContent = title;
-  document.getElementById("modalBody").innerHTML = bodyHtml;
+  const bodyEl = document.getElementById("modalBody");
+  bodyEl.innerHTML = bodyHtml;
   document.getElementById("modalFooter").innerHTML = footerHtml;
+  attachThousandSeparatorInputs(bodyEl);
   backdrop.classList.add("open");
 }
 
@@ -137,7 +190,7 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
         </div>
       </div>
       <div class="grid-2">
-        <div class="field"><label>مبلغ پایه خدمت (ریال)</label><input class="input input-ltr" id="mcAmount" value="0" /></div>
+        <div class="field"><label>مبلغ پایه خدمت (ریال)</label><input class="input input-ltr num-sep" id="mcAmount" value="0" /></div>
         <div class="field"><label>آدرس محل اجرای بازرسی</label><input class="input" id="mcAddress" placeholder="نشانی سایت یا کارگاه..." /></div>
       </div>
       <div class="field"><label>توضیحات</label><textarea class="textarea" id="mcDesc" placeholder="شرح اجمالی پرونده..."></textarea></div>
@@ -153,7 +206,7 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
     const svc = inspServices.find((s) => s.code === svcSelect.value);
     if (svc && Array.isArray(svc.subItems)) {
       const def = svc.subItems.reduce((s, it) => s + (Number(it.price) || 0), 0);
-      amtInput.value = String(def);
+      setFormattedNumericValue(amtInput, def);
     }
     const fOpts = filterOptionsForService(svcSelect.value);
     if (fOpts.length) {
@@ -270,9 +323,9 @@ export function showEditCaseInvoiceModal(caseItem, state, actions, backCb = null
                 return `
                   <tr>
                     <td><input class="input ci-desc" data-idx="${i}" value="${escHtml(it.description || it.title || "")}" /></td>
-                    <td><input class="input input-ltr ci-qty" data-idx="${i}" style="width:68px;" value="${escHtml(it.qty || 1)}" /></td>
+                    <td><input class="input input-ltr num-sep ci-qty" data-decimal="1" data-idx="${i}" style="width:82px;" value="${escHtml(it.qty || 1)}" /></td>
                     <td><input class="input ci-unit" data-idx="${i}" style="width:72px;" value="${escHtml(it.unit || "مورد")}" /></td>
-                    <td><input class="input input-ltr ci-price" data-idx="${i}" style="width:116px;" value="${escHtml(it.unitPrice || 0)}" /></td>
+                    <td><input class="input input-ltr num-sep ci-price" data-idx="${i}" style="width:128px;" value="${escHtml(it.unitPrice || 0)}" /></td>
                     <td style="text-align:center;"><input type="checkbox" class="ci-vat" data-idx="${i}" ${it.vatApplicable !== false ? "checked" : ""} title="مشمول ارزش افزوده" /></td>
                     <td><strong>${formatRial(lineTot, "")}</strong></td>
                     <td><button type="button" class="btn btn-outline btn-sm ci-del" data-idx="${i}" style="color:var(--crimson);">✕</button></td>
@@ -283,7 +336,7 @@ export function showEditCaseInvoiceModal(caseItem, state, actions, backCb = null
           </table>
         </div>
         <div class="grid-3">
-          <div class="field"><label>تخفیف (ریال)</label><input class="input input-ltr" id="ciDiscount" value="${escHtml(discount)}" /></div>
+          <div class="field"><label>تخفیف (ریال)</label><input class="input input-ltr num-sep" id="ciDiscount" value="${escHtml(discount)}" /></div>
           <div class="field"><label>شماره سفارش (PO)</label><input class="input input-ltr" id="ciPo" value="${escHtml(caseItem.poNumber || "")}" /></div>
           <div class="field"><label>اعتبار پیش‌فاکتور</label><input class="input input-ltr" id="ciPfUntil" value="${escHtml(caseItem.pfUntilShamsi || "")}" /></div>
           <div class="field"><label>تاریخ صدور فاکتور</label><input class="input input-ltr" id="ciInvDate" value="${escHtml(caseItem.invoiceDateShamsi || "")}" /></div>
@@ -371,7 +424,7 @@ function showRecordPaymentModal({ title, maxDue, history = [], onConfirm, onBack
     title,
     `
       <div class="grid-3">
-        <div class="field"><label>مبلغ دریافتی (ریال) *</label><input class="input input-ltr" id="rpAmt" value="${Math.round(maxDue)}" /></div>
+        <div class="field"><label>مبلغ دریافتی (ریال) *</label><input class="input input-ltr num-sep" id="rpAmt" value="${Math.round(maxDue)}" /></div>
         <div class="field"><label>روش پرداخت</label>
           <select class="select" id="rpMethod">
             <option value="حواله بانکی">حواله بانکی / شبا</option>
@@ -1408,7 +1461,7 @@ export function showCreateContractModal(state, actions) {
             <option value="MAINTENANCE">نگهداری و راهبری</option>
           </select>
         </div>
-        <div class="field"><label>مبلغ اولیه پیمان (ریال)</label><input class="input input-ltr" id="nctAmt" value="0" /></div>
+        <div class="field"><label>مبلغ اولیه پیمان (ریال)</label><input class="input input-ltr num-sep" id="nctAmt" value="0" /></div>
         <div class="field"><label>ضریب فهرست‌بها</label><input class="input input-ltr" id="nctCoeff" value="1.0" /></div>
       </div>
       <div class="grid-3">
@@ -1502,7 +1555,7 @@ function showEditContractModal(contract, state, actions, backCb) {
         </div>
       </div>
       <div class="grid-3">
-        <div class="field"><label>مبلغ اولیه (ریال)</label><input class="input input-ltr" id="ectAmt" value="${escHtml(contract.initialAmount || 0)}" /></div>
+        <div class="field"><label>مبلغ اولیه (ریال)</label><input class="input input-ltr num-sep" id="ectAmt" value="${escHtml(contract.initialAmount || 0)}" /></div>
         <div class="field"><label>ضریب فهرست‌بها</label><input class="input input-ltr" id="ectCoeff" value="${escHtml(contract.boqCoefficient || 1)}" /></div>
         <div class="field"><label>تاریخ شروع</label><input class="input input-ltr" id="ectStart" value="${escHtml(contract.startDateShamsi || "")}" /></div>
         <div class="field"><label>تاریخ پایان</label><input class="input input-ltr" id="ectEnd" value="${escHtml(contract.endDateShamsi || "")}" /></div>
@@ -1574,7 +1627,7 @@ function showCreateStatementModal(contract, prevStatements, actions, onDone) {
                     <td>${escHtml(b.title)}</td>
                     <td>${formatPlainNumber(b.quantity)} ${escHtml(b.unit || "")}</td>
                     <td>${formatRial(b.unitPrice, "")}</td>
-                    <td><input class="input input-ltr ns-boq-qty" data-idx="${i}" style="width:90px;min-height:36px;" value="0" /></td>
+                    <td><input class="input input-ltr num-sep ns-boq-qty" data-decimal="1" data-idx="${i}" style="width:98px;min-height:36px;" value="0" /></td>
                   </tr>
                 `).join("")}
               </tbody>
@@ -1583,9 +1636,9 @@ function showCreateStatementModal(contract, prevStatements, actions, onDone) {
         </div>
       ` : ""}
       <div class="grid-3">
-        <div class="field"><label>یا مبلغ کارکرد ناخالص دستی (ریال)</label><input class="input input-ltr" id="nsManualGross" value="0" /></div>
-        <div class="field"><label>تعدیل / مابه‌التفاوت (+)</label><input class="input input-ltr" id="nsAdj" value="0" /></div>
-        <div class="field"><label>جریمه / کسر تأخیر (-)</label><input class="input input-ltr" id="nsPenalty" value="0" /></div>
+        <div class="field"><label>یا مبلغ کارکرد ناخالص دستی (ریال)</label><input class="input input-ltr num-sep" id="nsManualGross" value="0" /></div>
+        <div class="field"><label>تعدیل / مابه‌التفاوت (+)</label><input class="input input-ltr num-sep" id="nsAdj" value="0" /></div>
+        <div class="field"><label>جریمه / کسر تأخیر (-)</label><input class="input input-ltr num-sep" id="nsPenalty" value="0" /></div>
       </div>
       <div class="alert alert-blue" id="nsPreview">خالص محاسبه‌شده پس از کسورات قانونی نمایش داده می‌شود.</div>
     `,
@@ -1922,8 +1975,8 @@ export async function showContractDetailModal(contract, state, actions) {
             </div>
             <div class="field"><label>شرح عملیات *</label><input class="input" id="bqTitle" /></div>
             <div class="grid-2">
-              <div class="field"><label>مقدار *</label><input class="input input-ltr" id="bqQty" value="1" /></div>
-              <div class="field"><label>بهای واحد (ریال) *</label><input class="input input-ltr" id="bqPrice" value="0" /></div>
+              <div class="field"><label>مقدار *</label><input class="input input-ltr num-sep" data-decimal="1" id="bqQty" value="1" /></div>
+              <div class="field"><label>بهای واحد (ریال) *</label><input class="input input-ltr num-sep" id="bqPrice" value="0" /></div>
             </div>
           `,
           `<button class="btn btn-outline" id="bqCan">انصراف</button><button class="btn btn-primary" id="bqSav">افزودن به پیمان</button>`
@@ -1962,7 +2015,7 @@ export async function showContractDetailModal(contract, state, actions) {
               <div class="field"><label>عنوان الحاقیه *</label><input class="input" id="adTitle" placeholder="الحاقیه شماره ۱" /></div>
               <div class="field"><label>تاریخ الحاقیه</label><input class="input input-ltr" id="adDate" value="${escHtml(todayShamsi())}" /></div>
             </div>
-            <div class="field"><label>مبلغ افزایش/کاهش (ریال، برای کاهش منفی بزنید) *</label><input class="input input-ltr" id="adDelta" value="0" /></div>
+            <div class="field"><label>مبلغ افزایش/کاهش (ریال، برای کاهش منفی بزنید) *</label><input class="input input-ltr num-sep" id="adDelta" value="0" /></div>
             <div class="field"><label>توضیحات</label><input class="input" id="adNote" /></div>
           `,
           `<button class="btn btn-outline" id="adCan">انصراف</button><button class="btn btn-primary" id="adSav">ثبت الحاقیه</button>`
@@ -2005,7 +2058,7 @@ export async function showContractDetailModal(contract, state, actions) {
             </div>
             <div class="field"><label>موضوع و شرح عملیات *</label><input class="input" id="sbScope" /></div>
             <div class="grid-2">
-              <div class="field"><label>مبلغ کل قرارداد جزء (ریال)</label><input class="input input-ltr" id="sbAmt" value="0" /></div>
+              <div class="field"><label>مبلغ کل قرارداد جزء (ریال)</label><input class="input input-ltr num-sep" id="sbAmt" value="0" /></div>
               <div class="field"><label>سپرده حسن انجام کار (٪)</label><input class="input input-ltr" id="sbRet" value="10" /></div>
             </div>
           `,
@@ -2036,18 +2089,21 @@ export async function showContractDetailModal(contract, state, actions) {
             `ثبت کارکرد پیمانکار جزء — ${sc.supplierName}`,
             `
               <div class="grid-2">
-                <div class="field"><label>مبلغ ناخالص کارکرد (ریال) *</label><input class="input input-ltr" id="ssGross" value="0" /></div>
+                <div class="field"><label>مبلغ ناخالص کارکرد (ریال) *</label><input class="input input-ltr num-sep" id="ssGross" value="0" /></div>
                 <div class="field"><label>تاریخ</label><input class="input input-ltr" id="ssDate" value="${escHtml(todayShamsi())}" /></div>
-                <div class="field"><label>سپرده حسن انجام کار (ریال)</label><input class="input input-ltr" id="ssRet" value="0" /></div>
-                <div class="field"><label>سایر کسورات (ریال)</label><input class="input input-ltr" id="ssDed" value="0" /></div>
+                <div class="field"><label>سپرده حسن انجام کار (ریال)</label><input class="input input-ltr num-sep" id="ssRet" value="0" /></div>
+                <div class="field"><label>سایر کسورات (ریال)</label><input class="input input-ltr num-sep" id="ssDed" value="0" /></div>
               </div>
             `,
             `<button class="btn btn-outline" id="ssCan">انصراف</button><button class="btn btn-primary" id="ssSav">ثبت و صدور سند هزینه (۵۱۵۰)</button>`
           );
-          document.getElementById("ssGross").oninput = (e) => {
+          document.getElementById("ssGross").addEventListener("input", (e) => {
             const g = parseNum(e.target.value, 0);
-            document.getElementById("ssRet").value = String(Math.round((g * (Number(sc.retentionPercent) || 0)) / 100));
-          };
+            setFormattedNumericValue(
+              document.getElementById("ssRet"),
+              Math.round((g * (Number(sc.retentionPercent) || 0)) / 100)
+            );
+          });
           document.getElementById("ssCan").onclick = renderModal;
           document.getElementById("ssSav").onclick = async () => {
             const gross = parseNum(document.getElementById("ssGross").value, 0);
@@ -2102,7 +2158,7 @@ export async function showContractDetailModal(contract, state, actions) {
             "آزادسازی سپرده بیمه ماده ۳۸",
             `
               <div class="field"><label>شماره مفاصاحساب تأمین اجتماعی</label><input class="input input-ltr" id="mfNo" placeholder="اختیاری" /></div>
-              <div class="field"><label>مبلغ آزادسازی (ریال)</label><input class="input input-ltr" id="mfAmt" value="${Math.round(Number(st.insuranceRetention) || 0)}" /></div>
+              <div class="field"><label>مبلغ آزادسازی (ریال)</label><input class="input input-ltr num-sep" id="mfAmt" value="${Math.round(Number(st.insuranceRetention) || 0)}" /></div>
             `,
             `<button class="btn btn-outline" id="mfCan">انصراف</button><button class="btn btn-primary" id="mfSav">آزادسازی و صدور سند بانک</button>`
           );
@@ -2130,7 +2186,7 @@ export async function showContractDetailModal(contract, state, actions) {
                 </select>
               </div>
               <div class="field"><label>نام بانک صادرکننده *</label><input class="input" id="grBank" /></div>
-              <div class="field"><label>مبلغ ضمانت‌نامه (ریال)</label><input class="input input-ltr" id="grAmt" value="0" /></div>
+              <div class="field"><label>مبلغ ضمانت‌نامه (ریال)</label><input class="input input-ltr num-sep" id="grAmt" value="0" /></div>
               <div class="field"><label>تاریخ سررسید (شمسی)</label><input class="input input-ltr" id="grExp" value="${escHtml(todayShamsi())}" /></div>
             </div>
           `,
@@ -2311,7 +2367,7 @@ function showAddEditAttendeeModal(course, existingAtt, idx, clients, actions, on
             ${(clients || []).map((c) => `<option value="${escHtml(c.id)}" ${c.id === (existingAtt?.clientId || course.clientId) ? "selected" : ""}>${escHtml(c.name)}</option>`).join("")}
           </select>
         </div>
-        <div class="field"><label>شهریه فردی (ریال)</label><input class="input input-ltr" id="atFee" value="${escHtml(existingAtt?.tuitionFee || 0)}" /></div>
+        <div class="field"><label>شهریه فردی (ریال)</label><input class="input input-ltr num-sep" id="atFee" value="${escHtml(existingAtt?.tuitionFee || 0)}" /></div>
       </div>
       <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="atPaid" ${existingAtt?.feePaid ? "checked" : ""} /> شهریه تسویه شده است</label>
     `,
@@ -2463,7 +2519,7 @@ export function showCourseDetailModal(course, state, actions) {
             <div class="field"><label>مدت (ساعت)</label><input class="input input-ltr" id="cmHours" value="${escHtml(course.durationHours || 8)}" /></div>
             <div class="field"><label>تعداد جلسات</label><input class="input input-ltr" id="cmSess" value="${escHtml(totalSess)}" /></div>
             <div class="field"><label>حداقل نمره قبولی</label><input class="input input-ltr" id="cmMinScore" value="${escHtml(course.minPassingScore || 70)}" /></div>
-            <div class="field"><label>حق‌التدریس مدرس (ریال)</label><input class="input input-ltr" id="cmInstFee" value="${escHtml(course.instructorFee || 0)}" /></div>
+            <div class="field"><label>حق‌التدریس مدرس (ریال)</label><input class="input input-ltr num-sep" id="cmInstFee" value="${escHtml(course.instructorFee || 0)}" /></div>
             <div class="field"><label>وضعیت دوره</label>
               <select class="select" id="cmStatus">
                 <option value="PLANNED" ${course.status === "PLANNED" ? "selected" : ""}>برنامه‌ریزی</option>
@@ -2744,8 +2800,8 @@ export function showCourseDetailModal(course, state, actions) {
             <div class="grid-2">
               <div class="field"><label>طرف حساب / کارفرما *</label><input class="input" id="ciParty" value="${escHtml(course.clientName || "فراگیران آزاد")}" /></div>
               <div class="field"><label>شماره فاکتور</label><input class="input input-ltr" id="ciNo" value="${escHtml(`TRN-INV-${invoices.length + 1}`)}" /></div>
-              <div class="field"><label>مبلغ خالص شهریه (ریال) *</label><input class="input input-ltr" id="ciNet" value="0" /></div>
-              <div class="field"><label>ارزش افزوده (ریال)</label><input class="input input-ltr" id="ciVat" value="0" /></div>
+              <div class="field"><label>مبلغ خالص شهریه (ریال) *</label><input class="input input-ltr num-sep" id="ciNet" value="0" /></div>
+              <div class="field"><label>ارزش افزوده (ریال)</label><input class="input input-ltr num-sep" id="ciVat" value="0" /></div>
             </div>
             ${attendees.length ? `
               <div class="card" style="background:var(--surface-alt);">
@@ -2777,7 +2833,7 @@ export function showCourseDetailModal(course, state, actions) {
         if (calcBtn) {
           calcBtn.onclick = () => {
             const net = Math.max(0, parseNum(document.getElementById("ciNet").value, 0));
-            document.getElementById("ciVat").value = String(Math.round((net * vatPct) / 100));
+            setFormattedNumericValue(document.getElementById("ciVat"), Math.round((net * vatPct) / 100));
           };
         }
         const allBtn = document.getElementById("ciAttAllBtn");
@@ -2787,13 +2843,13 @@ export function showCourseDetailModal(course, state, actions) {
             const anyUnchecked = chks.some((c) => !c.checked);
             chks.forEach((c) => { c.checked = anyUnchecked; });
             const feeSum = chks.filter((c) => c.checked).reduce((s, c) => s + (Number(c.dataset.fee) || 0), 0);
-            if (feeSum > 0) document.getElementById("ciNet").value = String(feeSum);
+            if (feeSum > 0) setFormattedNumericValue(document.getElementById("ciNet"), feeSum);
           };
         }
         document.querySelectorAll(".ci-att-chk").forEach((c) => {
           c.onchange = () => {
             const feeSum = Array.from(document.querySelectorAll(".ci-att-chk:checked")).reduce((s, x) => s + (Number(x.dataset.fee) || 0), 0);
-            if (feeSum > 0) document.getElementById("ciNet").value = String(feeSum);
+            if (feeSum > 0) setFormattedNumericValue(document.getElementById("ciNet"), feeSum);
           };
         });
         document.getElementById("ciCan").onclick = renderModal;
@@ -2874,7 +2930,7 @@ export function showCourseDetailModal(course, state, actions) {
           "ثبت هزینه اجرایی دوره",
           `
             <div class="field"><label>شرح هزینه *</label><input class="input" id="ceTitle" placeholder="پذیرایی، جزوه، سالن..." /></div>
-            <div class="field"><label>مبلغ (ریال) *</label><input class="input input-ltr" id="ceAmt" value="0" /></div>
+            <div class="field"><label>مبلغ (ریال) *</label><input class="input input-ltr num-sep" id="ceAmt" value="0" /></div>
           `,
           `<button class="btn btn-outline" id="ceCan">انصراف</button><button class="btn btn-primary" id="ceSav">ثبت هزینه</button>`
         );
@@ -3368,11 +3424,11 @@ export function showPayrollRunModal(run, state, actions) {
           `
             <div class="grid-3">
               <div class="field"><label>روز کارکرد</label><input class="input input-ltr" id="esDays" value="${escHtml(cur.workedDays)}" /></div>
-              <div class="field"><label>اضافه‌کار (ریال)</label><input class="input input-ltr" id="esOt" value="${escHtml(cur.overtimePay || 0)}" /></div>
-              <div class="field"><label>مأموریت (ریال)</label><input class="input input-ltr" id="esMis" value="${escHtml(cur.missionPay || 0)}" /></div>
-              <div class="field"><label>کارمزد / حق‌التدریس</label><input class="input input-ltr" id="esComm" value="${escHtml(cur.commissionAndTeachingPay || 0)}" /></div>
-              <div class="field"><label>کسر مساعده / تنخواه</label><input class="input input-ltr" id="esAdv" value="${escHtml(cur.advanceDeduction || 0)}" /></div>
-              <div class="field"><label>سایر کسورات</label><input class="input input-ltr" id="esOth" value="${escHtml(cur.otherDeductions || 0)}" /></div>
+              <div class="field"><label>اضافه‌کار (ریال)</label><input class="input input-ltr num-sep" id="esOt" value="${escHtml(cur.overtimePay || 0)}" /></div>
+              <div class="field"><label>مأموریت (ریال)</label><input class="input input-ltr num-sep" id="esMis" value="${escHtml(cur.missionPay || 0)}" /></div>
+              <div class="field"><label>کارمزد / حق‌التدریس</label><input class="input input-ltr num-sep" id="esComm" value="${escHtml(cur.commissionAndTeachingPay || 0)}" /></div>
+              <div class="field"><label>کسر مساعده / تنخواه</label><input class="input input-ltr num-sep" id="esAdv" value="${escHtml(cur.advanceDeduction || 0)}" /></div>
+              <div class="field"><label>سایر کسورات</label><input class="input input-ltr num-sep" id="esOth" value="${escHtml(cur.otherDeductions || 0)}" /></div>
             </div>
             <div class="field"><label>تخصیص هزینه حقوق به پیمان (اختیاری)</label>
               <select class="select" id="esCtr">
@@ -3464,7 +3520,7 @@ export function showCreateJournalModal(state, actions) {
         <div class="field"><label>حساب بدهکار</label><select class="select" id="jeDebitAcct">${CHART_OF_ACCOUNTS.map((a) => `<option value="${a.code}">${toPersianDigits(a.code)} — ${a.name}</option>`).join("")}</select></div>
         <div class="field"><label>حساب بستانکار</label><select class="select" id="jeCreditAcct">${CHART_OF_ACCOUNTS.map((a) => `<option value="${a.code}">${toPersianDigits(a.code)} — ${a.name}</option>`).join("")}</select></div>
       </div>
-      <div class="field"><label>مبلغ سند (ریال) *</label><input class="input input-ltr" id="jeAmt" value="0" /></div>
+      <div class="field"><label>مبلغ سند (ریال) *</label><input class="input input-ltr num-sep" id="jeAmt" value="0" /></div>
     `,
     `<button class="btn btn-outline" id="jeCancel">انصراف</button><button class="btn btn-primary" id="jeSave">ثبت سند تراز</button>`
   );
@@ -3499,7 +3555,7 @@ export function showCreateChequeModal(state, actions) {
         <div class="field"><label>نام طرف حساب *</label><input class="input" id="chParty" /></div>
         <div class="field"><label>تاریخ سررسید (شمسی)</label><input class="input input-ltr" id="chDue" value="${escHtml(todayShamsi())}" /></div>
       </div>
-      <div class="field"><label>مبلغ چک (ریال) *</label><input class="input input-ltr" id="chAmt" value="0" /></div>
+      <div class="field"><label>مبلغ چک (ریال) *</label><input class="input input-ltr num-sep" id="chAmt" value="0" /></div>
     `,
     `<button class="btn btn-outline" id="chCan">انصراف</button><button class="btn btn-primary" id="chSav">ثبت چک و صدور سند اسناد</button>`
   );
@@ -3566,8 +3622,8 @@ export function showCreatePurchaseModal(state, actions) {
             ${(contracts || []).map((c) => `<option value="${escHtml(c.id)}">${escHtml(c.contractCode)} — ${escHtml(c.title)}</option>`).join("")}
           </select>
         </div>
-        <div class="field"><label>مبلغ اصل فاکتور (ریال) *</label><input class="input input-ltr" id="puAmt" value="0" /></div>
-        <div class="field"><label>مالیات بر ارزش افزوده خرید (ریال)</label><input class="input input-ltr" id="puVat" value="0" /></div>
+        <div class="field"><label>مبلغ اصل فاکتور (ریال) *</label><input class="input input-ltr num-sep" id="puAmt" value="0" /></div>
+        <div class="field"><label>مالیات بر ارزش افزوده خرید (ریال)</label><input class="input input-ltr num-sep" id="puVat" value="0" /></div>
       </div>
       <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="puPaidNow" /> هم‌اکنون از بانک پرداخت شد</label>
     `,
@@ -3615,7 +3671,7 @@ export function showCreatePettyCashModal(state, actions) {
             <option value="SETTLEMENT">بازگشت / تسویه تنخواه</option>
           </select>
         </div>
-        <div class="field"><label>مبلغ (ریال) *</label><input class="input input-ltr" id="ptAmt" value="0" /></div>
+        <div class="field"><label>مبلغ (ریال) *</label><input class="input input-ltr num-sep" id="ptAmt" value="0" /></div>
         <div class="field"><label>تاریخ</label><input class="input input-ltr" id="ptDate" value="${escHtml(todayShamsi())}" /></div>
       </div>
       <div class="field"><label>شرح تراکنش *</label><input class="input" id="ptDesc" placeholder="بابت ایاب‌ذهاب / ملزومات..." /></div>
@@ -3832,7 +3888,7 @@ export function showEditServiceTemplateModal(svc, state, actions) {
           ${draft.subItems.map((si, i) => `
             <div class="grid-3" style="margin-bottom:6px;">
               <input class="input sv-si-t" data-idx="${i}" value="${escHtml(si.name || si.title || "")}" placeholder="شرح ردیف" />
-              <input class="input input-ltr sv-si-p" data-idx="${i}" value="${escHtml(si.price || 0)}" placeholder="مبلغ ریال" />
+              <input class="input input-ltr num-sep sv-si-p" data-idx="${i}" value="${escHtml(si.price || 0)}" placeholder="مبلغ ریال" />
               <button type="button" class="btn btn-outline btn-sm sv-si-del" data-idx="${i}" style="color:var(--crimson);">حذف</button>
             </div>
           `).join("")}
@@ -4122,10 +4178,10 @@ export function showEditStaffModal(staffMember, state, actions) {
         <div class="card" style="background:var(--surface-alt);">
           <strong>اطلاعات حقوق، دستمزد و منابع انسانی</strong>
           <div class="grid-2" style="margin-top:8px;">
-            <div class="field"><label>حقوق پایه ماهانه (ریال)</label><input class="input input-ltr" id="stBaseSal" value="${escHtml(staffMember.baseSalary || 0)}" /></div>
-            <div class="field"><label>حق مسکن (ریال)</label><input class="input input-ltr" id="stHousing" value="${escHtml(staffMember.housingAllowance || 0)}" /></div>
-            <div class="field"><label>بن خواروبار (ریال)</label><input class="input input-ltr" id="stFood" value="${escHtml(staffMember.foodAllowance || 0)}" /></div>
-            <div class="field"><label>حق اولاد (ریال)</label><input class="input input-ltr" id="stChild" value="${escHtml(staffMember.childAllowance || 0)}" /></div>
+            <div class="field"><label>حقوق پایه ماهانه (ریال)</label><input class="input input-ltr num-sep" id="stBaseSal" value="${escHtml(staffMember.baseSalary || 0)}" /></div>
+            <div class="field"><label>حق مسکن (ریال)</label><input class="input input-ltr num-sep" id="stHousing" value="${escHtml(staffMember.housingAllowance || 0)}" /></div>
+            <div class="field"><label>بن خواروبار (ریال)</label><input class="input input-ltr num-sep" id="stFood" value="${escHtml(staffMember.foodAllowance || 0)}" /></div>
+            <div class="field"><label>حق اولاد (ریال)</label><input class="input input-ltr num-sep" id="stChild" value="${escHtml(staffMember.childAllowance || 0)}" /></div>
             <div class="field"><label>شیوه کارمزد بازرسی</label>
               <select class="select" id="stCommMode">
                 <option value="PERCENT_GROSS" ${staffMember.commissionMode === "PERCENT_GROSS" ? "selected" : ""}>درصد از کل فاکتور</option>
@@ -4136,7 +4192,7 @@ export function showEditStaffModal(staffMember, state, actions) {
                 <option value="NONE" ${staffMember.commissionMode === "NONE" ? "selected" : ""}>بدون کارمزد</option>
               </select>
             </div>
-            <div class="field"><label>درصد / مبلغ کارمزد</label><input class="input input-ltr" id="stCommRate" value="${escHtml(staffMember.commissionRate || 0)}" /></div>
+            <div class="field"><label>درصد / مبلغ کارمزد</label><input class="input input-ltr num-sep" data-decimal="1" id="stCommRate" value="${escHtml(staffMember.commissionRate || 0)}" /></div>
             <div class="field"><label>سهمیه مرخصی استحقاقی سالانه (روز)</label><input class="input input-ltr" id="stLeaveDays" value="${escHtml(staffMember.annualLeaveDays ?? 26)}" /></div>
             <div class="field"><label>کد پرسنلی</label><input class="input input-ltr" id="stCode" value="${escHtml(staffMember.personnelCode || "")}" /></div>
             <div class="field"><label>شماره حساب / شبا</label><input class="input input-ltr" id="stBank" value="${escHtml(staffMember.bankAccount || "")}" /></div>

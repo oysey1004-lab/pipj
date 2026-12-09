@@ -143,6 +143,7 @@ import com.example.ui.components.ResultChip
 import com.example.ui.components.ShamsiDateField
 import com.example.ui.components.SignaturePadDialog
 import com.example.ui.components.StageBadge
+import com.example.ui.components.ThousandSeparatorVisualTransformation
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
@@ -1525,30 +1526,34 @@ fun CaseDetailSheet(
                                                     value = test.measured,
                                                     onValueChange = { v ->
                                                         if (!canEditField) return@OutlinedTextField
+                                                        val clean = ShamsiCalendar.stripNumericSeparators(v)
                                                         val mutable = testList.value.toMutableList()
                                                         if (origIdx in mutable.indices) {
-                                                            mutable[origIdx] = mutable[origIdx].copy(measured = v)
+                                                            mutable[origIdx] = mutable[origIdx].copy(measured = clean)
                                                             testList.value = mutable
                                                         }
                                                     },
                                                     enabled = canEditField,
                                                     label = { Text(if (test.unit.isNotBlank()) "مقدار (${test.unit})" else "مقدار") },
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    visualTransformation = ThousandSeparatorVisualTransformation(allowDecimal = true),
                                                     modifier = Modifier.weight(1.2f)
                                                 )
                                                 OutlinedTextField(
                                                     value = test.limit,
                                                     onValueChange = { l ->
                                                         if (!canEditField) return@OutlinedTextField
+                                                        val clean = ShamsiCalendar.stripNumericSeparators(l)
                                                         val mutable = testList.value.toMutableList()
                                                         if (origIdx in mutable.indices) {
-                                                            mutable[origIdx] = mutable[origIdx].copy(limit = l)
+                                                            mutable[origIdx] = mutable[origIdx].copy(limit = clean)
                                                             testList.value = mutable
                                                         }
                                                     },
                                                     enabled = canEditField,
                                                     label = { Text("حد (${test.operator})") },
                                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                    visualTransformation = ThousandSeparatorVisualTransformation(allowDecimal = true),
                                                     modifier = Modifier.weight(0.9f)
                                                 )
                                             }
@@ -1833,9 +1838,10 @@ fun CaseDetailSheet(
                                         if (canEditField && viewModel.canManageCaseFinance) {
                                             OutlinedTextField(
                                                 value = fieldExpenseStr,
-                                                onValueChange = { fieldExpenseStr = it },
+                                                onValueChange = { fieldExpenseStr = ShamsiCalendar.stripNumericSeparators(it) },
                                                 label = { Text("هزینه میدانی (ریال)") },
                                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                                visualTransformation = ThousandSeparatorVisualTransformation(),
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -2004,7 +2010,7 @@ fun CaseDetailSheet(
                     modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    OutlinedTextField(value = amtStr, onValueChange = { amtStr = it }, label = { Text("مبلغ دریافتی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = amtStr, onValueChange = { amtStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ دریافتی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = method, onValueChange = { method = it }, label = { Text("روش پرداخت (واریز / کارتخوان / نقد)") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = ref, onValueChange = { ref = it }, label = { Text("شماره پیگیری") }, modifier = Modifier.fillMaxWidth())
                 }
@@ -2498,9 +2504,10 @@ fun CaseDetailSheet(
                             if (customOp != "manual") {
                                 OutlinedTextField(
                                     value = customLimit,
-                                    onValueChange = { customLimit = it },
+                                    onValueChange = { customLimit = ShamsiCalendar.stripNumericSeparators(it) },
                                     label = { Text("حد مجاز استاندارد") },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    visualTransformation = ThousandSeparatorVisualTransformation(allowDecimal = true),
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
