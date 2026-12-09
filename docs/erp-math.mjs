@@ -2479,7 +2479,38 @@ export function summarizeWebSyncState(snapshotsMap = {}, isOnline = true, isChec
   };
 }
 
+function workspaceTimestampMillis(ts) {
+  if (!ts) return 0;
+  if (typeof ts === "number") return Number.isFinite(ts) ? ts : 0;
+  if (typeof ts.toMillis === "function") {
+    try { return ts.toMillis() || 0; } catch (_) { return 0; }
+  }
+  if (typeof ts.seconds === "number") {
+    return ts.seconds * 1000 + Math.floor((Number(ts.nanoseconds) || 0) / 1e6);
+  }
+  if (typeof ts._seconds === "number") {
+    return ts._seconds * 1000;
+  }
+  return 0;
+}
 
-
-
-
+export function resolveSingleActiveWorkspace(workspaces = [], activeWorkspaceId = "", adminLockWorkspaceId = "") {
+  const list = Array.isArray(workspaces) ? workspaces.filter((w) => w && w.id) : [];
+  if (list.length === 0) return null;
+  if (activeWorkspaceId) {
+    const exact = list.find((w) => w.id === activeWorkspaceId);
+    if (exact) return exact;
+  }
+  if (adminLockWorkspaceId) {
+    const locked = list.find((w) => w.id === adminLockWorkspaceId);
+    if (locked) return locked;
+  }
+  const sorted = [...list].sort((a, b) => {
+    const uDiff = workspaceTimestampMillis(b.updatedAt) - workspaceTimestampMillis(a.updatedAt);
+    if (uDiff !== 0) return uDiff;
+    const cDiff = workspaceTimestampMillis(b.createdAt) - workspaceTimestampMillis(a.createdAt);
+    if (cDiff !== 0) return cDiff;
+    return String(a.id).localeCompare(String(b.id));
+  });
+  return sorted[0] || null;
+}

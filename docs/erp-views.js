@@ -1165,6 +1165,50 @@ export function renderManageView(state) {
       </div>
 
       ${perm.isAdmin ? `
+        <div class="card" style="${state.workspaces.length > 1 ? "border-color:var(--amber);background:#fffbeb;" : ""}">
+          <div class="section-header" style="margin-bottom:6px;">
+            <div>
+              <strong>فضای کاری یکتا (همگام با اپ اندروید)</strong>
+              <div class="muted">نام فضای فعال: <strong>${escHtml(workspace.name || "-")}</strong> • شناسه: <span dir="ltr" style="font-family:monospace;">${escHtml(workspace.id)}</span></div>
+            </div>
+            <span class="badge ${state.workspaces.length > 1 ? "badge-amber" : "badge-emerald"}">
+              ${state.workspaces.length > 1 ? `${toPersianDigits(state.workspaces.length)} فضای کاری شناسایی شد` : "تک‌فضایی و یکتا ✓"}
+            </span>
+          </div>
+          ${state.workspaces.length > 1 ? `
+            <div class="alert alert-amber" style="margin:8px 0;">
+              بیش از یک فضای کاری در حساب شما وجود دارد. برای جلوگیری از اشغال فضای سرور و سردرگمی بین وب و اندروید، فضای اصلی فعلی را بررسی کرده و فضای اضافی/قدیمی را به‌صورت دائمی حذف کنید.
+            </div>
+            ${state.workspaces.map((w) => {
+              const isCurr = w.id === workspace.id;
+              const isOwner = w.ownerUid === state.uid;
+              return `
+                <div class="list-card" style="background:#fff;">
+                  <div class="list-row">
+                    <div>
+                      <strong>${escHtml(w.name || "بدون نام")}</strong>
+                      ${isCurr ? `<span class="badge badge-emerald" style="margin-right:6px;">فضای کاری اصلی و فعال ✓</span>` : `<span class="badge badge-amber" style="margin-right:6px;">فضای اضافی</span>`}
+                      <div class="muted" style="font-size:0.8rem;margin-top:4px;">
+                        شناسه: <span dir="ltr" style="font-family:monospace;">${escHtml(w.id)}</span> • اعضا: ${toPersianDigits((w.memberUids || []).length)} نفر
+                      </div>
+                    </div>
+                    ${!isCurr ? `
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-outline btn-sm" data-switch-ws="${escHtml(w.id)}">فعال‌سازی برای بررسی</button>
+                        ${isOwner
+                          ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);border-color:var(--crimson);" data-delete-extra-ws="${escHtml(w.id)}">حذف دائمی از سرور</button>`
+                          : ((w.adminUids || []).includes(state.uid) ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);border-color:var(--crimson);" data-leave-extra-ws="${escHtml(w.id)}">لغو عضویت</button>` : "")}
+                      </div>
+                    ` : ""}
+                  </div>
+                </div>
+              `;
+            }).join("")}
+          ` : `
+            <div class="muted" style="font-size:0.84rem;">هم‌اکنون تنها همین یک فضای کاری در حساب شما فعال است و وب و اپلیکیشن اندروید دقیقاً به همین شناسه متصل هستند.</div>
+          `}
+        </div>
+
         <div class="card">
           <div class="section-header">
             <strong>مشخصات شرکت، مالی، مهر دیجیتال و امضای مدیران</strong>

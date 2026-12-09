@@ -62,6 +62,7 @@ import {
   permissionsForUid,
   remainingAnnualLeaveDays,
   resolveSealConfig,
+  resolveSingleActiveWorkspace,
   rolesForUid,
   serializeSealLayouts,
   suggestNextEquipmentIdentifier,
@@ -728,5 +729,35 @@ test("summarizeWebSyncState accurately reflects server sync, cache-only, pending
   assert.equal(errState.kind, "ERROR");
   assert.equal(errState.mode, "offline");
   assert.equal(errState.errorMessage, "permission-denied");
+});
+
+test("resolveSingleActiveWorkspace resolves deterministically across activeWorkspaceId, adminLock, and timestamps", () => {
+  const wsList = [
+    { id: "ws_a", name: "فضای قدیم", createdAt: { seconds: 100 }, updatedAt: { seconds: 200 } },
+    { id: "ws_b", name: "فضای جدید", createdAt: { seconds: 300 }, updatedAt: { seconds: 500 } },
+    { id: "ws_c", name: "فضای قفل ادمین", createdAt: { seconds: 150 }, updatedAt: { seconds: 250 } }
+  ];
+
+  // Priority 1: saved activeWorkspaceId
+  assert.equal(resolveSingleActiveWorkspace(wsList, "ws_a", "ws_c")?.id, "ws_a");
+
+  // Priority 2: adminLock.workspaceId when activeWorkspaceId missing/invalid
+  assert.equal(resolveSingleActiveWorkspace(wsList, "", "ws_c")?.id, "ws_c");
+  assert.equal(resolveSingleActiveWorkspace(wsList, "ws_deleted", "ws_c")?.id, "ws_c");
+
+  // Priority 3: newest updatedAt, then createdAt, then id
+  assert.equal(resolveSingleActiveWorkspace(wsList, "", "")?.id, "ws_b");
+  assert.equal(
+    resolveSingleActiveWorkspace(
+      [
+        { id: "ws_z", updatedAt: 1000, createdAt: 100 },
+        { id: "ws_m", updatedAt: 1000, createdAt: 200 }
+      ],
+      "",
+      ""
+    )?.id,
+    "ws_m"
+  );
+  assert.equal(resolveSingleActiveWorkspace([], "ws_a", "ws_c"), null);
 });
 

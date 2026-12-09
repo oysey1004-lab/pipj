@@ -57,11 +57,16 @@ class SessionViewModel(
     private val _registrationLockState = MutableStateFlow<RegistrationLockState>(RegistrationLockState.Checking)
     val registrationLockState: StateFlow<RegistrationLockState> = _registrationLockState.asStateFlow()
 
+    private val _adminLockState = MutableStateFlow<Pair<Boolean, String?>>(false to null)
     private var lockEnsuredForWorkspaceId: String? = null
+    private var lastAutoSyncedWorkspaceId: String? = null
 
     init {
         viewModelScope.launch {
             workspaceRepo.ensureUserProfile(currentUser)
+            val lockWsId = workspaceRepo.getAdminLockWorkspaceId()
+            _adminLockState.value = true to lockWsId
+            workspaceRepo.refreshServerSessionSnapshots(uid)
         }
         refreshRegistrationLock()
     }
@@ -76,6 +81,9 @@ class SessionViewModel(
     fun retrySessionSync() {
         viewModelScope.launch {
             workspaceRepo.nudgeNetworkEnable()
+            val lockWsId = workspaceRepo.getAdminLockWorkspaceId()
+            _adminLockState.value = true to lockWsId
+            workspaceRepo.refreshServerSessionSnapshots(uid)
             sessionRestartTrigger.value += 1
         }
         refreshRegistrationLock()
@@ -99,10 +107,26 @@ class SessionViewModel(
                 if (fsErr == null && error is CancellationException) throw error
                 emit(null)
             },
-            workspaceRepo.observeWorkspaces(uid)
-        ) { profile, workspaces ->
-            val active = workspaces.firstOrNull { it.id == profile?.activeWorkspaceId }
-                ?: workspaces.firstOrNull()
+            workspaceRepo.observeWorkspaces(uid),
+            _adminLockState
+        ) { profile, workspaces, (lockChecked, adminLockWsId) ->
+            val active = resolveSingleActiveWorkspace(
+                workspaces = workspaces,
+                activeWorkspaceId = profile?.activeWorkspaceId,
+                adminLockWorkspaceId = adminLockWsId
+            )
+            if (active != null) {
+                val savedPref = profile?.activeWorkspaceId?.trim().orEmpty()
+                val prefValid = savedPref.isNotBlank() && workspaces.any { it.id == savedPref }
+                val readyToAutoSync = lockChecked || workspaces.size == 1 || prefValid
+                val needsSync = !prefValid || (workspaces.size == 1 && savedPref != active.id)
+                if (readyToAutoSync && needsSync && lastAutoSyncedWorkspaceId != active.id) {
+                    lastAutoSyncedWorkspaceId = active.id
+                    viewModelScope.launch {
+                        workspaceRepo.setActiveWorkspace(uid, active.id)
+                    }
+                }
+            }
             UiState.Success(SessionData(profile, workspaces, active)) as UiState<SessionData>
         }.retryWhen { error, attempt ->
             val fsErr = generateSequence(error) { it.cause }
@@ -207,7 +231,40 @@ class SessionViewModel(
 
     fun selectWorkspace(workspaceId: String) {
         viewModelScope.launch {
+            lastAutoSyncedWorkspaceId = workspaceId
             workspaceRepo.setActiveWorkspace(uid, workspaceId)
+        }
+    }
+
+    fun deleteExtraWorkspace(workspace: Workspace, activeWorkspaceId: String) {
+        viewModelScope.launch {
+            _feedbackMessage.value = null
+            _busyMessage.value = "در حال پاکسازی و حذف دائمی فضای کاری اضافی از سرور..."
+            val res = workspaceRepo.deleteExtraWorkspace(workspace, activeWorkspaceId)
+            _busyMessage.value = null
+            res.onSuccess {
+                _feedbackMessage.value = "فضای کاری اضافی با موفقیت از سرور حذف شد و سامانه یکپارچه گردید."
+                sessionRestartTrigger.value += 1
+            }
+            res.onFailure {
+                _feedbackMessage.value = it.toPersianFirestoreMessage()
+            }
+        }
+    }
+
+    fun leaveExtraWorkspace(workspace: Workspace) {
+        viewModelScope.launch {
+            _feedbackMessage.value = null
+            _busyMessage.value = "در حال لغو عضویت از فضای کاری اضافی..."
+            val res = workspaceRepo.removeMemberFromWorkspace(workspace, uid)
+            _busyMessage.value = null
+            res.onSuccess {
+                _feedbackMessage.value = "عضویت شما از فضای کاری اضافی لغو شد."
+                sessionRestartTrigger.value += 1
+            }
+            res.onFailure {
+                _feedbackMessage.value = it.toPersianFirestoreMessage()
+            }
         }
     }
 
@@ -281,6 +338,39 @@ class SessionViewModel(
             _busyMessage.value = null
             res.onSuccess { _feedbackMessage.value = "قالب‌ها و چک‌لیست‌های استاندارد بدون حذف پرونده‌ها بازگردانی شدند." }
             res.onFailure { _feedbackMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    companion object {
+        private fun workspaceTimestampsMillis(ws: Workspace): Pair<Long, Long> {
+            val updated = ws.updatedAt?.let { it.seconds * 1000L + (it.nanoseconds / 1_000_000L) } ?: 0L
+            val created = ws.createdAt?.let { it.seconds * 1000L + (it.nanoseconds / 1_000_000L) } ?: 0L
+            return updated to created
+        }
+
+        fun resolveSingleActiveWorkspace(
+            workspaces: List<Workspace>,
+            activeWorkspaceId: String?,
+            adminLockWorkspaceId: String?
+        ): Workspace? {
+            if (workspaces.isEmpty()) return null
+            val cleanActive = activeWorkspaceId?.trim().orEmpty()
+            if (cleanActive.isNotBlank()) {
+                workspaces.firstOrNull { it.id == cleanActive }?.let { return it }
+            }
+            val cleanLock = adminLockWorkspaceId?.trim().orEmpty()
+            if (cleanLock.isNotBlank()) {
+                workspaces.firstOrNull { it.id == cleanLock }?.let { return it }
+            }
+            return workspaces.sortedWith { a, b ->
+                val (ua, ca) = workspaceTimestampsMillis(a)
+                val (ub, cb) = workspaceTimestampsMillis(b)
+                when {
+                    ub != ua -> ub.compareTo(ua)
+                    cb != ca -> cb.compareTo(ca)
+                    else -> a.id.compareTo(b.id)
+                }
+            }.firstOrNull()
         }
     }
 }

@@ -1006,6 +1006,11 @@ private fun MainWorkspaceShell(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
+                        "شناسه فضای کاری: ${workspace.id}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
                         "نقش‌های فعال: ${mainViewModel.userRolesLabel}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.primary
@@ -1038,9 +1043,15 @@ private fun MainWorkspaceShell(
                     if (allWorkspaces.size > 1) {
                         HorizontalDivider()
                         Text(
-                            "تغییر شرکت / فضای کاری:",
+                            "یکپارچه‌سازی فضای کاری (${allWorkspaces.size} فضای کاری در حساب شماست):",
                             style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = AmberSecondary
+                        )
+                        Text(
+                            "برای حذف فضای اضافی و نگهداری فقط یک فضای کاری، به «مدیریت و تنظیمات» ← «تنظیمات شرکت» بروید.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         allWorkspaces.forEach { ws ->
                             val isSelectedWs = ws.id == workspace.id
@@ -1054,7 +1065,7 @@ private fun MainWorkspaceShell(
                             ) {
                                 Icon(Icons.Default.Business, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text(if (isSelectedWs) "${ws.name} (فعال)" else ws.name)
+                                Text(if (isSelectedWs) "${ws.name} (فعال)" else "بررسی: ${ws.name}")
                             }
                         }
                     }

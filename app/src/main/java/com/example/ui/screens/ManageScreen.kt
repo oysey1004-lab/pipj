@@ -2632,6 +2632,7 @@ private fun CompanySettingsTab(
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("حساب کاربری و ظاهر برنامه", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Text("ایمیل متصل: $userEmail", style = MaterialTheme.typography.bodyMedium)
+                Text("فضای کاری متصل: ${workspace.name} (${workspace.id})", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text("نقش‌های شما در این شرکت: ${viewModel.userRolesLabel}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2656,27 +2657,162 @@ private fun CompanySettingsTab(
             }
         }
 
-        // Workspace switcher if user belongs to multiple workspaces
+        // Single-workspace consolidation & cleanup (only offers permanent deletion of leftover extra workspaces)
         if (allWorkspaces.size > 1) {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("تغییر فضای کاری فعال", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    allWorkspaces.forEach { ws ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { sessionViewModel.selectWorkspace(ws.id) }
-                                .padding(vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+            var pendingDeleteWs by remember { mutableStateOf<Workspace?>(null) }
+            var pendingLeaveWs by remember { mutableStateOf<Workspace?>(null) }
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                border = BorderStroke(1.dp, AmberSecondary)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "یکپارچه‌سازی و حذف فضاهای کاری اضافی (تک‌فضایی کردن)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Surface(
+                            color = AmberSecondary.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text(ws.name, fontWeight = if (ws.id == workspace.id) FontWeight.Bold else FontWeight.Normal)
-                            if (ws.id == workspace.id) {
-                                Text("فعال ✓", color = PassEmerald, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${allWorkspaces.size} فضای کاری",
+                                color = AmberSecondary,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        "بیش از یک فضای کاری در حساب شما وجود دارد. برای جلوگیری از اشغال فضای سرور و سردرگمی بین وب و اندروید، فضای اصلی فعلی را بررسی کرده و فضای اضافی/قدیمی را حذف دائمی کنید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    allWorkspaces.forEach { ws ->
+                        val isCurr = ws.id == workspace.id
+                        val isOwner = ws.ownerUid == viewModel.currentUserId
+                        val isWsAdmin = UserRole.ADMIN in ws.rolesForUid(viewModel.currentUserId)
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isCurr) PassEmerald.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            ws.name.ifBlank { "بدون نام" },
+                                            fontWeight = FontWeight.Bold,
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                        Text(
+                                            "شناسه: ${ws.id} • اعضا: ${ws.memberUids.size} نفر",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        if (isCurr) "اصلی و فعال ✓" else "فضای اضافی",
+                                        color = if (isCurr) PassEmerald else AmberSecondary,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (!isCurr) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { sessionViewModel.selectWorkspace(ws.id) }
+                                        ) {
+                                            Text("فعال‌سازی برای بررسی")
+                                        }
+                                        if (isOwner) {
+                                            OutlinedButton(
+                                                onClick = { pendingDeleteWs = ws },
+                                                border = BorderStroke(1.dp, FailCrimson)
+                                            ) {
+                                                Icon(Icons.Default.DeleteForever, contentDescription = null, tint = FailCrimson, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("حذف دائمی از سرور", color = FailCrimson)
+                                            }
+                                        } else if (isWsAdmin) {
+                                            OutlinedButton(
+                                                onClick = { pendingLeaveWs = ws },
+                                                border = BorderStroke(1.dp, FailCrimson)
+                                            ) {
+                                                Text("لغو عضویت", color = FailCrimson)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
                 }
+            }
+            pendingDeleteWs?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { pendingDeleteWs = null },
+                    title = { Text("حذف دائمی فضای کاری اضافی", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Text(
+                            "آیا از حذف دائمی فضای کاری «${target.name}» (${target.id}) و تمام پرونده‌ها و سوابق داخل آن از سرور مطمئن هستید؟ این عملیات برگشت‌پذیر نیست و پس از آن تنها فضای کاری اصلی فعلی («${workspace.name}») باقی می‌ماند."
+                        )
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                pendingDeleteWs = null
+                                sessionViewModel.deleteExtraWorkspace(target, workspace.id)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = FailCrimson)
+                        ) {
+                            Text("بله، حذف دائمی از سرور")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingDeleteWs = null }) { Text("انصراف") }
+                    }
+                )
+            }
+            pendingLeaveWs?.let { target ->
+                AlertDialog(
+                    onDismissRequest = { pendingLeaveWs = null },
+                    title = { Text("لغو عضویت فضای کاری اضافی", fontWeight = FontWeight.Bold) },
+                    text = {
+                        Text("آیا از لغو عضویت خود در فضای کاری «${target.name}» مطمئن هستید؟")
+                    },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                pendingLeaveWs = null
+                                sessionViewModel.leaveExtraWorkspace(target)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = FailCrimson)
+                        ) {
+                            Text("لغو عضویت")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { pendingLeaveWs = null }) { Text("انصراف") }
+                    }
+                )
             }
         }
 

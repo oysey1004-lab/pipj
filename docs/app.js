@@ -41,6 +41,7 @@ import {
   normalizeWhatsappNumber,
   nowTimeStr,
   parseNum,
+  resolveSingleActiveWorkspace,
   roleMeta,
   rolesForUid,
   rolesLabelFa,
@@ -120,7 +121,10 @@ const state = {
   user: null,
   uid: "",
   userProfile: null,
+  userProfileLoaded: false,
   workspaces: [],
+  workspacesLoaded: false,
+  adminLockWorkspaceId: "",
   workspace: null,
   perm: computePermissions(null, ""),
   activeNav: "DASHBOARD",
@@ -547,7 +551,8 @@ function subscribeWorkspaceData() {
         renderApp();
       })
     );
-    getDoc(doc(db, "publicSites", "main"))
+    getDocFromServer(doc(db, "publicSites", "main"))
+      .catch(() => getDoc(doc(db, "publicSites", "main")))
       .then((snap) => {
         state.publicSite = snap.exists()
           ? normalizePublicSitePayload(snap.data(), ws)
@@ -2541,17 +2546,30 @@ const actions = {
       throw new Error(`حجم داده‌های سایت (${Math.round(bytes / 1024)} KB) از سقف ۷۸۰ کیلوبایت بیشتر است؛ لطفاً برخی تصاویر یا لوگوها را کاهش دهید.`);
     }
     const siteRef = doc(db, "publicSites", "main");
-    const existingSnap = await getDoc(siteRef);
+    let existingSnap;
+    try {
+      existingSnap = await getDocFromServer(siteRef);
+    } catch (_) {
+      existingSnap = await getDoc(siteRef);
+    }
     if (existingSnap.exists()) {
       const ex = existingSnap.data();
       if (ex.workspaceId && ex.workspaceId !== ws.id) {
-        throw new Error("سند وب‌سایت متعلق به فضای کاری دیگری است.");
+        await deleteDoc(siteRef);
+        await setDoc(siteRef, {
+          ...clean,
+          workspaceId: ws.id,
+          createdByUid: state.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      } else {
+        const { siteId: _omit, ...updatable } = clean;
+        await updateDoc(siteRef, {
+          ...updatable,
+          updatedAt: serverTimestamp()
+        });
       }
-      const { siteId: _omit, ...updatable } = clean;
-      await updateDoc(siteRef, {
-        ...updatable,
-        updatedAt: serverTimestamp()
-      });
     } else {
       await setDoc(siteRef, {
         ...clean,
@@ -2564,6 +2582,152 @@ const actions = {
     state.publicSite = clean;
     toast("محتوای وب‌سایت عمومی شرکت با موفقیت منتشر شد ✓");
     renderApp();
+  },
+
+  async switchActiveWorkspace(wsId) {
+    const target = state.workspaces.find((w) => w.id === wsId);
+    if (!target) return toast("فضای کاری انتخاب‌شده یافت نشد.");
+    try {
+      await ensureUserProfile(auth.currentUser);
+      await updateDoc(doc(db, "users", state.uid), { activeWorkspaceId: target.id, updatedAt: serverTimestamp() });
+      state.userProfile = { ...(state.userProfile || {}), activeWorkspaceId: target.id };
+      reconcileActiveWorkspace(true);
+      renderApp();
+      toast(`فضای کاری روی «${target.name}» قرار گرفت ✓`);
+    } catch (err) {
+      toast(err?.message || "خطا در تغییر فضای کاری فعال");
+    }
+  },
+
+  async deleteExtraWorkspace(wsId) {
+    const target = state.workspaces.find((w) => w.id === wsId);
+    if (!target) return toast("فضای کاری مورد نظر یافت نشد.");
+    if (target.id === state.workspace?.id) {
+      return toast("امکان حذف فضای کاری فعال فعلی وجود ندارد.");
+    }
+    if (target.ownerUid !== state.uid) {
+      return toast("فقط سازنده و مالک اصلی فضای کاری می‌تواند آن را از سرور حذف کند.");
+    }
+    const uid = state.uid;
+    const wsRef = doc(db, "workspaces", wsId);
+    try {
+      const deleteDocsSnap = async (snap) => {
+        const refs = snap.docs.map((d) => d.ref);
+        for (let i = 0; i < refs.length; i += 25) {
+          await Promise.all(refs.slice(i, i + 25).map((r) => deleteDoc(r)));
+        }
+      };
+
+      const casesSnap = await getDocs(query(collection(db, "workspaces", wsId, "cases"), where("memberUids", "array-contains", uid)));
+      for (const cDoc of casesSnap.docs) {
+        const phSnap = await getDocs(query(collection(db, "workspaces", wsId, "cases", cDoc.id, "photos"), where("memberUids", "array-contains", uid)));
+        await deleteDocsSnap(phSnap);
+      }
+      await deleteDocsSnap(casesSnap);
+
+      const contractsSnap = await getDocs(query(collection(db, "workspaces", wsId, "contracts"), where("memberUids", "array-contains", uid)));
+      for (const ctDoc of contractsSnap.docs) {
+        for (const subCol of ["statements", "subcontracts", "subcontractStatements", "dailyLogs"]) {
+          const subSnap = await getDocs(query(collection(db, "workspaces", wsId, "contracts", ctDoc.id, subCol), where("memberUids", "array-contains", uid)));
+          await deleteDocsSnap(subSnap);
+        }
+      }
+      await deleteDocsSnap(contractsSnap);
+
+      const memberCols = [
+        "clients", "staff", "services", "equipment", "courses",
+        "nonConformities", "pettyCash", "officeLetters",
+        "leaveRequests", "meetingMinutes", "officeTasks"
+      ];
+      for (const col of memberCols) {
+        const snap = await getDocs(query(collection(db, "workspaces", wsId, col), where("memberUids", "array-contains", uid)));
+        await deleteDocsSnap(snap);
+      }
+
+      const financeCols = ["cheques", "suppliers", "purchases", "payrollRuns"];
+      for (const col of financeCols) {
+        try {
+          const snap = await getDocs(query(collection(db, "workspaces", wsId, col), where("financeUids", "array-contains", uid)));
+          await deleteDocsSnap(snap);
+        } catch (_) {}
+      }
+
+      const invSnap = await getDocs(query(collection(db, "workspaceInvites"), where("createdByUid", "==", uid)));
+      const wsInvRefs = invSnap.docs.filter((d) => d.data()?.workspaceId === wsId).map((d) => d.ref);
+      for (let i = 0; i < wsInvRefs.length; i += 25) {
+        await Promise.all(wsInvRefs.slice(i, i + 25).map((r) => deleteDoc(r)));
+      }
+
+      const examsSnap = await getDocs(query(collection(db, "publicExams"), where("memberUids", "array-contains", uid)));
+      for (const exDoc of examsSnap.docs) {
+        if (exDoc.data()?.workspaceId !== wsId) continue;
+        const partSnap = await getDocs(query(collection(db, "publicExams", exDoc.id, "participants"), where("memberUids", "array-contains", uid)));
+        await deleteDocsSnap(partSnap);
+        await deleteDoc(exDoc.ref);
+      }
+
+      try {
+        const siteRef = doc(db, "publicSites", "main");
+        const siteSnap = await getDocFromServer(siteRef).catch(() => getDoc(siteRef));
+        if (siteSnap.exists() && siteSnap.data()?.workspaceId === wsId) {
+          await deleteDoc(siteRef);
+        }
+      } catch (_) {}
+
+      await deleteDoc(wsRef);
+      if (state.workspace?.id) {
+        await ensureUserProfile(auth.currentUser);
+        await updateDoc(doc(db, "users", uid), {
+          activeWorkspaceId: state.workspace.id,
+          updatedAt: serverTimestamp()
+        });
+      }
+      state.workspaces = state.workspaces.filter((w) => w.id !== wsId);
+      renderApp();
+      toast("فضای کاری اضافی با موفقیت از سرور حذف شد و سامانه یکپارچه گردید ✓");
+    } catch (err) {
+      toast(err?.message || "خطا در حذف فضای کاری اضافی");
+    }
+  },
+
+  async leaveExtraWorkspace(wsId) {
+    const target = state.workspaces.find((w) => w.id === wsId);
+    if (!target) return toast("فضای کاری مورد نظر یافت نشد.");
+    if (target.id === state.workspace?.id) {
+      return toast("امکان لغو عضویت از فضای کاری فعال فعلی وجود ندارد.");
+    }
+    const uid = state.uid;
+    try {
+      const nextMembers = (target.memberUids || []).filter((x) => x !== uid);
+      const nextAdmins = (target.adminUids || []).filter((x) => x !== uid);
+      const nextAccountants = (target.accountantUids || []).filter((x) => x !== uid);
+      const nextProjectManagers = (target.projectManagerUids || []).filter((x) => x !== uid);
+      const nextAdminOfficers = (target.adminOfficerUids || []).filter((x) => x !== uid);
+      const nextInspectors = (target.inspectorUids || []).filter((x) => x !== uid);
+      const nextInstructors = (target.instructorUids || []).filter((x) => x !== uid);
+      await updateDoc(doc(db, "workspaces", wsId), {
+        memberUids: nextMembers,
+        adminUids: nextAdmins,
+        accountantUids: nextAccountants,
+        projectManagerUids: nextProjectManagers,
+        adminOfficerUids: nextAdminOfficers,
+        inspectorUids: nextInspectors,
+        instructorUids: nextInstructors,
+        updatedAt: serverTimestamp()
+      });
+      if (state.workspace?.id) {
+        await ensureUserProfile(auth.currentUser);
+        await updateDoc(doc(db, "users", uid), {
+          activeWorkspaceId: state.workspace.id,
+          updatedAt: serverTimestamp()
+        });
+      }
+      state.workspaces = state.workspaces.filter((w) => w.id !== wsId);
+      renderApp();
+      toast("عضویت شما در فضای کاری اضافی لغو شد ✓");
+    } catch (err) {
+      toast(err?.message || "خطا در لغو عضویت فضای کاری");
+    }
   }
 };
 
@@ -2997,7 +3161,7 @@ function renderAuthOrOnboarding() {
     return;
   }
 
-  if (state.wsLoading || state.wsLoadError) {
+  if (state.wsLoading || state.wsLoadError || !state.userProfileLoaded || !state.workspacesLoaded) {
     setSyncStatus(state.wsLoadError ? "offline" : "pending", state.wsLoadError ? "خطا در دریافت فضای کاری" : "در حال دریافت فضای کاری...");
     authBox.innerHTML = `
       <div class="card">
@@ -3110,12 +3274,11 @@ function renderApp() {
       <span id="syncText">${escHtml(syncSummary.label)}</span>
     </button>
     ${state.workspaces.length > 1 ? `
-      <select class="select" id="wsSwitcher" style="width:auto;min-height:36px;padding:4px 10px;font-size:0.82rem;">
-        ${state.workspaces.map((w) => `<option value="${escHtml(w.id)}" ${w.id === ws.id ? "selected" : ""}>${escHtml(w.name)}</option>`).join("")}
-      </select>
+      <button type="button" class="btn btn-sm" id="topbarMultiWsWarnBtn" style="background:rgba(245,158,11,0.22);border:1px solid rgba(245,158,11,0.55);color:#fef3c7;">
+        ⚠️ ${toPersianDigits(state.workspaces.length)} فضای کاری (یکپارچه‌سازی)
+      </button>
     ` : ""}
     <button class="btn btn-ghost btn-sm" id="topbarPasswordBtn">🔑 رمز عبور</button>
-    <button class="btn btn-ghost btn-sm" id="topbarJoinCodeBtn">+ کد دعوت</button>
     <button class="btn btn-ghost btn-sm" id="topbarSignOutBtn">خروج</button>
     <button class="btn btn-ghost btn-sm erp-mobile-menu-btn" id="erpMobileMenuBtn" type="button" aria-label="منوی دسترسی کامل">منو ☰</button>
   `;
@@ -3123,24 +3286,11 @@ function renderApp() {
   document.getElementById("syncStatusPill").onclick = showWebSyncDiagnosticsModal;
   document.getElementById("topbarSignOutBtn").onclick = () => signOut(auth);
   document.getElementById("topbarPasswordBtn").onclick = showSetAccountPasswordModal;
-  document.getElementById("topbarJoinCodeBtn").onclick = showJoinWorkspaceModal;
-  const sw = document.getElementById("wsSwitcher");
-  if (sw) {
-    sw.onchange = async () => {
-      const target = state.workspaces.find((w) => w.id === sw.value);
-      if (target) {
-        state.workspace = target;
-        subscribeWorkspaceData();
-        renderApp();
-        try {
-          await ensureUserProfile(auth.currentUser);
-          await updateDoc(doc(db, "users", state.uid), { activeWorkspaceId: target.id, updatedAt: serverTimestamp() });
-        } catch (err) {
-          toast(err?.message || "خطا در ذخیره فضای کاری فعال");
-        }
-      }
-    };
-  }
+  document.getElementById("topbarMultiWsWarnBtn")?.addEventListener("click", () => {
+    state.activeNav = "MANAGE";
+    state.ui.manageTab = "SETTINGS";
+    renderApp();
+  });
 
   const navItems = getNavItems(perm);
   if (!navItems.some((n) => n.key === state.activeNav)) {
@@ -3972,20 +4122,60 @@ function bindMainViewEvents() {
       if (st) showEditStaffModal(st, state, actions);
     };
   });
+  document.querySelectorAll("[data-switch-ws]").forEach((b) => {
+    b.onclick = () => actions.switchActiveWorkspace(b.dataset.switchWs);
+  });
+  document.querySelectorAll("[data-delete-extra-ws]").forEach((b) => {
+    b.onclick = () => {
+      const target = state.workspaces.find((w) => w.id === b.dataset.deleteExtraWs);
+      const wsLabel = target?.name || b.dataset.deleteExtraWs;
+      if (confirm(`آیا از حذف دائمی فضای کاری «${wsLabel}» از سرور مطمئن هستید؟ این عملیات برگشت‌پذیر نیست و پس از آن تنها فضای کاری اصلی فعلی («${state.workspace?.name || ""}») باقی می‌ماند.`)) {
+        actions.deleteExtraWorkspace(b.dataset.deleteExtraWs);
+      }
+    };
+  });
+  document.querySelectorAll("[data-leave-extra-ws]").forEach((b) => {
+    b.onclick = () => {
+      const target = state.workspaces.find((w) => w.id === b.dataset.leaveExtraWs);
+      const wsLabel = target?.name || b.dataset.leaveExtraWs;
+      if (confirm(`آیا از لغو عضویت خود در فضای کاری «${wsLabel}» مطمئن هستید؟`)) {
+        actions.leaveExtraWorkspace(b.dataset.leaveExtraWs);
+      }
+    };
+  });
 }
 
 // ==================== DIRECT CLOUD SYNC & BOOT LISTENER ====================
 
+let lastSyncedActiveWsPref = "";
+
 function reconcileActiveWorkspace(forceResubscribe = false) {
+  if (!state.userProfileLoaded || !state.workspacesLoaded) {
+    return false;
+  }
   if (!state.workspaces || state.workspaces.length === 0) {
     state.workspace = null;
     state.perm = computePermissions(null, state.uid, []);
     return false;
   }
-  const activeId = state.userProfile?.activeWorkspaceId;
-  const chosen = state.workspaces.find((w) => w.id === activeId) || state.workspaces[0];
+  const activeId = state.userProfile?.activeWorkspaceId || "";
+  const chosen = resolveSingleActiveWorkspace(state.workspaces, activeId, state.adminLockWorkspaceId);
+  if (!chosen) return false;
   const prevId = state.workspace?.id;
   state.workspace = chosen;
+
+  const shouldPersistActivePref =
+    state.uid &&
+    auth?.currentUser &&
+    lastSyncedActiveWsPref !== chosen.id &&
+    (!activeId || !state.workspaces.some((w) => w.id === activeId) || (state.workspaces.length === 1 && activeId !== chosen.id));
+  if (shouldPersistActivePref) {
+    lastSyncedActiveWsPref = chosen.id;
+    ensureUserProfile(auth.currentUser)
+      .then(() => updateDoc(doc(db, "users", state.uid), { activeWorkspaceId: chosen.id, updatedAt: serverTimestamp() }))
+      .catch(() => { lastSyncedActiveWsPref = ""; });
+  }
+
   const nextPerm = refreshPermissions();
   const nextSig = listenerSignatureForPerm(nextPerm);
   if (forceResubscribe || chosen.id !== prevId || nextSig !== listenerModeKey) {
@@ -4180,10 +4370,16 @@ async function startWorkspaceSubscription(user) {
   state.wsLoading = true;
   state.wsSlowHint = false;
   state.wsLoadError = "";
+  state.userProfile = null;
+  state.userProfileLoaded = false;
+  state.workspaces = [];
+  state.workspacesLoaded = false;
+  state.adminLockWorkspaceId = "";
+  lastSyncedActiveWsPref = "";
   renderAuthOrOnboarding();
 
   wsSlowTimer = setTimeout(() => {
-    if (state.wsLoading && state.user) {
+    if ((state.wsLoading || !state.userProfileLoaded || !state.workspacesLoaded) && state.user) {
       state.wsSlowHint = true;
       renderAuthOrOnboarding();
     }
@@ -4194,25 +4390,63 @@ async function startWorkspaceSubscription(user) {
   } catch (fsErr) {
     if (wsSlowTimer) { clearTimeout(wsSlowTimer); wsSlowTimer = null; }
     state.wsLoading = false;
+    state.userProfileLoaded = true;
+    state.workspacesLoaded = true;
     state.wsLoadError = fsErr?.message || "خطا در بارگذاری پایگاه‌داده ابری";
     renderAuthOrOnboarding();
     return;
   }
 
+  getDocFromServer(doc(db, "appConfig", "adminLock"))
+    .catch(() => getDoc(doc(db, "appConfig", "adminLock")))
+    .then((lockSnap) => {
+      if (lockSnap.exists()) {
+        state.adminLockWorkspaceId = lockSnap.data()?.workspaceId || "";
+        if (state.userProfileLoaded && state.workspacesLoaded && reconcileActiveWorkspace(false)) {
+          renderApp();
+        }
+      }
+    })
+    .catch(() => {});
+
+  const userDocRef = doc(db, "users", user.uid);
   userUnsub = onSnapshot(
-    doc(db, "users", user.uid),
+    userDocRef,
     { includeMetadataChanges: true },
     (snap) => {
       state.userProfile = snap.exists() ? snap.data() : null;
+      state.userProfileLoaded = true;
       recordCollectionSync("userProfile", snap);
-      if (state.workspaces.length > 0 && reconcileActiveWorkspace(false)) {
+      if (state.workspacesLoaded) {
+        state.wsLoading = false;
+        reconcileActiveWorkspace(false);
         renderApp();
       }
     },
     (err) => {
+      state.userProfileLoaded = true;
       recordCollectionSync("userProfile", null, err?.message || "خطا در دریافت پروفایل کاربر");
+      if (state.workspacesLoaded) {
+        state.wsLoading = false;
+        reconcileActiveWorkspace(false);
+        renderApp();
+      }
     }
   );
+
+  // Force a fresh server read of userProfile so stale IndexedDB cache cannot point to an old workspace
+  getDocFromServer(userDocRef)
+    .then((freshProfileSnap) => {
+      if (state.uid !== user.uid) return;
+      const freshData = freshProfileSnap.exists() ? freshProfileSnap.data() : null;
+      state.userProfile = freshData;
+      state.userProfileLoaded = true;
+      recordCollectionSync("userProfile", freshProfileSnap);
+      if (state.workspacesLoaded && reconcileActiveWorkspace(false)) {
+        renderApp();
+      }
+    })
+    .catch(() => {});
 
   const wsQuery = query(collection(db, "workspaces"), where("memberUids", "array-contains", user.uid));
   wsUnsub = onSnapshot(
@@ -4220,6 +4454,7 @@ async function startWorkspaceSubscription(user) {
     { includeMetadataChanges: true },
     async (snap) => {
       if (wsSlowTimer) { clearTimeout(wsSlowTimer); wsSlowTimer = null; }
+      state.workspacesLoaded = true;
       state.wsLoading = false;
       state.wsSlowHint = false;
       state.wsLoadError = "";
@@ -4241,16 +4476,19 @@ async function startWorkspaceSubscription(user) {
         }
       }
 
-      reconcileActiveWorkspace(false);
-      renderApp();
-      if (state.pendingVerifyCode && state.workspace) {
-        const pendingCode = state.pendingVerifyCode;
-        state.pendingVerifyCode = "";
-        showVerifyCertificateModal(state, actions, pendingCode);
+      if (state.userProfileLoaded) {
+        reconcileActiveWorkspace(false);
+        renderApp();
+        if (state.pendingVerifyCode && state.workspace) {
+          const pendingCode = state.pendingVerifyCode;
+          state.pendingVerifyCode = "";
+          showVerifyCertificateModal(state, actions, pendingCode);
+        }
       }
     },
     (err) => {
       if (wsSlowTimer) { clearTimeout(wsSlowTimer); wsSlowTimer = null; }
+      state.workspacesLoaded = true;
       state.wsLoading = false;
       state.wsSlowHint = false;
       state.wsLoadError = err?.message || "خطا در دریافت اطلاعات فضای کاری";
@@ -4258,6 +4496,21 @@ async function startWorkspaceSubscription(user) {
       renderApp();
     }
   );
+
+  // Force a fresh server read of workspaces list so deleted/updated workspaces reflect immediately
+  getDocsFromServer(wsQuery)
+    .then((freshWsSnap) => {
+      if (state.uid !== user.uid) return;
+      state.workspacesLoaded = true;
+      state.wsLoading = false;
+      state.wsLoadError = "";
+      state.workspaces = freshWsSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      recordCollectionSync("workspaces", freshWsSnap);
+      if (state.userProfileLoaded && reconcileActiveWorkspace(false)) {
+        renderApp();
+      }
+    })
+    .catch(() => {});
 }
 
 function renderBootFailure(err) {

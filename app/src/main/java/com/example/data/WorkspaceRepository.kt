@@ -20,6 +20,7 @@ import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -491,6 +492,157 @@ class WorkspaceRepository(
             throw e
         } catch (_: Exception) {
             // Silently ignore when offline; will lock automatically on next online session
+        }
+    }
+
+    suspend fun getAdminLockWorkspaceId(): String? {
+        return try {
+            val lockRef = db.collection("appConfig").document("adminLock")
+            val snap = withTimeoutOrNull(10_000L) {
+                runCatching { lockRef.get(Source.SERVER).await() }.getOrNull()
+            } ?: runCatching { lockRef.get().await() }.getOrNull()
+            snap?.getString("workspaceId")?.trim()?.takeIf { it.isNotBlank() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    suspend fun refreshServerSessionSnapshots(uid: String) {
+        withTimeoutOrNull(12_000L) {
+            runCatching { db.collection("users").document(uid).get(Source.SERVER).await() }
+        }
+        withTimeoutOrNull(12_000L) {
+            runCatching {
+                db.collection("workspaces")
+                    .whereArrayContains("memberUids", uid)
+                    .get(Source.SERVER)
+                    .await()
+            }
+        }
+    }
+
+    suspend fun deleteExtraWorkspace(
+        targetWorkspace: Workspace,
+        activeWorkspaceId: String
+    ): Result<Unit> {
+        val wsId = targetWorkspace.id
+        val path = "workspaces/$wsId"
+        return try {
+            val user = auth.currentUser ?: throw IllegalStateException("کاربر وارد حساب گوگل نشده است.")
+            val uid = user.uid
+            require(wsId.isNotBlank()) { "شناسه فضای کاری نامعتبر است." }
+            require(wsId != activeWorkspaceId) { "امکان حذف فضای کاری فعال فعلی وجود ندارد." }
+            require(uid == targetWorkspace.ownerUid) { "فقط سازنده و مالک اصلی فضای کاری می‌تواند آن را از سرور حذف کند." }
+
+            suspend fun deleteDocRefs(refs: List<DocumentReference>) {
+                for (chunk in refs.chunked(400)) {
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it) }
+                    awaitWrite(batch.commit())
+                }
+            }
+
+            val wsRef = db.collection("workspaces").document(wsId)
+
+            val casesSnap = CloudSyncHelper.awaitServerRead(
+                wsRef.collection("cases").whereArrayContains("memberUids", uid).get(Source.SERVER),
+                timeoutMs = 20_000L
+            )
+            for (cDoc in casesSnap.documents) {
+                val photosSnap = cDoc.reference.collection("photos")
+                    .whereArrayContains("memberUids", uid)
+                    .get()
+                    .await()
+                deleteDocRefs(photosSnap.documents.map { it.reference })
+            }
+            deleteDocRefs(casesSnap.documents.map { it.reference })
+
+            val contractsSnap = CloudSyncHelper.awaitServerRead(
+                wsRef.collection("contracts").whereArrayContains("memberUids", uid).get(Source.SERVER),
+                timeoutMs = 20_000L
+            )
+            val contractSubCols = listOf("statements", "subcontracts", "subcontractStatements", "dailyLogs")
+            for (ctDoc in contractsSnap.documents) {
+                for (subCol in contractSubCols) {
+                    val subSnap = ctDoc.reference.collection(subCol)
+                        .whereArrayContains("memberUids", uid)
+                        .get()
+                        .await()
+                    deleteDocRefs(subSnap.documents.map { it.reference })
+                }
+            }
+            deleteDocRefs(contractsSnap.documents.map { it.reference })
+
+            val memberCols = listOf(
+                "clients", "staff", "services", "equipment", "courses",
+                "nonConformities", "pettyCash", "officeLetters",
+                "leaveRequests", "meetingMinutes", "officeTasks"
+            )
+            for (col in memberCols) {
+                val snap = wsRef.collection(col)
+                    .whereArrayContains("memberUids", uid)
+                    .get()
+                    .await()
+                deleteDocRefs(snap.documents.map { it.reference })
+            }
+
+            val financeCols = listOf("cheques", "suppliers", "purchases", "payrollRuns")
+            for (col in financeCols) {
+                runCatching {
+                    val snap = wsRef.collection(col)
+                        .whereArrayContains("financeUids", uid)
+                        .get()
+                        .await()
+                    deleteDocRefs(snap.documents.map { it.reference })
+                }
+            }
+
+            val invSnap = db.collection("workspaceInvites")
+                .whereEqualTo("createdByUid", uid)
+                .get()
+                .await()
+            deleteDocRefs(
+                invSnap.documents
+                    .filter { it.getString("workspaceId") == wsId }
+                    .map { it.reference }
+            )
+
+            val examsSnap = db.collection("publicExams")
+                .whereArrayContains("memberUids", uid)
+                .get()
+                .await()
+            for (exDoc in examsSnap.documents) {
+                if (exDoc.getString("workspaceId") != wsId) continue
+                val partSnap = exDoc.reference.collection("participants")
+                    .whereArrayContains("memberUids", uid)
+                    .get()
+                    .await()
+                deleteDocRefs(partSnap.documents.map { it.reference })
+                awaitWrite(exDoc.reference.delete())
+            }
+
+            // Delete publicSites/main before deleting wsRef if it belongs to the removed workspace
+            runCatching {
+                val siteRef = db.collection("publicSites").document("main")
+                val siteSnap = runCatching { siteRef.get(Source.SERVER).await() }.getOrNull()
+                    ?: siteRef.get().await()
+                if (siteSnap.exists() && siteSnap.getString("workspaceId") == wsId) {
+                    awaitWrite(siteRef.delete())
+                }
+            }
+
+            awaitWrite(wsRef.delete())
+            if (activeWorkspaceId.isNotBlank()) {
+                upsertUserActiveWorkspace(user, activeWorkspaceId)
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
         }
     }
 

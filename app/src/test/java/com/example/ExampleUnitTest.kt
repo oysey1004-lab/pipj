@@ -1570,4 +1570,50 @@ class ExampleUnitTest {
     assertEquals(12_500_000.0, ShamsiCalendar.parseAmount("12,500,000"), 0.01)
     assertEquals(12_500.5, ShamsiCalendar.parseAmount("۱۲٬۵۰۰٫۵"), 0.01)
   }
+
+  @Test
+  fun `resolveSingleActiveWorkspace selects deterministically by activeWorkspaceId, adminLock, and timestamps`() {
+    val wsOld = Workspace(
+      id = "ws_a",
+      name = "قدیمی",
+      createdAt = com.google.firebase.Timestamp(100L, 0),
+      updatedAt = com.google.firebase.Timestamp(200L, 0)
+    )
+    val wsNew = Workspace(
+      id = "ws_b",
+      name = "جدید",
+      createdAt = com.google.firebase.Timestamp(300L, 0),
+      updatedAt = com.google.firebase.Timestamp(500L, 0)
+    )
+    val wsLock = Workspace(
+      id = "ws_c",
+      name = "قفل",
+      createdAt = com.google.firebase.Timestamp(150L, 0),
+      updatedAt = com.google.firebase.Timestamp(250L, 0)
+    )
+    val all = listOf(wsOld, wsNew, wsLock)
+
+    // Priority 1: saved activeWorkspaceId
+    assertEquals(
+      "ws_a",
+      com.example.viewmodel.SessionViewModel.resolveSingleActiveWorkspace(all, "ws_a", "ws_c")?.id
+    )
+    // Priority 2: adminLock workspaceId when activeWorkspaceId missing or invalid
+    assertEquals(
+      "ws_c",
+      com.example.viewmodel.SessionViewModel.resolveSingleActiveWorkspace(all, "", "ws_c")?.id
+    )
+    assertEquals(
+      "ws_c",
+      com.example.viewmodel.SessionViewModel.resolveSingleActiveWorkspace(all, "ws_deleted", "ws_c")?.id
+    )
+    // Priority 3: newest updatedAt, then createdAt
+    assertEquals(
+      "ws_b",
+      com.example.viewmodel.SessionViewModel.resolveSingleActiveWorkspace(all, "", "")?.id
+    )
+    assertNull(
+      com.example.viewmodel.SessionViewModel.resolveSingleActiveWorkspace(emptyList(), "ws_a", "ws_c")
+    )
+  }
 }
