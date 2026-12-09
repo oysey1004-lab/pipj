@@ -947,7 +947,7 @@ class OperationsRepository(
     sealed class PublicCertificateLookupResult {
         data class Found(val certificate: PublicCertificate, val fromServer: Boolean) : PublicCertificateLookupResult()
         data class NotFound(val normalizedCode: String) : PublicCertificateLookupResult()
-        data class Error(val message: String) : PublicCertificateLookupResult()
+        data class Error(val message: String, val isConnectionError: Boolean = true) : PublicCertificateLookupResult()
     }
 
     suspend fun publishPublicCertificate(cert: PublicCertificate): Result<Unit> {
@@ -1023,7 +1023,7 @@ class OperationsRepository(
         val extracted = QrHelper.extractCertCodeFromScan(rawInput)
         val docId = QrHelper.normalizeCertDocId(extracted)
         if (docId.isBlank()) {
-            return PublicCertificateLookupResult.Error("کد سریال یا کد رهگیری واردشده معتبر نیست.")
+            return PublicCertificateLookupResult.Error("کد سریال یا کد رهگیری واردشده معتبر نیست.", isConnectionError = false)
         }
         val ref = db.collection("publicCertificates").document(docId)
         return try {
@@ -1051,7 +1051,7 @@ class OperationsRepository(
             } else {
                 "خطا در استعلام آنلاین: ${e.localizedMessage ?: "نامشخص"}"
             }
-            PublicCertificateLookupResult.Error(msg)
+            PublicCertificateLookupResult.Error(msg, isConnectionError = true)
         }
     }
 

@@ -4318,23 +4318,27 @@ export function showVerifyCertificateModal(state, actions, initialCode = "") {
   let busy = false;
   let lookupResult = null;
   let errorMsg = "";
+  let isConnectionError = false;
 
   const runSearch = async (raw) => {
     const cleaned = extractCertCodeFromScan(raw);
     queryVal = cleaned || String(raw || "").trim();
     if (!queryVal) {
       errorMsg = "شماره گواهینامه یا لینک QR را وارد کنید.";
+      isConnectionError = false;
       lookupResult = null;
       renderModal();
       return;
     }
     busy = true;
     errorMsg = "";
+    isConnectionError = false;
     renderModal();
     try {
       lookupResult = await actions.verifyPublicCertificate(queryVal);
     } catch (e) {
-      errorMsg = e?.message || "خطا در استعلام اصالت گواهینامه";
+      errorMsg = e?.message || "خطا در برقراری ارتباط با سامانه استعلام اصالت گواهینامه";
+      isConnectionError = true;
       lookupResult = null;
     }
     busy = false;
@@ -4363,7 +4367,12 @@ export function showVerifyCertificateModal(state, actions, initialCode = "") {
           </div>
           <button class="btn btn-primary" id="vcSearchBtn" ${busy ? "disabled" : ""}>${busy ? "در حال بررسی..." : "استعلام اصالت"}</button>
         </div>
-        ${errorMsg ? `<div class="alert alert-crimson" style="margin-top:10px;">${escHtml(errorMsg)}</div>` : ""}
+        ${errorMsg ? `
+          <div class="alert ${isConnectionError ? "alert-amber" : "alert-crimson"}" style="margin-top:10px;">
+            <div>${isConnectionError ? "<strong>خطا در ارتباط با سامانه:</strong> " : ""}${escHtml(errorMsg)}</div>
+            ${isConnectionError ? `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(180,83,9,0.35);font-size:0.85rem;font-weight:700;">به دلیل استفاده از سرور خارجی، درصورتیکه خطا در ارتباط با سامانه ایجاد شد، از VPN مناسب استفاده بفرمایید.</div>` : ""}
+          </div>
+        ` : ""}
         ${lookupResult && !lookupResult.found ? `
           <div class="alert alert-crimson" style="margin-top:10px;">
             گواهینامه‌ای با کد <strong style="direction:ltr;">${escHtml(lookupResult.code || queryVal)}</strong> در سامانه یافت نشد.

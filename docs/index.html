@@ -1603,6 +1603,8 @@
       }
 
       // ==================== PUBLIC CERTIFICATE VERIFICATION ====================
+      const CERT_VERIFY_VPN_HINT = "به دلیل استفاده از سرور خارجی، درصورتیکه خطا در ارتباط با سامانه ایجاد شد، از VPN مناسب استفاده بفرمایید.";
+
       async function fetchPublicCertificate(rawCode) {
         const extracted = extractCertCode(rawCode);
         const docId = normalizeCertDocId(extracted);
@@ -1612,7 +1614,20 @@
         if (altId && candidates.indexOf(altId) === -1) candidates.push(altId);
 
         for (let i = 0; i < candidates.length; i++) {
-          const res = await fetchFirestore("/documents/publicCertificates/" + encodeURIComponent(candidates[i]) + "?key=" + encodeURIComponent(API_KEY), { cache: "no-store" });
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 15000) : null;
+          let res;
+          try {
+            const opts = ctrl ? { cache: "no-store", signal: ctrl.signal } : { cache: "no-store" };
+            res = await fetchFirestore("/documents/publicCertificates/" + encodeURIComponent(candidates[i]) + "?key=" + encodeURIComponent(API_KEY), opts);
+          } catch (err) {
+            if (err && err.name === "AbortError") {
+              throw new Error("پاسخی از سرور استعلام دریافت نشد.");
+            }
+            throw err;
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
           if (res.status === 404) continue;
           if (!res.ok) {
             const txt = await res.text();
@@ -1627,7 +1642,14 @@
       function buildVerifyResultHtml(rawQuery, result, errMsg) {
         const normCode = normalizeCertDocId(rawQuery || "");
         if (errMsg) {
-          return '<div class="alert alert-amber"><strong>خطا در ارتباط با سامانه:</strong> ' + escHtml(errMsg) + '</div>';
+          return (
+            '<div class="alert alert-amber">' +
+              '<div><strong>خطا در ارتباط با سامانه:</strong> ' + escHtml(errMsg) + '</div>' +
+              '<div style="margin-top:8px;padding-top:8px;border-top:1px dashed rgba(180,83,9,0.35);font-size:0.86rem;font-weight:700;">' +
+                escHtml(CERT_VERIFY_VPN_HINT) +
+              '</div>' +
+            '</div>'
+          );
         }
         if (result && result.notFound) {
           return (

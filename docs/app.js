@@ -2394,13 +2394,27 @@ const actions = {
     const dashId = normalizeCertDocId(rawInput);
     const underscoreId = normalizeDocId(extractCertCodeFromScan(rawInput), "").toUpperCase();
     const candidates = Array.from(new Set([dashId, underscoreId].filter((x) => x && isValidFirestoreId(x))));
+    let serverError = null;
     for (const id of candidates) {
       try {
-        const snap = await getDoc(doc(db, "publicCertificates", id));
+        const snap = await Promise.race([
+          getDocFromServer(doc(db, "publicCertificates", id)),
+          new Promise((_, reject) =>
+            setTimeout(() => reject(new Error("خطا در برقراری ارتباط با سامانه استعلام (پاسخی از سرور دریافت نشد).")), 15000)
+          )
+        ]);
         if (snap.exists()) {
           return { found: true, code: id, source: "ONLINE", data: snap.data() };
         }
-      } catch (_) {}
+      } catch (e) {
+        serverError = e;
+        try {
+          const cacheSnap = await getDoc(doc(db, "publicCertificates", id));
+          if (cacheSnap.exists()) {
+            return { found: true, code: id, source: "ONLINE", data: cacheSnap.data() };
+          }
+        } catch (_) {}
+      }
     }
 
     // Fallback search in local workspace cases/courses if not yet published online
@@ -2456,6 +2470,9 @@ const actions = {
           };
         }
       }
+    }
+    if (serverError) {
+      throw serverError;
     }
     return { found: false, code: dashId || String(rawInput || "").trim(), data: null };
   },

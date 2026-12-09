@@ -142,7 +142,7 @@ fun CertificateVerifyDialog(
                         else -> VerifyUiState.NotFound(cleaned)
                     }
                 }
-                is OperationsRepository.PublicCertificateLookupResult.Error -> VerifyUiState.Error(res.message)
+                is OperationsRepository.PublicCertificateLookupResult.Error -> VerifyUiState.Error(res.message, res.isConnectionError)
             }
             isSearching = false
         }
@@ -226,10 +226,24 @@ fun CertificateVerifyDialog(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Warning, contentDescription = null, tint = AmberSecondary)
-                                Spacer(Modifier.width(8.dp))
-                                Text(state.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = AmberSecondary)
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(state.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                                }
+                                if (state.isConnectionError) {
+                                    HorizontalDivider(color = AmberSecondary.copy(alpha = 0.35f))
+                                    Text(
+                                        "به دلیل استفاده از سرور خارجی، درصورتیکه خطا در ارتباط با سامانه ایجاد شد، از VPN مناسب استفاده بفرمایید.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
                             }
                         }
                     }
@@ -371,5 +385,5 @@ private sealed class VerifyUiState {
     data object Idle : VerifyUiState()
     data class Verified(val certificate: PublicCertificate, val fromOnlineServer: Boolean, val localOnly: Boolean) : VerifyUiState()
     data class NotFound(val code: String) : VerifyUiState()
-    data class Error(val message: String) : VerifyUiState()
+    data class Error(val message: String, val isConnectionError: Boolean = true) : VerifyUiState()
 }
