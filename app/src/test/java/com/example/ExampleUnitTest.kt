@@ -721,6 +721,57 @@ class ExampleUnitTest {
   }
 
   @Test
+  fun `elevator and escalator template uses latest INSO standards, expanded tests, and atomic checklists`() {
+    val elevator = DefaultTemplates.defaultServices("ws_elev", "u_elev").first { it.code == "elevator" }
+    assertEquals(15, elevator.specFields.size)
+    assertTrue(elevator.specFields.any { it.key == "appliedStandard" && it.options.any { opt -> opt.contains("INSO 6303-20") } })
+    assertTrue(elevator.specFields.any { it.key == "inspectionKind" })
+    assertTrue(elevator.specFields.any { it.key == "trackingNoInso" })
+
+    assertEquals(71, elevator.tests.size)
+    assertTrue(elevator.tests.any { it.label.contains("UCM") && it.defaultLimit == "1200" })
+    assertTrue(elevator.tests.any { it.label.contains("ACOP") })
+    assertTrue(elevator.tests.any { it.label.contains("INSO 22517") })
+    assertTrue(elevator.tests.any { it.label.contains("INSO 12961") })
+    assertTrue(elevator.tests.any { it.label.contains("INSO 6303-3") })
+
+    assertEquals(10, elevator.sections.size)
+    val allChecklistItems = elevator.sections.flatMap { it.items }
+    assertEquals(128, allChecklistItems.size)
+    assertTrue(allChecklistItems.all { it.text.isNotBlank() && it.standardRef.isNotBlank() })
+    assertTrue(allChecklistItems.any { it.standardRef.contains("INSO 13836-1") })
+    assertTrue(allChecklistItems.any { it.standardRef.contains("INSO 6303-20") })
+
+    for ((usageKey, _) in DefaultTemplates.filterOptionsForService("elevator").filter { it.first.isNotBlank() }) {
+      val testsCount = elevator.tests.count { InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, usageKey, false) }
+      val itemsCount = elevator.sections
+        .filter { InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, usageKey, false) }
+        .sumOf { it.items.size }
+      assertTrue("Elevator usage '$usageKey' tests must be >= 18 (got $testsCount)", testsCount >= 18)
+      assertTrue("Elevator usage '$usageKey' atomic items must be >= 30 (got $itemsCount)", itemsCount >= 30)
+      assertTrue(DefaultTemplates.usageGuidanceFor("elevator", usageKey).contains("INSO"))
+    }
+
+    val legacyElevator = ServiceTemplate(
+      id = "svc_elevator",
+      workspaceId = "ws_elev",
+      code = "elevator",
+      name = "آسانسور و پله‌برقی",
+      subItems = listOf(ServiceSubItem("تعرفه قدیم", 29_000_000.0)),
+      specFields = listOf(SpecFieldDef("equipmentType", "نوع تجهیز", "sel", listOf("آسانسور کششی"))),
+      tests = listOf(TestTemplateDef("تست قدیمی", "mm", "<=", "10", "traction")),
+      sections = listOf(
+        ChecklistSectionDef("قدیمی", "traction", listOf(ChecklistItemDef("el1", "مورد تجمیعی قدیم", "ISIRI 6303")))
+      )
+    )
+    assertTrue(DefaultTemplates.inspectionServiceIsOutdated(legacyElevator, elevator))
+    val upgraded = DefaultTemplates.resolveEffectiveService(legacyElevator, "elevator", "ws_elev", "u_elev")!!
+    assertEquals(72, upgraded.tests.size) // 71 INSO + 1 preserved custom test
+    assertEquals(29_000_000.0, upgraded.subItems.first().price, 0.01)
+    assertFalse(DefaultTemplates.inspectionServiceIsOutdated(upgraded, elevator))
+  }
+
+  @Test
   fun `inspection case projectAddress defaults cleanly and preserves project site address`() {
     val blankCase = InspectionCase(caseNo = "P-1404-204")
     assertEquals("", blankCase.projectAddress)

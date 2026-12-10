@@ -477,6 +477,25 @@ test("9 built-in HSE service templates, usage filters, and effective resolution"
   assert.equal(matchesUsageFilter("proc,term", "hosp", true), true);
   assert.equal(matchesUsageFilter("", "", false), true);
   assert.equal(matchesUsageFilter("", "hosp", false), false);
+
+  const elev = defs.find((s) => s.code === "elevator");
+  assert.equal(elev.specFields.length, 15);
+  assert.equal(elev.tests.length, 71);
+  assert.equal(elev.sections.length, 10);
+  const elevItems = elev.sections.flatMap((s) => s.items);
+  assert.equal(elevItems.length, 128);
+  assert.equal(new Set(elevItems.map((i) => i.code)).size, 128);
+  assert.ok(elev.tests.some((t) => t.label.includes("UCM") && t.defaultLimit === "1200"));
+  assert.ok(elev.tests.some((t) => t.label.includes("INSO 22517")));
+  for (const [usageKey] of filterOptionsForService("elevator").filter(([k]) => !!k)) {
+    const tCount = elev.tests.filter((t) => matchesUsageFilter(t.equipTypeFilter, usageKey, false)).length;
+    const iCount = elev.sections
+      .filter((s) => matchesUsageFilter(s.equipTypeFilter, usageKey, false))
+      .reduce((acc, s) => acc + s.items.length, 0);
+    assert.ok(tCount >= 18, `expected >= 18 tests for elevator:${usageKey}, got ${tCount}`);
+    assert.ok(iCount >= 30, `expected >= 30 atomic items for elevator:${usageKey}, got ${iCount}`);
+    assert.ok(usageGuidanceFor("elevator", usageKey).includes("INSO"));
+  }
 });
 
 test("Operator-based test evaluation, itemized VAT math, exact splitting, CSV & annual leave", () => {
