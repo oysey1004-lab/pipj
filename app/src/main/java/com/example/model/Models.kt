@@ -785,6 +785,7 @@ data class Workspace(
     val useDigitalStampOnPdf: Boolean = true,
     val defaultCertLayoutJson: String = "",
     val invoiceLayoutJson: String = "",
+    val reportSidebarLogos: List<String> = emptyList(),
     val examPortalBaseUrl: String = DEFAULT_EXAM_PORTAL_URL,
     val ownerUid: String = "",
     val lastInviteId: String = "",
@@ -801,10 +802,29 @@ data class Workspace(
 ) {
     companion object {
         const val DEFAULT_EXAM_PORTAL_URL = "https://oysey1004-lab.github.io/pipj/"
+        const val MAX_REPORT_SIDEBAR_LOGOS = 12
     }
 
     fun effectiveExamPortalBaseUrl(): String =
         examPortalBaseUrl.trim().ifBlank { DEFAULT_EXAM_PORTAL_URL }
+
+    fun effectiveWebsite(): String =
+        web.trim().ifBlank { effectiveExamPortalBaseUrl() }
+
+    fun reportFooterContactText(): String {
+        val parts = buildList {
+            val cleanAddr = addr.trim()
+            val cleanPhone = phone.trim()
+            val cleanWeb = effectiveWebsite()
+            if (cleanAddr.isNotBlank()) add("نشانی: $cleanAddr")
+            if (cleanPhone.isNotBlank()) add("تلفن: $cleanPhone")
+            if (cleanWeb.isNotBlank()) add("وب‌سایت: $cleanWeb")
+        }
+        return if (parts.isNotEmpty()) parts.joinToString("  •  ") else "گزارش فنی و گواهینامه ایمنی"
+    }
+
+    fun normalizedReportSidebarLogos(): List<String> =
+        reportSidebarLogos.map { it.trim() }.filter { it.isNotBlank() }.take(MAX_REPORT_SIDEBAR_LOGOS)
 
     fun buildExamUrl(token: String): String {
         val base = effectiveExamPortalBaseUrl().trimEnd('/')

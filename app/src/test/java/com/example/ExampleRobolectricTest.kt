@@ -1,6 +1,7 @@
 package com.example
 
 import android.content.Context
+import android.graphics.RectF
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.DefaultTemplates
 import com.example.model.CourseAttendee
@@ -19,6 +20,7 @@ import com.example.model.distributeAmountExact
 import com.example.model.nextCaseSequence
 import com.example.model.nextCourseSequence
 import com.example.util.ExamMessagingHelper
+import com.example.util.PdfGenerator
 import com.example.util.ShamsiCalendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -287,5 +289,23 @@ class ExampleRobolectricTest {
     assertEquals(4_000_000.0, multiCourse.netProfit(), 0.01)
     assertEquals("TRN-INV-TRN-1404-302-3", multiCourse.nextPartyInvoiceNo())
     assertTrue(multiCourse.hasAnyFinalizedOrPaidInvoice())
+  }
+
+  @Test
+  fun `certificate 30mm sidebar divides vertical slots evenly from top to bottom`() {
+    val box = RectF(479.96f, 104f, 565f, 796f)
+    assertTrue(PdfGenerator.computeSidebarSlotRects(box, 0).isEmpty())
+
+    val slots = PdfGenerator.computeSidebarSlotRects(box, 4)
+    assertEquals(4, slots.size)
+    val expectedHeight = slots[0].height()
+    slots.forEachIndexed { idx, r ->
+      assertTrue(r.left > box.left && r.right < box.right)
+      assertTrue(r.top >= box.top && r.bottom <= box.bottom)
+      assertEquals(expectedHeight, r.height(), 0.2f)
+      if (idx > 0) {
+        assertTrue("Slot $idx should appear below slot ${idx - 1}", r.top > slots[idx - 1].bottom)
+      }
+    }
   }
 }

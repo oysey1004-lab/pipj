@@ -1743,4 +1743,33 @@ class ExampleUnitTest {
       com.example.viewmodel.SessionViewModel.resolveSingleActiveWorkspace(emptyList(), "ws_a", "ws_c")
     )
   }
+
+  @Test
+  fun `safety certificate 30mm sidebar width, footer contact text, and logo normalization behave accurately`() {
+    assertEquals(30f * 72f / 25.4f, com.example.util.PdfGenerator.REPORT_SIDEBAR_WIDTH_PT, 0.01f)
+    assertEquals(85.04f, com.example.util.PdfGenerator.REPORT_SIDEBAR_WIDTH_PT, 0.05f)
+
+    val ws = Workspace(
+      name = "پرهام ایمن پرداز جنوب",
+      addr = "اهواز، کیانپارس، خیابان ۲ غربی",
+      phone = "061-33334444",
+      web = "https://pipj.ir",
+      examPortalBaseUrl = "https://oysey1004-lab.github.io/pipj/",
+      reportSidebarLogos = (1..15).map { "  logo_$it  " } + listOf("", "   ")
+    )
+    val footer = com.example.util.PdfGenerator.formatInspectionReportFooter(ws)
+    assertTrue(footer.contains("اهواز، کیانپارس، خیابان ۲ غربی"))
+    assertTrue(footer.contains("061-33334444"))
+    assertTrue(footer.contains("https://pipj.ir"))
+    assertFalse(footer.contains("پرهام ایمن پرداز جنوب"))
+    assertFalse(footer.contains("کد رهگیری"))
+
+    val fallbackFooter = ws.copy(web = "").reportFooterContactText()
+    assertTrue(fallbackFooter.contains("https://oysey1004-lab.github.io/pipj/"))
+
+    val cleanLogos = ws.normalizedReportSidebarLogos()
+    assertEquals(Workspace.MAX_REPORT_SIDEBAR_LOGOS, cleanLogos.size)
+    assertEquals("logo_1", cleanLogos.first())
+    assertEquals("logo_12", cleanLogos.last())
+  }
 }

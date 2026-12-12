@@ -2,6 +2,7 @@ import {
   CERT_TEMPLATE_STYLES,
   COST_CENTERS,
   DOCUMENT_SEAL_SCOPES,
+  MAX_REPORT_SIDEBAR_LOGOS,
   SEAL_ELEMENT_KEYS,
   buildCertificateVerifyUrl,
   computeFinancialStatements,
@@ -9,9 +10,12 @@ import {
   defaultSealConfigForScope,
   escHtml,
   evaluateTestItem,
+  formatInspectionReportFooter,
   formatPlainNumber,
   formatRial,
   generateQrSvg,
+  moveReportSidebarLogo,
+  normalizeReportSidebarLogos,
   parseCertLayout,
   parseNum,
   parseSealLayouts,
@@ -90,6 +94,7 @@ function imgSrcFromBase64(b64) {
 }
 
 function openStudioModal(title, bodyHtml, footerHtml = "", wide = true) {
+  document.body.classList.remove("printing-cert-report");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
   if (panel) panel.style.maxWidth = wide ? "980px" : "880px";
@@ -100,6 +105,7 @@ function openStudioModal(title, bodyHtml, footerHtml = "", wide = true) {
 }
 
 function closeStudioModal() {
+  document.body.classList.remove("printing-cert-report");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
   if (panel) panel.style.maxWidth = "";
@@ -615,6 +621,158 @@ export function showCertLayoutDesignerModal(state, actions, course = null, onSav
   renderDesigner();
 }
 
+export function showReportSidebarLogosModal(state, actions, onSaved = null) {
+  let draftLogos = normalizeReportSidebarLogos(state.workspace?.reportSidebarLogos);
+  let removeWhiteBg = true;
+  let busy = false;
+
+  const renderManager = () => {
+    openStudioModal(
+      "لوگوهای کادر سمت راست گواهینامه ارزیابی ایمنی (عرض ۳۰ میلی‌متر)",
+      `
+        <div class="alert alert-blue" style="margin-bottom:12px;">
+          لوگوهای شرکت‌ها یا کارفرمایان همکار را به ترتیب دلخواه اضافه کنید. این لوگوها در همه صفحات گواهینامه ارزیابی ایمنی، زیر هدر در کادر روشن سمت راست به عرض <strong>۳۰ میلی‌متر</strong> از بالا به پایین به‌صورت مساوی تقسیم و چاپ می‌شوند.
+        </div>
+
+        <div class="list-row" style="margin-bottom:12px;">
+          <label style="display:flex;align-items:center;gap:6px;font-weight:700;">
+            <input type="checkbox" id="rslRemoveBg" ${removeWhiteBg ? "checked" : ""} />
+            حذف خودکار پس‌زمینه سفید لوگو هنگام افزودن
+          </label>
+          <label class="btn btn-primary btn-sm" style="cursor:pointer;${busy || draftLogos.length >= MAX_REPORT_SIDEBAR_LOGOS ? "opacity:0.55;pointer-events:none;" : ""}">
+            + افزودن لوگو (${toPersianDigits(draftLogos.length)} از ${toPersianDigits(MAX_REPORT_SIDEBAR_LOGOS)})
+            <input type="file" accept="image/*" multiple id="rslAddFiles" style="display:none;" />
+          </label>
+        </div>
+
+        <div style="display:grid;grid-template-columns:34mm minmax(0,1fr);gap:14px;align-items:start;">
+          <div>
+            <div class="muted" style="font-size:0.78rem;margin-bottom:6px;text-align:center;">پیش‌نمایش کادر ۳۰ میلی‌متری</div>
+            <div class="cert-logos-preview-box">
+              ${draftLogos.length
+                ? draftLogos.map((b64, idx) => `
+                    <div class="cert-sidebar-slot" style="min-height:42px;">
+                      <img src="${escHtml(imgSrcFromBase64(b64))}" alt="پیش‌نمایش لوگو ${toPersianDigits(idx + 1)}" />
+                    </div>
+                  `).join("")
+                : `<div class="cert-sidebar-empty">هنوز لوگویی اضافه نشده است</div>`
+              }
+            </div>
+          </div>
+
+          <div>
+            ${draftLogos.length === 0 ? `
+              <div class="card" style="text-align:center;color:var(--muted);">
+                هیچ لوگویی برای کادر سمت راست ثبت نشده است. از دکمه «+ افزودن لوگو» یک یا چند لوگو انتخاب کنید.
+              </div>
+            ` : draftLogos.map((b64, idx) => `
+              <div class="list-card" style="padding:10px 12px;">
+                <div class="list-row">
+                  <div style="display:flex;align-items:center;gap:10px;">
+                    <span class="badge badge-teal">#${toPersianDigits(idx + 1)}</span>
+                    <div style="width:58px;height:44px;border:1px solid #cbd5e1;border-radius:8px;background:#fcfdff;display:flex;align-items:center;justify-content:center;padding:4px;">
+                      <img src="${escHtml(imgSrcFromBase64(b64))}" alt="لوگو ${toPersianDigits(idx + 1)}" style="max-width:100%;max-height:100%;object-fit:contain;" />
+                    </div>
+                    <strong>جایگاه ${toPersianDigits(idx + 1)} از بالا</strong>
+                  </div>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-outline btn-sm rsl-up" data-idx="${idx}" ${idx === 0 ? "disabled" : ""} title="انتقال به بالا">▲</button>
+                    <button type="button" class="btn btn-outline btn-sm rsl-down" data-idx="${idx}" ${idx === draftLogos.length - 1 ? "disabled" : ""} title="انتقال به پایین">▼</button>
+                    <button type="button" class="btn btn-outline btn-sm rsl-del" data-idx="${idx}" style="color:var(--crimson);">حذف</button>
+                  </div>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `,
+      `
+        <button type="button" class="btn btn-outline" id="rslCancel">انصراف</button>
+        <button type="button" class="btn btn-primary" id="rslSave" ${busy ? "disabled" : ""}>ذخیره و همگام‌سازی ابری لوگوها</button>
+      `,
+      true
+    );
+
+    const bgChk = document.getElementById("rslRemoveBg");
+    if (bgChk) bgChk.onchange = (e) => { removeWhiteBg = e.target.checked; };
+
+    const fileInp = document.getElementById("rslAddFiles");
+    if (fileInp) {
+      fileInp.onchange = async (e) => {
+        const files = Array.from(e.target.files || []);
+        if (!files.length) return;
+        const remaining = MAX_REPORT_SIDEBAR_LOGOS - draftLogos.length;
+        if (remaining <= 0) {
+          return actions.toast(`حداکثر ${toPersianDigits(MAX_REPORT_SIDEBAR_LOGOS)} لوگو مجاز است.`);
+        }
+        busy = true;
+        renderManager();
+        try {
+          for (const f of files.slice(0, remaining)) {
+            const { base64 } = await fileToCompressedPngOrJpegBase64(f, {
+              removeWhiteBg,
+              maxDim: 220,
+              maxChars: 28000
+            });
+            if (base64 && base64.length <= 40000) {
+              draftLogos = [...draftLogos, base64];
+            }
+          }
+          if (files.length > remaining) {
+            actions.toast(`سقف ${toPersianDigits(MAX_REPORT_SIDEBAR_LOGOS)} لوگو پر شد.`);
+          }
+        } catch (err) {
+          actions.toast(err.message || "خطا در پردازش تصویر لوگو");
+        } finally {
+          busy = false;
+          renderManager();
+        }
+      };
+    }
+
+    document.querySelectorAll(".rsl-up").forEach((b) => {
+      b.onclick = () => {
+        draftLogos = moveReportSidebarLogo(draftLogos, Number(b.dataset.idx), -1);
+        renderManager();
+      };
+    });
+    document.querySelectorAll(".rsl-down").forEach((b) => {
+      b.onclick = () => {
+        draftLogos = moveReportSidebarLogo(draftLogos, Number(b.dataset.idx), 1);
+        renderManager();
+      };
+    });
+    document.querySelectorAll(".rsl-del").forEach((b) => {
+      b.onclick = () => {
+        const idx = Number(b.dataset.idx);
+        draftLogos = draftLogos.filter((_, i) => i !== idx);
+        renderManager();
+      };
+    });
+
+    document.getElementById("rslCancel").onclick = () => {
+      closeStudioModal();
+      if (onSaved) onSaved(false);
+    };
+    document.getElementById("rslSave").onclick = async () => {
+      try {
+        busy = true;
+        renderManager();
+        const saved = await actions.saveReportSidebarLogos(draftLogos);
+        if (state.workspace) state.workspace.reportSidebarLogos = saved;
+        closeStudioModal();
+        if (onSaved) onSaved(true);
+      } catch (err) {
+        busy = false;
+        renderManager();
+        actions.toast(err.message || "خطا در ذخیره لوگوها");
+      }
+    };
+  };
+
+  renderManager();
+}
+
 // ==================== UNIVERSAL PRINT A4 DOCUMENT SHELL ====================
 
 function showPrintDocumentModal({ title, scopeKey, renderSheetHtml }, state, actions, backCallback = null) {
@@ -622,6 +780,7 @@ function showPrintDocumentModal({ title, scopeKey, renderSheetHtml }, state, act
   const scopeMeta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === scopeKey);
 
   const renderModal = () => {
+    const sidebarLogoCount = normalizeReportSidebarLogos(state.workspace?.reportSidebarLogos).length;
     openStudioModal(
       title,
       `
@@ -629,6 +788,7 @@ function showPrintDocumentModal({ title, scopeKey, renderSheetHtml }, state, act
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" id="prDoPrintBtn">چاپ / ذخیره PDF</button>
             ${perm.canCustomizeSeals && scopeMeta ? `<button type="button" class="btn btn-outline btn-sm" id="prEditSealsBtn">تنظیم محل مهر و امضا (${escHtml(scopeMeta.labelFa)})</button>` : ""}
+            ${scopeKey === "INSPECTION_REPORT" && perm.canCustomizeSeals ? `<button type="button" class="btn btn-outline btn-sm" id="prReportLogosBtn">+ لوگوهای کادر ۳۰ میلی‌متری (${toPersianDigits(sidebarLogoCount)})</button>` : ""}
           </div>
           ${backCallback ? `<button type="button" class="btn btn-outline btn-sm" id="prBackBtn">بازگشت</button>` : ""}
         </div>
@@ -638,12 +798,19 @@ function showPrintDocumentModal({ title, scopeKey, renderSheetHtml }, state, act
       `,
       `<button class="btn btn-outline" id="prCloseBtn">بستن</button>`
     );
+    document.body.classList.toggle("printing-cert-report", scopeKey === "INSPECTION_REPORT");
 
     document.getElementById("prDoPrintBtn").onclick = () => window.print();
     const editBtn = document.getElementById("prEditSealsBtn");
     if (editBtn) {
       editBtn.onclick = () => {
         showSealLayoutStudioModal(state, actions, scopeKey, () => renderModal());
+      };
+    }
+    const logosBtn = document.getElementById("prReportLogosBtn");
+    if (logosBtn) {
+      logosBtn.onclick = () => {
+        showReportSidebarLogosModal(state, actions, () => renderModal());
       };
     }
     const bk = document.getElementById("prBackBtn");
@@ -856,125 +1023,164 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
     {
       title: `گزارش فنی بازرسی — ${caseItem.caseNo}`,
       scopeKey: "INSPECTION_REPORT",
-      renderSheetHtml: () => `
-        ${renderA4HeaderHtml(workspace, `گزارش فنی ${caseItem.serviceName}`, [
-          `شماره پرونده: <strong>${escHtml(caseItem.caseNo)}</strong>`,
-          `تاریخ بازدید: ${toPersianDigits(caseItem.visitDateShamsi || caseItem.dateShamsi)}`
-        ])}
-        <div class="print-grid-2">
-          <div><strong>کارفرما:</strong> ${escHtml(caseItem.clientName)}</div>
-          <div><strong>کارشناس مسئول:</strong> ${escHtml(caseItem.expertName || "-")}</div>
-          <div><strong>نشانی محل اجرا:</strong> ${escHtml(caseItem.projectAddress || "-")}</div>
-          <div><strong>نتیجه نهایی بازرسی:</strong> <strong>${escHtml(caseItem.overallResult || "در حال بررسی")}</strong></div>
-          ${caseItem.gpsCoords ? `<div><strong>مختصات GPS:</strong> <span style="direction:ltr;">${escHtml(caseItem.gpsCoords)}</span></div>` : ""}
-          ${caseItem.trackingCode ? `<div><strong>کد رهگیری اصالت:</strong> <span style="direction:ltr;">${escHtml(caseItem.trackingCode)}</span></div>` : ""}
-        </div>
+      renderSheetHtml: () => {
+        const currentWs = state.workspace || workspace;
+        const sidebarLogos = normalizeReportSidebarLogos(currentWs?.reportSidebarLogos);
+        const footerContactText = formatInspectionReportFooter(currentWs);
+        const bodyContentHtml = `
+          <div class="print-grid-2">
+            <div><strong>کارفرما:</strong> ${escHtml(caseItem.clientName)}</div>
+            <div><strong>کارشناس مسئول:</strong> ${escHtml(caseItem.expertName || "-")}</div>
+            <div><strong>نشانی محل اجرا:</strong> ${escHtml(caseItem.projectAddress || "-")}</div>
+            <div><strong>نتیجه نهایی بازرسی:</strong> <strong>${escHtml(caseItem.overallResult || "در حال بررسی")}</strong></div>
+            ${caseItem.gpsCoords ? `<div><strong>مختصات GPS:</strong> <span style="direction:ltr;">${escHtml(caseItem.gpsCoords)}</span></div>` : ""}
+            ${caseItem.trackingCode ? `<div><strong>کد رهگیری اصالت:</strong> <span style="direction:ltr;">${escHtml(caseItem.trackingCode)}</span></div>` : ""}
+          </div>
 
-        ${specEntries.length ? `
-          <div style="margin-bottom:10px;">
-            <strong>مشخصات فنی تجهیز / سامانه مورد ارزیابی:</strong>
-            <div class="print-grid-2" style="margin-top:4px;">
-              ${specEntries.map(([k, v]) => {
-                const fDef = (tpl?.specFields || []).find((sf) => sf.key === k);
-                const lbl = k === "equipmentTag" ? "شناسه / کد تجهیز اصلی" : (fDef?.label || k);
-                return `<div><strong>${escHtml(lbl)}:</strong> ${escHtml(v)}</div>`;
-              }).join("")}
+          ${specEntries.length ? `
+            <div style="margin-bottom:10px;">
+              <strong>مشخصات فنی تجهیز / سامانه مورد ارزیابی:</strong>
+              <div class="print-grid-2" style="margin-top:4px;">
+                ${specEntries.map(([k, v]) => {
+                  const fDef = (tpl?.specFields || []).find((sf) => sf.key === k);
+                  const lbl = k === "equipmentTag" ? "شناسه / کد تجهیز اصلی" : (fDef?.label || k);
+                  return `<div><strong>${escHtml(lbl)}:</strong> ${escHtml(v)}</div>`;
+                }).join("")}
+              </div>
             </div>
-          </div>
-        ` : ""}
+          ` : ""}
 
-        ${usedInstruments.length ? `
-          <div style="margin-bottom:10px;font-size:0.82rem;">
-            <strong>تجهیزات و ابزارهای کالیبره مورداستفاده:</strong>
-            ${usedInstruments.map((inst) => `${escHtml(inst.name)} (${escHtml(inst.qrCode)}${inst.calibrationExpiryShamsi ? ` - انقضا کالیبراسیون: ${toPersianDigits(inst.calibrationExpiryShamsi)}` : ""})`).join(" | ")}
-          </div>
-        ` : ""}
+          ${usedInstruments.length ? `
+            <div style="margin-bottom:10px;font-size:0.82rem;">
+              <strong>تجهیزات و ابزارهای کالیبره مورداستفاده:</strong>
+              ${usedInstruments.map((inst) => `${escHtml(inst.name)} (${escHtml(inst.qrCode)}${inst.calibrationExpiryShamsi ? ` - انقضا کالیبراسیون: ${toPersianDigits(inst.calibrationExpiryShamsi)}` : ""})`).join(" | ")}
+            </div>
+          ` : ""}
 
-        ${tests.length ? `
-          <table style="margin-bottom:10px;">
-            <thead><tr><th>#</th><th>آیتم اندازه‌گیری</th>${hasTestIdentifiers ? "<th>شناسه تجهیز</th>" : ""}<th>مقدار قرائت‌شده</th><th>حد مجاز</th><th>نتیجه</th></tr></thead>
-            <tbody>
-              ${tests.map((t, idx) => {
-                const isManual = t.operator === "manual";
-                const rawVal = isManual ? (t.manualResult || t.value || "-") : (t.value ?? t.measured ?? "-");
-                const limRaw = t.limit || t.defaultLimit || t.maxLimit || t.minLimit || "";
-                const limitStr = isManual
-                  ? (limRaw || "کنترل کیفی")
-                  : (t.operator && limRaw)
-                    ? `${t.operator} ${limRaw}`
-                    : (t.minLimit || t.maxLimit)
-                      ? `${t.minLimit || "-"} .. ${t.maxLimit || "-"}`
-                      : (limRaw || "-");
-                const autoEval = evaluateTestItem(t);
-                const stText = t.status === "PASS"
-                  ? "قبول ✓"
-                  : t.status === "FAIL"
-                    ? "مردود ✕"
-                    : t.status === "NA"
-                      ? "غیرمرتبط"
-                      : (autoEval.labelFa || t.status || "-");
-                const noteLine = String(t.note || "").trim()
-                  ? `<div class="muted" style="font-size:0.74rem;">محل/توضیح: ${escHtml(t.note)}</div>`
-                  : "";
-                return `
+          ${tests.length ? `
+            <table style="margin-bottom:10px;">
+              <thead><tr><th>#</th><th>آیتم اندازه‌گیری</th>${hasTestIdentifiers ? "<th>شناسه تجهیز</th>" : ""}<th>مقدار قرائت‌شده</th><th>حد مجاز</th><th>نتیجه</th></tr></thead>
+              <tbody>
+                ${tests.map((t, idx) => {
+                  const isManual = t.operator === "manual";
+                  const rawVal = isManual ? (t.manualResult || t.value || "-") : (t.value ?? t.measured ?? "-");
+                  const limRaw = t.limit || t.defaultLimit || t.maxLimit || t.minLimit || "";
+                  const limitStr = isManual
+                    ? (limRaw || "کنترل کیفی")
+                    : (t.operator && limRaw)
+                      ? `${t.operator} ${limRaw}`
+                      : (t.minLimit || t.maxLimit)
+                        ? `${t.minLimit || "-"} .. ${t.maxLimit || "-"}`
+                        : (limRaw || "-");
+                  const autoEval = evaluateTestItem(t);
+                  const stText = t.status === "PASS"
+                    ? "قبول ✓"
+                    : t.status === "FAIL"
+                      ? "مردود ✕"
+                      : t.status === "NA"
+                        ? "غیرمرتبط"
+                        : (autoEval.labelFa || t.status || "-");
+                  const noteLine = String(t.note || "").trim()
+                    ? `<div class="muted" style="font-size:0.74rem;">محل/توضیح: ${escHtml(t.note)}</div>`
+                    : "";
+                  return `
+                    <tr>
+                      <td>${toPersianDigits(idx + 1)}</td>
+                      <td>${escHtml(t.label)}${noteLine}</td>
+                      ${hasTestIdentifiers ? `<td><strong>${escHtml(t.identifier || "-")}</strong></td>` : ""}
+                      <td style="direction:ltr;">${toPersianDigits(rawVal || "-")} ${!isManual ? escHtml(t.unit || "") : ""}</td>
+                      <td style="direction:ltr;">${toPersianDigits(limitStr)} ${!isManual ? escHtml(t.unit || "") : ""}</td>
+                      <td><strong>${escHtml(stText)}</strong></td>
+                    </tr>
+                  `;
+                }).join("")}
+              </tbody>
+            </table>
+          ` : ""}
+
+          ${checkEntries.length ? `
+            <table style="margin-bottom:10px;">
+              <thead><tr><th>کد / بند چک‌لیست</th><th>شرح بررسی ایمنی</th><th>وضعیت</th></tr></thead>
+              <tbody>
+                ${checkEntries.map(([k, v]) => `
                   <tr>
-                    <td>${toPersianDigits(idx + 1)}</td>
-                    <td>${escHtml(t.label)}${noteLine}</td>
-                    ${hasTestIdentifiers ? `<td><strong>${escHtml(t.identifier || "-")}</strong></td>` : ""}
-                    <td style="direction:ltr;">${toPersianDigits(rawVal || "-")} ${!isManual ? escHtml(t.unit || "") : ""}</td>
-                    <td style="direction:ltr;">${toPersianDigits(limitStr)} ${!isManual ? escHtml(t.unit || "") : ""}</td>
-                    <td><strong>${escHtml(stText)}</strong></td>
+                    <td>${escHtml(k)}</td>
+                    <td>${escHtml(findCheckLabel(k))}</td>
+                    <td><strong>${v === "PASS" ? "منطبق ✓" : v === "FAIL" ? "عدم انطباق ✕" : escHtml(v)}</strong></td>
                   </tr>
-                `;
-              }).join("")}
-            </tbody>
-          </table>
-        ` : ""}
+                `).join("")}
+              </tbody>
+            </table>
+          ` : ""}
 
-        ${checkEntries.length ? `
-          <table style="margin-bottom:10px;">
-            <thead><tr><th>کد / بند چک‌لیست</th><th>شرح بررسی ایمنی</th><th>وضعیت</th></tr></thead>
-            <tbody>
-              ${checkEntries.map(([k, v]) => `
-                <tr>
-                  <td>${escHtml(k)}</td>
-                  <td>${escHtml(findCheckLabel(k))}</td>
-                  <td><strong>${v === "PASS" ? "منطبق ✓" : v === "FAIL" ? "عدم انطباق ✕" : escHtml(v)}</strong></td>
-                </tr>
-              `).join("")}
-            </tbody>
-          </table>
-        ` : ""}
+          ${caseItem.inspectorNote ? `<p><strong>توضیحات و جمع‌بندی فنی کارشناس:</strong> ${escHtml(caseItem.inspectorNote)}</p>` : ""}
 
-        ${caseItem.inspectorNote ? `<p><strong>توضیحات و جمع‌بندی فنی کارشناس:</strong> ${escHtml(caseItem.inspectorNote)}</p>` : ""}
-
-        ${photos.length ? `
-          <div style="margin:10px 0;">
-            <strong>مستندات تصویری بازرسی میدانی:</strong>
-            <div class="photo-grid" style="margin-top:6px;">
-              ${photos.map((ph) => `
-                <div class="photo-card">
-                  <img src="data:image/jpeg;base64,${escHtml(ph.thumbnailBase64)}" alt="${escHtml(ph.caption)}" />
-                  <div class="photo-meta">${escHtml(ph.caption || "")} (${toPersianDigits(ph.capturedAtShamsi || "")})</div>
-                </div>
-              `).join("")}
+          ${photos.length ? `
+            <div style="margin:10px 0;">
+              <strong>مستندات تصویری بازرسی میدانی:</strong>
+              <div class="photo-grid" style="margin-top:6px;">
+                ${photos.map((ph) => `
+                  <div class="photo-card">
+                    <img src="data:image/jpeg;base64,${escHtml(ph.thumbnailBase64)}" alt="${escHtml(ph.caption)}" />
+                    <div class="photo-meta">${escHtml(ph.caption || "")} (${toPersianDigits(ph.capturedAtShamsi || "")})</div>
+                  </div>
+                `).join("")}
+              </div>
             </div>
-          </div>
-        ` : ""}
+          ` : ""}
 
-        <div style="display:flex;justify-content:space-between;align-items:center;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;margin-top:10px;background:#f8fafc;">
-          <div>
-            <strong>استعلام آنلاین اصالت گزارش و گواهینامه فنی</strong>
-            <div class="muted">با اسکن بارکد QR مستقیماً در وب شرکت بررسی شود • کد رهگیری: <span style="direction:ltr;">${escHtml(qrCode)}</span> • اعتبار: ${toPersianDigits(caseItem.validUntilShamsi || "-")}</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;margin-top:10px;background:#f8fafc;page-break-inside:avoid;">
+            <div>
+              <strong>استعلام آنلاین اصالت گزارش و گواهینامه فنی</strong>
+              <div class="muted">با اسکن بارکد QR مستقیماً در وب شرکت بررسی شود • کد رهگیری: <span style="direction:ltr;">${escHtml(qrCode)}</span> • اعتبار: ${toPersianDigits(caseItem.validUntilShamsi || "-")}</div>
+            </div>
+            <div>${qrSvg}</div>
           </div>
-          <div>${qrSvg}</div>
-        </div>
 
-        ${renderPrintableSealFooterHtml(workspace, "INSPECTION_REPORT", {
-          expertSigStroke: caseItem.inspectorSignature || "",
-          clientSigStroke: caseItem.clientSignature || ""
-        })}
-      `
+          ${renderPrintableSealFooterHtml(currentWs, "INSPECTION_REPORT", {
+            expertSigStroke: caseItem.inspectorSignature || "",
+            clientSigStroke: caseItem.clientSignature || ""
+          })}
+        `;
+
+        return `
+          <div class="cert-report-shell">
+            <div class="cert-fixed-header">
+              ${renderA4HeaderHtml(currentWs, `گزارش فنی ${caseItem.serviceName}`, [
+                `شماره پرونده: <strong>${escHtml(caseItem.caseNo)}</strong>`,
+                `تاریخ بازدید: ${toPersianDigits(caseItem.visitDateShamsi || caseItem.dateShamsi)}`
+              ])}
+            </div>
+            <div class="cert-report-body-wrap">
+              <aside class="cert-fixed-sidebar" aria-label="کادر لوگوهای شرکت‌ها">
+                ${sidebarLogos.length
+                  ? sidebarLogos.map((b64, idx) => `
+                      <div class="cert-sidebar-slot">
+                        <img src="${escHtml(imgSrcFromBase64(b64))}" alt="لوگوی همکار ${toPersianDigits(idx + 1)}" />
+                      </div>
+                    `).join("")
+                  : `<div class="cert-sidebar-empty">کادر لوگوهای شرکت‌ها (۳۰ میلی‌متر)</div>`
+                }
+              </aside>
+              <table class="cert-print-layout-table">
+                <thead><tr><td><div class="cert-print-header-spacer"></div></td></tr></thead>
+                <tfoot><tr><td><div class="cert-print-footer-spacer"></div></td></tr></tfoot>
+                <tbody>
+                  <tr>
+                    <td class="cert-print-body-cell">
+                      ${bodyContentHtml}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <footer class="cert-fixed-footer">
+              <span class="cert-footer-contact">${escHtml(footerContactText)}</span>
+              <span class="cert-footer-page-screen">صفحه ۱</span>
+            </footer>
+          </div>
+        `;
+      }
     },
     state,
     actions,

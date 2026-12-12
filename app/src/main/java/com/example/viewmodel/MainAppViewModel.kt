@@ -2662,6 +2662,30 @@ class MainAppViewModel(
         }
     }
 
+    fun saveReportSidebarLogos(logos: List<String>) {
+        if (!canManageServicesAndSettings && !canManageCaseFinance) {
+            _toastMessage.value = "ویرایش لوگوهای کادر گواهینامه نیازمند دسترسی تنظیمات یا مدیریت پرونده است."
+            return
+        }
+        val clean = logos.map { it.trim() }
+            .filter { it.isNotBlank() && it.length <= 40_000 }
+            .take(Workspace.MAX_REPORT_SIDEBAR_LOGOS)
+        viewModelScope.launch {
+            val res = workspaceRepo.updateWorkspaceSettings(
+                wsId,
+                mapOf("reportSidebarLogos" to clean)
+            )
+            res.onSuccess {
+                _toastMessage.value = if (clean.isEmpty()) {
+                    "لوگوهای کادر سمت راست گواهینامه پاک شد."
+                } else {
+                    "لوگوهای کادر سمت راست گواهینامه ذخیره و همگام‌سازی شد."
+                }
+            }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
     fun upgradeInspectionTemplatesOnly(forceOverwrite: Boolean = true) {
         if (!canManageServicesAndSettings) {
             _toastMessage.value = "به‌روزرسانی تست‌ها و چک‌لیست‌های ارزیابی ایمنی نیازمند دسترسی تنظیمات و خدمات است."

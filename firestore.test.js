@@ -2071,6 +2071,50 @@ test("17. Public Website Showcase (/publicSites/{siteId} public get, blocked lis
   );
 });
 
+test("Workspace reportSidebarLogos update allowed for Admin and CASE_FINANCE, rejects >16 logos or outsiders", async () => {
+  await seedWorkspaceWithTeam();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).update({
+      reportSidebarLogos: ["logo_a", "logo_b"],
+      updatedAt: pastTs(100),
+    })
+  );
+
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).update({
+      reportSidebarLogos: ["logo_1", "logo_2", "logo_3"],
+      updatedAt: pastTs(50),
+    })
+  );
+
+  // Too many logos (>16) fails
+  await assertFails(
+    adminDb.collection("workspaces").doc(WS_ID).update({
+      reportSidebarLogos: Array.from({ length: 17 }, (_, i) => `logo_${i}`),
+      updatedAt: pastTs(20),
+    })
+  );
+
+  // Unprivileged inspector or outsider cannot update reportSidebarLogos
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).update({
+      reportSidebarLogos: ["hijack"],
+      updatedAt: pastTs(20),
+    })
+  );
+  await assertFails(
+    outsiderDb.collection("workspaces").doc(WS_ID).update({
+      reportSidebarLogos: ["hijack"],
+      updatedAt: pastTs(20),
+    })
+  );
+});
+
 
 
 

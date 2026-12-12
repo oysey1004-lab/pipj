@@ -2601,3 +2601,36 @@ export function resolveSingleActiveWorkspace(workspaces = [], activeWorkspaceId 
   });
   return sorted[0] || null;
 }
+
+export const MAX_REPORT_SIDEBAR_LOGOS = 12;
+
+export function normalizeReportSidebarLogos(logos = []) {
+  if (!Array.isArray(logos)) return [];
+  return logos
+    .map((item) => String(item == null ? "" : item).trim())
+    .filter((item) => item.length > 0 && item.length <= 40000)
+    .slice(0, MAX_REPORT_SIDEBAR_LOGOS);
+}
+
+export function moveReportSidebarLogo(logos = [], index = 0, delta = 0) {
+  const list = normalizeReportSidebarLogos(logos);
+  const target = index + delta;
+  if (index < 0 || index >= list.length || target < 0 || target >= list.length || delta === 0) {
+    return list;
+  }
+  const copy = [...list];
+  const [moved] = copy.splice(index, 1);
+  copy.splice(target, 0, moved);
+  return copy;
+}
+
+export function formatInspectionReportFooter(workspace = {}) {
+  const addr = String(workspace?.addr || "").trim();
+  const phone = String(workspace?.phone || "").trim();
+  const web = String(workspace?.web || "").trim() || String(workspace?.examPortalBaseUrl || "").trim() || "https://oysey1004-lab.github.io/pipj/";
+  const parts = [];
+  if (addr) parts.push(`نشانی: ${addr}`);
+  if (phone) parts.push(`تلفن: ${toPersianDigits(phone)}`);
+  if (web) parts.push(`وب‌سایت: ${web}`);
+  return parts.length ? parts.join("  •  ") : "گزارش فنی و گواهینامه ایمنی";
+}

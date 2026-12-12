@@ -388,6 +388,7 @@ service cloud.firestore {
         (!('useDigitalStampOnPdf' in d) || d.useDigitalStampOnPdf is bool) &&
         (!('defaultCertLayoutJson' in d) || (d.defaultCertLayoutJson is string && d.defaultCertLayoutJson.size() <= 16000)) &&
         (!('invoiceLayoutJson' in d) || (d.invoiceLayoutJson is string && d.invoiceLayoutJson.size() <= 16000)) &&
+        (!('reportSidebarLogos' in d) || (d.reportSidebarLogos is list && d.reportSidebarLogos.size() <= 16)) &&
         (!('examPortalBaseUrl' in d) || (d.examPortalBaseUrl is string && d.examPortalBaseUrl.size() <= 300)) &&
         (!('memberPermissions' in d) || (d.memberPermissions is map && d.memberPermissions.size() <= 100)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
@@ -1164,7 +1165,7 @@ service cloud.firestore {
           'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
           'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
           'techDirectorName', 'techDirectorSignatureBase64',
-          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'examPortalBaseUrl', 'ownerUid', 'lastInviteId', 'memberUids',
+          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'reportSidebarLogos', 'examPortalBaseUrl', 'ownerUid', 'lastInviteId', 'memberUids',
           'adminUids', 'accountantUids', 'projectManagerUids', 'adminOfficerUids', 'inspectorUids', 'instructorUids', 'memberPermissions', 'createdAt', 'updatedAt'
         ]) &&
         isValidWorkspace(incoming());
@@ -1178,7 +1179,7 @@ service cloud.firestore {
           'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
           'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
           'techDirectorName', 'techDirectorSignatureBase64',
-          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'examPortalBaseUrl', 'memberUids', 'adminUids', 'accountantUids',
+          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'reportSidebarLogos', 'examPortalBaseUrl', 'memberUids', 'adminUids', 'accountantUids',
           'projectManagerUids', 'adminOfficerUids', 'inspectorUids', 'instructorUids', 'memberPermissions', 'updatedAt'
         ]) &&
         isValidWorkspace(incoming());
@@ -1187,6 +1188,12 @@ service cloud.firestore {
         (hasWsPermData(existing(), 'SERVICES_SETTINGS', '') || hasWsPermData(existing(), 'CASE_FINANCE', 'accountantUids')) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['invoiceLayoutJson', 'updatedAt']) &&
         (!('invoiceLayoutJson' in incoming()) || (incoming().invoiceLayoutJson is string && incoming().invoiceLayoutJson.size() <= 16000)) &&
+        isValidTs(incoming().updatedAt);
+
+      allow update: if isSignedIn() && isValidId(workspaceId) &&
+        (hasWsPermData(existing(), 'SERVICES_SETTINGS', '') || hasWsPermData(existing(), 'CASE_FINANCE', 'accountantUids')) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['reportSidebarLogos', 'updatedAt']) &&
+        (!('reportSidebarLogos' in incoming()) || (incoming().reportSidebarLogos is list && incoming().reportSidebarLogos.size() <= 16)) &&
         isValidTs(incoming().updatedAt);
 
       allow update: if isSignedIn() && isValidId(workspaceId) &&

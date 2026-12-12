@@ -14,6 +14,7 @@ import {
   formatPlainNumber,
   formatRial,
   normalizePublicSitePayload,
+  normalizeReportSidebarLogos,
   normalizeWhatsappNumber,
   remainingAnnualLeaveDays,
   resolveAccountName,
@@ -1261,6 +1262,16 @@ export function renderManageView(state) {
               ${workspace.techDirectorSignatureBase64 ? `<img src="${workspace.techDirectorSignatureBase64.startsWith("data:") ? escHtml(workspace.techDirectorSignatureBase64) : `data:image/png;base64,${escHtml(workspace.techDirectorSignatureBase64)}`}" style="max-height:70px;object-fit:contain;" />` : `<div class="muted">آپلود نشده</div>`}
               <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود امضای مدیر فنی<input type="file" accept="image/*" id="wsUploadTechSig" style="display:none;" /></label>
             </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-header" style="margin-bottom:6px;">
+            <div>
+              <strong>لوگوهای کادر سمت راست گواهینامه ارزیابی ایمنی (عرض ۳۰ میلی‌متر)</strong>
+              <div class="muted">تعداد لوگوی ثبت‌شده: ${toPersianDigits(normalizeReportSidebarLogos(workspace.reportSidebarLogos).length)} از ۱۲ مورد — تکرار در همه صفحات گواهینامه زیر هدر</div>
+            </div>
+            <button type="button" class="btn btn-outline btn-sm" data-act="manage-report-sidebar-logos">افزودن و چیدمان لوگوها</button>
           </div>
         </div>
       ` : ""}

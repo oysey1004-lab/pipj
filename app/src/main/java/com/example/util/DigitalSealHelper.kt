@@ -107,10 +107,104 @@ object DigitalSealHelper {
         }
     }
 
+    suspend fun processPartnerLogoFromUri(
+        context: Context,
+        uri: Uri,
+        removeLightBackground: Boolean = true
+    ): String? = withContext(Dispatchers.IO) {
+        val maxDim = 220
+        val maxLen = 28_000
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+            var sampleSize = 1
+            while (max(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > maxDim * 2) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return@withContext null
+
+            val rotation = try {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val exif = ExifInterface(stream)
+                    when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                        else -> 0f
+                    }
+                } ?: 0f
+            } catch (_: Exception) {
+                0f
+            }
+            val rotated = if (rotation != 0f) {
+                val matrix = Matrix().apply { postRotate(rotation) }
+                val res = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+                if (res !== raw) raw.recycle()
+                res
+            } else raw
+
+            val scale = (maxDim.toFloat() / max(rotated.width, rotated.height)).coerceAtMost(1f)
+            val targetW = (rotated.width * scale).roundToInt().coerceAtLeast(1)
+            val targetH = (rotated.height * scale).roundToInt().coerceAtLeast(1)
+            val scaled = if (scale < 0.99f) {
+                val s = Bitmap.createScaledBitmap(rotated, targetW, targetH, true)
+                if (s !== rotated) rotated.recycle()
+                s
+            } else rotated
+
+            val processed = if (removeLightBackground) {
+                stripNearWhiteBackground(scaled)
+            } else {
+                scaled
+            }
+            val cropped = trimTransparentEdges(processed)
+            if (cropped !== processed) processed.recycle()
+
+            var current = cropped
+            var encoded = if (removeLightBackground) compressPngBase64(current) else compressJpegBase64(current, 82)
+            var factor = 0.78f
+            while (encoded.length > maxLen && max(current.width, current.height) > 64) {
+                val nw = (current.width * factor).roundToInt().coerceAtLeast(48)
+                val nh = (current.height * factor).roundToInt().coerceAtLeast(48)
+                val smaller = Bitmap.createScaledBitmap(current, nw, nh, true)
+                if (smaller !== current) current.recycle()
+                current = smaller
+                encoded = if (removeLightBackground) compressPngBase64(current) else compressJpegBase64(current, 72)
+                factor = 0.76f
+            }
+            if (encoded.length > maxLen) {
+                encoded = compressJpegBase64(current, 68)
+            }
+            current.recycle()
+            if (encoded.length <= maxLen) encoded else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun compressJpegBase64(bmp: Bitmap, quality: Int): String {
+        val baos = ByteArrayOutputStream()
+        bmp.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(30, 95), baos)
+        return Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+    }
+
     fun decodeSealBitmap(base64: String?): Bitmap? {
         if (base64.isNullOrBlank()) return null
         return try {
-            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            val clean = if (base64.startsWith("data:", ignoreCase = true) && base64.contains(",")) {
+                base64.substringAfter(",")
+            } else base64
+            val bytes = Base64.decode(clean, Base64.DEFAULT)
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
         } catch (_: Exception) {
             null

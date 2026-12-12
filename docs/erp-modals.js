@@ -68,6 +68,7 @@ import {
   printProgressStatement,
   printTrainingCertificate,
   showCertLayoutDesignerModal,
+  showReportSidebarLogosModal,
   showSealLayoutStudioModal
 } from "./erp-docs-studio.js";
 
@@ -124,6 +125,7 @@ export function attachThousandSeparatorInputs(root) {
 }
 
 export function openModal(title, bodyHtml, footerHtml = "", wide = false) {
+  document.body.classList.remove("printing-cert-report");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
   if (panel) panel.style.maxWidth = wide ? "980px" : "";
@@ -136,6 +138,7 @@ export function openModal(title, bodyHtml, footerHtml = "", wide = false) {
 }
 
 export function closeModal() {
+  document.body.classList.remove("printing-cert-report");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
   if (panel) panel.style.maxWidth = "";
@@ -901,6 +904,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn btn-outline btn-sm" id="cfPrintFieldRepBtn">چاپ گزارش فنی A4</button>
         ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealFieldRepBtn">تنظیم محل مهر گزارش</button>` : ""}
+        ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfLogosFieldRepBtn">لوگوهای کادر ۳۰ میلی‌متری</button>` : ""}
         ${canNc ? `<button type="button" class="btn btn-outline btn-sm" id="cfQuickNcBtn">+ ثبت عدم انطباق (NC)</button>` : ""}
       </div>
     `;
@@ -955,6 +959,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           <button type="button" class="btn btn-outline btn-sm" id="cfPrintCtrBtn">چاپ قرارداد خدمات</button>
           ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealCtrBtn">محل مهر قرارداد</button>` : ""}
           <button type="button" class="btn btn-outline btn-sm" id="cfPrintBtn">چاپ گزارش فنی QR</button>
+          ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfLogosRepBtn">لوگوهای کادر ۳۰ میلی‌متری</button>` : ""}
           ${perm.isAdmin ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);" id="cfDelCaseBtn">حذف پرونده</button>` : ""}
         </div>
 
@@ -1275,6 +1280,10 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       if (sealFieldRepBtn) {
         sealFieldRepBtn.onclick = () => showSealLayoutStudioModal(state, actions, "INSPECTION_REPORT", () => renderModal());
       }
+      const logosFieldRepBtn = document.getElementById("cfLogosFieldRepBtn");
+      if (logosFieldRepBtn) {
+        logosFieldRepBtn.onclick = () => showReportSidebarLogosModal(state, actions, () => renderModal());
+      }
       const quickNcBtn = document.getElementById("cfQuickNcBtn");
       if (quickNcBtn) quickNcBtn.onclick = () => showCreateNcModal(state, actions, caseItem);
 
@@ -1403,6 +1412,8 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       const sealCtrBtn = document.getElementById("cfSealCtrBtn");
       if (sealCtrBtn) sealCtrBtn.onclick = () => showSealLayoutStudioModal(state, actions, "SERVICE_CONTRACT", renderModal);
       document.getElementById("cfPrintBtn").onclick = () => printCaseInspectionReport(caseItem, photos, state, actions, renderModal);
+      const logosRepBtn = document.getElementById("cfLogosRepBtn");
+      if (logosRepBtn) logosRepBtn.onclick = () => showReportSidebarLogosModal(state, actions, renderModal);
 
       const delBtn = document.getElementById("cfDelCaseBtn");
       if (delBtn) {

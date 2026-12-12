@@ -45,6 +45,7 @@
         "useDigitalStampOnPdf": { "type": "boolean" },
         "defaultCertLayoutJson": { "type": "string" },
         "invoiceLayoutJson": { "type": "string" },
+        "reportSidebarLogos": { "type": "array" },
         "examPortalBaseUrl": { "type": "string" },
         "ownerUid": { "type": "string" },
         "lastInviteId": { "type": "string" },

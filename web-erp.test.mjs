@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   ALL_PERMISSION_KEYS,
   DOCUMENT_SEAL_SCOPES,
+  MAX_REPORT_SIDEBAR_LOGOS,
   PERMISSION_DEFS,
   ROLE_DEFAULT_PERMISSIONS,
   SEAL_ELEMENT_KEYS,
@@ -39,12 +40,14 @@ import {
   expandEquipmentIdentifiers,
   extractCertCodeFromScan,
   formatGroupedNumericInput,
+  formatInspectionReportFooter,
   formatPlainNumber,
   formatRial,
   generateQrSvg,
   gregorianToJalali,
   isJournalBalanced,
   mergeTemplateTests,
+  moveReportSidebarLogo,
   nextCaseNo,
   nextContractCode,
   nextCourseCode,
@@ -55,6 +58,7 @@ import {
   normalizeIdentifierKey,
   normalizeInviteCode,
   normalizePublicSitePayload,
+  normalizeReportSidebarLogos,
   normalizeTestLabelKey,
   normalizeWhatsappNumber,
   parseCertLayout,
@@ -848,4 +852,33 @@ test("resolveSingleActiveWorkspace resolves deterministically across activeWorks
   );
   assert.equal(resolveSingleActiveWorkspace([], "ws_a", "ws_c"), null);
 });
+
+test("inspection report 30mm logo list normalization, reordering, and contact footer formatting", () => {
+  assert.equal(MAX_REPORT_SIDEBAR_LOGOS, 12);
+  const raw = Array.from({ length: 15 }, (_, i) => `  logo_${i + 1}  `).concat(["", "   "]);
+  const normalized = normalizeReportSidebarLogos(raw);
+  assert.equal(normalized.length, 12);
+  assert.equal(normalized[0], "logo_1");
+  assert.equal(normalized[11], "logo_12");
+
+  const movedDown = moveReportSidebarLogo(["A", "B", "C"], 0, 1);
+  assert.deepEqual(movedDown, ["B", "A", "C"]);
+  const movedUp = moveReportSidebarLogo(movedDown, 2, -1);
+  assert.deepEqual(movedUp, ["B", "C", "A"]);
+
+  const footer = formatInspectionReportFooter({
+    name: "پرهام ایمن پرداز جنوب",
+    addr: "اهواز، کیانپارس",
+    phone: "061-33334444",
+    web: "https://pipj.ir"
+  });
+  assert.ok(footer.includes("اهواز، کیانپارس"));
+  assert.ok(footer.includes("۰۶۱-۳۳۳۳۴۴۴۴"));
+  assert.ok(footer.includes("https://pipj.ir"));
+  assert.ok(!footer.includes("پرهام ایمن پرداز جنوب"));
+
+  const fallbackFooter = formatInspectionReportFooter({ examPortalBaseUrl: "https://oysey1004-lab.github.io/pipj/" });
+  assert.ok(fallbackFooter.includes("https://oysey1004-lab.github.io/pipj/"));
+});
+
 

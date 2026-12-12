@@ -47,7 +47,34 @@ object PdfGenerator {
     private const val LAND_W = 842
     private const val LAND_H = 595
     internal const val MARGIN = 30f
+    internal const val REPORT_SIDEBAR_MM = 30f
+    internal const val REPORT_SIDEBAR_WIDTH_PT = REPORT_SIDEBAR_MM * 72f / 25.4f
+    internal const val REPORT_SIDEBAR_GAP_PT = 8f
     private val archiveIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    internal fun formatInspectionReportFooter(workspace: Workspace): String =
+        workspace.reportFooterContactText()
+
+    internal fun computeSidebarSlotRects(
+        sidebarRect: RectF,
+        logoCount: Int,
+        innerPadX: Float = 6f,
+        innerPadY: Float = 6f
+    ): List<RectF> {
+        if (logoCount <= 0) return emptyList()
+        val usableTop = sidebarRect.top + innerPadY
+        val usableBottom = (sidebarRect.bottom - innerPadY).coerceAtLeast(usableTop + 12f)
+        val usableH = usableBottom - usableTop
+        val slotH = usableH / logoCount.toFloat()
+        val slotPadY = minOf(6f, slotH * 0.08f)
+        val left = (sidebarRect.left + innerPadX).coerceAtMost(sidebarRect.right - 4f)
+        val right = (sidebarRect.right - innerPadX).coerceAtLeast(left + 4f)
+        return (0 until logoCount).map { idx ->
+            val top = usableTop + idx * slotH + slotPadY
+            val bottom = (usableTop + (idx + 1) * slotH - slotPadY).coerceAtLeast(top + 4f)
+            RectF(left, top, right, bottom)
+        }
+    }
 
     internal fun loadTypeface(context: Context): Typeface = try {
         ResourcesCompat.getFont(context, R.font.vazirmatn) ?: Typeface.DEFAULT
@@ -141,8 +168,22 @@ object PdfGenerator {
         val footerRef: String,
         val primaryColor: Int = Color.rgb(6, 57, 138),
         val accentGold: Int = Color.rgb(224, 109, 6),
-        val dottedBackground: Boolean = false
+        val dottedBackground: Boolean = false,
+        val repeatFullHeader: Boolean = false,
+        val showRightSidebar: Boolean = false,
+        val rightSidebarLogos: List<Bitmap> = emptyList()
     ) {
+        val contentLeft: Float = MARGIN
+        val contentRight: Float = if (showRightSidebar) {
+            PAGE_W - MARGIN - REPORT_SIDEBAR_WIDTH_PT - REPORT_SIDEBAR_GAP_PT
+        } else {
+            PAGE_W - MARGIN
+        }
+        val contentWidth: Float = contentRight - contentLeft
+        private val sidebarLeft: Float = PAGE_W - MARGIN - REPORT_SIDEBAR_WIDTH_PT
+        private val sidebarRight: Float = PAGE_W - MARGIN
+        private val sidebarTop: Float = MARGIN + 74f
+
         var pageNum = 1
         var page: PdfDocument.Page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
         var canvas: Canvas = page.canvas
@@ -155,6 +196,15 @@ object PdfGenerator {
         val lightBgPaint = Paint().apply {
             color = if (dottedBackground) Color.argb(135, 248, 250, 252) else Color.rgb(248, 250, 252)
             style = Paint.Style.FILL
+        }
+        val sidebarBgPaint = Paint().apply {
+            color = Color.rgb(252, 253, 255)
+            style = Paint.Style.FILL
+        }
+        val sidebarDividerPaint = Paint().apply {
+            color = Color.rgb(226, 232, 240)
+            style = Paint.Style.STROKE
+            strokeWidth = 0.7f
         }
         val zebraPaint = Paint().apply {
             color = if (dottedBackground) Color.argb(165, 241, 245, 249) else Color.rgb(241, 245, 249)
@@ -201,15 +251,33 @@ object PdfGenerator {
             textSize = 8.4f
             typeface = tf
         }
+        val footerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(71, 85, 105)
+            textSize = 7.8f
+            typeface = tf
+        }
         val tableHeaderTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
             textSize = 8.8f
             typeface = Typeface.create(tf, Typeface.BOLD)
         }
 
+        private val footerTextWidth: Float = PAGE_W - MARGIN * 2
+        private val footerReserveH: Float = run {
+            val sample = ShamsiCalendar.toPersianDigits("$footerRef   |   صفحه ۹۹۹")
+            val layout = StaticLayout.Builder.obtain(sample, 0, sample.length, footerPaint, footerTextWidth.toInt().coerceAtLeast(24))
+                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(1.2f, 1.1f)
+                .build()
+            maxOf(22f, layout.height.toFloat() + 10f)
+        }
+        private val sidebarBottom: Float = PAGE_H - MARGIN - footerReserveH - 6f
+
         init {
             if (dottedBackground) drawDottedPatternBackground()
             drawFullPageHeader()
+            if (showRightSidebar) drawRightSidebar()
         }
 
         private fun drawDottedPatternBackground() {
@@ -254,13 +322,16 @@ object PdfGenerator {
             val startY = 13f
             val endY = PAGE_H - 8f
             val qrSafe = protectedQrRect
+            val sidebarSafe = if (showRightSidebar) RectF(sidebarLeft, sidebarTop, sidebarRight, sidebarBottom) else null
             var rowIdx = 0
             var py = startY
             while (py <= endY) {
                 val xOffset = if (rowIdx % 2 == 1) step / 2f else 0f
                 var px = startX + xOffset
                 while (px <= endX) {
-                    if (qrSafe == null || !qrSafe.contains(px, py)) {
+                    val inQr = qrSafe != null && qrSafe.contains(px, py)
+                    val inSidebar = sidebarSafe != null && sidebarSafe.contains(px, py)
+                    if (!inQr && !inSidebar) {
                         canvas.drawCircle(px, py, dotRadius, overlayPaint)
                     }
                     px += step
@@ -271,30 +342,54 @@ object PdfGenerator {
         }
 
         private fun drawFullPageHeader() {
-            val contentW = PAGE_W - MARGIN * 2
+            val headerW = PAGE_W - MARGIN * 2
             canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 68f), 8f, 8f, primaryFill)
             // Gold top accent stripe
             canvas.drawRect(MARGIN + 10f, y + 63f, PAGE_W - MARGIN - 10f, y + 66f, goldFill)
-            drawStaticRtl(headerTitle, whiteTitlePaint, contentW - 24f, MARGIN + 12f, y + 8f)
-            drawStaticRtl(headerSub, whiteSubPaint, contentW - 24f, MARGIN + 12f, y + 30f)
-            drawStaticRtl(headerMeta, whiteSubPaint, contentW - 24f, MARGIN + 12f, y + 46f)
+            drawStaticRtl(headerTitle, whiteTitlePaint, headerW - 24f, MARGIN + 12f, y + 8f)
+            drawStaticRtl(headerSub, whiteSubPaint, headerW - 24f, MARGIN + 12f, y + 30f)
+            drawStaticRtl(headerMeta, whiteSubPaint, headerW - 24f, MARGIN + 12f, y + 46f)
             y += 78f
         }
 
         private fun drawContinuationHeader() {
-            val contentW = PAGE_W - MARGIN * 2
+            val headerW = PAGE_W - MARGIN * 2
             canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 28f), 5f, 5f, darkSlateFill)
-            drawStaticRtl("$headerTitle — $headerSub", whiteSubPaint, contentW - 18f, MARGIN + 9f, y + 7f)
+            drawStaticRtl("$headerTitle — $headerSub", whiteSubPaint, headerW - 18f, MARGIN + 9f, y + 7f)
             y += 36f
         }
 
+        private fun drawRightSidebar() {
+            if (!showRightSidebar) return
+            val rect = RectF(sidebarLeft, sidebarTop, sidebarRight, sidebarBottom)
+            canvas.drawRoundRect(rect, 6f, 6f, sidebarBgPaint)
+            canvas.drawRoundRect(rect, 6f, 6f, borderPaint)
+            val logos = rightSidebarLogos
+            if (logos.isEmpty()) return
+            val innerPadY = 6f
+            val usableTop = rect.top + innerPadY
+            val usableH = (rect.bottom - innerPadY - usableTop).coerceAtLeast(12f)
+            val slotH = usableH / logos.size.toFloat()
+            val slots = computeSidebarSlotRects(rect, logos.size, innerPadX = 6f, innerPadY = innerPadY)
+            val bmpPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            logos.forEachIndexed { idx, bmp ->
+                val slotRect = slots.getOrNull(idx) ?: return@forEachIndexed
+                if (idx > 0) {
+                    val dividerY = usableTop + idx * slotH
+                    canvas.drawLine(rect.left + 8f, dividerY, rect.right - 8f, dividerY, sidebarDividerPaint)
+                }
+                val dest = fitBitmapRect(bmp.width, bmp.height, slotRect)
+                canvas.drawBitmap(bmp, null, dest, bmpPaint)
+            }
+        }
+
         private fun drawFooter() {
-            val fy = PAGE_H - MARGIN - 14f
+            val fy = PAGE_H - MARGIN - footerReserveH + 4f
             canvas.drawLine(MARGIN, fy, PAGE_W - MARGIN, fy, borderPaint)
             drawStaticRtl(
                 "$footerRef   |   صفحه ${ShamsiCalendar.toPersianDigits(pageNum.toString())}",
-                mutedPaint,
-                PAGE_W - MARGIN * 2,
+                footerPaint,
+                footerTextWidth,
                 MARGIN,
                 fy + 4f
             )
@@ -302,7 +397,7 @@ object PdfGenerator {
         }
 
         fun ensureSpace(needed: Float) {
-            if (y + needed > PAGE_H - MARGIN - 24f) {
+            if (y + needed > PAGE_H - MARGIN - footerReserveH - 4f) {
                 drawFooter()
                 doc.finishPage(page)
                 pageNum++
@@ -311,7 +406,8 @@ object PdfGenerator {
                 y = MARGIN
                 protectedQrRect = null
                 if (dottedBackground) drawDottedPatternBackground()
-                drawContinuationHeader()
+                if (repeatFullHeader) drawFullPageHeader() else drawContinuationHeader()
+                if (showRightSidebar) drawRightSidebar()
             }
         }
 
@@ -347,15 +443,15 @@ object PdfGenerator {
         fun drawSectionHeading(title: String) {
             ensureSpace(30f)
             y += 4f
-            canvas.drawRect(PAGE_W - MARGIN - 4f, y + 2f, PAGE_W - MARGIN, y + 18f, primaryFill)
-            val h = drawStaticRtl(title, sectionPaint, PAGE_W - MARGIN * 2 - 12f, MARGIN, y)
+            canvas.drawRect(contentRight - 4f, y + 2f, contentRight, y + 18f, primaryFill)
+            val h = drawStaticRtl(title, sectionPaint, contentWidth - 12f, contentLeft, y)
             y += maxOf(h, 18f) + 3f
-            canvas.drawLine(MARGIN, y, PAGE_W - MARGIN, y, borderPaint)
+            canvas.drawLine(contentLeft, y, contentRight, y, borderPaint)
             y += 7f
         }
 
         fun drawParagraphBox(text: String, paint: TextPaint = bodyPaint, fillBox: Boolean = false) {
-            val w = PAGE_W - MARGIN * 2 - if (fillBox) 18f else 0f
+            val w = contentWidth - if (fillBox) 18f else 0f
             val clean = ShamsiCalendar.toPersianDigits(text)
             val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, w.toInt().coerceAtLeast(20))
                 .setTextDirection(TextDirectionHeuristics.RTL)
@@ -364,17 +460,17 @@ object PdfGenerator {
                 .build()
             ensureSpace(layout.height + 16f)
             if (fillBox) {
-                val r = RectF(MARGIN, y, PAGE_W - MARGIN, y + layout.height + 14f)
+                val r = RectF(contentLeft, y, contentRight, y + layout.height + 14f)
                 canvas.drawRoundRect(r, 6f, 6f, lightBgPaint)
                 canvas.drawRoundRect(r, 6f, 6f, borderPaint)
                 canvas.save()
-                canvas.translate(MARGIN + 9f, y + 7f)
+                canvas.translate(contentLeft + 9f, y + 7f)
                 layout.draw(canvas)
                 canvas.restore()
                 y += layout.height + 20f
             } else {
                 canvas.save()
-                canvas.translate(MARGIN, y)
+                canvas.translate(contentLeft, y)
                 layout.draw(canvas)
                 canvas.restore()
                 y += layout.height + 6f
@@ -384,7 +480,7 @@ object PdfGenerator {
         fun drawTwoColumnInfoGrid(pairs: List<Pair<String, String>>) {
             val filtered = pairs.filter { it.second.isNotBlank() }
             if (filtered.isEmpty()) return
-            val totalW = PAGE_W - MARGIN * 2
+            val totalW = contentWidth
             val colW = totalW / 2f
             val rows = filtered.chunked(2)
             for ((idx, rowPair) in rows.withIndex()) {
@@ -405,16 +501,16 @@ object PdfGenerator {
                 ensureSpace(rowH + 4f)
 
                 val bg = if (idx % 2 == 0) lightBgPaint else zebraPaint
-                val rightRect = RectF(MARGIN + colW, y, PAGE_W - MARGIN, y + rowH)
-                val leftRect = RectF(MARGIN, y, MARGIN + colW, y + rowH)
+                val rightRect = RectF(contentLeft + colW, y, contentRight, y + rowH)
+                val leftRect = RectF(contentLeft, y, contentLeft + colW, y + rowH)
                 canvas.drawRect(rightRect, bg)
                 canvas.drawRect(rightRect, borderPaint)
                 canvas.drawRect(leftRect, bg)
                 canvas.drawRect(leftRect, borderPaint)
 
-                canvas.save(); canvas.translate(MARGIN + colW + 7f, y + 5f); rLayout.draw(canvas); canvas.restore()
+                canvas.save(); canvas.translate(contentLeft + colW + 7f, y + 5f); rLayout.draw(canvas); canvas.restore()
                 if (lTxt.isNotBlank()) {
-                    canvas.save(); canvas.translate(MARGIN + 7f, y + 5f); lLayout.draw(canvas); canvas.restore()
+                    canvas.save(); canvas.translate(contentLeft + 7f, y + 5f); lLayout.draw(canvas); canvas.restore()
                 }
                 y += rowH
             }
@@ -426,7 +522,7 @@ object PdfGenerator {
          */
         fun drawRtlTable(headers: List<TableCell>, rows: List<List<TableCell>>) {
             if (headers.isEmpty()) return
-            val totalW = PAGE_W - MARGIN * 2
+            val totalW = contentWidth
             val sumWeights = headers.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(1f)
 
             fun measureAndDrawRow(cells: List<TableCell>, isHeader: Boolean, rowIndex: Int) {
@@ -451,7 +547,7 @@ object PdfGenerator {
                 val rowH = (cellLayouts.maxOfOrNull { it.second.height } ?: 14).toFloat() + 10f
                 ensureSpace(rowH + 2f)
 
-                var xRight = PAGE_W - MARGIN
+                var xRight = contentRight
                 for ((w, layout, cell) in cellLayouts) {
                     val xLeft = xRight - w
                     val cellRect = RectF(xLeft, y, xRight, y + rowH)
@@ -657,13 +753,19 @@ object PdfGenerator {
         )
         val visibleSealH = (sealBottom - sealTop).coerceAtLeast(0f)
         if (visibleSealH > 0f) {
-            w.ensureSpace(visibleSealH + 8f)
-            val footerTop = w.y + 4f - sealTop
+            val sealScale = (w.contentWidth / InvoiceSealRenderer.FOOTER_W).coerceIn(0.5f, 1f)
+            w.ensureSpace(visibleSealH * sealScale + 8f)
+            val footerTop = w.y + 4f - sealTop * sealScale
+            w.canvas.save()
+            w.canvas.translate(w.contentLeft, footerTop)
+            if (sealScale < 0.999f) {
+                w.canvas.scale(sealScale, sealScale)
+            }
             InvoiceSealRenderer.drawFooter(
                 canvas = w.canvas,
                 tf = w.tf,
-                originX = MARGIN,
-                originY = footerTop,
+                originX = 0f,
+                originY = 0f,
                 config = sealConfig,
                 workspace = workspace,
                 isProforma = effectiveProforma,
@@ -682,7 +784,8 @@ object PdfGenerator {
                 selectedKey = null,
                 isEditorPreview = false
             )
-            w.y = footerTop + sealBottom + 6f
+            w.canvas.restore()
+            w.y = footerTop + sealBottom * sealScale + 6f
         }
     }
 
@@ -1008,15 +1111,21 @@ object PdfGenerator {
         val isFailed = caseItem.overallResult.contains("عدم انطباق") || caseItem.overallResult.contains("مردود")
         val primaryCol = if (isFailed) Color.rgb(153, 27, 27) else Color.rgb(6, 57, 138)
 
+        val sidebarLogoBitmaps = workspace.normalizedReportSidebarLogos()
+            .mapNotNull { DigitalSealHelper.decodeSealBitmap(it) }
+
         val w = PortraitPdfWriter(
             doc = PdfDocument(),
             tf = tf,
             headerTitle = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
             headerSub = service?.reportTitle?.ifBlank { "گزارش بازرسی فنی و گواهی ایمنی" } ?: "گزارش بازرسی فنی و گواهی ایمنی",
             headerMeta = "کد رهگیری: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}   |   صدور: ${caseItem.issuedDateShamsi.ifBlank { caseItem.dateShamsi }}   |   اعتبار تا: ${caseItem.validUntilShamsi.ifBlank { "-" }}",
-            footerRef = "${workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" }} • کد رهگیری اصالت: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}",
+            footerRef = formatInspectionReportFooter(workspace),
             primaryColor = primaryCol,
-            dottedBackground = true
+            dottedBackground = true,
+            repeatFullHeader = true,
+            showRightSidebar = true,
+            rightSidebarLogos = sidebarLogoBitmaps
         )
 
         val linkedAsset = equipment.firstOrNull { it.id == caseItem.equipmentId }
@@ -1190,12 +1299,12 @@ object PdfGenerator {
         }
         if (decodedPhotos.isNotEmpty()) {
             w.drawSectionHeading("مستندات تصویری بازرسی میدانی (${ShamsiCalendar.toPersianDigits(decodedPhotos.size.toString())} تصویر)")
-            val cellW = (PAGE_W - MARGIN * 2 - 12f) / 2f
+            val cellW = (w.contentWidth - 12f) / 2f
             val imgH = 132f
             decodedPhotos.chunked(2).forEach { pair ->
                 w.ensureSpace(imgH + 34f)
                 pair.forEachIndexed { colIdx, (ph, bmp) ->
-                    val left = if (colIdx == 0) PAGE_W - MARGIN - cellW else MARGIN
+                    val left = if (colIdx == 0) w.contentRight - cellW else w.contentLeft
                     val frameRect = RectF(left, w.y, left + cellW, w.y + imgH + 24f)
                     w.canvas.drawRoundRect(frameRect, 6f, 6f, w.lightBgPaint)
                     w.canvas.drawRoundRect(frameRect, 6f, 6f, w.borderPaint)
@@ -1227,10 +1336,10 @@ object PdfGenerator {
         )
         if (qrBmp != null) {
             w.ensureSpace(78f)
-            val qrStripRect = RectF(MARGIN, w.y + 4f, PAGE_W - MARGIN, w.y + 72f)
+            val qrStripRect = RectF(w.contentLeft, w.y + 4f, w.contentRight, w.y + 72f)
             w.canvas.drawRoundRect(qrStripRect, 6f, 6f, w.lightBgPaint)
             w.canvas.drawRoundRect(qrStripRect, 6f, 6f, w.borderPaint)
-            val qrBitmapRect = Rect((MARGIN + 8).toInt(), (w.y + 10).toInt(), (MARGIN + 64).toInt(), (w.y + 66).toInt())
+            val qrBitmapRect = Rect((w.contentLeft + 8).toInt(), (w.y + 10).toInt(), (w.contentLeft + 64).toInt(), (w.y + 66).toInt())
             w.canvas.drawBitmap(qrBmp, null, qrBitmapRect, null)
             w.protectedQrRect = RectF(
                 qrBitmapRect.left - 2f,
@@ -1241,15 +1350,15 @@ object PdfGenerator {
             w.drawStaticRtl(
                 "تأیید اصالت گواهی / گزارش فنی با اسکن QR Code",
                 w.boldBodyPaint,
-                PAGE_W - MARGIN * 2 - 84f,
-                MARGIN + 74f,
+                w.contentWidth - 84f,
+                w.contentLeft + 74f,
                 w.y + 14f
             )
             w.drawStaticRtl(
                 "کد رهگیری: ${caseItem.trackingCode.ifBlank { caseItem.caseNo }}   |   شماره پرونده: ${caseItem.caseNo}   |   اعتبار تا: ${caseItem.validUntilShamsi.ifBlank { "-" }}",
                 w.mutedPaint,
-                PAGE_W - MARGIN * 2 - 84f,
-                MARGIN + 74f,
+                w.contentWidth - 84f,
+                w.contentLeft + 74f,
                 w.y + 34f
             )
             w.y += 76f

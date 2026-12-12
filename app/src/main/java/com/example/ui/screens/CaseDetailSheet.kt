@@ -68,6 +68,7 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -139,6 +140,7 @@ import com.example.ui.components.InvoiceLineItemsEditor
 import com.example.ui.components.InvoiceLineItemsPreviewList
 import com.example.ui.components.QrDisplayDialog
 import com.example.ui.components.QuickLinePreset
+import com.example.ui.components.ReportSidebarLogosDialog
 import com.example.ui.components.ResultChip
 import com.example.ui.components.ShamsiDateField
 import com.example.ui.components.SignaturePadDialog
@@ -238,6 +240,7 @@ fun CaseDetailSheet(
     var showPaymentDialog by remember { mutableStateOf(false) }
     var showEditFinancialsDialog by remember { mutableStateOf(false) }
     var showInvoiceLayoutEditor by remember { mutableStateOf(false) }
+    var showReportLogosDialog by remember { mutableStateOf(false) }
     var sealEditorInitialScope by remember { mutableStateOf(DocumentSealScope.INVOICE) }
     var showDispatchDialog by remember { mutableStateOf(false) }
     var sigTarget by remember { mutableStateOf<String?>(null) } // "inspector" or "client"
@@ -810,6 +813,16 @@ fun CaseDetailSheet(
                                             Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text("تنظیم محل مهر و امضا (فاکتور / قرارداد / گزارش)")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showReportLogosDialog = true },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("open_case_report_logos_button")
+                                        ) {
+                                            Icon(Icons.Default.ViewSidebar, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("لوگوهای کادر ۳۰ میلی‌متری گواهینامه (${workspace.normalizedReportSidebarLogos().size})")
                                         }
                                     }
                                 }
@@ -2037,6 +2050,14 @@ fun CaseDetailSheet(
                                             Spacer(Modifier.width(6.dp))
                                             Text("تنظیم محل مهر و امضای گزارش فنی")
                                         }
+                                        OutlinedButton(
+                                            onClick = { showReportLogosDialog = true },
+                                            modifier = Modifier.fillMaxWidth().testTag("open_case_field_report_logos_button")
+                                        ) {
+                                            Icon(Icons.Default.ViewSidebar, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("لوگوهای کادر ۳۰ میلی‌متری گواهینامه (${workspace.normalizedReportSidebarLogos().size})")
+                                        }
                                     }
                                 }
                             }
@@ -2265,6 +2286,16 @@ fun CaseDetailSheet(
             },
             onSaveSeals = { stampB64, dirSigB64, techName, techSigB64 ->
                 viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
+            }
+        )
+    }
+    if (showReportLogosDialog && (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance)) {
+        ReportSidebarLogosDialog(
+            initialLogos = workspace.normalizedReportSidebarLogos(),
+            onDismiss = { showReportLogosDialog = false },
+            onSave = { logos ->
+                viewModel.saveReportSidebarLogos(logos)
+                showReportLogosDialog = false
             }
         )
     }

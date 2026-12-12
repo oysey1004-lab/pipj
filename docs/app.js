@@ -106,6 +106,7 @@ import {
   printOfficialLetter,
   printPayrollRunSummary,
   showCertLayoutDesignerModal,
+  showReportSidebarLogosModal,
   showSealLayoutStudioModal
 } from "./erp-docs-studio.js";
 
@@ -580,7 +581,7 @@ const WS_ADMIN_UPDATABLE_KEYS = [
   "bankInfo", "terms", "vatPercent", "defaultCommPercent", "certPrefix", "certNextSeq",
   "certIncludeYear", "lockDateShamsi", "directorName", "directorSignatureBase64",
   "techDirectorName", "techDirectorSignatureBase64", "stampImageBase64",
-  "useDigitalStampOnPdf", "defaultCertLayoutJson", "invoiceLayoutJson", "examPortalBaseUrl"
+  "useDigitalStampOnPdf", "defaultCertLayoutJson", "invoiceLayoutJson", "reportSidebarLogos", "examPortalBaseUrl"
 ];
 
 const CASE_FINANCE_ONLY_KEYS = [
@@ -633,6 +634,19 @@ const actions = {
     });
     state.workspace.invoiceLayoutJson = clean;
     toast("تنظیمات محل مهر و امضا ذخیره شد و در خروجی‌های PDF اعمال می‌شود ✓");
+  },
+
+  async saveReportSidebarLogos(logos) {
+    const clean = (Array.isArray(logos) ? logos : [])
+      .map((s) => String(s || "").trim())
+      .filter((s) => s.length > 0 && s.length <= 40000)
+      .slice(0, 12);
+    await updateDoc(doc(db, "workspaces", state.workspace.id), {
+      reportSidebarLogos: clean,
+      updatedAt: serverTimestamp()
+    });
+    state.workspace.reportSidebarLogos = clean;
+    toast(clean.length ? "لوگوهای کادر سمت راست گواهینامه ذخیره شد ✓" : "لوگوهای کادر گواهینامه پاک شد ✓");
   },
 
   async updateWorkspaceAdmin(fields) {
@@ -3456,6 +3470,7 @@ function bindMainViewEvents() {
         case "new-service-template": return showEditServiceTemplateModal(null, state, actions);
         case "set-lock-date": return showSetLockDateModal(state, actions);
         case "open-cert-designer": return showCertLayoutDesignerModal(state, actions, null);
+        case "manage-report-sidebar-logos": return showReportSidebarLogosModal(state, actions, () => renderApp());
         case "verify-cert": return showVerifyCertificateModal(state, actions);
         case "sync-public-certs": return actions.syncAllCertificatesOnline();
         case "export-json-backup": return actions.exportJsonBackup();

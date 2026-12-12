@@ -70,6 +70,7 @@ import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Upgrade
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -2442,6 +2443,7 @@ private fun CompanySettingsTab(
     var eco by remember(workspace.id, workspace.eco) { mutableStateOf(workspace.eco) }
     var reg by remember(workspace.id, workspace.reg) { mutableStateOf(workspace.reg) }
     var phone by remember(workspace.id, workspace.phone) { mutableStateOf(workspace.phone) }
+    var web by remember(workspace.id, workspace.web) { mutableStateOf(workspace.web) }
     var addr by remember(workspace.id, workspace.addr) { mutableStateOf(workspace.addr) }
     var lic by remember(workspace.id, workspace.lic) { mutableStateOf(workspace.lic) }
     var bankInfo by remember(workspace.id, workspace.bankInfo) { mutableStateOf(workspace.bankInfo) }
@@ -2461,6 +2463,7 @@ private fun CompanySettingsTab(
 
     var showRestoreSettingsConfirm by remember { mutableStateOf(false) }
     var showInvoiceLayoutEditor by remember { mutableStateOf(false) }
+    var showReportLogosDialog by remember { mutableStateOf(false) }
     var pendingResetAction by remember { mutableStateOf<ResetActionType?>(null) }
 
     val fallbackTf = remember(context) {
@@ -2826,6 +2829,7 @@ private fun CompanySettingsTab(
                 OutlinedTextField(value = reg, onValueChange = { reg = it }, enabled = viewModel.isAdmin, label = { Text("شماره ثبت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = lic, onValueChange = { lic = it }, enabled = viewModel.isAdmin, label = { Text("شماره صلاحیت / پروانه مرکز") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = phone, onValueChange = { phone = it }, enabled = viewModel.isAdmin, label = { Text("تلفن شرکت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = web, onValueChange = { web = it }, enabled = viewModel.isAdmin, label = { Text("وب‌سایت شرکت") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("company_website_input"))
                 OutlinedTextField(value = addr, onValueChange = { addr = it }, enabled = viewModel.isAdmin, label = { Text("آدرس") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = bankInfo, onValueChange = { bankInfo = it }, enabled = viewModel.isAdmin, label = { Text("مشخصات حساب بانکی و شبا (جهت درج در فاکتور)") }, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2971,6 +2975,16 @@ private fun CompanySettingsTab(
                         Spacer(Modifier.width(6.dp))
                         Text("طراح محل مهر و امضای همه مستندات (۹ قالب PDF)")
                     }
+                    OutlinedButton(
+                        onClick = { showReportLogosDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("manage_report_sidebar_logos_button")
+                    ) {
+                        Icon(Icons.Default.ViewSidebar, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("لوگوهای کادر سمت راست گواهینامه ارزیابی ایمنی (${workspace.normalizedReportSidebarLogos().size})")
+                    }
                 }
 
                 if (viewModel.isAdmin) {
@@ -2985,6 +2999,7 @@ private fun CompanySettingsTab(
                                     "reg" to reg.trim(),
                                     "lic" to lic.trim(),
                                     "phone" to phone.trim(),
+                                    "web" to web.trim(),
                                     "addr" to addr.trim(),
                                     "bankInfo" to bankInfo.trim(),
                                     "vatPercent" to (ShamsiCalendar.parseDoubleOrNull(vatPercent) ?: 10.0),
@@ -3507,6 +3522,17 @@ private fun CompanySettingsTab(
                 techDirectorName = techName
                 techDirectorSignatureBase64 = techSigB64
                 viewModel.saveWorkspaceCertificateSeals(stampB64, dirSigB64, techName, techSigB64)
+            }
+        )
+    }
+
+    if (showReportLogosDialog && (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance)) {
+        com.example.ui.components.ReportSidebarLogosDialog(
+            initialLogos = workspace.normalizedReportSidebarLogos(),
+            onDismiss = { showReportLogosDialog = false },
+            onSave = { logos ->
+                viewModel.saveReportSidebarLogos(logos)
+                showReportLogosDialog = false
             }
         )
     }
