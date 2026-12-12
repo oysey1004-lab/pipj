@@ -3,6 +3,7 @@ package com.example.util
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -47,10 +48,17 @@ object PdfGenerator {
     private const val LAND_W = 842
     private const val LAND_H = 595
     internal const val MARGIN = 30f
-    internal const val REPORT_SIDEBAR_MM = 30f
-    internal const val REPORT_SIDEBAR_WIDTH_PT = REPORT_SIDEBAR_MM * 72f / 25.4f
+    internal const val REPORT_HEADER_HEIGHT_PT = 68f
+    internal const val REPORT_SIDEBAR_MM = 24f
+    internal const val REPORT_SIDEBAR_WIDTH_PT = REPORT_HEADER_HEIGHT_PT
     internal const val REPORT_SIDEBAR_GAP_PT = 8f
     private val archiveIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private fun loadHeaderLogoBitmap(context: Context): Bitmap? = try {
+        BitmapFactory.decodeResource(context.resources, R.drawable.ic_company_hse_logo_header)
+    } catch (_: Exception) {
+        null
+    }
 
     internal fun formatInspectionReportFooter(workspace: Workspace): String =
         workspace.reportFooterContactText()
@@ -171,7 +179,8 @@ object PdfGenerator {
         val dottedBackground: Boolean = false,
         val repeatFullHeader: Boolean = false,
         val showRightSidebar: Boolean = false,
-        val rightSidebarLogos: List<Bitmap> = emptyList()
+        val rightSidebarLogos: List<Bitmap> = emptyList(),
+        val headerLogo: Bitmap? = null
     ) {
         val contentLeft: Float = MARGIN
         val contentRight: Float = if (showRightSidebar) {
@@ -322,7 +331,6 @@ object PdfGenerator {
             val startY = 13f
             val endY = PAGE_H - 8f
             val qrSafe = protectedQrRect
-            val sidebarSafe = if (showRightSidebar) RectF(sidebarLeft, sidebarTop, sidebarRight, sidebarBottom) else null
             var rowIdx = 0
             var py = startY
             while (py <= endY) {
@@ -330,8 +338,7 @@ object PdfGenerator {
                 var px = startX + xOffset
                 while (px <= endX) {
                     val inQr = qrSafe != null && qrSafe.contains(px, py)
-                    val inSidebar = sidebarSafe != null && sidebarSafe.contains(px, py)
-                    if (!inQr && !inSidebar) {
+                    if (!inQr) {
                         canvas.drawCircle(px, py, dotRadius, overlayPaint)
                     }
                     px += step
@@ -343,13 +350,34 @@ object PdfGenerator {
 
         private fun drawFullPageHeader() {
             val headerW = PAGE_W - MARGIN * 2
-            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + 68f), 8f, 8f, primaryFill)
-            // Gold top accent stripe
-            canvas.drawRect(MARGIN + 10f, y + 63f, PAGE_W - MARGIN - 10f, y + 66f, goldFill)
-            drawStaticRtl(headerTitle, whiteTitlePaint, headerW - 24f, MARGIN + 12f, y + 8f)
-            drawStaticRtl(headerSub, whiteSubPaint, headerW - 24f, MARGIN + 12f, y + 30f)
-            drawStaticRtl(headerMeta, whiteSubPaint, headerW - 24f, MARGIN + 12f, y + 46f)
-            y += 78f
+            val logoBoxSize = 56f
+            val logoPadRight = 6f
+            val hasLogo = headerLogo != null
+            canvas.drawRoundRect(RectF(MARGIN, y, PAGE_W - MARGIN, y + REPORT_HEADER_HEIGHT_PT), 8f, 8f, primaryFill)
+            // Gold accent stripe
+            canvas.drawRect(
+                MARGIN + 10f,
+                y + REPORT_HEADER_HEIGHT_PT - 5f,
+                PAGE_W - MARGIN - 10f,
+                y + REPORT_HEADER_HEIGHT_PT - 2f,
+                goldFill
+            )
+            if (headerLogo != null) {
+                val logoBounds = RectF(
+                    PAGE_W - MARGIN - logoPadRight - logoBoxSize,
+                    y + 4f,
+                    PAGE_W - MARGIN - logoPadRight,
+                    y + 4f + logoBoxSize
+                )
+                val dest = fitBitmapRect(headerLogo.width, headerLogo.height, logoBounds)
+                canvas.drawBitmap(headerLogo, null, dest, Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG))
+            }
+            val textReserveRight = if (hasLogo) logoBoxSize + logoPadRight + 10f else 12f
+            val textWidth = (headerW - 12f - textReserveRight).coerceAtLeast(100f)
+            drawStaticRtl(headerTitle, whiteTitlePaint, textWidth, MARGIN + 12f, y + 8f)
+            drawStaticRtl(headerSub, whiteSubPaint, textWidth, MARGIN + 12f, y + 30f)
+            drawStaticRtl(headerMeta, whiteSubPaint, textWidth, MARGIN + 12f, y + 46f)
+            y += REPORT_HEADER_HEIGHT_PT + 10f
         }
 
         private fun drawContinuationHeader() {
@@ -362,7 +390,7 @@ object PdfGenerator {
         private fun drawRightSidebar() {
             if (!showRightSidebar) return
             val rect = RectF(sidebarLeft, sidebarTop, sidebarRight, sidebarBottom)
-            canvas.drawRoundRect(rect, 6f, 6f, sidebarBgPaint)
+            canvas.drawRoundRect(rect, 6f, 6f, if (dottedBackground) lightBgPaint else sidebarBgPaint)
             canvas.drawRoundRect(rect, 6f, 6f, borderPaint)
             val logos = rightSidebarLogos
             if (logos.isEmpty()) return
@@ -1114,6 +1142,7 @@ object PdfGenerator {
         val sidebarLogoBitmaps = workspace.normalizedReportSidebarLogos()
             .mapNotNull { DigitalSealHelper.decodeSealBitmap(it) }
 
+        val headerLogoBmp = loadHeaderLogoBitmap(context)
         val w = PortraitPdfWriter(
             doc = PdfDocument(),
             tf = tf,
@@ -1125,7 +1154,8 @@ object PdfGenerator {
             dottedBackground = true,
             repeatFullHeader = true,
             showRightSidebar = true,
-            rightSidebarLogos = sidebarLogoBitmaps
+            rightSidebarLogos = sidebarLogoBitmaps,
+            headerLogo = headerLogoBmp
         )
 
         val linkedAsset = equipment.firstOrNull { it.id == caseItem.equipmentId }

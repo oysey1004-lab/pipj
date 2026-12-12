@@ -904,7 +904,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn btn-outline btn-sm" id="cfPrintFieldRepBtn">چاپ گزارش فنی A4</button>
         ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealFieldRepBtn">تنظیم محل مهر گزارش</button>` : ""}
-        ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfLogosFieldRepBtn">لوگوهای کادر ۳۰ میلی‌متری</button>` : ""}
+        ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfLogosFieldRepBtn">لوگوهای کادر سمت راست</button>` : ""}
         ${canNc ? `<button type="button" class="btn btn-outline btn-sm" id="cfQuickNcBtn">+ ثبت عدم انطباق (NC)</button>` : ""}
       </div>
     `;
@@ -959,7 +959,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           <button type="button" class="btn btn-outline btn-sm" id="cfPrintCtrBtn">چاپ قرارداد خدمات</button>
           ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealCtrBtn">محل مهر قرارداد</button>` : ""}
           <button type="button" class="btn btn-outline btn-sm" id="cfPrintBtn">چاپ گزارش فنی QR</button>
-          ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfLogosRepBtn">لوگوهای کادر ۳۰ میلی‌متری</button>` : ""}
+          ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfLogosRepBtn">لوگوهای کادر سمت راست</button>` : ""}
           ${perm.isAdmin ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);" id="cfDelCaseBtn">حذف پرونده</button>` : ""}
         </div>
 

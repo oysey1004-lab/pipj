@@ -853,7 +853,7 @@ test("resolveSingleActiveWorkspace resolves deterministically across activeWorks
   assert.equal(resolveSingleActiveWorkspace([], "ws_a", "ws_c"), null);
 });
 
-test("inspection report 30mm logo list normalization, reordering, and contact footer formatting", () => {
+test("inspection report header-matched logo list normalization, reordering, and contact footer formatting", () => {
   assert.equal(MAX_REPORT_SIDEBAR_LOGOS, 12);
   const raw = Array.from({ length: 15 }, (_, i) => `  logo_${i + 1}  `).concat(["", "   "]);
   const normalized = normalizeReportSidebarLogos(raw);

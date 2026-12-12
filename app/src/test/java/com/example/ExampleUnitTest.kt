@@ -1745,9 +1745,14 @@ class ExampleUnitTest {
   }
 
   @Test
-  fun `safety certificate 30mm sidebar width, footer contact text, and logo normalization behave accurately`() {
-    assertEquals(30f * 72f / 25.4f, com.example.util.PdfGenerator.REPORT_SIDEBAR_WIDTH_PT, 0.01f)
-    assertEquals(85.04f, com.example.util.PdfGenerator.REPORT_SIDEBAR_WIDTH_PT, 0.05f)
+  fun `safety certificate sidebar width matches header height, footer contact text, and logo normalization behave accurately`() {
+    assertEquals(
+      com.example.util.PdfGenerator.REPORT_HEADER_HEIGHT_PT,
+      com.example.util.PdfGenerator.REPORT_SIDEBAR_WIDTH_PT,
+      0.01f
+    )
+    assertEquals(68f, com.example.util.PdfGenerator.REPORT_SIDEBAR_WIDTH_PT, 0.01f)
+    assertEquals(24f, com.example.util.PdfGenerator.REPORT_SIDEBAR_MM, 0.01f)
 
     val ws = Workspace(
       name = "پرهام ایمن پرداز جنوب",

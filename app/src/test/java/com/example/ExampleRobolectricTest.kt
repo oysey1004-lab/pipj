@@ -15,6 +15,7 @@ import com.example.model.InspectionCase
 import com.example.model.LineItem
 import com.example.model.TestResultItem
 import com.example.model.TrainingCourse
+import com.example.model.Workspace
 import com.example.model.computeInvoiceTotals
 import com.example.model.distributeAmountExact
 import com.example.model.nextCaseSequence
@@ -22,6 +23,7 @@ import com.example.model.nextCourseSequence
 import com.example.util.ExamMessagingHelper
 import com.example.util.PdfGenerator
 import com.example.util.ShamsiCalendar
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -292,8 +294,8 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `certificate 30mm sidebar divides vertical slots evenly from top to bottom`() {
-    val box = RectF(479.96f, 104f, 565f, 796f)
+  fun `certificate header-matched sidebar divides vertical slots evenly from top to bottom`() {
+    val box = RectF(497f, 104f, 565f, 796f)
     assertTrue(PdfGenerator.computeSidebarSlotRects(box, 0).isEmpty())
 
     val slots = PdfGenerator.computeSidebarSlotRects(box, 4)
@@ -307,5 +309,24 @@ class ExampleRobolectricTest {
         assertTrue("Slot $idx should appear below slot ${idx - 1}", r.top > slots[idx - 1].bottom)
       }
     }
+  }
+
+  @Test
+  fun `certificate header logo drawable decodes with transparent exterior and white scalloped border`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val bmp = android.graphics.BitmapFactory.decodeResource(context.resources, R.drawable.ic_company_hse_logo_header)
+    assertTrue("ic_company_hse_logo_header should decode cleanly", bmp != null && bmp.width > 100 && bmp.height > 100)
+    bmp!!
+    val cornerPixel = bmp.getPixel(0, 0)
+    assertEquals("Outer corner should be transparent", 0, android.graphics.Color.alpha(cornerPixel))
+    val borderSample = bmp.getPixel(bmp.width / 2, (bmp.height * 19) / 512)
+    assertTrue("Scalloped border should be opaque", android.graphics.Color.alpha(borderSample) > 200)
+    assertTrue(
+      "Scalloped border should be white (high R/G/B) so it stands out on the blue header",
+      android.graphics.Color.red(borderSample) > 235 &&
+        android.graphics.Color.green(borderSample) > 235 &&
+        android.graphics.Color.blue(borderSample) > 235
+    )
+    assertEquals(PdfGenerator.REPORT_HEADER_HEIGHT_PT, PdfGenerator.REPORT_SIDEBAR_WIDTH_PT, 0.01f)
   }
 }

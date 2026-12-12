@@ -144,12 +144,12 @@ fun ReportSidebarLogosDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    "لوگوهای کادر ۳۰ میلی‌متری سمت راست گواهینامه",
+                    "لوگوهای کادر سمت راست گواهینامه (هم‌اندازه ارتفاع هدر)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    "لوگوها در همه صفحات گواهینامه ارزیابی ایمنی، زیر هدر در کادر روشن سمت راست به عرض ۳۰ میلی‌متر از بالا به پایین به صورت مساوی تقسیم و چاپ می‌شوند.",
+                    "لوگوها در همه صفحات گواهینامه ارزیابی ایمنی، زیر هدر در کادر روشن با پس‌زمینه نقطه‌چین در سمت راست به عرض ۲۴ میلی‌متر (هم‌اندازه ارتفاع هدر) از بالا به پایین به صورت مساوی تقسیم و چاپ می‌شوند.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -196,7 +196,7 @@ fun ReportSidebarLogosDialog(
                         .heightIn(min = 220.dp, max = 420.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Live light-background 30mm right strip preview
+                    // Live light-background sidebar preview matching header height (24mm)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -207,11 +207,11 @@ fun ReportSidebarLogosDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Surface(
-                            color = Color(0xFFFCFDFE),
+                            color = Color(0xFFF8FAFC),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
-                                .width(86.dp)
+                                .width(68.dp)
                                 .fillMaxHeight()
                         ) {
                             if (draftLogos.isEmpty()) {
@@ -220,7 +220,7 @@ fun ReportSidebarLogosDialog(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        "عرض\n۳۰ میلی‌متر",
+                                        "۲۴ میلی‌متر\n(هم‌اندازه هدر)",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center

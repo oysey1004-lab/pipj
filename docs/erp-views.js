@@ -1268,7 +1268,7 @@ export function renderManageView(state) {
         <div class="card">
           <div class="section-header" style="margin-bottom:6px;">
             <div>
-              <strong>لوگوهای کادر سمت راست گواهینامه ارزیابی ایمنی (عرض ۳۰ میلی‌متر)</strong>
+              <strong>لوگوهای کادر سمت راست گواهینامه ارزیابی ایمنی (۲۴ میلی‌متر — هم‌اندازه هدر)</strong>
               <div class="muted">تعداد لوگوی ثبت‌شده: ${toPersianDigits(normalizeReportSidebarLogos(workspace.reportSidebarLogos).length)} از ۱۲ مورد — تکرار در همه صفحات گواهینامه زیر هدر</div>
             </div>
             <button type="button" class="btn btn-outline btn-sm" data-act="manage-report-sidebar-logos">افزودن و چیدمان لوگوها</button>

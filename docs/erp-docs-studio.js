@@ -628,10 +628,10 @@ export function showReportSidebarLogosModal(state, actions, onSaved = null) {
 
   const renderManager = () => {
     openStudioModal(
-      "لوگوهای کادر سمت راست گواهینامه ارزیابی ایمنی (عرض ۳۰ میلی‌متر)",
+      "لوگوهای کادر سمت راست گواهینامه ارزیابی ایمنی (هم‌اندازه ارتفاع هدر)",
       `
         <div class="alert alert-blue" style="margin-bottom:12px;">
-          لوگوهای شرکت‌ها یا کارفرمایان همکار را به ترتیب دلخواه اضافه کنید. این لوگوها در همه صفحات گواهینامه ارزیابی ایمنی، زیر هدر در کادر روشن سمت راست به عرض <strong>۳۰ میلی‌متر</strong> از بالا به پایین به‌صورت مساوی تقسیم و چاپ می‌شوند.
+          لوگوهای شرکت‌ها یا کارفرمایان همکار را به ترتیب دلخواه اضافه کنید. این لوگوها در همه صفحات گواهینامه ارزیابی ایمنی، زیر هدر در کادر روشن با پس‌زمینه نقطه‌چین در سمت راست به عرض <strong>۲۴ میلی‌متر</strong> (هم‌اندازه ارتفاع هدر) از بالا به پایین به‌صورت مساوی تقسیم و چاپ می‌شوند.
         </div>
 
         <div class="list-row" style="margin-bottom:12px;">
@@ -645,9 +645,9 @@ export function showReportSidebarLogosModal(state, actions, onSaved = null) {
           </label>
         </div>
 
-        <div style="display:grid;grid-template-columns:34mm minmax(0,1fr);gap:14px;align-items:start;">
+        <div style="display:grid;grid-template-columns:28mm minmax(0,1fr);gap:14px;align-items:start;">
           <div>
-            <div class="muted" style="font-size:0.78rem;margin-bottom:6px;text-align:center;">پیش‌نمایش کادر ۳۰ میلی‌متری</div>
+            <div class="muted" style="font-size:0.78rem;margin-bottom:6px;text-align:center;">پیش‌نمایش کادر ۲۴ میلی‌متری</div>
             <div class="cert-logos-preview-box">
               ${draftLogos.length
                 ? draftLogos.map((b64, idx) => `
@@ -788,7 +788,7 @@ function showPrintDocumentModal({ title, scopeKey, renderSheetHtml }, state, act
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" id="prDoPrintBtn">چاپ / ذخیره PDF</button>
             ${perm.canCustomizeSeals && scopeMeta ? `<button type="button" class="btn btn-outline btn-sm" id="prEditSealsBtn">تنظیم محل مهر و امضا (${escHtml(scopeMeta.labelFa)})</button>` : ""}
-            ${scopeKey === "INSPECTION_REPORT" && perm.canCustomizeSeals ? `<button type="button" class="btn btn-outline btn-sm" id="prReportLogosBtn">+ لوگوهای کادر ۳۰ میلی‌متری (${toPersianDigits(sidebarLogoCount)})</button>` : ""}
+            ${scopeKey === "INSPECTION_REPORT" && perm.canCustomizeSeals ? `<button type="button" class="btn btn-outline btn-sm" id="prReportLogosBtn">+ لوگوهای کادر سمت راست (${toPersianDigits(sidebarLogoCount)})</button>` : ""}
           </div>
           ${backCallback ? `<button type="button" class="btn btn-outline btn-sm" id="prBackBtn">بازگشت</button>` : ""}
         </div>
@@ -821,10 +821,11 @@ function showPrintDocumentModal({ title, scopeKey, renderSheetHtml }, state, act
   renderModal();
 }
 
-function renderA4HeaderHtml(workspace, docTitle, metaRows = []) {
+function renderA4HeaderHtml(workspace, docTitle, metaRows = [], rightLogoSrc = "") {
   return `
     <div class="print-header-band">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+      ${rightLogoSrc ? `<div class="cert-header-logo-wrap"><img src="${escHtml(rightLogoSrc)}" alt="لوگوی شرکت" /></div>` : ""}
+      <div style="flex:1;min-width:0;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
         <div>
           <div style="font-size:1.08rem;font-weight:800;">${escHtml(workspace?.name || "پرهام ایمن پرداز جنوب")}</div>
           <div style="font-size:0.78rem;opacity:0.9;">
@@ -1149,7 +1150,7 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
               ${renderA4HeaderHtml(currentWs, `گزارش فنی ${caseItem.serviceName}`, [
                 `شماره پرونده: <strong>${escHtml(caseItem.caseNo)}</strong>`,
                 `تاریخ بازدید: ${toPersianDigits(caseItem.visitDateShamsi || caseItem.dateShamsi)}`
-              ])}
+              ], "./logo-hse-header.png")}
             </div>
             <div class="cert-report-body-wrap">
               <aside class="cert-fixed-sidebar" aria-label="کادر لوگوهای شرکت‌ها">
@@ -1159,7 +1160,7 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
                         <img src="${escHtml(imgSrcFromBase64(b64))}" alt="لوگوی همکار ${toPersianDigits(idx + 1)}" />
                       </div>
                     `).join("")
-                  : `<div class="cert-sidebar-empty">کادر لوگوهای شرکت‌ها (۳۰ میلی‌متر)</div>`
+                  : `<div class="cert-sidebar-empty">کادر لوگوهای شرکت‌ها (۲۴ میلی‌متر)</div>`
                 }
               </aside>
               <table class="cert-print-layout-table">

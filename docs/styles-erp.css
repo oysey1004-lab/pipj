@@ -1115,34 +1115,66 @@ tr:last-child td {
   border: 6px double #991b1b;
 }
 
-/* ==================== SAFETY CERTIFICATE REPEATING HEADER, 30MM LOGO SIDEBAR & FOOTER ==================== */
+/* ==================== SAFETY CERTIFICATE REPEATING HEADER, 24MM HEADER-MATCHED LOGO SIDEBAR & FOOTER ==================== */
 
 .cert-report-shell {
   display: flex;
   flex-direction: column;
   gap: 10px;
   direction: rtl;
+  padding: 6px;
+  border-radius: 8px;
+  background-color: #ffffff;
+  background-image: radial-gradient(rgba(6, 57, 138, 0.16) 0.9px, transparent 0.9px);
+  background-size: 9px 9px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
 .cert-fixed-header .print-header-band {
   margin-bottom: 0;
+  min-height: 24mm;
+  padding: 2.5mm 4mm;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cert-header-logo-wrap {
+  width: 19mm;
+  height: 19mm;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cert-header-logo-wrap img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .cert-report-body-wrap {
   display: grid;
-  grid-template-columns: 30mm minmax(0, 1fr);
+  grid-template-columns: 24mm minmax(0, 1fr);
   gap: 3mm;
   align-items: stretch;
 }
 
 .cert-fixed-sidebar {
-  width: 30mm;
-  min-width: 30mm;
-  max-width: 30mm;
-  background: #fcfdff;
+  width: 24mm;
+  min-width: 24mm;
+  max-width: 24mm;
+  background-color: rgba(248, 250, 252, 0.56);
+  background-image: radial-gradient(rgba(6, 57, 138, 0.16) 0.9px, transparent 0.9px);
+  background-size: 9px 9px;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
   border: 1px solid #cbd5e1;
   border-radius: 8px;
-  padding: 2mm 1.5mm;
+  padding: 2mm 1.2mm;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1157,9 +1189,9 @@ tr:last-child td {
   align-items: center;
   justify-content: center;
   text-align: center;
-  font-size: 0.7rem;
-  color: #94a3b8;
-  padding: 6px;
+  font-size: 0.68rem;
+  color: #64748b;
+  padding: 5px;
 }
 
 .cert-sidebar-slot {
@@ -1216,7 +1248,7 @@ tr:last-child td {
   gap: 10px;
   font-size: 0.76rem;
   color: #475569;
-  background: #ffffff;
+  background: rgba(255, 255, 255, 0.92);
 }
 
 .cert-footer-contact {
@@ -1232,9 +1264,11 @@ tr:last-child td {
 }
 
 .cert-logos-preview-box {
-  width: 30mm;
+  width: 24mm;
   min-height: 220px;
-  background: #fcfdff;
+  background-color: rgba(248, 250, 252, 0.65);
+  background-image: radial-gradient(rgba(6, 57, 138, 0.16) 0.9px, transparent 0.9px);
+  background-size: 9px 9px;
   border: 1px solid #cbd5e1;
   border-radius: 10px;
   padding: 6px;
@@ -1245,13 +1279,13 @@ tr:last-child td {
 
 @media screen and (max-width: 640px) {
   .cert-report-body-wrap {
-    grid-template-columns: 24mm minmax(0, 1fr);
+    grid-template-columns: 20mm minmax(0, 1fr);
     gap: 2mm;
   }
   .cert-fixed-sidebar {
-    width: 24mm;
-    min-width: 24mm;
-    max-width: 24mm;
+    width: 20mm;
+    min-width: 20mm;
+    max-width: 20mm;
   }
 }
 
@@ -1262,10 +1296,18 @@ tr:last-child td {
     padding: 0 !important;
     margin: 0 !important;
     box-shadow: none !important;
+    background-color: #ffffff !important;
+    background-image: radial-gradient(rgba(6, 57, 138, 0.16) 0.9px, transparent 0.9px) !important;
+    background-size: 9px 9px !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   body.printing-cert-report .cert-report-shell {
     display: block !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    background: transparent !important;
   }
 
   body.printing-cert-report .cert-report-body-wrap {
@@ -1277,15 +1319,19 @@ tr:last-child td {
     top: 0;
     left: 0;
     right: 0;
-    height: 26mm;
+    height: 25mm;
     z-index: 30;
     background: #ffffff;
   }
 
   body.printing-cert-report .cert-fixed-header .print-header-band {
-    height: 25mm;
-    padding: 3mm 4mm;
+    height: 24mm;
+    min-height: 24mm;
+    padding: 2.5mm 4mm;
+    line-height: 1.32;
     overflow: hidden;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   body.printing-cert-report .cert-print-layout-table > thead {
@@ -1298,7 +1344,7 @@ tr:last-child td {
 
   body.printing-cert-report .cert-print-header-spacer {
     display: block;
-    height: 29mm;
+    height: 27mm;
   }
 
   body.printing-cert-report .cert-print-footer-spacer {
@@ -1308,21 +1354,23 @@ tr:last-child td {
 
   body.printing-cert-report .cert-fixed-sidebar {
     position: fixed;
-    top: 29mm;
+    top: 27mm;
     bottom: 11mm;
     right: 0;
-    width: 30mm;
-    min-width: 30mm;
-    max-width: 30mm;
+    width: 24mm;
+    min-width: 24mm;
+    max-width: 24mm;
     min-height: 0;
     z-index: 25;
-    background: #fcfdff !important;
+    background-color: rgba(248, 250, 252, 0.56) !important;
+    background-image: radial-gradient(rgba(6, 57, 138, 0.16) 0.9px, transparent 0.9px) !important;
+    background-size: 9px 9px !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
 
   body.printing-cert-report .cert-print-body-cell {
-    padding-right: 33mm !important;
+    padding-right: 27mm !important;
   }
 
   body.printing-cert-report .cert-fixed-footer {
@@ -1334,7 +1382,7 @@ tr:last-child td {
     margin: 0;
     padding: 0 2mm;
     z-index: 30;
-    background: #ffffff;
+    background: rgba(255, 255, 255, 0.94);
     font-size: 7.8pt;
   }
 

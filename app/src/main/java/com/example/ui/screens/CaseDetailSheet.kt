@@ -822,7 +822,7 @@ fun CaseDetailSheet(
                                         ) {
                                             Icon(Icons.Default.ViewSidebar, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("لوگوهای کادر ۳۰ میلی‌متری گواهینامه (${workspace.normalizedReportSidebarLogos().size})")
+                                            Text("لوگوهای کادر سمت راست گواهینامه (${workspace.normalizedReportSidebarLogos().size})")
                                         }
                                     }
                                 }
@@ -2056,7 +2056,7 @@ fun CaseDetailSheet(
                                         ) {
                                             Icon(Icons.Default.ViewSidebar, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("لوگوهای کادر ۳۰ میلی‌متری گواهینامه (${workspace.normalizedReportSidebarLogos().size})")
+                                            Text("لوگوهای کادر سمت راست گواهینامه (${workspace.normalizedReportSidebarLogos().size})")
                                         }
                                     }
                                 }
