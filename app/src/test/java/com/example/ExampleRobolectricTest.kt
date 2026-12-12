@@ -21,6 +21,7 @@ import com.example.model.distributeAmountExact
 import com.example.model.nextCaseSequence
 import com.example.model.nextCourseSequence
 import com.example.util.ExamMessagingHelper
+import com.example.util.InvoiceSealRenderer
 import com.example.util.PdfGenerator
 import com.example.util.ShamsiCalendar
 import java.io.File
@@ -329,4 +330,78 @@ class ExampleRobolectricTest {
     )
     assertEquals(PdfGenerator.REPORT_HEADER_HEIGHT_PT, PdfGenerator.REPORT_SIDEBAR_WIDTH_PT, 0.01f)
   }
+
+  @Test
+  fun `unified inspection report stamp attachment and options survive JSON round-trip and render RTL dashed columns`() {
+    val inspCfg = InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.INSPECTION_REPORT)
+      .copy(
+        stampAttachment = InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE,
+        alwaysShowClientSlot = true,
+        includeDirectorSig = true
+      )
+      .withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { it.copy(x = 0.25f, y = 0.45f, scale = 1.15f, visible = true) }
+    val root = InvoiceSealLayoutConfig.default().withScope(DocumentSealScope.INSPECTION_REPORT, inspCfg)
+    val reparsed = InvoiceSealLayoutConfig.fromJson(root.toJson()).forScope(DocumentSealScope.INSPECTION_REPORT)
+
+    assertEquals(InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE, reparsed.stampAttachment)
+    assertTrue(reparsed.alwaysShowClientSlot)
+    assertTrue(reparsed.includeDirectorSig)
+    assertEquals(0.25f, reparsed.spec(InvoiceSealElementKey.COMPANY_STAMP).x, 0.002f)
+    assertEquals(0.45f, reparsed.spec(InvoiceSealElementKey.COMPANY_STAMP).y, 0.002f)
+
+    // Verify equal RTL column geometry inside one single unified box
+    val box = RectF(
+      InvoiceSealRenderer.UNIFIED_BOX_LEFT,
+      InvoiceSealRenderer.UNIFIED_BOX_TOP,
+      InvoiceSealRenderer.UNIFIED_BOX_RIGHT,
+      InvoiceSealRenderer.UNIFIED_BOX_BOTTOM
+    )
+    val cols3 = InvoiceSealRenderer.computeUnifiedColumnRects(box, 3)
+    assertEquals(3, cols3.size)
+    assertEquals(box.right, cols3[0].right, 0.01f)
+    assertEquals(box.left, cols3[2].left, 0.01f)
+    assertEquals(cols3[0].left, cols3[1].right, 0.01f)
+    assertEquals(cols3[0].width(), cols3[1].width(), 0.01f)
+    assertEquals(cols3[1].width(), cols3[2].width(), 0.01f)
+
+    // Render unified footer, studio composite preview, and certificate QR strip stamp overlay onto Bitmaps
+    val ws = Workspace(name = "پرهام ایمن پرداز جنوب", lic = "3006", useDigitalStampOnPdf = true)
+    val bmpFooter = android.graphics.Bitmap.createBitmap(560, 200, android.graphics.Bitmap.Config.ARGB_8888)
+    val cFooter = android.graphics.Canvas(bmpFooter)
+    InvoiceSealRenderer.drawUnifiedInspectionFooter(
+      canvas = cFooter,
+      tf = android.graphics.Typeface.DEFAULT,
+      originX = 10f,
+      originY = 10f,
+      config = reparsed.copy(stampAttachment = InvoiceSealLayoutConfig.STAMP_ATTACH_SIGNATURES),
+      workspace = ws,
+      useDigitalStamp = true,
+      inspectorStrokeData = "0.1,0.2;0.6,0.7",
+      clientStrokeData = "0.2,0.3;0.8,0.8"
+    )
+    InvoiceSealRenderer.drawStampOverlayOnRect(
+      canvas = cFooter,
+      tf = android.graphics.Typeface.DEFAULT,
+      targetRect = RectF(10f, 10f, 540f, 90f),
+      config = reparsed,
+      workspace = ws,
+      useDigitalStamp = true
+    )
+
+    val bmpStudio = android.graphics.Bitmap.createBitmap(
+      InvoiceSealRenderer.FOOTER_W.toInt(),
+      InvoiceSealRenderer.STUDIO_CERT_TOTAL_H.toInt(),
+      android.graphics.Bitmap.Config.ARGB_8888
+    )
+    InvoiceSealRenderer.drawUnifiedInspectionStudioPreview(
+      canvas = android.graphics.Canvas(bmpStudio),
+      tf = android.graphics.Typeface.DEFAULT,
+      config = reparsed,
+      workspace = ws,
+      useDigitalStamp = true,
+      inspectorStrokeData = "0.1,0.2;0.5,0.6"
+    )
+    assertTrue(bmpFooter.width == 560 && bmpStudio.height == InvoiceSealRenderer.STUDIO_CERT_TOTAL_H.toInt())
+  }
 }
+

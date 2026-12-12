@@ -1370,13 +1370,16 @@ export function defaultSealConfigForScope(scopeKey = "INVOICE") {
     INSPECTION_REPORT: {
       showSealsOnProforma: true,
       sellerSigSource: "EXPERT",
+      stampAttachment: "SIGNATURES",
+      alwaysShowClientSlot: false,
+      includeDirectorSig: false,
       elements: {
         SELLER_BOX: mk(0.66, 0.50, 1.0, true, meta.defaultSellerTitle),
         CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle),
-        THIRD_BOX: mk(0.49, 0.50, 0.95, false, meta.defaultThirdTitle),
-        COMPANY_STAMP: mk(0.85, 0.50, 0.95, true),
-        SELLER_SIG_IMG: mk(0.66, 0.56, 0.95, true),
-        TECH_SIG_IMG: mk(0.49, 0.56, 0.85, false)
+        THIRD_BOX: mk(0.49, 0.50, 0.95, true, meta.defaultThirdTitle),
+        COMPANY_STAMP: mk(0.84, 0.52, 0.95, true),
+        SELLER_SIG_IMG: mk(0.66, 0.56, 0.95, false, "تأیید مدیرعامل"),
+        TECH_SIG_IMG: mk(0.49, 0.56, 0.85, true)
       }
     },
     COURSE_ROSTER: {
@@ -1455,8 +1458,12 @@ export function defaultSealConfigForScope(scopeKey = "INVOICE") {
   return map[scopeKey] || map.INVOICE;
 }
 
+function normalizeStampAttachment(raw) {
+  return raw === "CERTIFICATE" ? "CERTIFICATE" : "SIGNATURES";
+}
+
 function mergeSingleScopeObj(rawObj, fallback) {
-  if (!rawObj || typeof rawObj !== "object") return fallback;
+  if (!rawObj || typeof rawObj !== "object") return { ...fallback };
   const elements = {};
   for (const kMeta of SEAL_ELEMENT_KEYS) {
     const def = fallback.elements[kMeta.key];
@@ -1474,8 +1481,149 @@ function mergeSingleScopeObj(rawObj, fallback) {
   return {
     showSealsOnProforma: rawObj.showSealsOnProforma !== undefined ? !!rawObj.showSealsOnProforma : fallback.showSealsOnProforma,
     sellerSigSource: rawObj.sellerSigSource || fallback.sellerSigSource || "AUTO",
+    stampAttachment: normalizeStampAttachment(rawObj.stampAttachment ?? fallback.stampAttachment),
+    alwaysShowClientSlot: rawObj.alwaysShowClientSlot !== undefined ? !!rawObj.alwaysShowClientSlot : !!fallback.alwaysShowClientSlot,
+    includeDirectorSig: rawObj.includeDirectorSig !== undefined ? !!rawObj.includeDirectorSig : !!fallback.includeDirectorSig,
     elements
   };
+}
+
+export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
+  const safeCfg = cfg || defaultSealConfigForScope("INSPECTION_REPORT");
+  const els = safeCfg.elements || {};
+  const useDigitalStamp = opts.useDigitalStamp !== undefined
+    ? !!opts.useDigitalStamp
+    : (workspace?.useDigitalStampOnPdf !== false);
+  const allowSellerSig = opts.allowSellerSig !== false;
+  const isEditorPreview = !!opts.isEditorPreview;
+  const inspectorStrokeData = String(opts.expertSigStroke ?? opts.inspectorStrokeData ?? "").trim();
+  const clientStrokeData = String(opts.clientSigStroke ?? opts.clientStrokeData ?? "").trim();
+  const thirdStrokeData = String(opts.thirdStrokeData ?? "").trim();
+  const expertDigitalSigBase64 = String(opts.expertDigitalSigBase64 ?? "").trim();
+  const clientDigitalSigBase64 = String(opts.clientDigitalSigBase64 ?? "").trim();
+  const scopeMeta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === "INSPECTION_REPORT") || DOCUMENT_SEAL_SCOPES[2];
+
+  const sellerBoxSpec = els.SELLER_BOX || { visible: true, customText: scopeMeta.defaultSellerTitle };
+  const thirdBoxSpec = els.THIRD_BOX || { visible: true, customText: scopeMeta.defaultThirdTitle };
+  const directorSpec = els.SELLER_SIG_IMG || { visible: false, customText: "تأیید مدیرعامل" };
+  const clientBoxSpec = els.CLIENT_BOX || { visible: true, customText: scopeMeta.defaultClientTitle };
+
+  const slots = [];
+
+  const inspectorDigital = useDigitalStamp && allowSellerSig ? expertDigitalSigBase64 : "";
+  const hasInspector = !!inspectorStrokeData || !!inspectorDigital;
+  if (sellerBoxSpec.visible !== false && hasInspector) {
+    slots.push({
+      key: "INSPECTOR",
+      title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
+      strokeData: inspectorStrokeData,
+      imageBase64: inspectorStrokeData ? "" : inspectorDigital,
+      isPreviewPlaceholder: false
+    });
+  }
+
+  const techDigital = useDigitalStamp && allowSellerSig ? String(workspace?.techDirectorSignatureBase64 || "").trim() : "";
+  const hasTech = !!thirdStrokeData || !!techDigital;
+  if (thirdBoxSpec.visible !== false && hasTech) {
+    slots.push({
+      key: "TECH_DIRECTOR",
+      title: thirdBoxSpec.customText || scopeMeta.defaultThirdTitle,
+      strokeData: thirdStrokeData,
+      imageBase64: thirdStrokeData ? "" : techDigital,
+      isPreviewPlaceholder: false
+    });
+  }
+
+  const directorDigital = useDigitalStamp && allowSellerSig ? String(workspace?.directorSignatureBase64 || "").trim() : "";
+  const directorEnabled = !!safeCfg.includeDirectorSig || safeCfg.sellerSigSource === "DIRECTOR" || safeCfg.sellerSigSource === "AUTO";
+  if (directorEnabled && directorDigital) {
+    slots.push({
+      key: "DIRECTOR",
+      title: directorSpec.customText || "تأیید مدیرعامل",
+      strokeData: "",
+      imageBase64: directorDigital,
+      isPreviewPlaceholder: false
+    });
+  }
+
+  const clientDigital = useDigitalStamp ? clientDigitalSigBase64 : "";
+  const hasClient = !!clientStrokeData || !!clientDigital;
+  if (clientBoxSpec.visible !== false && (hasClient || !!safeCfg.alwaysShowClientSlot)) {
+    slots.push({
+      key: "CLIENT",
+      title: clientBoxSpec.customText || scopeMeta.defaultClientTitle,
+      strokeData: clientStrokeData,
+      imageBase64: clientStrokeData ? "" : clientDigital,
+      isPreviewPlaceholder: false
+    });
+  }
+
+  if (slots.length === 0) {
+    const wsDir = useDigitalStamp && allowSellerSig ? String(workspace?.directorSignatureBase64 || "").trim() : "";
+    if (wsDir && (directorEnabled || sellerBoxSpec.visible === false)) {
+      slots.push({
+        key: "DIRECTOR",
+        title: directorSpec.customText || "تأیید مدیرعامل",
+        strokeData: "",
+        imageBase64: wsDir,
+        isPreviewPlaceholder: false
+      });
+    } else if (isEditorPreview) {
+      if (sellerBoxSpec.visible !== false) {
+        slots.push({
+          key: "INSPECTOR",
+          title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
+          strokeData: "",
+          imageBase64: "",
+          isPreviewPlaceholder: true
+        });
+      }
+      if (thirdBoxSpec.visible !== false && String(workspace?.techDirectorSignatureBase64 || "").trim()) {
+        slots.push({
+          key: "TECH_DIRECTOR",
+          title: thirdBoxSpec.customText || scopeMeta.defaultThirdTitle,
+          strokeData: "",
+          imageBase64: useDigitalStamp && allowSellerSig ? String(workspace.techDirectorSignatureBase64).trim() : "",
+          isPreviewPlaceholder: !useDigitalStamp
+        });
+      }
+      if (clientBoxSpec.visible !== false) {
+        slots.push({
+          key: "CLIENT",
+          title: clientBoxSpec.customText || scopeMeta.defaultClientTitle,
+          strokeData: "",
+          imageBase64: "",
+          isPreviewPlaceholder: true
+        });
+      }
+      if (slots.length === 0) {
+        slots.push({
+          key: "INSPECTOR",
+          title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
+          strokeData: "",
+          imageBase64: "",
+          isPreviewPlaceholder: true
+        });
+      }
+    } else if (sellerBoxSpec.visible !== false || thirdBoxSpec.visible !== false || clientBoxSpec.visible !== false) {
+      slots.push({
+        key: "INSPECTOR",
+        title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
+        strokeData: "",
+        imageBase64: "",
+        isPreviewPlaceholder: false
+      });
+    }
+  } else if (isEditorPreview && slots.length === 1 && clientBoxSpec.visible !== false && slots[0].key !== "CLIENT") {
+    slots.push({
+      key: "CLIENT",
+      title: clientBoxSpec.customText || scopeMeta.defaultClientTitle,
+      strokeData: "",
+      imageBase64: "",
+      isPreviewPlaceholder: true
+    });
+  }
+  return slots;
 }
 
 export function parseSealLayouts(jsonStr) {
@@ -1507,6 +1655,15 @@ function scopeCfgToJsonObj(cfg) {
     showSealsOnProforma: cfg.showSealsOnProforma !== false,
     sellerSigSource: cfg.sellerSigSource || "AUTO"
   };
+  if (cfg.stampAttachment === "CERTIFICATE") {
+    out.stampAttachment = "CERTIFICATE";
+  }
+  if (cfg.alwaysShowClientSlot) {
+    out.alwaysShowClientSlot = true;
+  }
+  if (cfg.includeDirectorSig) {
+    out.includeDirectorSig = true;
+  }
   const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
   for (const kMeta of SEAL_ELEMENT_KEYS) {
     const s = clampSealSpec(cfg.elements?.[kMeta.key] || {});

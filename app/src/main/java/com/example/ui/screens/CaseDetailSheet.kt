@@ -9,6 +9,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -109,7 +111,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -127,6 +134,8 @@ import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
 import com.example.model.InspectionReportFilter
+import com.example.model.InvoiceSealElementKey
+import com.example.model.InvoiceSealLayoutConfig
 import com.example.model.LineItem
 import com.example.model.ServiceTemplate
 import com.example.model.StaffMember
@@ -1908,28 +1917,172 @@ fun CaseDetailSheet(
                                             )
                                         }
                                     }
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.fillMaxWidth()
+                                    val reportSealCfg = remember(workspace.invoiceLayoutJson) {
+                                        InvoiceSealLayoutConfig.fromJson(workspace.invoiceLayoutJson)
+                                            .forScope(DocumentSealScope.INSPECTION_REPORT)
+                                    }
+                                    val activeSealSlots = remember(
+                                        reportSealCfg,
+                                        workspace.techDirectorSignatureBase64,
+                                        workspace.directorSignatureBase64,
+                                        useDigitalStampOnExport,
+                                        inspectorSig,
+                                        clientSig,
+                                        expertDigitalSig
                                     ) {
-                                        OutlinedButton(
-                                            enabled = canEditField,
-                                            onClick = { sigTarget = "inspector" },
-                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
+                                        reportSealCfg.resolveUnifiedInspectionSlots(
+                                            workspace = workspace,
+                                            useDigitalStamp = useDigitalStampOnExport,
+                                            inspectorStrokeData = inspectorSig,
+                                            clientStrokeData = clientSig,
+                                            expertDigitalSigBase64 = expertDigitalSig,
+                                            isEditorPreview = false
+                                        )
+                                    }
+                                    val stampSpec = reportSealCfg.spec(InvoiceSealElementKey.COMPANY_STAMP)
+                                    val stampPlaceLabel = when {
+                                        !useDigitalStampOnExport || !stampSpec.visible -> "مهر: غیرفعال"
+                                        reportSealCfg.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE ->
+                                            "مهر: الصاق روی گواهینامه ✓"
+                                        else -> "مهر: الصاق روی امضاها ✓"
+                                    }
+
+                                    // Cleanly organized Signature & Seal Panel for Inspection Evaluation
+                                    Surface(
+                                        shape = MaterialTheme.shapes.medium,
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("inspection_seals_signatures_card")
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(12.dp),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(if (inspectorSig.isNotBlank()) "امضای بازرس ✓" else "امضای بازرس")
-                                        }
-                                        OutlinedButton(
-                                            enabled = canEditField,
-                                            onClick = { sigTarget = "client" },
-                                            modifier = Modifier.weight(1f).widthIn(min = 135.dp)
-                                        ) {
-                                            Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(if (clientSig.isNotBlank()) "امضای کارفرما ✓" else "امضای کارفرما")
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier.weight(1f)
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.Draw,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text(
+                                                        "بخش مهر و امضاهای بازرسی و گواهینامه",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = MaterialTheme.colorScheme.primaryContainer
+                                                ) {
+                                                    Text(
+                                                        ShamsiCalendar.toPersianDigits("${activeSealSlots.size} امضای فعال"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                    )
+                                                }
+                                            }
+
+                                            Text(
+                                                "در گواهینامه خروجی، فقط یک کادر یکپارچه چاپ می‌شود و بر اساس امضاهای واردشده با خط‌چین عمودی تقسیم می‌گردد.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+
+                                            FlowRow(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                InspectionSignatureTile(
+                                                    title = "امضای بازرس مسئول",
+                                                    strokeData = inspectorSig,
+                                                    fallbackStatus = if (expertDigitalSig.isNotBlank()) "امضای پروفایل کارشناس ✓" else "ثبت نشده",
+                                                    enabled = canEditField,
+                                                    onEdit = { sigTarget = "inspector" },
+                                                    onClear = { inspectorSig = "" },
+                                                    editButtonTag = "case_inspector_signature_button",
+                                                    modifier = Modifier.weight(1f).widthIn(min = 148.dp)
+                                                )
+                                                InspectionSignatureTile(
+                                                    title = "امضای نماینده کارفرما",
+                                                    strokeData = clientSig,
+                                                    fallbackStatus = "ثبت نشده",
+                                                    enabled = canEditField,
+                                                    onEdit = { sigTarget = "client" },
+                                                    onClear = { clientSig = "" },
+                                                    editButtonTag = "case_client_signature_button",
+                                                    modifier = Modifier.weight(1f).widthIn(min = 148.dp)
+                                                )
+                                            }
+
+                                            Surface(
+                                                shape = RoundedCornerShape(8.dp),
+                                                color = MaterialTheme.colorScheme.surface,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(
+                                                            stampPlaceLabel,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.SemiBold,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                        Text(
+                                                            "مدیر فنی: ${if (workspace.techDirectorSignatureBase64.isNotBlank()) "ثبت‌شده ✓" else "ثبت نشده"}  •  مدیرعامل: ${if (workspace.directorSignatureBase64.isNotBlank()) "ثبت‌شده ✓" else "ندارد"}",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    if (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance) {
+                                                        TextButton(
+                                                            onClick = {
+                                                                sealEditorInitialScope = DocumentSealScope.INSPECTION_REPORT
+                                                                showInvoiceLayoutEditor = true
+                                                            },
+                                                            modifier = Modifier.testTag("open_case_report_seal_layout_button")
+                                                        ) {
+                                                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                            Spacer(Modifier.width(4.dp))
+                                                            Text("چیدمان و مهر")
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance) {
+                                                OutlinedButton(
+                                                    onClick = { showReportLogosDialog = true },
+                                                    modifier = Modifier.fillMaxWidth().testTag("open_case_field_report_logos_button")
+                                                ) {
+                                                    Icon(Icons.Default.ViewSidebar, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                    Spacer(Modifier.width(6.dp))
+                                                    Text("لوگوهای کادر سمت راست گواهینامه (${workspace.normalizedReportSidebarLogos().size})")
+                                                }
+                                            }
                                         }
                                     }
 
@@ -2036,27 +2189,6 @@ fun CaseDetailSheet(
                                                 },
                                                 modifier = Modifier.fillMaxWidth().testTag("save_field_inspection_button")
                                             ) { Text("ذخیره گزارش بازرسی میدانی") }
-                                        }
-                                    }
-                                    if (viewModel.canManageServicesAndSettings || viewModel.canManageCaseFinance) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                sealEditorInitialScope = DocumentSealScope.INSPECTION_REPORT
-                                                showInvoiceLayoutEditor = true
-                                            },
-                                            modifier = Modifier.fillMaxWidth().testTag("open_case_report_seal_layout_button")
-                                        ) {
-                                            Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("تنظیم محل مهر و امضای گزارش فنی")
-                                        }
-                                        OutlinedButton(
-                                            onClick = { showReportLogosDialog = true },
-                                            modifier = Modifier.fillMaxWidth().testTag("open_case_field_report_logos_button")
-                                        ) {
-                                            Icon(Icons.Default.ViewSidebar, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text("لوگوهای کادر سمت راست گواهینامه (${workspace.normalizedReportSidebarLogos().size})")
                                         }
                                     }
                                 }
@@ -2807,4 +2939,137 @@ private fun EditCaseFinancialsDialog(
         },
         dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
     )
+}
+
+@Composable
+private fun InspectionSignatureTile(
+    title: String,
+    strokeData: String,
+    fallbackStatus: String,
+    enabled: Boolean,
+    onEdit: () -> Unit,
+    onClear: () -> Unit,
+    editButtonTag: String,
+    modifier: Modifier = Modifier
+) {
+    val parsedStrokes = remember(strokeData) {
+        if (strokeData.isBlank()) {
+            emptyList()
+        } else {
+            strokeData.split("|").mapNotNull { seg ->
+                val pts = seg.split(";").mapNotNull { pair ->
+                    val xy = pair.split(",")
+                    if (xy.size == 2) {
+                        val x = xy[0].toFloatOrNull()
+                        val y = xy[1].toFloatOrNull()
+                        if (x != null && y != null) x to y else null
+                    } else null
+                }
+                if (pts.size >= 2) pts else null
+            }
+        }
+    }
+
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f)
+                )
+                if (parsedStrokes.isNotEmpty()) {
+                    Text(
+                        "ثبت‌شده ✓",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PassEmerald,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = if (parsedStrokes.isNotEmpty()) Color.White else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp)
+                    .clickable(enabled = enabled, onClick = onEdit)
+            ) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (parsedStrokes.isNotEmpty()) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            val inkColor = Color(0xFF0F172A)
+                            for (pts in parsedStrokes) {
+                                val path = Path().apply {
+                                    moveTo(pts[0].first * size.width, pts[0].second * size.height)
+                                    for (i in 1 until pts.size) {
+                                        lineTo(pts[i].first * size.width, pts[i].second * size.height)
+                                    }
+                                }
+                                drawPath(
+                                    path = path,
+                                    color = inkColor,
+                                    style = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
+                        }
+                    } else {
+                        Text(
+                            fallbackStatus,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    enabled = enabled,
+                    onClick = onEdit,
+                    modifier = Modifier.weight(1f).testTag(editButtonTag)
+                ) {
+                    Icon(Icons.Default.Draw, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (parsedStrokes.isNotEmpty()) "ویرایش" else "امضا")
+                }
+                if (enabled && parsedStrokes.isNotEmpty()) {
+                    IconButton(onClick = onClear) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "پاک کردن $title",
+                            tint = FailCrimson,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

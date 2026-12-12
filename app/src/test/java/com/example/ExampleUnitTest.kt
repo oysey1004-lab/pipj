@@ -1777,4 +1777,85 @@ class ExampleUnitTest {
     assertEquals("logo_1", cleanLogos.first())
     assertEquals("logo_12", cleanLogos.last())
   }
+
+  @Test
+  fun `unified inspection slots resolve dynamically across 1 to 4 signatures and respect stamp attachment bounds`() {
+    val cfg = InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.INSPECTION_REPORT)
+    assertEquals(InvoiceSealLayoutConfig.STAMP_ATTACH_SIGNATURES, cfg.stampAttachment)
+    assertFalse(cfg.alwaysShowClientSlot)
+    assertFalse(cfg.includeDirectorSig)
+
+    val emptyWs = Workspace(name = "پرهام ایمن پرداز جنوب")
+    // Fallback when 0 signatures entered in non-preview mode -> 1 inspector column
+    val zeroSlots = cfg.resolveUnifiedInspectionSlots(workspace = emptyWs, isEditorPreview = false)
+    assertEquals(1, zeroSlots.size)
+    assertEquals("INSPECTOR", zeroSlots[0].key)
+
+    // In editor preview with 0 signatures -> 2 placeholder columns so dashed split is previewable
+    val previewSlots = cfg.resolveUnifiedInspectionSlots(workspace = emptyWs, isEditorPreview = true)
+    assertEquals(2, previewSlots.size)
+    assertEquals(listOf("INSPECTOR", "CLIENT"), previewSlots.map { it.key })
+
+    // Inspector + Tech Director -> 2 slots
+    val techWs = emptyWs.copy(techDirectorSignatureBase64 = "ZmFrZV90ZWNo", directorSignatureBase64 = "ZmFrZV9kaXI=")
+    val twoSlots = cfg.resolveUnifiedInspectionSlots(
+      workspace = techWs,
+      useDigitalStamp = true,
+      inspectorStrokeData = "0.1,0.2;0.5,0.6",
+      isEditorPreview = false
+    )
+    assertEquals(listOf("INSPECTOR", "TECH_DIRECTOR"), twoSlots.map { it.key })
+
+    // Inspector + Tech Director + Client -> 3 slots
+    val threeSlots = cfg.resolveUnifiedInspectionSlots(
+      workspace = techWs,
+      useDigitalStamp = true,
+      inspectorStrokeData = "0.1,0.2;0.5,0.6",
+      clientStrokeData = "0.2,0.3;0.7,0.8",
+      isEditorPreview = false
+    )
+    assertEquals(listOf("INSPECTOR", "TECH_DIRECTOR", "CLIENT"), threeSlots.map { it.key })
+
+    // Enabling includeDirectorSig + client -> 4 slots
+    val fourCfg = cfg.copy(includeDirectorSig = true)
+    val fourSlots = fourCfg.resolveUnifiedInspectionSlots(
+      workspace = techWs,
+      useDigitalStamp = true,
+      inspectorStrokeData = "0.1,0.2;0.5,0.6",
+      clientStrokeData = "0.2,0.3;0.7,0.8",
+      isEditorPreview = false
+    )
+    assertEquals(listOf("INSPECTOR", "TECH_DIRECTOR", "DIRECTOR", "CLIENT"), fourSlots.map { it.key })
+
+    // alwaysShowClientSlot adds client column even before client signs
+    val alwaysClientCfg = cfg.copy(alwaysShowClientSlot = true)
+    val forcedClientSlots = alwaysClientCfg.resolveUnifiedInspectionSlots(
+      workspace = emptyWs,
+      inspectorStrokeData = "0.1,0.2;0.5,0.6",
+      isEditorPreview = false
+    )
+    assertEquals(listOf("INSPECTOR", "CLIENT"), forcedClientSlots.map { it.key })
+
+    // Bounds check: CERTIFICATE attachment excludes footer stamp overhang
+    val certAttachedCfg = cfg.copy(
+      stampAttachment = InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
+    ).withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { it.copy(x = 0.50f, y = 0.90f, scale = 1.4f, visible = true) }
+    val (sigTop, sigBottom) = InvoiceSealRenderer.measureUnifiedInspectionBounds(
+      config = certAttachedCfg.copy(stampAttachment = InvoiceSealLayoutConfig.STAMP_ATTACH_SIGNATURES),
+      workspace = techWs,
+      useDigitalStamp = true,
+      inspectorStrokeData = "0.1,0.2;0.5,0.6"
+    )
+    val (certTop, certBottom) = InvoiceSealRenderer.measureUnifiedInspectionBounds(
+      config = certAttachedCfg,
+      workspace = techWs,
+      useDigitalStamp = true,
+      inspectorStrokeData = "0.1,0.2;0.5,0.6"
+    )
+    assertTrue(sigBottom > certBottom)
+    assertEquals(InvoiceSealRenderer.UNIFIED_BOX_TOP, certTop, 0.01f)
+    assertEquals(InvoiceSealRenderer.UNIFIED_BOX_BOTTOM, certBottom, 0.01f)
+    assertTrue(sigTop <= certTop)
+  }
 }
+

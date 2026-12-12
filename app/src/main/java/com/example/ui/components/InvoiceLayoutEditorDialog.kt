@@ -290,7 +290,12 @@ fun InvoiceLayoutEditorDialog(
                     .padding(padding)
                     .consumeWindowInsets(padding)
             ) {
-                val previewMaxHeight = (maxHeight * 0.24f).coerceIn(110.dp, 195.dp)
+                val isUnifiedInspection = activeScope == DocumentSealScope.INSPECTION_REPORT
+                val previewMaxHeight = if (isUnifiedInspection) {
+                    (maxHeight * 0.30f).coerceIn(145.dp, 240.dp)
+                } else {
+                    (maxHeight * 0.24f).coerceIn(110.dp, 195.dp)
+                }
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -329,13 +334,18 @@ fun InvoiceLayoutEditorDialog(
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        val canvasRatio = if (isUnifiedInspection) {
+                            InvoiceSealRenderer.FOOTER_W / InvoiceSealRenderer.STUDIO_CERT_TOTAL_H
+                        } else {
+                            InvoiceSealRenderer.FOOTER_W / InvoiceSealRenderer.FOOTER_H
+                        }
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(max = previewMaxHeight)
-                                .aspectRatio(InvoiceSealRenderer.FOOTER_W / InvoiceSealRenderer.FOOTER_H)
+                                .aspectRatio(canvasRatio)
                                 .shadow(5.dp, RoundedCornerShape(10.dp))
                         ) {
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
@@ -343,52 +353,110 @@ fun InvoiceLayoutEditorDialog(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .background(Color.White)
-                                        .pointerInput(Unit) {
+                                        .pointerInput(isUnifiedInspection) {
                                             detectTapGestures { offset ->
                                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                                 val h = size.height.toFloat().coerceAtLeast(1f)
-                                                val hit = InvoiceSealLayoutConfig.hitTestElement(
-                                                    offset.x / w,
-                                                    offset.y / h,
-                                                    latestActiveConfig
-                                                )
-                                                if (hit != null) selectedKey = hit
+                                                if (isUnifiedInspection) {
+                                                    selectedKey = InvoiceSealElementKey.COMPANY_STAMP
+                                                    val py = (offset.y / h) * InvoiceSealRenderer.STUDIO_CERT_TOTAL_H
+                                                    val nextAttach = if (py < InvoiceSealRenderer.STUDIO_CERT_SPLIT_Y) {
+                                                        InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
+                                                    } else {
+                                                        InvoiceSealLayoutConfig.STAMP_ATTACH_SIGNATURES
+                                                    }
+                                                    val nextNormY = if (nextAttach == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE) {
+                                                        (py - InvoiceSealRenderer.STUDIO_CERT_ZONE_TOP) /
+                                                            (InvoiceSealRenderer.STUDIO_CERT_ZONE_BOTTOM - InvoiceSealRenderer.STUDIO_CERT_ZONE_TOP)
+                                                    } else {
+                                                        (py - InvoiceSealRenderer.STUDIO_CERT_SIG_TOP) / InvoiceSealRenderer.FOOTER_H
+                                                    }
+                                                    updateActiveScope { c ->
+                                                        c.copy(stampAttachment = nextAttach)
+                                                            .withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { sp ->
+                                                                sp.copy(x = offset.x / w, y = nextNormY)
+                                                            }
+                                                    }
+                                                } else {
+                                                    val hit = InvoiceSealLayoutConfig.hitTestElement(
+                                                        offset.x / w,
+                                                        offset.y / h,
+                                                        latestActiveConfig
+                                                    )
+                                                    if (hit != null) selectedKey = hit
+                                                }
                                             }
                                         }
-                                        .pointerInput(Unit) {
+                                        .pointerInput(isUnifiedInspection) {
                                             var draggingKey: InvoiceSealElementKey? = null
                                             detectDragGestures(
                                                 onDragStart = { startOffset ->
                                                     val w = size.width.toFloat().coerceAtLeast(1f)
                                                     val h = size.height.toFloat().coerceAtLeast(1f)
-                                                    val hit = InvoiceSealLayoutConfig.hitTestElement(
-                                                        startOffset.x / w,
-                                                        startOffset.y / h,
-                                                        latestActiveConfig
-                                                    )
-                                                    if (hit != null) {
-                                                        selectedKey = hit
-                                                        draggingKey = hit
+                                                    if (isUnifiedInspection) {
+                                                        selectedKey = InvoiceSealElementKey.COMPANY_STAMP
+                                                        draggingKey = InvoiceSealElementKey.COMPANY_STAMP
                                                     } else {
-                                                        draggingKey = latestSelected
+                                                        val hit = InvoiceSealLayoutConfig.hitTestElement(
+                                                            startOffset.x / w,
+                                                            startOffset.y / h,
+                                                            latestActiveConfig
+                                                        )
+                                                        if (hit != null) {
+                                                            selectedKey = hit
+                                                            draggingKey = hit
+                                                        } else {
+                                                            draggingKey = latestSelected
+                                                        }
                                                     }
                                                 },
                                                 onDragEnd = { draggingKey = null },
                                                 onDragCancel = { draggingKey = null },
                                                 onDrag = { change, dragAmount ->
                                                     change.consume()
-                                                    val target = draggingKey ?: latestSelected
                                                     val w = size.width.toFloat().coerceAtLeast(1f)
                                                     val h = size.height.toFloat().coerceAtLeast(1f)
                                                     val curScope = latestActiveScope
                                                     val curCfg = latestRootConfig.forScope(curScope)
-                                                    val updatedScope = curCfg.withUpdated(target) { cur ->
-                                                        cur.copy(
-                                                            x = cur.x + dragAmount.x / w,
-                                                            y = cur.y + dragAmount.y / h
-                                                        )
+                                                    if (curScope == DocumentSealScope.INSPECTION_REPORT) {
+                                                        val sp = curCfg.spec(InvoiceSealElementKey.COMPANY_STAMP)
+                                                        val curPx = sp.x * InvoiceSealRenderer.FOOTER_W
+                                                        val curPy = if (curCfg.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE) {
+                                                            InvoiceSealRenderer.STUDIO_CERT_ZONE_TOP +
+                                                                sp.y * (InvoiceSealRenderer.STUDIO_CERT_ZONE_BOTTOM - InvoiceSealRenderer.STUDIO_CERT_ZONE_TOP)
+                                                        } else {
+                                                            InvoiceSealRenderer.STUDIO_CERT_SIG_TOP + sp.y * InvoiceSealRenderer.FOOTER_H
+                                                        }
+                                                        val nextPx = (curPx + dragAmount.x * (InvoiceSealRenderer.FOOTER_W / w))
+                                                            .coerceIn(0.06f * InvoiceSealRenderer.FOOTER_W, 0.94f * InvoiceSealRenderer.FOOTER_W)
+                                                        val nextPy = (curPy + dragAmount.y * (InvoiceSealRenderer.STUDIO_CERT_TOTAL_H / h))
+                                                            .coerceIn(10f, InvoiceSealRenderer.STUDIO_CERT_TOTAL_H - 12f)
+                                                        val nextAttach = if (nextPy < InvoiceSealRenderer.STUDIO_CERT_SPLIT_Y) {
+                                                            InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
+                                                        } else {
+                                                            InvoiceSealLayoutConfig.STAMP_ATTACH_SIGNATURES
+                                                        }
+                                                        val nextNormY = if (nextAttach == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE) {
+                                                            (nextPy - InvoiceSealRenderer.STUDIO_CERT_ZONE_TOP) /
+                                                                (InvoiceSealRenderer.STUDIO_CERT_ZONE_BOTTOM - InvoiceSealRenderer.STUDIO_CERT_ZONE_TOP)
+                                                        } else {
+                                                            (nextPy - InvoiceSealRenderer.STUDIO_CERT_SIG_TOP) / InvoiceSealRenderer.FOOTER_H
+                                                        }
+                                                        val updatedScope = curCfg.copy(stampAttachment = nextAttach)
+                                                            .withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { cur ->
+                                                                cur.copy(x = nextPx / InvoiceSealRenderer.FOOTER_W, y = nextNormY)
+                                                            }
+                                                        rootConfig = latestRootConfig.withScope(curScope, updatedScope)
+                                                    } else {
+                                                        val target = draggingKey ?: latestSelected
+                                                        val updatedScope = curCfg.withUpdated(target) { cur ->
+                                                            cur.copy(
+                                                                x = cur.x + dragAmount.x / w,
+                                                                y = cur.y + dragAmount.y / h
+                                                            )
+                                                        }
+                                                        rootConfig = latestRootConfig.withScope(curScope, updatedScope)
                                                     }
-                                                    rootConfig = latestRootConfig.withScope(curScope, updatedScope)
                                                 }
                                             )
                                         }
@@ -396,28 +464,45 @@ fun InvoiceLayoutEditorDialog(
                                     drawIntoCanvas { canvas ->
                                         val nc = canvas.nativeCanvas
                                         nc.save()
-                                        nc.scale(
-                                            size.width / InvoiceSealRenderer.FOOTER_W,
-                                            size.height / InvoiceSealRenderer.FOOTER_H
-                                        )
-                                        InvoiceSealRenderer.drawFooter(
-                                            canvas = nc,
-                                            tf = tf,
-                                            originX = 0f,
-                                            originY = 0f,
-                                            config = activeConfig,
-                                            workspace = previewWorkspace,
-                                            isProforma = activeScope.showProformaOption && previewAsProforma,
-                                            useDigitalStamp = previewDigitalStamp,
-                                            inspectorStrokeData = inspectorStrokeData,
-                                            clientStrokeData = clientStrokeData,
-                                            expertDigitalSigBase64 = expertDigitalSigBase64,
-                                            sellerFallbackTitle = activeScope.defaultSellerTitle,
-                                            clientFallbackTitle = activeScope.defaultClientTitle,
-                                            thirdFallbackTitle = activeScope.defaultThirdTitle,
-                                            selectedKey = selectedKey,
-                                            isEditorPreview = true
-                                        )
+                                        if (isUnifiedInspection) {
+                                            nc.scale(
+                                                size.width / InvoiceSealRenderer.FOOTER_W,
+                                                size.height / InvoiceSealRenderer.STUDIO_CERT_TOTAL_H
+                                            )
+                                            InvoiceSealRenderer.drawUnifiedInspectionStudioPreview(
+                                                canvas = nc,
+                                                tf = tf,
+                                                config = activeConfig,
+                                                workspace = previewWorkspace,
+                                                useDigitalStamp = previewDigitalStamp,
+                                                inspectorStrokeData = inspectorStrokeData,
+                                                clientStrokeData = clientStrokeData,
+                                                expertDigitalSigBase64 = expertDigitalSigBase64
+                                            )
+                                        } else {
+                                            nc.scale(
+                                                size.width / InvoiceSealRenderer.FOOTER_W,
+                                                size.height / InvoiceSealRenderer.FOOTER_H
+                                            )
+                                            InvoiceSealRenderer.drawFooter(
+                                                canvas = nc,
+                                                tf = tf,
+                                                originX = 0f,
+                                                originY = 0f,
+                                                config = activeConfig,
+                                                workspace = previewWorkspace,
+                                                isProforma = activeScope.showProformaOption && previewAsProforma,
+                                                useDigitalStamp = previewDigitalStamp,
+                                                inspectorStrokeData = inspectorStrokeData,
+                                                clientStrokeData = clientStrokeData,
+                                                expertDigitalSigBase64 = expertDigitalSigBase64,
+                                                sellerFallbackTitle = activeScope.defaultSellerTitle,
+                                                clientFallbackTitle = activeScope.defaultClientTitle,
+                                                thirdFallbackTitle = activeScope.defaultThirdTitle,
+                                                selectedKey = selectedKey,
+                                                isEditorPreview = true
+                                            )
+                                        }
                                         nc.restore()
                                     }
                                 }
@@ -425,28 +510,30 @@ fun InvoiceLayoutEditorDialog(
                         }
                     }
 
-                    // Element selection chips with per-element visibility indicator
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        InvoiceSealElementKey.entries.forEach { key ->
-                            val spec = activeConfig.spec(key)
-                            FilterChip(
-                                selected = selectedKey == key,
-                                onClick = { selectedKey = key },
-                                leadingIcon = {
-                                    Icon(
-                                        if (spec.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                },
-                                label = { Text(key.labelFa, maxLines = 1) }
-                            )
+                    if (!isUnifiedInspection) {
+                        // Element selection chips with per-element visibility indicator (classic free-canvas scopes)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            InvoiceSealElementKey.entries.forEach { key ->
+                                val spec = activeConfig.spec(key)
+                                FilterChip(
+                                    selected = selectedKey == key,
+                                    onClick = { selectedKey = key },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (spec.visible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = { Text(key.labelFa, maxLines = 1) }
+                                )
+                            }
                         }
                     }
 
@@ -460,205 +547,539 @@ fun InvoiceLayoutEditorDialog(
                             .padding(horizontal = 14.dp, vertical = 6.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        val activeSpec = activeConfig.spec(selectedKey)
-                        Card(
-                            shape = MaterialTheme.shapes.medium,
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                        if (isUnifiedInspection) {
+                            val stampSpec = activeConfig.spec(InvoiceSealElementKey.COMPANY_STAMP)
+                            val attachToCert = activeConfig.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
+
+                            // 1. Movable / Attachable Stamp Control Card
+                            Card(
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        selectedKey.labelFa,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            if (activeSpec.visible) "نمایش فعال" else "مخفی (اختیاری)",
-                                            style = MaterialTheme.typography.labelMedium
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Switch(
-                                            checked = activeSpec.visible,
-                                            onCheckedChange = { vis ->
-                                                updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(visible = vis) } }
-                                            }
-                                        )
-                                    }
-                                }
-
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        ShamsiCalendar.toPersianDigits(
-                                            "موقعیت: افقی ${(activeSpec.x * 100).roundToInt()}٪ • عمودی ${(activeSpec.y * 100).roundToInt()}٪"
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.align(Alignment.CenterVertically)
-                                    )
-                                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            FilledTonalIconButton(
-                                                onClick = { updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(x = it.x - 0.02f) } } },
-                                                modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
-                                            ) {
-                                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "انتقال به چپ")
-                                            }
-                                            FilledTonalIconButton(
-                                                onClick = { updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(y = it.y - 0.025f) } } },
-                                                modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
-                                            ) {
-                                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "انتقال به بالا")
-                                            }
-                                            FilledTonalIconButton(
-                                                onClick = { updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(y = it.y + 0.025f) } } },
-                                                modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
-                                            ) {
-                                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "انتقال به پایین")
-                                            }
-                                            FilledTonalIconButton(
-                                                onClick = { updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(x = it.x + 0.02f) } } },
-                                                modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
-                                            ) {
-                                                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "انتقال به راست")
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Column {
-                                    Text(
-                                        ShamsiCalendar.toPersianDigits("اندازه و مقیاس: ${(activeSpec.scale * 100).roundToInt()}٪"),
-                                        style = MaterialTheme.typography.labelMedium
-                                    )
-                                    Slider(
-                                        value = activeSpec.scale,
-                                        onValueChange = { sc ->
-                                            updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(scale = sc) } }
-                                        },
-                                        valueRange = 0.45f..2.0f
-                                    )
-                                }
-
-                                if (selectedKey.supportsCustomText) {
-                                    OutlinedTextField(
-                                        value = activeSpec.customText,
-                                        onValueChange = { txt ->
-                                            updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(customText = txt.take(80)) } }
-                                        },
-                                        label = { Text("عنوان کادر (خالی = عنوان پیش‌فرض سند)") },
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("invoice_seal_custom_title_input")
-                                    )
-                                }
-                            }
-                        }
-
-                        // Signature Source & Scope Options
-                        Card(shape = MaterialTheme.shapes.medium) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("تنظیمات امضا و پیش‌نمایش (${activeScope.labelFa})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                if (activeScope.showProformaOption) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { updateActiveScope { it.copy(showSealsOnProforma = !it.showSealsOnProforma) } },
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "درج مهر و امضای دیجیتال روی پیش‌فاکتورها (در فاکتور رسمی همیشه طبق تیک المان‌ها چاپ می‌شود)",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Switch(
-                                            checked = activeConfig.showSealsOnProforma,
-                                            onCheckedChange = { checked ->
-                                                updateActiveScope { it.copy(showSealsOnProforma = checked) }
-                                            },
-                                            modifier = Modifier.testTag("invoice_proforma_seals_switch")
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { previewAsProforma = !previewAsProforma },
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "پیش‌نمایش در حالت پیش‌فاکتور",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Switch(
-                                            checked = previewAsProforma,
-                                            onCheckedChange = { previewAsProforma = it },
-                                            modifier = Modifier.testTag("invoice_preview_proforma_switch")
-                                        )
-                                    }
-                                }
-                                Row(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable { previewDigitalStamp = !previewDigitalStamp },
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
                                         Text(
-                                            "نمایش مهر و امضای دیجیتال در پیش‌نمایش",
-                                            style = MaterialTheme.typography.bodySmall
+                                            "تنظیم و الصاق مهر شرکت",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
                                         )
-                                        if (!previewDigitalStamp) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
-                                                "مهر و امضای دیجیتال در پیش‌نمایش خاموش است",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary
+                                                if (stampSpec.visible) "مهر فعال" else "مهر مخفی",
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Switch(
+                                                checked = stampSpec.visible,
+                                                onCheckedChange = { vis ->
+                                                    updateActiveScope { c ->
+                                                        c.withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { it.copy(visible = vis) }
+                                                    }
+                                                },
+                                                modifier = Modifier.testTag("cert_stamp_visible_switch")
                                             )
                                         }
                                     }
-                                    Spacer(Modifier.width(8.dp))
-                                    Switch(
-                                        checked = previewDigitalStamp,
-                                        onCheckedChange = { previewDigitalStamp = it },
-                                        modifier = Modifier.testTag("invoice_preview_digital_stamp_switch")
+
+                                    Text(
+                                        "مهر را روی بوم بالا بکشید یا از گزینه‌های الصاق سریع انتخاب کنید:",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                }
-                                Text("منبع تصویر امضای اول (صادرکننده / مجری):", style = MaterialTheme.typography.labelMedium)
-                                Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    sellerSigSourceOptions.forEach { (srcKey, srcLabel) ->
+
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         FilterChip(
-                                            selected = activeConfig.sellerSigSource == srcKey,
-                                            onClick = { updateActiveScope { it.copy(sellerSigSource = srcKey) } },
-                                            label = { Text(srcLabel, maxLines = 1) }
+                                            selected = attachToCert,
+                                            onClick = {
+                                                updateActiveScope { c ->
+                                                    c.copy(stampAttachment = InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE)
+                                                        .withUpdated(InvoiceSealElementKey.COMPANY_STAMP) {
+                                                            it.copy(x = 0.55f, y = 0.50f, visible = true)
+                                                        }
+                                                }
+                                            },
+                                            label = { Text("الصاق روی گواهینامه (بخش QR)") },
+                                            modifier = Modifier.testTag("cert_stamp_attach_certificate_chip")
                                         )
+                                        FilterChip(
+                                            selected = !attachToCert && stampSpec.x >= 0.65f,
+                                            onClick = {
+                                                updateActiveScope { c ->
+                                                    c.copy(stampAttachment = InvoiceSealLayoutConfig.STAMP_ATTACH_SIGNATURES)
+                                                        .withUpdated(InvoiceSealElementKey.COMPANY_STAMP) {
+                                                            it.copy(x = 0.84f, y = 0.52f, visible = true)
+                                                        }
+                                                }
+                                            },
+                                            label = { Text("روی امضای بازرس") },
+                                            modifier = Modifier.testTag("cert_stamp_attach_inspector_chip")
+                                        )
+                                        FilterChip(
+                                            selected = !attachToCert && stampSpec.x in 0.34f..0.64f,
+                                            onClick = {
+                                                updateActiveScope { c ->
+                                                    c.copy(stampAttachment = InvoiceSealLayoutConfig.STAMP_ATTACH_SIGNATURES)
+                                                        .withUpdated(InvoiceSealElementKey.COMPANY_STAMP) {
+                                                            it.copy(x = 0.50f, y = 0.52f, visible = true)
+                                                        }
+                                                }
+                                            },
+                                            label = { Text("وسط کادر امضاها") },
+                                            modifier = Modifier.testTag("cert_stamp_attach_center_chip")
+                                        )
+                                        FilterChip(
+                                            selected = !attachToCert && stampSpec.x < 0.34f,
+                                            onClick = {
+                                                updateActiveScope { c ->
+                                                    c.copy(stampAttachment = InvoiceSealLayoutConfig.STAMP_ATTACH_SIGNATURES)
+                                                        .withUpdated(InvoiceSealElementKey.COMPANY_STAMP) {
+                                                            it.copy(x = 0.16f, y = 0.52f, visible = true)
+                                                        }
+                                                }
+                                            },
+                                            label = { Text("روی امضای سمت چپ") },
+                                            modifier = Modifier.testTag("cert_stamp_attach_left_chip")
+                                        )
+                                    }
+
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits(
+                                                "محل فعلی: ${if (attachToCert) "روی گواهینامه" else "روی کادر امضاها"} • X=${(stampSpec.x * 100).roundToInt()}٪ • Y=${(stampSpec.y * 100).roundToInt()}٪"
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.align(Alignment.CenterVertically)
+                                        )
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                FilledTonalIconButton(
+                                                    onClick = {
+                                                        updateActiveScope { c ->
+                                                            c.withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { it.copy(x = it.x - 0.03f) }
+                                                        }
+                                                    },
+                                                    modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
+                                                ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "مهر به چپ") }
+                                                FilledTonalIconButton(
+                                                    onClick = {
+                                                        updateActiveScope { c ->
+                                                            c.withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { it.copy(y = it.y - 0.04f) }
+                                                        }
+                                                    },
+                                                    modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
+                                                ) { Icon(Icons.Default.KeyboardArrowUp, contentDescription = "مهر به بالا") }
+                                                FilledTonalIconButton(
+                                                    onClick = {
+                                                        updateActiveScope { c ->
+                                                            c.withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { it.copy(y = it.y + 0.04f) }
+                                                        }
+                                                    },
+                                                    modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
+                                                ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = "مهر به پایین") }
+                                                FilledTonalIconButton(
+                                                    onClick = {
+                                                        updateActiveScope { c ->
+                                                            c.withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { it.copy(x = it.x + 0.03f) }
+                                                        }
+                                                    },
+                                                    modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
+                                                ) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "مهر به راست") }
+                                            }
+                                        }
+                                    }
+
+                                    Column {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("اندازه مهر: ${(stampSpec.scale * 100).roundToInt()}٪"),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        Slider(
+                                            value = stampSpec.scale,
+                                            onValueChange = { sc ->
+                                                updateActiveScope { c ->
+                                                    c.withUpdated(InvoiceSealElementKey.COMPANY_STAMP) { it.copy(scale = sc) }
+                                                }
+                                            },
+                                            valueRange = 0.45f..2.0f
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 2. Unified Dashed Signature Columns Card
+                            val sellerSpec = activeConfig.spec(InvoiceSealElementKey.SELLER_BOX)
+                            val techSpec = activeConfig.spec(InvoiceSealElementKey.THIRD_BOX)
+                            val dirSpec = activeConfig.spec(InvoiceSealElementKey.SELLER_SIG_IMG)
+                            val clientSpec = activeConfig.spec(InvoiceSealElementKey.CLIENT_BOX)
+
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        "کادر یکپارچه امضاها (تقسیم خودکار با خط‌چین)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        "در گواهینامه فقط یک کادر یکپارچه چاپ می‌شود و به تعداد امضاهای واردشده در پرونده با خط‌چین عمودی تقسیم می‌گردد.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Switch(
+                                            checked = sellerSpec.visible,
+                                            onCheckedChange = { vis ->
+                                                updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.SELLER_BOX) { it.copy(visible = vis) } }
+                                            }
+                                        )
+                                        OutlinedTextField(
+                                            value = sellerSpec.customText,
+                                            onValueChange = { txt ->
+                                                updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.SELLER_BOX) { it.copy(customText = txt.take(80)) } }
+                                            },
+                                            label = { Text("عنوان امضای بازرس مسئول") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Switch(
+                                            checked = techSpec.visible,
+                                            onCheckedChange = { vis ->
+                                                updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.THIRD_BOX) { it.copy(visible = vis) } }
+                                            }
+                                        )
+                                        OutlinedTextField(
+                                            value = techSpec.customText,
+                                            onValueChange = { txt ->
+                                                updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.THIRD_BOX) { it.copy(customText = txt.take(80)) } }
+                                            },
+                                            label = { Text("عنوان امضای مدیر فنی (در صورت ثبت)") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Switch(
+                                            checked = activeConfig.includeDirectorSig || activeConfig.sellerSigSource == "DIRECTOR" || activeConfig.sellerSigSource == "AUTO",
+                                            onCheckedChange = { inc ->
+                                                updateActiveScope { c ->
+                                                    c.copy(
+                                                        includeDirectorSig = inc,
+                                                        sellerSigSource = if (inc) "DIRECTOR" else "EXPERT"
+                                                    )
+                                                }
+                                            }
+                                        )
+                                        OutlinedTextField(
+                                            value = dirSpec.customText,
+                                            onValueChange = { txt ->
+                                                updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.SELLER_SIG_IMG) { it.copy(customText = txt.take(80)) } }
+                                            },
+                                            label = { Text("عنوان امضای مدیرعامل (در صورت ثبت)") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Switch(
+                                            checked = clientSpec.visible,
+                                            onCheckedChange = { vis ->
+                                                updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.CLIENT_BOX) { it.copy(visible = vis) } }
+                                            }
+                                        )
+                                        OutlinedTextField(
+                                            value = clientSpec.customText,
+                                            onValueChange = { txt ->
+                                                updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.CLIENT_BOX) { it.copy(customText = txt.take(80)) } }
+                                            },
+                                            label = { Text("عنوان امضای کارفرما") },
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { updateActiveScope { it.copy(alwaysShowClientSlot = !it.alwaysShowClientSlot) } },
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "نمایش ستون خالی کارفرما حتی اگر امضای دیجیتال ثبت نشده باشد",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Switch(
+                                            checked = activeConfig.alwaysShowClientSlot,
+                                            onCheckedChange = { v -> updateActiveScope { it.copy(alwaysShowClientSlot = v) } }
+                                        )
+                                    }
+
+                                    HorizontalDivider()
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { previewDigitalStamp = !previewDigitalStamp },
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("نمایش مهر و امضای دیجیتال در پیش‌نمایش", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                        Spacer(Modifier.width(8.dp))
+                                        Switch(
+                                            checked = previewDigitalStamp,
+                                            onCheckedChange = { previewDigitalStamp = it },
+                                            modifier = Modifier.testTag("invoice_preview_digital_stamp_switch")
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            val activeSpec = activeConfig.spec(selectedKey)
+                            Card(
+                                shape = MaterialTheme.shapes.medium,
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            selectedKey.labelFa,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                if (activeSpec.visible) "نمایش فعال" else "مخفی (اختیاری)",
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Switch(
+                                                checked = activeSpec.visible,
+                                                onCheckedChange = { vis ->
+                                                    updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(visible = vis) } }
+                                                }
+                                            )
+                                        }
+                                    }
+
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits(
+                                                "موقعیت: افقی ${(activeSpec.x * 100).roundToInt()}٪ • عمودی ${(activeSpec.y * 100).roundToInt()}٪"
+                                            ),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.align(Alignment.CenterVertically)
+                                        )
+                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                FilledTonalIconButton(
+                                                    onClick = { updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(x = it.x - 0.02f) } } },
+                                                    modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
+                                                ) {
+                                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "انتقال به چپ")
+                                                }
+                                                FilledTonalIconButton(
+                                                    onClick = { updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(y = it.y - 0.025f) } } },
+                                                    modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
+                                                ) {
+                                                    Icon(Icons.Default.KeyboardArrowUp, contentDescription = "انتقال به بالا")
+                                                }
+                                                FilledTonalIconButton(
+                                                    onClick = { updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(y = it.y + 0.025f) } } },
+                                                    modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
+                                                ) {
+                                                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = "انتقال به پایین")
+                                                }
+                                                FilledTonalIconButton(
+                                                    onClick = { updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(x = it.x + 0.02f) } } },
+                                                    modifier = Modifier.minimumInteractiveComponentSize().size(44.dp)
+                                                ) {
+                                                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "انتقال به راست")
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    Column {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("اندازه و مقیاس: ${(activeSpec.scale * 100).roundToInt()}٪"),
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        Slider(
+                                            value = activeSpec.scale,
+                                            onValueChange = { sc ->
+                                                updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(scale = sc) } }
+                                            },
+                                            valueRange = 0.45f..2.0f
+                                        )
+                                    }
+
+                                    if (selectedKey.supportsCustomText) {
+                                        OutlinedTextField(
+                                            value = activeSpec.customText,
+                                            onValueChange = { txt ->
+                                                updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(customText = txt.take(80)) } }
+                                            },
+                                            label = { Text("عنوان کادر (خالی = عنوان پیش‌فرض سند)") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("invoice_seal_custom_title_input")
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Signature Source & Scope Options
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("تنظیمات امضا و پیش‌نمایش (${activeScope.labelFa})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    if (activeScope.showProformaOption) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { updateActiveScope { it.copy(showSealsOnProforma = !it.showSealsOnProforma) } },
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "درج مهر و امضای دیجیتال روی پیش‌فاکتورها (در فاکتور رسمی همیشه طبق تیک المان‌ها چاپ می‌شود)",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Switch(
+                                                checked = activeConfig.showSealsOnProforma,
+                                                onCheckedChange = { checked ->
+                                                    updateActiveScope { it.copy(showSealsOnProforma = checked) }
+                                                },
+                                                modifier = Modifier.testTag("invoice_proforma_seals_switch")
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { previewAsProforma = !previewAsProforma },
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "پیش‌نمایش در حالت پیش‌فاکتور",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Switch(
+                                                checked = previewAsProforma,
+                                                onCheckedChange = { previewAsProforma = it },
+                                                modifier = Modifier.testTag("invoice_preview_proforma_switch")
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { previewDigitalStamp = !previewDigitalStamp },
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "نمایش مهر و امضای دیجیتال در پیش‌نمایش",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            if (!previewDigitalStamp) {
+                                                Text(
+                                                    "مهر و امضای دیجیتال در پیش‌نمایش خاموش است",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(8.dp))
+                                        Switch(
+                                            checked = previewDigitalStamp,
+                                            onCheckedChange = { previewDigitalStamp = it },
+                                            modifier = Modifier.testTag("invoice_preview_digital_stamp_switch")
+                                        )
+                                    }
+                                    Text("منبع تصویر امضای اول (صادرکننده / مجری):", style = MaterialTheme.typography.labelMedium)
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        sellerSigSourceOptions.forEach { (srcKey, srcLabel) ->
+                                            FilterChip(
+                                                selected = activeConfig.sellerSigSource == srcKey,
+                                                onClick = { updateActiveScope { it.copy(sellerSigSource = srcKey) } },
+                                                label = { Text(srcLabel, maxLines = 1) }
+                                            )
+                                        }
                                     }
                                 }
                             }

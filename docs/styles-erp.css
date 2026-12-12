@@ -1277,6 +1277,120 @@ tr:last-child td {
   justify-content: space-between;
 }
 
+.cert-verify-strip {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-top: 10px;
+  background: #f8fafc;
+  page-break-inside: avoid;
+}
+
+.cert-unified-sig-stage {
+  position: relative;
+  width: 100%;
+  min-height: 120px;
+  margin-top: 10px;
+  page-break-inside: avoid;
+  direction: ltr;
+}
+
+.cert-unified-sig-box {
+  width: 100%;
+  min-height: 112px;
+  border: 1.2px solid #94a3b8;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.92);
+  display: grid;
+  direction: rtl;
+  overflow: hidden;
+}
+
+.cert-unified-sig-col {
+  padding: 7px 8px;
+  border-left: 1.4px dashed #94a3b8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 110px;
+  text-align: center;
+}
+
+.cert-unified-sig-col:last-child {
+  border-left: none;
+}
+
+.cert-unified-sig-col-title {
+  width: 100%;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #1e293b;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.cert-unified-sig-col-body {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.cert-studio-composite {
+  position: relative;
+  width: 100%;
+  max-width: 580px;
+  aspect-ratio: 535 / 260;
+  margin: 0 auto 12px;
+  background-color: #ffffff;
+  background-image: radial-gradient(rgba(6, 57, 138, 0.16) 0.9px, transparent 0.9px);
+  background-size: 11px 11px;
+  border: 1.5px dashed #94a3b8;
+  border-radius: 12px;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  direction: ltr;
+}
+
+.cert-studio-cert-band {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 6px;
+  height: calc(30% - 2px);
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.92);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  direction: rtl;
+  pointer-events: none;
+}
+
+.cert-studio-cert-band.active-zone {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px rgba(6, 57, 138, 0.2);
+}
+
+.cert-studio-sig-band {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: 36.5%;
+  bottom: 10px;
+  pointer-events: none;
+}
+
 @media screen and (max-width: 640px) {
   .cert-report-body-wrap {
     grid-template-columns: 20mm minmax(0, 1fr);

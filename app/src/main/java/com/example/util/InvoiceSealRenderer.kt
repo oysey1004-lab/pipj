@@ -14,6 +14,7 @@ import android.text.TextPaint
 import com.example.model.InvoiceSealElementKey
 import com.example.model.InvoiceSealElementSpec
 import com.example.model.InvoiceSealLayoutConfig
+import com.example.model.UnifiedInspectionSignatureSlot
 import com.example.model.Workspace
 
 /**
@@ -23,9 +24,79 @@ object InvoiceSealRenderer {
 
     const val FOOTER_W = 535f
     const val FOOTER_H = 165f
+    const val UNIFIED_BOX_LEFT = 4f
+    const val UNIFIED_BOX_RIGHT = FOOTER_W - 4f
+    const val UNIFIED_BOX_TOP = 18f
+    const val UNIFIED_BOX_BOTTOM = 132f
+
+    const val STUDIO_CERT_TOTAL_H = 260f
+    const val STUDIO_CERT_ZONE_TOP = 6f
+    const val STUDIO_CERT_ZONE_BOTTOM = 84f
+    const val STUDIO_CERT_SIG_TOP = 95f
+    const val STUDIO_CERT_SPLIT_Y = 89f
 
     private const val HSE_NAVY = 0xFF06398A.toInt()
     private const val HSE_AMBER = 0xFFE06D06.toInt()
+
+    /**
+     * Computes RTL-ordered equal column rectangles inside [boxRect] (col 0 on right, last col on left).
+     */
+    fun computeUnifiedColumnRects(boxRect: RectF, count: Int): List<RectF> {
+        if (count <= 0) return emptyList()
+        val colW = boxRect.width() / count.toFloat()
+        return (0 until count).map { idx ->
+            val right = boxRect.right - idx * colW
+            val left = right - colW
+            RectF(left, boxRect.top, right, boxRect.bottom)
+        }
+    }
+
+    /**
+     * Measures vertical bounds for the unified single-box signature strip + optional stamp overlay.
+     */
+    fun measureUnifiedInspectionBounds(
+        config: InvoiceSealLayoutConfig,
+        workspace: Workspace,
+        useDigitalStamp: Boolean,
+        inspectorStrokeData: String = "",
+        clientStrokeData: String = "",
+        thirdStrokeData: String = "",
+        expertDigitalSigBase64: String = "",
+        clientDigitalSigBase64: String = "",
+        allowStamp: Boolean = true,
+        allowSellerSig: Boolean = true
+    ): Pair<Float, Float> {
+        val slots = config.resolveUnifiedInspectionSlots(
+            workspace = workspace,
+            useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = inspectorStrokeData,
+            clientStrokeData = clientStrokeData,
+            thirdStrokeData = thirdStrokeData,
+            expertDigitalSigBase64 = expertDigitalSigBase64,
+            clientDigitalSigBase64 = clientDigitalSigBase64,
+            allowSellerSig = allowSellerSig,
+            isEditorPreview = false
+        )
+        val tops = mutableListOf<Float>()
+        val bottoms = mutableListOf<Float>()
+        if (slots.isNotEmpty()) {
+            tops += UNIFIED_BOX_TOP
+            bottoms += UNIFIED_BOX_BOTTOM
+        }
+        val stampSpec = config.spec(InvoiceSealElementKey.COMPANY_STAMP)
+        val drawStampInFooter = useDigitalStamp &&
+            allowStamp &&
+            stampSpec.visible &&
+            config.stampAttachment != InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
+        if (drawStampInFooter) {
+            val cy = stampSpec.y * FOOTER_H
+            val r = 38f * stampSpec.scale
+            tops += cy - r
+            bottoms += cy + r
+        }
+        if (tops.isEmpty() || bottoms.isEmpty()) return 0f to 0f
+        return tops.min() to bottoms.max()
+    }
 
     /**
      * Returns (minTop, maxBottom) inside [0f .. FOOTER_H] actually occupied by visible elements
@@ -295,6 +366,375 @@ object InvoiceSealRenderer {
         InvoiceSealElementKey.TECH_SIG_IMG -> sigRect(cx, cy, spec)
     }
 
+    /**
+     * Renders ONE unified signature frame divided dynamically into equal RTL columns with dashed vertical lines,
+     * plus movable company stamp when attached to signatures.
+     */
+    fun drawUnifiedInspectionFooter(
+        canvas: Canvas,
+        tf: Typeface,
+        originX: Float,
+        originY: Float,
+        config: InvoiceSealLayoutConfig,
+        workspace: Workspace,
+        useDigitalStamp: Boolean,
+        inspectorStrokeData: String = "",
+        clientStrokeData: String = "",
+        thirdStrokeData: String = "",
+        expertDigitalSigBase64: String = "",
+        clientDigitalSigBase64: String = "",
+        allowStamp: Boolean = true,
+        allowSellerSig: Boolean = true,
+        stampFallbackColor: Int = HSE_NAVY,
+        isEditorPreview: Boolean = false,
+        highlightStamp: Boolean = false
+    ) {
+        val slots = config.resolveUnifiedInspectionSlots(
+            workspace = workspace,
+            useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = inspectorStrokeData,
+            clientStrokeData = clientStrokeData,
+            thirdStrokeData = thirdStrokeData,
+            expertDigitalSigBase64 = expertDigitalSigBase64,
+            clientDigitalSigBase64 = clientDigitalSigBase64,
+            allowSellerSig = allowSellerSig,
+            isEditorPreview = isEditorPreview
+        )
+        if (slots.isNotEmpty()) {
+            val boxRect = RectF(
+                originX + UNIFIED_BOX_LEFT,
+                originY + UNIFIED_BOX_TOP,
+                originX + UNIFIED_BOX_RIGHT,
+                originY + UNIFIED_BOX_BOTTOM
+            )
+            val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(236, 255, 255, 255)
+                style = Paint.Style.FILL
+            }
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(148, 163, 184)
+                style = Paint.Style.STROKE
+                strokeWidth = 1.15f
+            }
+            canvas.drawRoundRect(boxRect, 8f, 8f, fillPaint)
+            canvas.drawRoundRect(boxRect, 8f, 8f, borderPaint)
+
+            val colRects = computeUnifiedColumnRects(boxRect, slots.size)
+            val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(148, 163, 184)
+                style = Paint.Style.STROKE
+                strokeWidth = 1.1f
+                pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
+            }
+            val colW = boxRect.width() / slots.size.toFloat()
+            for (k in 1 until slots.size) {
+                val dx = boxRect.left + k * colW
+                canvas.drawLine(dx, boxRect.top + 8f, dx, boxRect.bottom - 8f, dividerPaint)
+            }
+
+            val titleSize = if (slots.size >= 4) 7.4f else 8.3f
+            val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(30, 41, 59)
+                textSize = titleSize
+                typeface = Typeface.create(tf, Typeface.BOLD)
+            }
+            val headerLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(226, 232, 240)
+                style = Paint.Style.STROKE
+                strokeWidth = 0.7f
+            }
+
+            slots.forEachIndexed { idx, slot ->
+                val cr = colRects[idx]
+                val labelW = (cr.width() - 14f).toInt().coerceAtLeast(24)
+                val txt = ShamsiCalendar.toPersianDigits(slot.title)
+                val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, titlePaint, labelW)
+                    .setTextDirection(TextDirectionHeuristics.RTL)
+                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                    .build()
+                canvas.save()
+                canvas.translate(cr.left + 7f, cr.top + 6f)
+                layout.draw(canvas)
+                canvas.restore()
+
+                val sigAreaTop = cr.top + 25f
+                canvas.drawLine(cr.left + 12f, sigAreaTop - 3f, cr.right - 12f, sigAreaTop - 3f, headerLinePaint)
+
+                val sigBounds = RectF(cr.left + 10f, sigAreaTop, cr.right - 10f, cr.bottom - 8f)
+                when {
+                    slot.strokeData.isNotBlank() -> {
+                        drawStrokeDataIntoRect(canvas, sigBounds, slot.strokeData, strokeScale = 1.0f)
+                    }
+                    slot.imageBase64.isNotBlank() -> {
+                        drawSigImage(canvas, slot.imageBase64, sigBounds, alpha = 255)
+                    }
+                    slot.isPreviewPlaceholder && isEditorPreview -> {
+                        val phRect = RectF(
+                            sigBounds.centerX() - minOf(44f, sigBounds.width() * 0.36f),
+                            sigBounds.centerY() - 14f,
+                            sigBounds.centerX() + minOf(44f, sigBounds.width() * 0.36f),
+                            sigBounds.centerY() + 14f
+                        )
+                        drawPlaceholderBox(canvas, tf, phRect, "جایگاه امضا", Color.rgb(100, 116, 139))
+                    }
+                }
+            }
+        }
+
+        val stampSpec = config.spec(InvoiceSealElementKey.COMPANY_STAMP)
+        val drawStampHere = useDigitalStamp &&
+            allowStamp &&
+            stampSpec.visible &&
+            config.stampAttachment != InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
+        if (drawStampHere) {
+            val cx = originX + stampSpec.x * FOOTER_W
+            val cy = originY + stampSpec.y * FOOTER_H
+            val radius = 38f * stampSpec.scale
+            drawStamp(
+                canvas = canvas,
+                tf = tf,
+                cx = cx,
+                cy = cy,
+                radius = radius,
+                companyName = workspace.name,
+                licenseNo = workspace.lic,
+                stampImageBase64 = workspace.stampImageBase64,
+                useVectorFallback = true,
+                stampColorRgb = stampFallbackColor,
+                alpha = 238
+            )
+            if (isEditorPreview && highlightStamp) {
+                drawStampSelectionOutline(canvas, cx, cy, radius)
+            }
+        }
+    }
+
+    /**
+     * Draws a combined certificate authenticity strip + unified signature footer studio preview
+     * so users can drag the company stamp onto either signatures or the certificate body.
+     */
+    fun drawUnifiedInspectionStudioPreview(
+        canvas: Canvas,
+        tf: Typeface,
+        config: InvoiceSealLayoutConfig,
+        workspace: Workspace,
+        useDigitalStamp: Boolean,
+        inspectorStrokeData: String = "",
+        clientStrokeData: String = "",
+        thirdStrokeData: String = "",
+        expertDigitalSigBase64: String = "",
+        clientDigitalSigBase64: String = "",
+        stampFallbackColor: Int = HSE_NAVY
+    ) {
+        // Subtle dotted sheet backdrop
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(46, 6, 57, 138)
+            style = Paint.Style.FILL
+        }
+        var dy = 8f
+        while (dy < STUDIO_CERT_TOTAL_H) {
+            var dx = 8f
+            while (dx < FOOTER_W) {
+                canvas.drawCircle(dx, dy, 0.85f, dotPaint)
+                dx += 14f
+            }
+            dy += 14f
+        }
+
+        // Top Certificate / QR verification zone preview
+        val certRect = RectF(4f, STUDIO_CERT_ZONE_TOP, FOOTER_W - 4f, STUDIO_CERT_ZONE_BOTTOM)
+        val certBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(240, 248, 250, 252)
+            style = Paint.Style.FILL
+        }
+        val certBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (config.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE) HSE_NAVY else Color.rgb(203, 213, 225)
+            style = Paint.Style.STROKE
+            strokeWidth = if (config.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE) 1.5f else 1.0f
+        }
+        canvas.drawRoundRect(certRect, 7f, 7f, certBg)
+        canvas.drawRoundRect(certRect, 7f, 7f, certBorder)
+
+        val qrBox = RectF(certRect.left + 10f, certRect.top + 11f, certRect.left + 64f, certRect.bottom - 11f)
+        val qrStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(100, 116, 139)
+            style = Paint.Style.STROKE
+            strokeWidth = 1.1f
+        }
+        canvas.drawRoundRect(qrBox, 4f, 4f, qrStroke)
+        val qrTp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(71, 85, 105)
+            textSize = 9.5f
+            typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val qrLbl = StaticLayout.Builder.obtain("QR", 0, 2, qrTp, qrBox.width().toInt().coerceAtLeast(16))
+            .setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+        canvas.save()
+        canvas.translate(qrBox.left, qrBox.centerY() - qrLbl.height / 2f)
+        qrLbl.draw(canvas)
+        canvas.restore()
+
+        val certHeadPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+            textSize = 9.5f
+            typeface = Typeface.create(tf, Typeface.BOLD)
+        }
+        val certSubPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(100, 116, 139)
+            textSize = 7.8f
+            typeface = tf
+        }
+        val textW = (certRect.width() - 88f).toInt().coerceAtLeast(40)
+        val headTxt = "بخش گواهینامه و کد اصالت (QR)"
+        val headLayout = StaticLayout.Builder.obtain(headTxt, 0, headTxt.length, certHeadPaint, textW)
+            .setTextDirection(TextDirectionHeuristics.RTL).build()
+        canvas.save()
+        canvas.translate(qrBox.right + 12f, certRect.top + 16f)
+        headLayout.draw(canvas)
+        canvas.restore()
+
+        val subTxt = "می‌توانید مهر را برای الصاق روی گواهینامه به این بخش بکشید"
+        val subLayout = StaticLayout.Builder.obtain(subTxt, 0, subTxt.length, certSubPaint, textW)
+            .setTextDirection(TextDirectionHeuristics.RTL).build()
+        canvas.save()
+        canvas.translate(qrBox.right + 12f, certRect.top + 38f)
+        subLayout.draw(canvas)
+        canvas.restore()
+
+        // Split guide line
+        val splitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(110, 148, 163, 184)
+            style = Paint.Style.STROKE
+            strokeWidth = 0.8f
+            pathEffect = DashPathEffect(floatArrayOf(4f, 4f), 0f)
+        }
+        canvas.drawLine(8f, STUDIO_CERT_SPLIT_Y, FOOTER_W - 8f, STUDIO_CERT_SPLIT_Y, splitPaint)
+
+        // Bottom unified signature footer zone
+        drawUnifiedInspectionFooter(
+            canvas = canvas,
+            tf = tf,
+            originX = 0f,
+            originY = STUDIO_CERT_SIG_TOP,
+            config = config,
+            workspace = workspace,
+            useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = inspectorStrokeData,
+            clientStrokeData = clientStrokeData,
+            thirdStrokeData = thirdStrokeData,
+            expertDigitalSigBase64 = expertDigitalSigBase64,
+            clientDigitalSigBase64 = clientDigitalSigBase64,
+            allowStamp = true,
+            allowSellerSig = true,
+            stampFallbackColor = stampFallbackColor,
+            isEditorPreview = true,
+            highlightStamp = true
+        )
+
+        // If stamp is attached onto the CERTIFICATE zone, draw it over the top certificate strip
+        val stampSpec = config.spec(InvoiceSealElementKey.COMPANY_STAMP)
+        if (useDigitalStamp && stampSpec.visible && config.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE) {
+            val cx = stampSpec.x * FOOTER_W
+            val cy = STUDIO_CERT_ZONE_TOP + stampSpec.y * (STUDIO_CERT_ZONE_BOTTOM - STUDIO_CERT_ZONE_TOP)
+            val radius = 34f * stampSpec.scale
+            drawStamp(
+                canvas = canvas,
+                tf = tf,
+                cx = cx,
+                cy = cy,
+                radius = radius,
+                companyName = workspace.name,
+                licenseNo = workspace.lic,
+                stampImageBase64 = workspace.stampImageBase64,
+                useVectorFallback = true,
+                stampColorRgb = stampFallbackColor,
+                alpha = 238
+            )
+            drawStampSelectionOutline(canvas, cx, cy, radius)
+        }
+    }
+
+    /**
+     * Renders the movable company stamp directly onto an arbitrary target rectangle (e.g., QR certificate strip).
+     */
+    fun drawStampOverlayOnRect(
+        canvas: Canvas,
+        tf: Typeface,
+        targetRect: RectF,
+        config: InvoiceSealLayoutConfig,
+        workspace: Workspace,
+        useDigitalStamp: Boolean,
+        stampFallbackColor: Int = HSE_NAVY
+    ) {
+        if (!useDigitalStamp) return
+        val stampSpec = config.spec(InvoiceSealElementKey.COMPANY_STAMP)
+        if (!stampSpec.visible) return
+        val scaleToPdf = (targetRect.width() / FOOTER_W).coerceIn(0.6f, 1.15f)
+        val cx = targetRect.left + stampSpec.x * targetRect.width()
+        val cy = targetRect.top + stampSpec.y * targetRect.height()
+        val radius = 34f * stampSpec.scale * scaleToPdf
+        drawStamp(
+            canvas = canvas,
+            tf = tf,
+            cx = cx,
+            cy = cy,
+            radius = radius,
+            companyName = workspace.name,
+            licenseNo = workspace.lic,
+            stampImageBase64 = workspace.stampImageBase64,
+            useVectorFallback = true,
+            stampColorRgb = stampFallbackColor,
+            alpha = 235
+        )
+    }
+
+    private fun drawStampSelectionOutline(canvas: Canvas, cx: Float, cy: Float, radius: Float) {
+        val selRect = RectF(cx - radius - 4f, cy - radius - 4f, cx + radius + 4f, cy + radius + 4f)
+        val selPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = HSE_NAVY
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+            pathEffect = DashPathEffect(floatArrayOf(6f, 4f), 0f)
+        }
+        canvas.drawRoundRect(selRect, 8f, 8f, selPaint)
+    }
+
+    private fun drawStrokeDataIntoRect(
+        canvas: Canvas,
+        bounds: RectF,
+        strokeData: String,
+        strokeScale: Float = 1.0f
+    ) {
+        if (strokeData.isBlank()) return
+        val drawW = bounds.width().coerceAtLeast(10f)
+        val drawH = bounds.height().coerceAtLeast(10f)
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(15, 23, 42)
+            style = Paint.Style.STROKE
+            strokeWidth = (2f * strokeScale).coerceIn(1.1f, 3.5f)
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        for (stroke in strokeData.split("|")) {
+            val pts = stroke.split(";").mapNotNull { pair ->
+                val xy = pair.split(",")
+                if (xy.size == 2) {
+                    val nx = xy[0].toFloatOrNull()
+                    val ny = xy[1].toFloatOrNull()
+                    if (nx != null && ny != null) nx to ny else null
+                } else null
+            }
+            if (pts.size >= 2) {
+                val path = Path()
+                path.moveTo(bounds.left + pts[0].first * drawW, bounds.top + pts[0].second * drawH)
+                for (i in 1 until pts.size) {
+                    path.lineTo(bounds.left + pts[i].first * drawW, bounds.top + pts[i].second * drawH)
+                }
+                canvas.drawPath(path, strokePaint)
+            }
+        }
+    }
+
     private fun drawPartyBox(
         canvas: Canvas,
         tf: Typeface,
@@ -332,34 +772,13 @@ object InvoiceSealRenderer {
         canvas.restore()
 
         if (strokeData.isNotBlank()) {
-            val topOffset = boxRect.top + 22f * scale
-            val drawH = (boxRect.height() - 26f * scale).coerceAtLeast(10f)
-            val drawW = (boxRect.width() - 12f).coerceAtLeast(10f)
-            val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.rgb(15, 23, 42)
-                style = Paint.Style.STROKE
-                strokeWidth = (2f * scale).coerceIn(1f, 3.5f)
-                strokeCap = Paint.Cap.ROUND
-                strokeJoin = Paint.Join.ROUND
-            }
-            for (stroke in strokeData.split("|")) {
-                val pts = stroke.split(";").mapNotNull { pair ->
-                    val xy = pair.split(",")
-                    if (xy.size == 2) {
-                        val nx = xy[0].toFloatOrNull()
-                        val ny = xy[1].toFloatOrNull()
-                        if (nx != null && ny != null) nx to ny else null
-                    } else null
-                }
-                if (pts.size >= 2) {
-                    val path = Path()
-                    path.moveTo(boxRect.left + 6f + pts[0].first * drawW, topOffset + pts[0].second * drawH)
-                    for (i in 1 until pts.size) {
-                        path.lineTo(boxRect.left + 6f + pts[i].first * drawW, topOffset + pts[i].second * drawH)
-                    }
-                    canvas.drawPath(path, strokePaint)
-                }
-            }
+            val sigRect = RectF(
+                boxRect.left + 6f,
+                boxRect.top + 22f * scale,
+                boxRect.right - 6f,
+                (boxRect.bottom - 4f).coerceAtLeast(boxRect.top + 22f * scale + 10f)
+            )
+            drawStrokeDataIntoRect(canvas, sigRect, strokeData, scale)
         }
     }
 

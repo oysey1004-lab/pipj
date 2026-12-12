@@ -33,9 +33,12 @@ import {
   nextLetterNumber,
   nextMinuteNumber,
   normalizeIdentifierKey,
+  normalizeReportSidebarLogos,
   normalizeTestLabelKey,
   parseNum,
   parseRosterCsv,
+  resolveSealConfig,
+  resolveUnifiedInspectionSlots,
   syncAttendeesWithInvoices,
   toLatinDigits,
   toPersianDigits,
@@ -456,7 +459,7 @@ function showRecordPaymentModal({ title, maxDue, history = [], onConfirm, onBack
 }
 
 export async function showCaseDetailModal(caseItem, state, actions) {
-  const { services, equipment, staff, contracts, perm } = state;
+  const { services, equipment, staff, contracts, perm, workspace } = state;
   const template = resolveEffectiveService(caseItem.serviceCode, services);
   let photos = await actions.loadCasePhotos(caseItem.id);
   const canField = Boolean(perm.canEditCaseField);
@@ -584,6 +587,27 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     const visibleSections = sections.filter((sec) => matchesUsageFilter(sec.equipTypeFilter, usageFilter, showAllSections));
     const labInstruments = (equipment || []).filter((e) => e.equipmentKind === "LAB_INSTRUMENT");
     const roAttr = canField ? "" : "disabled";
+
+    const ws = state.workspace || workspace || {};
+    const matchedExpert = (staff || []).find(
+      (s) => (caseItem.expertId && s.id === caseItem.expertId) || (caseItem.expertUid && s.uid === caseItem.expertUid)
+    );
+    const expertDigitalSig = matchedExpert?.signatureImageBase64 || "";
+    const reportSealCfg = resolveSealConfig(ws, "INSPECTION_REPORT");
+    const stampSpec = reportSealCfg?.elements?.COMPANY_STAMP || { visible: true };
+    const useDigitalStamp = ws?.useDigitalStampOnPdf !== false;
+    const stampPlaceLabel = (!useDigitalStamp || !stampSpec.visible)
+      ? "مهر: غیرفعال"
+      : (reportSealCfg.stampAttachment === "CERTIFICATE" ? "مهر: الصاق روی گواهینامه ✓" : "مهر: الصاق روی امضاها ✓");
+    const computeLiveSlotCount = (inspStroke, cliStroke) => resolveUnifiedInspectionSlots(reportSealCfg, ws, {
+      useDigitalStamp,
+      expertSigStroke: inspStroke,
+      clientSigStroke: cliStroke,
+      expertDigitalSigBase64: expertDigitalSig,
+      isEditorPreview: false
+    }).length;
+    const activeSlotCount = computeLiveSlotCount(draftInspSig, draftClientSig);
+    const sidebarLogoCount = normalizeReportSidebarLogos(ws?.reportSidebarLogos || []).length;
 
     const tabsBar = canFin
       ? `
@@ -890,22 +914,52 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         </div>
       </div>
 
-      <div class="grid-2" style="margin-bottom:10px;">
-        <div>
-          <div class="list-row" style="margin-bottom:6px;"><strong style="font-size:0.86rem;">امضای دیجیتال کارشناس / بازرس</strong>${canField ? `<button class="btn btn-outline btn-sm" type="button" id="clearInspSig">پاک کردن</button>` : ""}</div>
-          <div class="sig-box"><canvas class="sig-canvas" id="inspSigCanvas"></canvas></div>
+      <div class="card" style="background:var(--surface-alt);border:1px solid var(--border);margin-bottom:10px;">
+        <div class="section-header" style="margin-bottom:6px;flex-wrap:wrap;gap:8px;">
+          <div>
+            <strong>بخش مهر و امضاهای بازرسی و گواهینامه</strong>
+            <div class="muted" style="font-size:0.76rem;margin-top:2px;">
+              در گواهینامه خروجی، فقط یک کادر یکپارچه چاپ می‌شود و بر اساس امضاهای واردشده با خط‌چین عمودی تقسیم می‌گردد.
+            </div>
+          </div>
+          <span class="badge badge-teal" id="cfActiveSigCountBadge">${toPersianDigits(activeSlotCount)} امضای فعال</span>
         </div>
-        <div>
-          <div class="list-row" style="margin-bottom:6px;"><strong style="font-size:0.86rem;">امضای دیجیتال نماینده کارفرما</strong>${canField ? `<button class="btn btn-outline btn-sm" type="button" id="clearClientSig">پاک کردن</button>` : ""}</div>
-          <div class="sig-box"><canvas class="sig-canvas" id="clientSigCanvas"></canvas></div>
-        </div>
-      </div>
 
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button type="button" class="btn btn-outline btn-sm" id="cfPrintFieldRepBtn">چاپ گزارش فنی A4</button>
-        ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealFieldRepBtn">تنظیم محل مهر گزارش</button>` : ""}
-        ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfLogosFieldRepBtn">لوگوهای کادر سمت راست</button>` : ""}
-        ${canNc ? `<button type="button" class="btn btn-outline btn-sm" id="cfQuickNcBtn">+ ثبت عدم انطباق (NC)</button>` : ""}
+        <div class="grid-2" style="margin-bottom:10px;">
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px;">
+            <div class="list-row" style="margin-bottom:6px;">
+              <div>
+                <strong style="font-size:0.84rem;">امضای بازرس مسئول</strong>
+                ${expertDigitalSig ? `<div class="muted" style="font-size:0.72rem;">امضای پروفایل کارشناس موجود است ✓</div>` : ""}
+              </div>
+              ${canField ? `<button class="btn btn-outline btn-sm" type="button" id="clearInspSig">پاک کردن</button>` : ""}
+            </div>
+            <div class="sig-box"><canvas class="sig-canvas" id="inspSigCanvas"></canvas></div>
+          </div>
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px;">
+            <div class="list-row" style="margin-bottom:6px;">
+              <strong style="font-size:0.84rem;">امضای نماینده کارفرما</strong>
+              ${canField ? `<button class="btn btn-outline btn-sm" type="button" id="clearClientSig">پاک کردن</button>` : ""}
+            </div>
+            <div class="sig-box"><canvas class="sig-canvas" id="clientSigCanvas"></canvas></div>
+          </div>
+        </div>
+
+        <div style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:8px 10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div>
+            <div style="font-weight:700;font-size:0.8rem;color:var(--primary-dark);">${escHtml(stampPlaceLabel)}</div>
+            <div class="muted" style="font-size:0.74rem;">
+              مدیر فنی: ${ws?.techDirectorSignatureBase64 ? "ثبت‌شده ✓" : "ثبت نشده"}  •  مدیرعامل: ${ws?.directorSignatureBase64 ? "ثبت‌شده ✓" : "ندارد"}
+            </div>
+          </div>
+          ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealFieldRepBtn">چیدمان و تنظیم مهر</button>` : ""}
+        </div>
+
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary btn-sm" id="cfPrintFieldRepBtn">چاپ گزارش فنی / گواهینامه A4</button>
+          ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfLogosFieldRepBtn">لوگوهای کادر سمت راست (${toPersianDigits(sidebarLogoCount)})</button>` : ""}
+          ${canNc ? `<button type="button" class="btn btn-outline btn-sm" id="cfQuickNcBtn">+ ثبت عدم انطباق (NC)</button>` : ""}
+        </div>
       </div>
     `;
 
@@ -959,6 +1013,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           <button type="button" class="btn btn-outline btn-sm" id="cfPrintCtrBtn">چاپ قرارداد خدمات</button>
           ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealCtrBtn">محل مهر قرارداد</button>` : ""}
           <button type="button" class="btn btn-outline btn-sm" id="cfPrintBtn">چاپ گزارش فنی QR</button>
+          ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealRepBtn">چیدمان مهر گواهینامه</button>` : ""}
           ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfLogosRepBtn">لوگوهای کادر سمت راست</button>` : ""}
           ${perm.isAdmin ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);" id="cfDelCaseBtn">حذف پرونده</button>` : ""}
         </div>
@@ -983,12 +1038,24 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     if (finBtn) finBtn.onclick = () => { captureFieldDraft(); activeTab = "FINANCE"; renderModal(); };
 
     if (activeTab === "FIELD") {
-      inspPad = createSignaturePad(document.getElementById("inspSigCanvas"), draftInspSig);
-      clientPad = createSignaturePad(document.getElementById("clientSigCanvas"), draftClientSig);
+      const inspCanvasEl = document.getElementById("inspSigCanvas");
+      const clientCanvasEl = document.getElementById("clientSigCanvas");
+      inspPad = createSignaturePad(inspCanvasEl, draftInspSig);
+      clientPad = createSignaturePad(clientCanvasEl, draftClientSig);
+      const refreshLiveSigBadge = () => {
+        if (inspPad) draftInspSig = inspPad.serialize();
+        if (clientPad) draftClientSig = clientPad.serialize();
+        const badgeEl = document.getElementById("cfActiveSigCountBadge");
+        if (badgeEl) {
+          badgeEl.textContent = `${toPersianDigits(computeLiveSlotCount(draftInspSig, draftClientSig))} امضای فعال`;
+        }
+      };
+      if (inspCanvasEl) inspCanvasEl.addEventListener("pointerup", () => setTimeout(refreshLiveSigBadge, 0));
+      if (clientCanvasEl) clientCanvasEl.addEventListener("pointerup", () => setTimeout(refreshLiveSigBadge, 0));
       const clrInsp = document.getElementById("clearInspSig");
-      if (clrInsp) clrInsp.onclick = () => { inspPad.clear(); draftInspSig = ""; };
+      if (clrInsp) clrInsp.onclick = () => { inspPad.clear(); draftInspSig = ""; refreshLiveSigBadge(); };
       const clrCli = document.getElementById("clearClientSig");
-      if (clrCli) clrCli.onclick = () => { clientPad.clear(); draftClientSig = ""; };
+      if (clrCli) clrCli.onclick = () => { clientPad.clear(); draftClientSig = ""; refreshLiveSigBadge(); };
 
       const filterEl = document.getElementById("cfUsageFilter");
       if (filterEl) {
@@ -1278,7 +1345,14 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       };
       const sealFieldRepBtn = document.getElementById("cfSealFieldRepBtn");
       if (sealFieldRepBtn) {
-        sealFieldRepBtn.onclick = () => showSealLayoutStudioModal(state, actions, "INSPECTION_REPORT", () => renderModal());
+        sealFieldRepBtn.onclick = () => {
+          captureFieldDraft();
+          showSealLayoutStudioModal(state, actions, "INSPECTION_REPORT", () => renderModal(), {
+            expertSigStroke: draftInspSig,
+            clientSigStroke: draftClientSig,
+            expertDigitalSigBase64: expertDigitalSig
+          });
+        };
       }
       const logosFieldRepBtn = document.getElementById("cfLogosFieldRepBtn");
       if (logosFieldRepBtn) {
@@ -1412,6 +1486,19 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       const sealCtrBtn = document.getElementById("cfSealCtrBtn");
       if (sealCtrBtn) sealCtrBtn.onclick = () => showSealLayoutStudioModal(state, actions, "SERVICE_CONTRACT", renderModal);
       document.getElementById("cfPrintBtn").onclick = () => printCaseInspectionReport(caseItem, photos, state, actions, renderModal);
+      const sealRepBtn = document.getElementById("cfSealRepBtn");
+      if (sealRepBtn) {
+        sealRepBtn.onclick = () => {
+          const matchedExp = (staff || []).find(
+            (s) => (caseItem.expertId && s.id === caseItem.expertId) || (caseItem.expertUid && s.uid === caseItem.expertUid)
+          );
+          showSealLayoutStudioModal(state, actions, "INSPECTION_REPORT", renderModal, {
+            expertSigStroke: caseItem.inspectorSignature || "",
+            clientSigStroke: caseItem.clientSignature || "",
+            expertDigitalSigBase64: matchedExp?.signatureImageBase64 || ""
+          });
+        };
+      }
       const logosRepBtn = document.getElementById("cfLogosRepBtn");
       if (logosRepBtn) logosRepBtn.onclick = () => showReportSidebarLogosModal(state, actions, renderModal);
 

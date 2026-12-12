@@ -770,15 +770,31 @@ object PdfGenerator {
     ) {
         val sealConfig = InvoiceSealLayoutConfig.fromJson(workspace.invoiceLayoutJson).forScope(scope)
         val effectiveProforma = scope.showProformaOption && isProforma
-        val (sealTop, sealBottom) = InvoiceSealRenderer.measureVisibleVerticalBounds(
-            config = sealConfig,
-            workspace = workspace,
-            isProforma = effectiveProforma,
-            useDigitalStamp = useDigitalStamp,
-            expertDigitalSigBase64 = expertDigitalSigBase64,
-            allowStamp = allowStamp,
-            allowSellerSig = allowSellerSig
-        )
+        val isUnifiedInspection = scope == DocumentSealScope.INSPECTION_REPORT
+        val (sealTop, sealBottom) = if (isUnifiedInspection) {
+            InvoiceSealRenderer.measureUnifiedInspectionBounds(
+                config = sealConfig,
+                workspace = workspace,
+                useDigitalStamp = useDigitalStamp,
+                inspectorStrokeData = inspectorStrokeData,
+                clientStrokeData = clientStrokeData,
+                thirdStrokeData = thirdStrokeData,
+                expertDigitalSigBase64 = expertDigitalSigBase64,
+                clientDigitalSigBase64 = clientDigitalSigBase64,
+                allowStamp = allowStamp,
+                allowSellerSig = allowSellerSig
+            )
+        } else {
+            InvoiceSealRenderer.measureVisibleVerticalBounds(
+                config = sealConfig,
+                workspace = workspace,
+                isProforma = effectiveProforma,
+                useDigitalStamp = useDigitalStamp,
+                expertDigitalSigBase64 = expertDigitalSigBase64,
+                allowStamp = allowStamp,
+                allowSellerSig = allowSellerSig
+            )
+        }
         val visibleSealH = (sealBottom - sealTop).coerceAtLeast(0f)
         if (visibleSealH > 0f) {
             val sealScale = (w.contentWidth / InvoiceSealRenderer.FOOTER_W).coerceIn(0.5f, 1f)
@@ -789,29 +805,50 @@ object PdfGenerator {
             if (sealScale < 0.999f) {
                 w.canvas.scale(sealScale, sealScale)
             }
-            InvoiceSealRenderer.drawFooter(
-                canvas = w.canvas,
-                tf = w.tf,
-                originX = 0f,
-                originY = 0f,
-                config = sealConfig,
-                workspace = workspace,
-                isProforma = effectiveProforma,
-                useDigitalStamp = useDigitalStamp,
-                inspectorStrokeData = inspectorStrokeData,
-                clientStrokeData = clientStrokeData,
-                thirdStrokeData = thirdStrokeData,
-                expertDigitalSigBase64 = expertDigitalSigBase64,
-                clientDigitalSigBase64 = clientDigitalSigBase64,
-                sellerFallbackTitle = sellerTitleOverride ?: scope.defaultSellerTitle,
-                clientFallbackTitle = clientTitleOverride ?: scope.defaultClientTitle,
-                thirdFallbackTitle = thirdTitleOverride ?: scope.defaultThirdTitle,
-                allowStamp = allowStamp,
-                allowSellerSig = allowSellerSig,
-                stampFallbackColor = stampFallbackColor,
-                selectedKey = null,
-                isEditorPreview = false
-            )
+            if (isUnifiedInspection) {
+                InvoiceSealRenderer.drawUnifiedInspectionFooter(
+                    canvas = w.canvas,
+                    tf = w.tf,
+                    originX = 0f,
+                    originY = 0f,
+                    config = sealConfig,
+                    workspace = workspace,
+                    useDigitalStamp = useDigitalStamp,
+                    inspectorStrokeData = inspectorStrokeData,
+                    clientStrokeData = clientStrokeData,
+                    thirdStrokeData = thirdStrokeData,
+                    expertDigitalSigBase64 = expertDigitalSigBase64,
+                    clientDigitalSigBase64 = clientDigitalSigBase64,
+                    allowStamp = allowStamp,
+                    allowSellerSig = allowSellerSig,
+                    stampFallbackColor = stampFallbackColor,
+                    isEditorPreview = false
+                )
+            } else {
+                InvoiceSealRenderer.drawFooter(
+                    canvas = w.canvas,
+                    tf = w.tf,
+                    originX = 0f,
+                    originY = 0f,
+                    config = sealConfig,
+                    workspace = workspace,
+                    isProforma = effectiveProforma,
+                    useDigitalStamp = useDigitalStamp,
+                    inspectorStrokeData = inspectorStrokeData,
+                    clientStrokeData = clientStrokeData,
+                    thirdStrokeData = thirdStrokeData,
+                    expertDigitalSigBase64 = expertDigitalSigBase64,
+                    clientDigitalSigBase64 = clientDigitalSigBase64,
+                    sellerFallbackTitle = sellerTitleOverride ?: scope.defaultSellerTitle,
+                    clientFallbackTitle = clientTitleOverride ?: scope.defaultClientTitle,
+                    thirdFallbackTitle = thirdTitleOverride ?: scope.defaultThirdTitle,
+                    allowStamp = allowStamp,
+                    allowSellerSig = allowSellerSig,
+                    stampFallbackColor = stampFallbackColor,
+                    selectedKey = null,
+                    isEditorPreview = false
+                )
+            }
             w.canvas.restore()
             w.y = footerTop + sealBottom * sealScale + 6f
         }
@@ -1364,6 +1401,9 @@ object PdfGenerator {
             ),
             200
         )
+        val reportSealCfg = InvoiceSealLayoutConfig.fromJson(workspace.invoiceLayoutJson)
+            .forScope(DocumentSealScope.INSPECTION_REPORT)
+        var stampedOnCertStrip = false
         if (qrBmp != null) {
             w.ensureSpace(78f)
             val qrStripRect = RectF(w.contentLeft, w.y + 4f, w.contentRight, w.y + 72f)
@@ -1391,6 +1431,18 @@ object PdfGenerator {
                 w.contentLeft + 74f,
                 w.y + 34f
             )
+            if (reportSealCfg.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE) {
+                InvoiceSealRenderer.drawStampOverlayOnRect(
+                    canvas = w.canvas,
+                    tf = w.tf,
+                    targetRect = qrStripRect,
+                    config = reportSealCfg,
+                    workspace = workspace,
+                    useDigitalStamp = useDigitalStamp,
+                    stampFallbackColor = primaryCol
+                )
+                stampedOnCertStrip = true
+            }
             w.y += 76f
         }
         drawScopedSealFooter(
@@ -1402,6 +1454,7 @@ object PdfGenerator {
             inspectorStrokeData = caseItem.inspectorSignature,
             clientStrokeData = caseItem.clientSignature,
             expertDigitalSigBase64 = inspectorSigBase64,
+            allowStamp = !stampedOnCertStrip,
             stampFallbackColor = primaryCol
         )
 

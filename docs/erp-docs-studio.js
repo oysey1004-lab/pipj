@@ -21,6 +21,7 @@ import {
   parseSealLayouts,
   resolveAccountName,
   resolveSealConfig,
+  resolveUnifiedInspectionSlots,
   serializeSealLayouts,
   toPersianDigits,
   todayShamsi
@@ -116,6 +117,46 @@ function closeStudioModal() {
 
 // ==================== SHARED PRINTABLE SEAL FOOTER RENDERER ====================
 
+function renderStrokeSvgTransparent(strokeStr) {
+  if (!strokeStr || typeof strokeStr !== "string") return "";
+  if (strokeStr.startsWith("data:image")) {
+    return `<img src="${escHtml(strokeStr)}" alt="signature" style="max-height:54px;max-width:136px;object-fit:contain;" />`;
+  }
+  const paths = [];
+  for (const seg of strokeStr.split("|")) {
+    const pts = seg.split(";").map((p) => {
+      const [x, y] = p.split(",").map(Number);
+      return Number.isFinite(x) && Number.isFinite(y) ? `${(x * 200).toFixed(1)},${(y * 80).toFixed(1)}` : null;
+    }).filter(Boolean);
+    if (pts.length >= 2) {
+      paths.push(`<polyline fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="${pts.join(" ")}" />`);
+    }
+  }
+  if (!paths.length) return "";
+  return `<svg viewBox="0 0 200 80" width="130" height="52" style="max-width:100%;height:auto;background:transparent;">${paths.join("")}</svg>`;
+}
+
+function renderStampItemHtml(workspace, stampSpec, { interactive = false, selected = false, leftPct = null, topPct = null, baseSizePx = 88 } = {}) {
+  if (!stampSpec || !stampSpec.visible) return "";
+  const useImg = workspace?.useDigitalStampOnPdf !== false && workspace?.stampImageBase64;
+  const sizePx = Math.round(baseSizePx * (stampSpec.scale || 1));
+  const lp = leftPct !== null ? leftPct : (stampSpec.x * 100).toFixed(2);
+  const tp = topPct !== null ? topPct : (stampSpec.y * 100).toFixed(2);
+  const inner = useImg
+    ? `<img src="${escHtml(imgSrcFromBase64(workspace.stampImageBase64))}" alt="stamp" style="width:${sizePx}px;height:${sizePx}px;object-fit:contain;opacity:0.92;pointer-events:none;" />`
+    : `<div class="seal-stamp-fallback" style="width:${sizePx}px;height:${sizePx}px;font-size:${Math.max(8, Math.round(9 * (stampSpec.scale || 1)))}px;">
+         <div>${escHtml(workspace?.name || "پرهام ایمن پرداز جنوب")}</div>
+         ${workspace?.reg ? `<div style="font-size:0.75em;opacity:0.85;">ثبت: ${toPersianDigits(workspace.reg)}</div>` : ""}
+       </div>`;
+  return `
+    <div class="seal-item ${interactive && selected ? "selected" : ""}"
+         data-seal-key="COMPANY_STAMP"
+         style="left:${lp}%;top:${tp}%;z-index:5;${interactive ? "" : "pointer-events:none;"}">
+      ${inner}
+    </div>
+  `;
+}
+
 export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", opts = {}) {
   const cfg = opts.overrideConfig || resolveSealConfig(workspace, scopeKey);
   const scopeMeta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === scopeKey) || DOCUMENT_SEAL_SCOPES[0];
@@ -124,10 +165,55 @@ export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", o
   }
 
   const els = cfg.elements || {};
-  const boxHalfW = els.THIRD_BOX?.visible ? 0.155 : 0.21;
-  const boxPctW = Math.round(boxHalfW * 200);
   const showInteractive = !!opts.interactive;
   const selectedKey = opts.selectedKey || "";
+  const allowStamp = opts.allowStamp !== false;
+
+  // Unified single-box dashed-divided footer for Technical Safety Certificates
+  if (scopeKey === "INSPECTION_REPORT") {
+    const slots = resolveUnifiedInspectionSlots(cfg, workspace, {
+      ...opts,
+      isEditorPreview: showInteractive
+    });
+    const stampSpec = els.COMPANY_STAMP;
+    const drawStampHere = allowStamp &&
+      workspace?.useDigitalStampOnPdf !== false &&
+      stampSpec &&
+      stampSpec.visible &&
+      cfg.stampAttachment !== "CERTIFICATE";
+    const stampHtml = drawStampHere
+      ? renderStampItemHtml(workspace, stampSpec, {
+          interactive: showInteractive,
+          selected: selectedKey === "COMPANY_STAMP"
+        })
+      : "";
+    const colsHtml = slots.map((slot) => {
+      let body = "";
+      if (slot.strokeData) {
+        body = renderStrokeSvgTransparent(slot.strokeData);
+      } else if (slot.imageBase64) {
+        body = `<img src="${escHtml(imgSrcFromBase64(slot.imageBase64))}" alt="sig" style="max-height:52px;max-width:92%;object-fit:contain;pointer-events:none;" />`;
+      } else if (slot.isPreviewPlaceholder && showInteractive) {
+        body = `<span style="border:1px dashed #94a3b8;color:#64748b;border-radius:6px;padding:4px 10px;font-size:0.72rem;">جایگاه امضا</span>`;
+      }
+      return `
+        <div class="cert-unified-sig-col">
+          <div class="cert-unified-sig-col-title">${escHtml(slot.title)}</div>
+          <div class="cert-unified-sig-col-body">${body}</div>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <div class="cert-unified-sig-stage" id="${showInteractive ? "sealStudioStage" : ""}">
+        ${slots.length ? `<div class="cert-unified-sig-box" style="grid-template-columns:repeat(${slots.length}, minmax(0, 1fr));">${colsHtml}</div>` : ""}
+        ${stampHtml}
+      </div>
+    `;
+  }
+
+  const boxHalfW = els.THIRD_BOX?.visible ? 0.155 : 0.21;
+  const boxPctW = Math.round(boxHalfW * 200);
 
   const renderBox = (key, fallbackTitle, strokeHtml = "") => {
     const spec = els[key];
@@ -159,23 +245,12 @@ export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", o
   // Stamp layer
   const stampSpec = els.COMPANY_STAMP;
   let stampHtml = "";
-  const allowStamp = opts.allowStamp !== false;
   if (allowStamp && stampSpec && stampSpec.visible) {
-    const useImg = workspace?.useDigitalStampOnPdf !== false && workspace?.stampImageBase64;
-    const sizePx = Math.round(92 * stampSpec.scale);
-    const inner = useImg
-      ? `<img src="${escHtml(imgSrcFromBase64(workspace.stampImageBase64))}" alt="stamp" style="width:${sizePx}px;height:${sizePx}px;object-fit:contain;opacity:0.92;pointer-events:none;" />`
-      : `<div class="seal-stamp-fallback" style="width:${sizePx}px;height:${sizePx}px;font-size:${Math.max(8, Math.round(9 * stampSpec.scale))}px;">
-           <div>${escHtml(workspace?.name || "پرهام ایمن پرداز جنوب")}</div>
-           ${workspace?.reg ? `<div style="font-size:0.75em;opacity:0.85;">ثبت: ${toPersianDigits(workspace.reg)}</div>` : ""}
-         </div>`;
-    stampHtml = `
-      <div class="seal-item ${showInteractive && selectedKey === "COMPANY_STAMP" ? "selected" : ""}"
-           data-seal-key="COMPANY_STAMP"
-           style="left:${(stampSpec.x * 100).toFixed(2)}%;top:${(stampSpec.y * 100).toFixed(2)}%;z-index:2;">
-        ${inner}
-      </div>
-    `;
+    stampHtml = renderStampItemHtml(workspace, stampSpec, {
+      interactive: showInteractive,
+      selected: selectedKey === "COMPANY_STAMP",
+      baseSizePx: 92
+    });
   }
 
   // Primary seller signature image / stroke
@@ -257,214 +332,481 @@ export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", o
 
 // ==================== 9-SCOPE INTERACTIVE SEAL & SIGNATURE STUDIO MODAL ====================
 
-export function showSealLayoutStudioModal(state, actions, initialScope = "INVOICE", onSaved = null) {
+export function showSealLayoutStudioModal(state, actions, initialScope = "INVOICE", onSaved = null, previewOpts = {}) {
   const { workspace, perm } = state;
   let allLayouts = parseSealLayouts(workspace?.invoiceLayoutJson || "");
   let activeScope = DOCUMENT_SEAL_SCOPES.some((s) => s.key === initialScope) ? initialScope : "INVOICE";
-  let selectedKey = "SELLER_BOX";
+  let selectedKey = activeScope === "INSPECTION_REPORT" ? "COMPANY_STAMP" : "SELLER_BOX";
 
   const renderStudio = () => {
     const scopeMeta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === activeScope) || DOCUMENT_SEAL_SCOPES[0];
     const cfg = allLayouts[activeScope] || defaultSealConfigForScope(activeScope);
-    const elMeta = SEAL_ELEMENT_KEYS.find((k) => k.key === selectedKey) || SEAL_ELEMENT_KEYS[0];
-    const spec = cfg.elements[selectedKey] || { x: 0.5, y: 0.5, scale: 1, visible: true, customText: "" };
+    const isUnifiedInspection = activeScope === "INSPECTION_REPORT";
 
-    openStudioModal(
-      "استودیو و طراح جایگاه مهر و امضای همه مستندات (۹ قالب)",
-      `
-        <div class="alert alert-blue" style="margin-bottom:10px;">
-          قالب سند مورد نظر را انتخاب کنید، سپس هر کادر، مهر یا امضا را در بوم زیر <strong>بکشید و رها کنید</strong> یا مقیاس و عنوان آن را دقیق تنظیم نمایید. تنظیمات بین نسخه وب و اندروید کاملاً همگام می‌شود.
-        </div>
+    if (isUnifiedInspection) {
+      const stampSpec = cfg.elements.COMPANY_STAMP || { x: 0.84, y: 0.52, scale: 0.95, visible: true };
+      const attachCert = cfg.stampAttachment === "CERTIFICATE";
+      const slots = resolveUnifiedInspectionSlots(cfg, workspace, {
+        ...previewOpts,
+        isEditorPreview: true
+      });
+      const colsHtml = slots.map((slot) => {
+        let body = "";
+        if (slot.strokeData) body = renderStrokeSvgTransparent(slot.strokeData);
+        else if (slot.imageBase64) body = `<img src="${escHtml(imgSrcFromBase64(slot.imageBase64))}" alt="sig" style="max-height:46px;max-width:90%;object-fit:contain;" />`;
+        else body = `<span style="border:1px dashed #94a3b8;color:#64748b;border-radius:6px;padding:3px 8px;font-size:0.7rem;">جایگاه امضا</span>`;
+        return `
+          <div class="cert-unified-sig-col" style="min-height:94px;padding:5px 6px;">
+            <div class="cert-unified-sig-col-title" style="font-size:0.72rem;">${escHtml(slot.title)}</div>
+            <div class="cert-unified-sig-col-body">${body}</div>
+          </div>
+        `;
+      }).join("");
 
-        <div class="chips-row" style="margin-bottom:10px;">
-          ${DOCUMENT_SEAL_SCOPES.map((s) => `
-            <button type="button" class="chip ${s.key === activeScope ? "active" : ""}" data-studio-scope="${s.key}">${escHtml(s.labelFa)}</button>
-          `).join("")}
-        </div>
-
-        <div id="sealStageHost">
-          ${renderPrintableSealFooterHtml(workspace, activeScope, {
-            overrideConfig: cfg,
+      const stageTopPct = attachCert
+        ? (2.3 + stampSpec.y * 29.0).toFixed(2)
+        : (36.5 + stampSpec.y * 59.0).toFixed(2);
+      const stampHtml = stampSpec.visible
+        ? renderStampItemHtml(workspace, stampSpec, {
             interactive: true,
-            selectedKey
-          })}
-        </div>
+            selected: true,
+            leftPct: (stampSpec.x * 100).toFixed(2),
+            topPct: stageTopPct,
+            baseSizePx: 78
+          })
+        : "";
 
-        <div class="chips-row" style="justify-content:center;margin-bottom:10px;">
-          ${SEAL_ELEMENT_KEYS.map((k) => {
-            const vis = cfg.elements[k.key]?.visible !== false;
-            return `<button type="button" class="chip ${k.key === selectedKey ? "active" : ""}" data-studio-el="${k.key}">${escHtml(k.labelFa)} ${vis ? "✓" : " (مخفی)"}</button>`;
-          }).join("")}
-        </div>
+      const sellerSpec = cfg.elements.SELLER_BOX;
+      const techSpec = cfg.elements.THIRD_BOX;
+      const dirSpec = cfg.elements.SELLER_SIG_IMG;
+      const clientSpec = cfg.elements.CLIENT_BOX;
 
-        <div class="card" style="background:var(--surface-alt);margin-bottom:10px;">
-          <div class="list-row" style="margin-bottom:8px;">
-            <strong>تنظیمات جزء: ${escHtml(elMeta.labelFa)}</strong>
-            <label style="display:flex;align-items:center;gap:6px;font-weight:700;">
-              <input type="checkbox" id="stElVisible" ${spec.visible !== false ? "checked" : ""} />
-              نمایش در چاپ PDF
-            </label>
-          </div>
-          <div class="grid-3">
-            <div class="field" style="margin:0;">
-              <label>موقعیت افقی (X): <span id="stXVal">${Math.round(spec.x * 100)}٪</span></label>
-              <input type="range" min="6" max="94" value="${Math.round(spec.x * 100)}" id="stElX" />
-            </div>
-            <div class="field" style="margin:0;">
-              <label>موقعیت عمودی (Y): <span id="stYVal">${Math.round(spec.y * 100)}٪</span></label>
-              <input type="range" min="10" max="90" value="${Math.round(spec.y * 100)}" id="stElY" />
-            </div>
-            <div class="field" style="margin:0;">
-              <label>مقیاس اندازه: <span id="stSVal">${toPersianDigits(spec.scale.toFixed(2))}×</span></label>
-              <input type="range" min="45" max="200" value="${Math.round(spec.scale * 100)}" id="stElScale" />
-            </div>
+      openStudioModal(
+        "طراح یکپارچه مهر و امضای گواهینامه بازرسی (۹ قالب)",
+        `
+          <div class="alert alert-blue" style="margin-bottom:10px;">
+            در گواهینامه بازرسی، همه امضاهای واردشده در <strong>یک کادر یکپارچه با جداکننده خط‌چین</strong> قرار می‌گیرند. مهر شرکت را روی بوم زیر به روی امضاها یا بخش گواهینامه (QR) بکشید.
           </div>
 
-          ${elMeta.supportsCustomText ? `
-            <div class="field" style="margin-top:10px;margin-bottom:0;">
-              <label>عنوان دلخواه بالای کادر امضا (حداکثر ۸۰ کاراکتر)</label>
-              <input class="input" id="stElText" maxlength="80" value="${escHtml(spec.customText || "")}" placeholder="${escHtml(scopeMeta.defaultSellerTitle)}" />
-            </div>
-          ` : ""}
-        </div>
+          <div class="chips-row" style="margin-bottom:10px;">
+            ${DOCUMENT_SEAL_SCOPES.map((s) => `
+              <button type="button" class="chip ${s.key === activeScope ? "active" : ""}" data-studio-scope="${s.key}">${escHtml(s.labelFa)}</button>
+            `).join("")}
+          </div>
 
-        <div class="card" style="margin-bottom:10px;">
-          <div class="grid-2">
-            <div class="field" style="margin:0;">
-              <label>منبع تصویر امضای اول (فروشنده / مجری)</label>
-              <select class="select" id="stSellerSource">
-                <option value="AUTO" ${cfg.sellerSigSource === "AUTO" ? "selected" : ""}>خودکار (مدیرعامل یا کارشناس)</option>
-                <option value="DIRECTOR" ${cfg.sellerSigSource === "DIRECTOR" ? "selected" : ""}>امضای مدیرعامل</option>
-                <option value="TECH_DIRECTOR" ${cfg.sellerSigSource === "TECH_DIRECTOR" ? "selected" : ""}>امضای مدیر فنی</option>
-                <option value="EXPERT" ${cfg.sellerSigSource === "EXPERT" ? "selected" : ""}>امضای دیجیتال کارشناس / بازرس</option>
-              </select>
+          <div class="cert-studio-composite" id="certSealStudioStage">
+            <div class="cert-studio-cert-band ${attachCert ? "active-zone" : ""}">
+              <div>
+                <div style="font-weight:700;font-size:0.8rem;color:#0f172a;">بخش گواهینامه و کد اصالت (QR)</div>
+                <div class="muted" style="font-size:0.7rem;">برای الصاق مهر روی گواهینامه، مهر را به این ناحیه بکشید</div>
+              </div>
+              <div style="width:42px;height:42px;border:1px solid #64748b;border-radius:4px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.75rem;color:#475569;background:#fff;">QR</div>
             </div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:16px;">
-              ${scopeMeta.showProformaOption ? `
-                <label style="display:flex;align-items:center;gap:6px;font-weight:700;">
-                  <input type="checkbox" id="stShowProforma" ${cfg.showSealsOnProforma !== false ? "checked" : ""} />
-                  نمایش مهر و امضا روی پیش‌فاکتور
-                </label>
-              ` : `<span class="muted">درخواست چاپ رسمی با این مختصات اعمال می‌شود.</span>`}
+            <div class="cert-studio-sig-band">
+              <div class="cert-unified-sig-box" style="grid-template-columns:repeat(${Math.max(1, slots.length)}, minmax(0, 1fr));min-height:96px;height:100%;">
+                ${colsHtml}
+              </div>
+            </div>
+            ${stampHtml}
+          </div>
+
+          <div class="card" style="background:var(--surface-alt);margin-bottom:10px;">
+            <div class="list-row" style="margin-bottom:8px;">
+              <strong>تنظیم و الصاق مهر شرکت (${attachCert ? "روی گواهینامه" : "روی کادر امضاها"})</strong>
+              <label style="display:flex;align-items:center;gap:6px;font-weight:700;">
+                <input type="checkbox" id="stElVisible" ${stampSpec.visible !== false ? "checked" : ""} />
+                نمایش مهر در گواهینامه
+              </label>
+            </div>
+            <div class="chips-row" style="margin-bottom:8px;">
+              <button type="button" class="chip ${attachCert ? "active" : ""}" id="snapCertQr">الصاق روی گواهینامه (بخش QR)</button>
+              <button type="button" class="chip ${!attachCert && stampSpec.x >= 0.65 ? "active" : ""}" id="snapInspector">روی امضای بازرس</button>
+              <button type="button" class="chip ${!attachCert && stampSpec.x >= 0.34 && stampSpec.x < 0.65 ? "active" : ""}" id="snapCenter">وسط کادر امضاها</button>
+              <button type="button" class="chip ${!attachCert && stampSpec.x < 0.34 ? "active" : ""}" id="snapLeft">روی امضای سمت چپ</button>
+            </div>
+            <div class="grid-3">
+              <div class="field" style="margin:0;">
+                <label>موقعیت افقی (X): <span id="stXVal">${Math.round(stampSpec.x * 100)}٪</span></label>
+                <input type="range" min="6" max="94" value="${Math.round(stampSpec.x * 100)}" id="stElX" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label>موقعیت عمودی (Y): <span id="stYVal">${Math.round(stampSpec.y * 100)}٪</span></label>
+                <input type="range" min="10" max="90" value="${Math.round(stampSpec.y * 100)}" id="stElY" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label>اندازه مهر: <span id="stSVal">${toPersianDigits(stampSpec.scale.toFixed(2))}×</span></label>
+                <input type="range" min="45" max="200" value="${Math.round(stampSpec.scale * 100)}" id="stElScale" />
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-bottom:10px;">
+            <div class="list-row" style="margin-bottom:8px;">
+              <strong>کادر یکپارچه امضاها (تقسیم خودکار با خط‌چین)</strong>
               <button type="button" class="btn btn-outline btn-sm" id="stResetScope">بازنشانی این قالب</button>
             </div>
-          </div>
-        </div>
-
-        ${perm.isAdmin ? `
-          <div class="card" style="background:var(--surface-alt);margin-bottom:0;">
-            <div class="list-row">
-              <div>
-                <strong>مدیریت سریع فایل مهر و امضای شرکت</strong>
-                <div class="muted">مهر: ${workspace?.stampImageBase64 ? "ثبت‌شده ✓" : "ندارد"} • امضای مدیرعامل: ${workspace?.directorSignatureBase64 ? "ثبت‌شده ✓" : "ندارد"} • امضای فنی: ${workspace?.techDirectorSignatureBase64 ? "ثبت‌شده ✓" : "ندارد"}</div>
+            <div class="grid-2">
+              <div class="field" style="margin:0;">
+                <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="uInspVis" ${sellerSpec.visible !== false ? "checked" : ""} /> امضای بازرس مسئول</label>
+                <input class="input" id="uInspText" maxlength="80" value="${escHtml(sellerSpec.customText || "")}" placeholder="${escHtml(scopeMeta.defaultSellerTitle)}" />
               </div>
-              <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود مهر<input type="file" accept="image/*" id="upStudioStamp" style="display:none;" /></label>
-                <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود امضای مدیر<input type="file" accept="image/*" id="upStudioDirSig" style="display:none;" /></label>
-                <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود امضای فنی<input type="file" accept="image/*" id="upStudioTechSig" style="display:none;" /></label>
+              <div class="field" style="margin:0;">
+                <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="uTechVis" ${techSpec.visible !== false ? "checked" : ""} /> امضای مدیر فنی (در صورت ثبت)</label>
+                <input class="input" id="uTechText" maxlength="80" value="${escHtml(techSpec.customText || "")}" placeholder="${escHtml(scopeMeta.defaultThirdTitle)}" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="uDirVis" ${cfg.includeDirectorSig || cfg.sellerSigSource === "DIRECTOR" || cfg.sellerSigSource === "AUTO" ? "checked" : ""} /> امضای مدیرعامل (در صورت ثبت)</label>
+                <input class="input" id="uDirText" maxlength="80" value="${escHtml(dirSpec.customText || "")}" placeholder="تأیید مدیرعامل" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="uClientVis" ${clientSpec.visible !== false ? "checked" : ""} /> امضای کارفرما</label>
+                <input class="input" id="uClientText" maxlength="80" value="${escHtml(clientSpec.customText || "")}" placeholder="${escHtml(scopeMeta.defaultClientTitle)}" />
+              </div>
+            </div>
+            <label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:0.84rem;">
+              <input type="checkbox" id="uAlwaysClient" ${cfg.alwaysShowClientSlot ? "checked" : ""} />
+              نمایش ستون خالی کارفرما حتی اگر امضای دیجیتال ثبت نشده باشد
+            </label>
+          </div>
+
+          ${perm.isAdmin ? `
+            <div class="card" style="background:var(--surface-alt);margin-bottom:0;">
+              <div class="list-row">
+                <div>
+                  <strong>مدیریت سریع فایل مهر و امضای شرکت</strong>
+                  <div class="muted">مهر: ${workspace?.stampImageBase64 ? "ثبت‌شده ✓" : "ندارد"} • امضای مدیرعامل: ${workspace?.directorSignatureBase64 ? "ثبت‌شده ✓" : "ندارد"} • امضای فنی: ${workspace?.techDirectorSignatureBase64 ? "ثبت‌شده ✓" : "ندارد"}</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود مهر<input type="file" accept="image/*" id="upStudioStamp" style="display:none;" /></label>
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود امضای مدیر<input type="file" accept="image/*" id="upStudioDirSig" style="display:none;" /></label>
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود امضای فنی<input type="file" accept="image/*" id="upStudioTechSig" style="display:none;" /></label>
+                </div>
+              </div>
+            </div>
+          ` : ""}
+        `,
+        `
+          <button class="btn btn-outline" id="stCancel">انصراف</button>
+          <button class="btn btn-primary" id="stSave">ذخیره و همگام‌سازی ابری تمام قالب‌ها</button>
+        `
+      );
+
+      document.querySelectorAll("[data-studio-scope]").forEach((b) => {
+        b.onclick = () => {
+          activeScope = b.dataset.studioScope;
+          selectedKey = activeScope === "INSPECTION_REPORT" ? "COMPANY_STAMP" : "SELLER_BOX";
+          renderStudio();
+        };
+      });
+
+      const compStage = document.getElementById("certSealStudioStage");
+      if (compStage) {
+        let dragging = false;
+        const applyStagePoint = (clientX, clientY, commit = false) => {
+          const rect = compStage.getBoundingClientRect();
+          const nx = Math.min(0.94, Math.max(0.06, (clientX - rect.left) / Math.max(1, rect.width)));
+          const nyFrac = Math.min(0.96, Math.max(0.04, (clientY - rect.top) / Math.max(1, rect.height)));
+          const inCert = nyFrac < 0.342;
+          cfg.stampAttachment = inCert ? "CERTIFICATE" : "SIGNATURES";
+          const localY = inCert
+            ? Math.min(0.90, Math.max(0.10, (nyFrac - 0.023) / 0.29))
+            : Math.min(0.90, Math.max(0.10, (nyFrac - 0.365) / 0.59));
+          stampSpec.x = nx;
+          stampSpec.y = localY;
+          const stampNode = compStage.querySelector(`.seal-item[data-seal-key="COMPANY_STAMP"]`);
+          const certBand = compStage.querySelector(".cert-studio-cert-band");
+          if (certBand) certBand.classList.toggle("active-zone", inCert);
+          if (stampNode) {
+            const topPct = inCert ? (2.3 + localY * 29.0) : (36.5 + localY * 59.0);
+            stampNode.style.left = `${(nx * 100).toFixed(2)}%`;
+            stampNode.style.top = `${topPct.toFixed(2)}%`;
+          }
+          const rx = document.getElementById("stElX");
+          const ry = document.getElementById("stElY");
+          if (rx) { rx.value = String(Math.round(nx * 100)); document.getElementById("stXVal").textContent = `${Math.round(nx * 100)}٪`; }
+          if (ry) { ry.value = String(Math.round(localY * 100)); document.getElementById("stYVal").textContent = `${Math.round(localY * 100)}٪`; }
+          if (commit) renderStudio();
+        };
+        compStage.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          dragging = true;
+          try { compStage.setPointerCapture(e.pointerId); } catch (_) {}
+          applyStagePoint(e.clientX, e.clientY, false);
+        });
+        compStage.addEventListener("pointermove", (e) => {
+          if (!dragging) return;
+          applyStagePoint(e.clientX, e.clientY, false);
+        });
+        const endDrag = () => {
+          if (!dragging) return;
+          dragging = false;
+          renderStudio();
+        };
+        compStage.addEventListener("pointerup", endDrag);
+        compStage.addEventListener("pointercancel", endDrag);
+      }
+
+      document.getElementById("snapCertQr").onclick = () => {
+        cfg.stampAttachment = "CERTIFICATE";
+        stampSpec.visible = true; stampSpec.x = 0.55; stampSpec.y = 0.50;
+        renderStudio();
+      };
+      document.getElementById("snapInspector").onclick = () => {
+        cfg.stampAttachment = "SIGNATURES";
+        stampSpec.visible = true; stampSpec.x = 0.84; stampSpec.y = 0.52;
+        renderStudio();
+      };
+      document.getElementById("snapCenter").onclick = () => {
+        cfg.stampAttachment = "SIGNATURES";
+        stampSpec.visible = true; stampSpec.x = 0.50; stampSpec.y = 0.52;
+        renderStudio();
+      };
+      document.getElementById("snapLeft").onclick = () => {
+        cfg.stampAttachment = "SIGNATURES";
+        stampSpec.visible = true; stampSpec.x = 0.16; stampSpec.y = 0.52;
+        renderStudio();
+      };
+      document.getElementById("stElVisible").onchange = (e) => { stampSpec.visible = e.target.checked; renderStudio(); };
+      document.getElementById("stElX").oninput = (e) => {
+        stampSpec.x = Number(e.target.value) / 100;
+        document.getElementById("stXVal").textContent = `${e.target.value}٪`;
+        const stampNode = compStage?.querySelector(`.seal-item[data-seal-key="COMPANY_STAMP"]`);
+        if (stampNode) stampNode.style.left = `${(stampSpec.x * 100).toFixed(2)}%`;
+      };
+      document.getElementById("stElY").oninput = (e) => {
+        stampSpec.y = Number(e.target.value) / 100;
+        document.getElementById("stYVal").textContent = `${e.target.value}٪`;
+        const stampNode = compStage?.querySelector(`.seal-item[data-seal-key="COMPANY_STAMP"]`);
+        if (stampNode) {
+          const topPct = cfg.stampAttachment === "CERTIFICATE" ? (2.3 + stampSpec.y * 29.0) : (36.5 + stampSpec.y * 59.0);
+          stampNode.style.top = `${topPct.toFixed(2)}%`;
+        }
+      };
+      document.getElementById("stElScale").oninput = (e) => {
+        stampSpec.scale = Number(e.target.value) / 100;
+        document.getElementById("stSVal").textContent = `${toPersianDigits(stampSpec.scale.toFixed(2))}×`;
+      };
+      document.getElementById("stElScale").onchange = renderStudio;
+
+      document.getElementById("uInspVis").onchange = (e) => { sellerSpec.visible = e.target.checked; renderStudio(); };
+      document.getElementById("uInspText").onchange = (e) => { sellerSpec.customText = e.target.value.slice(0, 80); renderStudio(); };
+      document.getElementById("uTechVis").onchange = (e) => { techSpec.visible = e.target.checked; renderStudio(); };
+      document.getElementById("uTechText").onchange = (e) => { techSpec.customText = e.target.value.slice(0, 80); renderStudio(); };
+      document.getElementById("uDirVis").onchange = (e) => {
+        cfg.includeDirectorSig = e.target.checked;
+        cfg.sellerSigSource = e.target.checked ? "DIRECTOR" : "EXPERT";
+        renderStudio();
+      };
+      document.getElementById("uDirText").onchange = (e) => { dirSpec.customText = e.target.value.slice(0, 80); renderStudio(); };
+      document.getElementById("uClientVis").onchange = (e) => { clientSpec.visible = e.target.checked; renderStudio(); };
+      document.getElementById("uClientText").onchange = (e) => { clientSpec.customText = e.target.value.slice(0, 80); renderStudio(); };
+      document.getElementById("uAlwaysClient").onchange = (e) => { cfg.alwaysShowClientSlot = e.target.checked; renderStudio(); };
+      document.getElementById("stResetScope").onclick = () => {
+        allLayouts[activeScope] = defaultSealConfigForScope(activeScope);
+        renderStudio();
+      };
+    } else {
+      const elMeta = SEAL_ELEMENT_KEYS.find((k) => k.key === selectedKey) || SEAL_ELEMENT_KEYS[0];
+      const spec = cfg.elements[selectedKey] || { x: 0.5, y: 0.5, scale: 1, visible: true, customText: "" };
+
+      openStudioModal(
+        "استودیو و طراح جایگاه مهر و امضای همه مستندات (۹ قالب)",
+        `
+          <div class="alert alert-blue" style="margin-bottom:10px;">
+            قالب سند مورد نظر را انتخاب کنید، سپس هر کادر، مهر یا امضا را در بوم زیر <strong>بکشید و رها کنید</strong> یا مقیاس و عنوان آن را دقیق تنظیم نمایید. تنظیمات بین نسخه وب و اندروید کاملاً همگام می‌شود.
+          </div>
+
+          <div class="chips-row" style="margin-bottom:10px;">
+            ${DOCUMENT_SEAL_SCOPES.map((s) => `
+              <button type="button" class="chip ${s.key === activeScope ? "active" : ""}" data-studio-scope="${s.key}">${escHtml(s.labelFa)}</button>
+            `).join("")}
+          </div>
+
+          <div id="sealStageHost">
+            ${renderPrintableSealFooterHtml(workspace, activeScope, {
+              overrideConfig: cfg,
+              interactive: true,
+              selectedKey
+            })}
+          </div>
+
+          <div class="chips-row" style="justify-content:center;margin-bottom:10px;">
+            ${SEAL_ELEMENT_KEYS.map((k) => {
+              const vis = cfg.elements[k.key]?.visible !== false;
+              return `<button type="button" class="chip ${k.key === selectedKey ? "active" : ""}" data-studio-el="${k.key}">${escHtml(k.labelFa)} ${vis ? "✓" : " (مخفی)"}</button>`;
+            }).join("")}
+          </div>
+
+          <div class="card" style="background:var(--surface-alt);margin-bottom:10px;">
+            <div class="list-row" style="margin-bottom:8px;">
+              <strong>تنظیمات جزء: ${escHtml(elMeta.labelFa)}</strong>
+              <label style="display:flex;align-items:center;gap:6px;font-weight:700;">
+                <input type="checkbox" id="stElVisible" ${spec.visible !== false ? "checked" : ""} />
+                نمایش در چاپ PDF
+              </label>
+            </div>
+            <div class="grid-3">
+              <div class="field" style="margin:0;">
+                <label>موقعیت افقی (X): <span id="stXVal">${Math.round(spec.x * 100)}٪</span></label>
+                <input type="range" min="6" max="94" value="${Math.round(spec.x * 100)}" id="stElX" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label>موقعیت عمودی (Y): <span id="stYVal">${Math.round(spec.y * 100)}٪</span></label>
+                <input type="range" min="10" max="90" value="${Math.round(spec.y * 100)}" id="stElY" />
+              </div>
+              <div class="field" style="margin:0;">
+                <label>مقیاس اندازه: <span id="stSVal">${toPersianDigits(spec.scale.toFixed(2))}×</span></label>
+                <input type="range" min="45" max="200" value="${Math.round(spec.scale * 100)}" id="stElScale" />
+              </div>
+            </div>
+
+            ${elMeta.supportsCustomText ? `
+              <div class="field" style="margin-top:10px;margin-bottom:0;">
+                <label>عنوان دلخواه بالای کادر امضا (حداکثر ۸۰ کاراکتر)</label>
+                <input class="input" id="stElText" maxlength="80" value="${escHtml(spec.customText || "")}" placeholder="${escHtml(scopeMeta.defaultSellerTitle)}" />
+              </div>
+            ` : ""}
+          </div>
+
+          <div class="card" style="margin-bottom:10px;">
+            <div class="grid-2">
+              <div class="field" style="margin:0;">
+                <label>منبع تصویر امضای اول (فروشنده / مجری)</label>
+                <select class="select" id="stSellerSource">
+                  <option value="AUTO" ${cfg.sellerSigSource === "AUTO" ? "selected" : ""}>خودکار (مدیرعامل یا کارشناس)</option>
+                  <option value="DIRECTOR" ${cfg.sellerSigSource === "DIRECTOR" ? "selected" : ""}>امضای مدیرعامل</option>
+                  <option value="TECH_DIRECTOR" ${cfg.sellerSigSource === "TECH_DIRECTOR" ? "selected" : ""}>امضای مدیر فنی</option>
+                  <option value="EXPERT" ${cfg.sellerSigSource === "EXPERT" ? "selected" : ""}>امضای دیجیتال کارشناس / بازرس</option>
+                </select>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:16px;">
+                ${scopeMeta.showProformaOption ? `
+                  <label style="display:flex;align-items:center;gap:6px;font-weight:700;">
+                    <input type="checkbox" id="stShowProforma" ${cfg.showSealsOnProforma !== false ? "checked" : ""} />
+                    نمایش مهر و امضا روی پیش‌فاکتور
+                  </label>
+                ` : `<span class="muted">درخواست چاپ رسمی با این مختصات اعمال می‌شود.</span>`}
+                <button type="button" class="btn btn-outline btn-sm" id="stResetScope">بازنشانی این قالب</button>
               </div>
             </div>
           </div>
-        ` : ""}
-      `,
-      `
-        <button class="btn btn-outline" id="stCancel">انصراف</button>
-        <button class="btn btn-primary" id="stSave">ذخیره و همگام‌سازی ابری تمام قالب‌ها</button>
-      `
-    );
 
-    // Scope & Element selectors
-    document.querySelectorAll("[data-studio-scope]").forEach((b) => {
-      b.onclick = () => { activeScope = b.dataset.studioScope; renderStudio(); };
-    });
-    document.querySelectorAll("[data-studio-el]").forEach((b) => {
-      b.onclick = () => { selectedKey = b.dataset.studioEl; renderStudio(); };
-    });
+          ${perm.isAdmin ? `
+            <div class="card" style="background:var(--surface-alt);margin-bottom:0;">
+              <div class="list-row">
+                <div>
+                  <strong>مدیریت سریع فایل مهر و امضای شرکت</strong>
+                  <div class="muted">مهر: ${workspace?.stampImageBase64 ? "ثبت‌شده ✓" : "ندارد"} • امضای مدیرعامل: ${workspace?.directorSignatureBase64 ? "ثبت‌شده ✓" : "ندارد"} • امضای فنی: ${workspace?.techDirectorSignatureBase64 ? "ثبت‌شده ✓" : "ندارد"}</div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود مهر<input type="file" accept="image/*" id="upStudioStamp" style="display:none;" /></label>
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود امضای مدیر<input type="file" accept="image/*" id="upStudioDirSig" style="display:none;" /></label>
+                  <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود امضای فنی<input type="file" accept="image/*" id="upStudioTechSig" style="display:none;" /></label>
+                </div>
+              </div>
+            </div>
+          ` : ""}
+        `,
+        `
+          <button class="btn btn-outline" id="stCancel">انصراف</button>
+          <button class="btn btn-primary" id="stSave">ذخیره و همگام‌سازی ابری تمام قالب‌ها</button>
+        `
+      );
 
-    // Dragging on #sealStudioStage
-    const stage = document.getElementById("sealStudioStage");
-    if (stage) {
-      let draggingKey = null;
-      stage.querySelectorAll(".seal-item").forEach((el) => {
-        el.addEventListener("pointerdown", (e) => {
-          e.preventDefault();
-          draggingKey = el.dataset.sealKey;
-          selectedKey = draggingKey;
-          stage.querySelectorAll(".seal-item").forEach((n) => n.classList.toggle("selected", n.dataset.sealKey === selectedKey));
-          try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+      document.querySelectorAll("[data-studio-scope]").forEach((b) => {
+        b.onclick = () => {
+          activeScope = b.dataset.studioScope;
+          selectedKey = activeScope === "INSPECTION_REPORT" ? "COMPANY_STAMP" : "SELLER_BOX";
+          renderStudio();
+        };
+      });
+      document.querySelectorAll("[data-studio-el]").forEach((b) => {
+        b.onclick = () => { selectedKey = b.dataset.studioEl; renderStudio(); };
+      });
+
+      const stage = document.getElementById("sealStudioStage");
+      if (stage) {
+        let draggingKey = null;
+        stage.querySelectorAll(".seal-item").forEach((el) => {
+          el.addEventListener("pointerdown", (e) => {
+            e.preventDefault();
+            draggingKey = el.dataset.sealKey;
+            selectedKey = draggingKey;
+            stage.querySelectorAll(".seal-item").forEach((n) => n.classList.toggle("selected", n.dataset.sealKey === selectedKey));
+            try { stage.setPointerCapture(e.pointerId); } catch (_) {}
+          });
         });
-      });
-      stage.addEventListener("pointermove", (e) => {
-        if (!draggingKey) return;
-        const rect = stage.getBoundingClientRect();
-        const nx = Math.min(0.94, Math.max(0.06, (e.clientX - rect.left) / Math.max(1, rect.width)));
-        const ny = Math.min(0.90, Math.max(0.10, (e.clientY - rect.top) / Math.max(1, rect.height)));
-        cfg.elements[draggingKey].x = nx;
-        cfg.elements[draggingKey].y = ny;
-        const itemNode = stage.querySelector(`.seal-item[data-seal-key="${draggingKey}"]`);
-        if (itemNode) {
-          itemNode.style.left = `${(nx * 100).toFixed(2)}%`;
-          itemNode.style.top = `${(ny * 100).toFixed(2)}%`;
+        stage.addEventListener("pointermove", (e) => {
+          if (!draggingKey) return;
+          const rect = stage.getBoundingClientRect();
+          const nx = Math.min(0.94, Math.max(0.06, (e.clientX - rect.left) / Math.max(1, rect.width)));
+          const ny = Math.min(0.90, Math.max(0.10, (e.clientY - rect.top) / Math.max(1, rect.height)));
+          cfg.elements[draggingKey].x = nx;
+          cfg.elements[draggingKey].y = ny;
+          const itemNode = stage.querySelector(`.seal-item[data-seal-key="${draggingKey}"]`);
+          if (itemNode) {
+            itemNode.style.left = `${(nx * 100).toFixed(2)}%`;
+            itemNode.style.top = `${(ny * 100).toFixed(2)}%`;
+          }
+          const rx = document.getElementById("stElX");
+          const ry = document.getElementById("stElY");
+          if (rx) { rx.value = String(Math.round(nx * 100)); document.getElementById("stXVal").textContent = `${Math.round(nx * 100)}٪`; }
+          if (ry) { ry.value = String(Math.round(ny * 100)); document.getElementById("stYVal").textContent = `${Math.round(ny * 100)}٪`; }
+        });
+        const stopDrag = () => {
+          if (!draggingKey) return;
+          draggingKey = null;
+          renderStudio();
+        };
+        stage.addEventListener("pointerup", stopDrag);
+        stage.addEventListener("pointercancel", stopDrag);
+      }
+
+      const updateDomPos = () => {
+        const node = stage?.querySelector(`.seal-item[data-seal-key="${selectedKey}"]`);
+        if (node) {
+          node.style.left = `${(spec.x * 100).toFixed(2)}%`;
+          node.style.top = `${(spec.y * 100).toFixed(2)}%`;
         }
-        const rx = document.getElementById("stElX");
-        const ry = document.getElementById("stElY");
-        if (rx) { rx.value = String(Math.round(nx * 100)); document.getElementById("stXVal").textContent = `${Math.round(nx * 100)}٪`; }
-        if (ry) { ry.value = String(Math.round(ny * 100)); document.getElementById("stYVal").textContent = `${Math.round(ny * 100)}٪`; }
-      });
-      const stopDrag = () => {
-        if (!draggingKey) return;
-        draggingKey = null;
+      };
+      document.getElementById("stElX").oninput = (e) => {
+        spec.x = Number(e.target.value) / 100;
+        document.getElementById("stXVal").textContent = `${e.target.value}٪`;
+        updateDomPos();
+      };
+      document.getElementById("stElY").oninput = (e) => {
+        spec.y = Number(e.target.value) / 100;
+        document.getElementById("stYVal").textContent = `${e.target.value}٪`;
+        updateDomPos();
+      };
+      document.getElementById("stElScale").oninput = (e) => {
+        spec.scale = Number(e.target.value) / 100;
+        document.getElementById("stSVal").textContent = `${toPersianDigits(spec.scale.toFixed(2))}×`;
+      };
+      document.getElementById("stElScale").onchange = renderStudio;
+      document.getElementById("stElVisible").onchange = (e) => {
+        spec.visible = e.target.checked;
         renderStudio();
       };
-      stage.addEventListener("pointerup", stopDrag);
-      stage.addEventListener("pointercancel", stopDrag);
-    }
-
-    // Sliders & inputs
-    const updateDomPos = () => {
-      const node = stage?.querySelector(`.seal-item[data-seal-key="${selectedKey}"]`);
-      if (node) {
-        node.style.left = `${(spec.x * 100).toFixed(2)}%`;
-        node.style.top = `${(spec.y * 100).toFixed(2)}%`;
+      const txtInp = document.getElementById("stElText");
+      if (txtInp) {
+        txtInp.oninput = (e) => { spec.customText = e.target.value.slice(0, 80); };
+        txtInp.onchange = renderStudio;
       }
-    };
-    document.getElementById("stElX").oninput = (e) => {
-      spec.x = Number(e.target.value) / 100;
-      document.getElementById("stXVal").textContent = `${e.target.value}٪`;
-      updateDomPos();
-    };
-    document.getElementById("stElY").oninput = (e) => {
-      spec.y = Number(e.target.value) / 100;
-      document.getElementById("stYVal").textContent = `${e.target.value}٪`;
-      updateDomPos();
-    };
-    document.getElementById("stElScale").oninput = (e) => {
-      spec.scale = Number(e.target.value) / 100;
-      document.getElementById("stSVal").textContent = `${toPersianDigits(spec.scale.toFixed(2))}×`;
-    };
-    document.getElementById("stElScale").onchange = renderStudio;
-    document.getElementById("stElVisible").onchange = (e) => {
-      spec.visible = e.target.checked;
-      renderStudio();
-    };
-    const txtInp = document.getElementById("stElText");
-    if (txtInp) {
-      txtInp.oninput = (e) => { spec.customText = e.target.value.slice(0, 80); };
-      txtInp.onchange = renderStudio;
+      document.getElementById("stSellerSource").onchange = (e) => {
+        cfg.sellerSigSource = e.target.value;
+        renderStudio();
+      };
+      const pfChk = document.getElementById("stShowProforma");
+      if (pfChk) pfChk.onchange = (e) => { cfg.showSealsOnProforma = e.target.checked; };
+
+      document.getElementById("stResetScope").onclick = () => {
+        allLayouts[activeScope] = defaultSealConfigForScope(activeScope);
+        renderStudio();
+      };
     }
-    document.getElementById("stSellerSource").onchange = (e) => {
-      cfg.sellerSigSource = e.target.value;
-      renderStudio();
-    };
-    const pfChk = document.getElementById("stShowProforma");
-    if (pfChk) pfChk.onchange = (e) => { cfg.showSealsOnProforma = e.target.checked; };
 
-    document.getElementById("stResetScope").onclick = () => {
-      allLayouts[activeScope] = defaultSealConfigForScope(activeScope);
-      renderStudio();
-    };
-
-    // Quick upload buttons for Admin
+    // Quick upload buttons for Admin (shared across all scopes)
     const bindUpload = (id, wsField, removeBg) => {
       const inp = document.getElementById(id);
       if (!inp) return;
@@ -1130,18 +1472,34 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
             </div>
           ` : ""}
 
-          <div style="display:flex;justify-content:space-between;align-items:center;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;margin-top:10px;background:#f8fafc;page-break-inside:avoid;">
+          <div class="cert-verify-strip">
             <div>
               <strong>استعلام آنلاین اصالت گزارش و گواهینامه فنی</strong>
               <div class="muted">با اسکن بارکد QR مستقیماً در وب شرکت بررسی شود • کد رهگیری: <span style="direction:ltr;">${escHtml(qrCode)}</span> • اعتبار: ${toPersianDigits(caseItem.validUntilShamsi || "-")}</div>
             </div>
             <div>${qrSvg}</div>
+            ${(() => {
+              const certCfg = resolveSealConfig(currentWs, "INSPECTION_REPORT");
+              const stampSpec = certCfg?.elements?.COMPANY_STAMP;
+              if (certCfg?.stampAttachment === "CERTIFICATE" && stampSpec?.visible && currentWs?.useDigitalStampOnPdf !== false) {
+                return renderStampItemHtml(currentWs, stampSpec, { baseSizePx: 80 });
+              }
+              return "";
+            })()}
           </div>
 
-          ${renderPrintableSealFooterHtml(currentWs, "INSPECTION_REPORT", {
-            expertSigStroke: caseItem.inspectorSignature || "",
-            clientSigStroke: caseItem.clientSignature || ""
-          })}
+          ${(() => {
+            const matchedExpert = (state.staff || []).find(
+              (s) => (caseItem.expertId && s.id === caseItem.expertId) || (caseItem.expertUid && s.uid === caseItem.expertUid)
+            );
+            const certCfg = resolveSealConfig(currentWs, "INSPECTION_REPORT");
+            return renderPrintableSealFooterHtml(currentWs, "INSPECTION_REPORT", {
+              expertSigStroke: caseItem.inspectorSignature || "",
+              clientSigStroke: caseItem.clientSignature || "",
+              expertDigitalSigBase64: matchedExpert?.signatureImageBase64 || "",
+              allowStamp: certCfg?.stampAttachment !== "CERTIFICATE"
+            });
+          })()}
         `;
 
         return `

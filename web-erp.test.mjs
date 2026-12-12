@@ -69,6 +69,7 @@ import {
   remainingAnnualLeaveDays,
   resolveSealConfig,
   resolveSingleActiveWorkspace,
+  resolveUnifiedInspectionSlots,
   rolesForUid,
   serializeSealLayouts,
   suggestNextEquipmentIdentifier,
@@ -880,5 +881,64 @@ test("inspection report header-matched logo list normalization, reordering, and 
   const fallbackFooter = formatInspectionReportFooter({ examPortalBaseUrl: "https://oysey1004-lab.github.io/pipj/" });
   assert.ok(fallbackFooter.includes("https://oysey1004-lab.github.io/pipj/"));
 });
+
+test("unified inspection report signature slots resolve dynamically (1..4) and serialize stampAttachment", () => {
+  const def = defaultSealConfigForScope("INSPECTION_REPORT");
+  assert.equal(def.stampAttachment, "SIGNATURES");
+  assert.equal(def.alwaysShowClientSlot, false);
+  assert.equal(def.includeDirectorSig, false);
+
+  const ws = {
+    name: "پرهام ایمن پرداز جنوب",
+    techDirectorSignatureBase64: "dGVjaA==",
+    directorSignatureBase64: "ZGly"
+  };
+
+  // Fallback with 0 entered strokes on a workspace without tech/director -> 1 inspector slot
+  const minSlots = resolveUnifiedInspectionSlots(def, { name: "تست" }, { isEditorPreview: false });
+  assert.deepEqual(minSlots.map((s) => s.key), ["INSPECTOR"]);
+
+  // Preview mode shows 2 placeholder columns so dashed divider is previewed
+  const previewSlots = resolveUnifiedInspectionSlots(def, { name: "تست" }, { isEditorPreview: true });
+  assert.deepEqual(previewSlots.map((s) => s.key), ["INSPECTOR", "CLIENT"]);
+
+  // Inspector + Tech + Client = 3 slots
+  const threeSlots = resolveUnifiedInspectionSlots(def, ws, {
+    expertSigStroke: "0.1,0.2;0.6,0.7",
+    clientSigStroke: "0.2,0.3;0.7,0.8",
+    isEditorPreview: false
+  });
+  assert.deepEqual(threeSlots.map((s) => s.key), ["INSPECTOR", "TECH_DIRECTOR", "CLIENT"]);
+
+  // Adding includeDirectorSig expands to 4 slots
+  const fourCfg = { ...def, includeDirectorSig: true };
+  const fourSlots = resolveUnifiedInspectionSlots(fourCfg, ws, {
+    expertSigStroke: "0.1,0.2;0.6,0.7",
+    clientSigStroke: "0.2,0.3;0.7,0.8",
+    isEditorPreview: false
+  });
+  assert.deepEqual(fourSlots.map((s) => s.key), ["INSPECTOR", "TECH_DIRECTOR", "DIRECTOR", "CLIENT"]);
+
+  // JSON round-trip preserves CERTIFICATE attachment, alwaysShowClientSlot, includeDirectorSig, and stamp coordinates
+  const layouts = parseSealLayouts("");
+  layouts.INSPECTION_REPORT = {
+    ...fourCfg,
+    stampAttachment: "CERTIFICATE",
+    alwaysShowClientSlot: true,
+    elements: {
+      ...fourCfg.elements,
+      COMPANY_STAMP: { ...fourCfg.elements.COMPANY_STAMP, x: 0.28, y: 0.44, scale: 1.15, visible: true }
+    }
+  };
+  const json = serializeSealLayouts(layouts);
+  const parsed = parseSealLayouts(json);
+  const rt = parsed.INSPECTION_REPORT;
+  assert.equal(rt.stampAttachment, "CERTIFICATE");
+  assert.equal(rt.alwaysShowClientSlot, true);
+  assert.equal(rt.includeDirectorSig, true);
+  assert.ok(Math.abs(rt.elements.COMPANY_STAMP.x - 0.28) < 0.002);
+  assert.ok(Math.abs(rt.elements.COMPANY_STAMP.y - 0.44) < 0.002);
+});
+
 
 
