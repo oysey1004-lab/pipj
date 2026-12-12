@@ -34,6 +34,7 @@ import com.example.model.EquipmentKind
 import com.example.model.ExamAttempt
 import com.example.model.ExamQuestion
 import com.example.model.InspectionCase
+import com.example.model.InspectionReportFilter
 import com.example.model.JournalEntry
 import com.example.model.JournalLine
 import com.example.model.LeaveApprovalStatus
@@ -1268,14 +1269,21 @@ class MainAppViewModel(
             val seq = nextCaseSequence(casesState.value.items(), year)
             val caseNo = "P-$year-$seq"
             val resolvedService = DefaultTemplates.resolveEffectiveService(service, service.code, wsId, currentUserId) ?: service
-            val initialTests = resolvedService.tests.map { t ->
-                TestResultItem(
-                    label = t.label,
-                    unit = t.unit,
-                    operator = t.operator,
-                    limit = t.defaultLimit,
-                    equipTypeFilter = t.equipTypeFilter
-                )
+            val initialTests = resolvedService.tests
+                .distinctBy { InspectionReportFilter.normalizeLabelKey(it.label) }
+                .map { t ->
+                    TestResultItem(
+                        label = t.label,
+                        unit = t.unit,
+                        operator = t.operator,
+                        limit = t.defaultLimit,
+                        equipTypeFilter = t.equipTypeFilter
+                    )
+                }
+            val initialSpecs = if (resolvedService.code == "elevator" && equipTypeFilter.isNotBlank()) {
+                DefaultTemplates.syncElevatorSpecsForFilter(equipTypeFilter, emptyMap())
+            } else {
+                emptyMap()
             }
             val today = effectiveDateShamsi()
             val resolvedCostCenter = linkedContract?.costCenter?.ifBlank { service.category } ?: service.category
@@ -1306,6 +1314,7 @@ class MainAppViewModel(
                 expertName = expert?.name.orEmpty(),
                 equipTypeFilter = equipTypeFilter,
                 equipmentId = equipmentId,
+                specs = initialSpecs,
                 testResults = initialTests,
                 contractId = linkedContract?.id.orEmpty(),
                 contractCode = linkedContract?.contractCode.orEmpty(),

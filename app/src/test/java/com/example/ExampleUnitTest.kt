@@ -626,7 +626,7 @@ class ExampleUnitTest {
         )
       }
     }
-    assertEquals(58, totalUsageCount)
+    assertEquals(64, totalUsageCount)
 
     // Verify earthing expanded usage options & rich spec fields match reference + enhancements
     val earthing = templates["earthing"]!!
@@ -722,27 +722,43 @@ class ExampleUnitTest {
 
   @Test
   fun `elevator and escalator template uses latest INSO standards, expanded tests, and atomic checklists`() {
-    val elevator = DefaultTemplates.defaultServices("ws_elev", "u_elev").first { it.code == "elevator" }
+    val allDefs = DefaultTemplates.defaultServices("ws_elev", "u_elev")
+    val elevator = allDefs.first { it.code == "elevator" }
     assertEquals(15, elevator.specFields.size)
     assertTrue(elevator.specFields.any { it.key == "appliedStandard" && it.options.any { opt -> opt.contains("INSO 6303-20") } })
+    assertTrue(elevator.specFields.any { it.key == "appliedStandard" && it.options.any { opt -> opt.contains("پیوست ث") } })
     assertTrue(elevator.specFields.any { it.key == "inspectionKind" })
     assertTrue(elevator.specFields.any { it.key == "trackingNoInso" })
 
-    assertEquals(71, elevator.tests.size)
+    assertEquals(81, elevator.tests.size)
     assertTrue(elevator.tests.any { it.label.contains("UCM") && it.defaultLimit == "1200" })
     assertTrue(elevator.tests.any { it.label.contains("ACOP") })
     assertTrue(elevator.tests.any { it.label.contains("INSO 22517") })
     assertTrue(elevator.tests.any { it.label.contains("INSO 12961") })
     assertTrue(elevator.tests.any { it.label.contains("INSO 6303-3") })
+    assertTrue(elevator.tests.any { it.label.contains("پیوست ث") && it.label.contains("6303-1") })
 
-    assertEquals(10, elevator.sections.size)
+    assertEquals(18, elevator.sections.size)
     val allChecklistItems = elevator.sections.flatMap { it.items }
-    assertEquals(128, allChecklistItems.size)
+    assertEquals(159, allChecklistItems.size)
     assertTrue(allChecklistItems.all { it.text.isNotBlank() && it.standardRef.isNotBlank() })
     assertTrue(allChecklistItems.any { it.standardRef.contains("INSO 13836-1") })
     assertTrue(allChecklistItems.any { it.standardRef.contains("INSO 6303-20") })
+    assertTrue(allChecklistItems.any { it.standardRef.contains("پیوست ث") })
 
-    for ((usageKey, _) in DefaultTemplates.filterOptionsForService("elevator").filter { it.first.isNotBlank() }) {
+    // Verify ZERO duplicate test labels, checklist item codes, or checklist item texts across ALL built-in services
+    allDefs.filter { it.code in DefaultTemplates.inspectionServiceCodes() }.forEach { svc ->
+      val testKeys = svc.tests.map { InspectionReportFilter.normalizeLabelKey(it.label) }
+      assertEquals("Duplicate test labels in ${svc.code}", testKeys.size, testKeys.toSet().size)
+      val items = svc.sections.flatMap { it.items }
+      assertEquals("Duplicate item codes in ${svc.code}", items.size, items.map { it.code }.toSet().size)
+      val itemTexts = items.map { InspectionReportFilter.normalizeLabelKey(it.text) }
+      assertEquals("Duplicate item texts in ${svc.code}", itemTexts.size, itemTexts.toSet().size)
+    }
+
+    val elevOptions = DefaultTemplates.filterOptionsForService("elevator").filter { it.first.isNotBlank() }
+    assertEquals(12, elevOptions.size)
+    for ((usageKey, _) in elevOptions) {
       val testsCount = elevator.tests.count { InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, usageKey, false) }
       val itemsCount = elevator.sections
         .filter { InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, usageKey, false) }
@@ -751,6 +767,54 @@ class ExampleUnitTest {
       assertTrue("Elevator usage '$usageKey' atomic items must be >= 30 (got $itemsCount)", itemsCount >= 30)
       assertTrue(DefaultTemplates.usageGuidanceFor("elevator", usageKey).contains("INSO"))
     }
+
+    // Periodic traction loads INSO 6303-1 Appendix Th (پیوست ث) and excludes INSO 6303-20 initial construction requirements
+    val periodicTractionTests = elevator.tests.filter {
+      InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, "traction_periodic", false)
+    }
+    val periodicTractionSections = elevator.sections.filter {
+      InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, "traction_periodic", false)
+    }
+    assertTrue(periodicTractionTests.any { it.label.contains("پیوست ث INSO 6303-1") && it.label.contains("کابین خالی") })
+    assertTrue(periodicTractionTests.any { it.label.contains("۵۰") || it.defaultLimit == "50" })
+    assertFalse(periodicTractionTests.any { it.label.contains("UCM - INSO 6303-20") })
+    assertFalse(periodicTractionTests.any { it.label.contains("ACOP - INSO 6303-20") })
+    assertFalse(periodicTractionTests.any { it.label.contains("Headroom") })
+    assertTrue(periodicTractionSections.any { it.title.startsWith("۸.") && it.title.contains("پیوست ث") })
+    assertTrue(periodicTractionSections.any { it.title.startsWith("۸-ب.") && it.title.contains("پیوست ث") })
+    assertFalse(periodicTractionSections.any { it.title.startsWith("۲-ب.") || it.title.startsWith("۶-ب.") || it.title.startsWith("۷-ب.") })
+
+    // Periodic hydraulic & escalator load their dedicated periodic sections
+    val periodicHydSections = elevator.sections.filter {
+      InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, "hydraulic_periodic", false)
+    }
+    assertTrue(periodicHydSections.any { it.title.startsWith("۸-ج.") && it.title.contains("6303-2") })
+    val periodicEscSections = elevator.sections.filter {
+      InspectionReportFilter.matchesUsageFilter(it.equipTypeFilter, "escalator_periodic", false)
+    }
+    assertTrue(periodicEscSections.any { it.title.startsWith("۹-ب.") && it.title.contains("13836-2") })
+
+    // Two-way sync between usage filter and elevator specs
+    assertEquals(
+      "traction_periodic",
+      DefaultTemplates.resolveElevatorFilterForSpecs("traction", "آسانسور کششی (با موتورخانه)", "بازرسی ادواری سالانه")
+    )
+    assertEquals(
+      "mrl",
+      DefaultTemplates.resolveElevatorFilterForSpecs("traction_periodic", "آسانسور کششی MRL", "بازرسی اولیه (تأییدیه استاندارد)")
+    )
+    val syncedPeriodicSpecs = DefaultTemplates.syncElevatorSpecsForFilter("traction_periodic", emptyMap())
+    assertEquals("آسانسور کششی (با موتورخانه)", syncedPeriodicSpecs["equipmentType"])
+    assertEquals("بازرسی ادواری سالانه", syncedPeriodicSpecs["inspectionKind"])
+    assertTrue(syncedPeriodicSpecs["appliedStandard"].orEmpty().contains("6303-1") && syncedPeriodicSpecs["appliedStandard"].orEmpty().contains("پیوست ث"))
+
+    // Custom standard & major modification inspection kind are preserved
+    val customSynced = DefaultTemplates.syncElevatorSpecsForFilter(
+      "hydraulic_periodic",
+      mapOf("inspectionKind" to "بازرسی پس از تعمیرات اساسی", "appliedStandard" to "استاندارد اختصاصی کارخانه")
+    )
+    assertEquals("بازرسی پس از تعمیرات اساسی", customSynced["inspectionKind"])
+    assertEquals("استاندارد اختصاصی کارخانه", customSynced["appliedStandard"])
 
     val legacyElevator = ServiceTemplate(
       id = "svc_elevator",
@@ -766,7 +830,7 @@ class ExampleUnitTest {
     )
     assertTrue(DefaultTemplates.inspectionServiceIsOutdated(legacyElevator, elevator))
     val upgraded = DefaultTemplates.resolveEffectiveService(legacyElevator, "elevator", "ws_elev", "u_elev")!!
-    assertEquals(72, upgraded.tests.size) // 71 INSO + 1 preserved custom test
+    assertEquals(82, upgraded.tests.size) // 81 INSO + 1 preserved custom test
     assertEquals(29_000_000.0, upgraded.subItems.first().price, 0.01)
     assertFalse(DefaultTemplates.inspectionServiceIsOutdated(upgraded, elevator))
   }
@@ -1604,6 +1668,18 @@ class ExampleUnitTest {
 
     val distinctIds = InspectionReportFilter.distinctEvaluatedIdentifiers(duplicated)
     assertEquals(listOf("چاه اصلی", "چاه ارت کمکی ۱", "چاه ارت کمکی ۲"), distinctIds)
+
+    // Redundant empty duplicates collapse while rows with values/identifiers/notes remain intact
+    val dirtyWithEmptyDupes = listOf(
+      TestResultItem(label = "مقاومت چاه ارت", unit = "Ω", operator = "<=", limit = "2", measured = "", identifier = ""),
+      TestResultItem(label = "مقاومت چاه  ارت", unit = "Ω", operator = "<=", limit = "2", measured = "", identifier = ""),
+      TestResultItem(label = "تست عملکرد کلید محافظ جان (RCD)", unit = "ms", operator = "<=", limit = "300", measured = "250", identifier = ""),
+      TestResultItem(label = "تست عملکرد کلید محافظ جان (RCD)", unit = "ms", operator = "<=", limit = "300", measured = "280", identifier = "RCD-2")
+    )
+    val cleaned = InspectionReportFilter.mergeTemplateTestsPreservingDuplicates(dirtyWithEmptyDupes, std)
+    assertEquals(3, cleaned.size)
+    assertEquals(1, cleaned.count { InspectionReportFilter.normalizeLabelKey(it.label) == "مقاومت چاه ارت" })
+    assertEquals(2, cleaned.count { InspectionReportFilter.normalizeLabelKey(it.label) == "تست عملکرد کلید محافظ جان (RCD)" })
   }
 
   @Test

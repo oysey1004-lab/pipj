@@ -738,12 +738,99 @@ export function expandEquipmentIdentifiers(baseIdentifier, count = 1, existingId
   return result;
 }
 
+export function normalizeTestLabelKey(raw) {
+  return String(raw == null ? "" : raw)
+    .trim()
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/\s+/g, " ");
+}
+
+export function mergeTemplateTests(sourceList = [], stdTests = []) {
+  const uniqueStd = [];
+  const stdByLabel = new Map();
+  for (const st of Array.isArray(stdTests) ? stdTests : []) {
+    const key = normalizeTestLabelKey(st?.label);
+    if (!key || stdByLabel.has(key)) continue;
+    stdByLabel.set(key, st);
+    uniqueStd.push(st);
+  }
+  const mapTemplateRow = (st) => ({
+    key: st.key || st.label,
+    label: st.label,
+    unit: st.unit || "",
+    operator: st.operator || "",
+    defaultLimit: st.defaultLimit || st.limit || "",
+    limit: st.limit || st.defaultLimit || "",
+    minLimit: st.minLimit || "",
+    maxLimit: st.maxLimit || "",
+    value: "",
+    measured: "",
+    status: "",
+    manualResult: "",
+    identifier: "",
+    note: "",
+    equipTypeFilter: st.equipTypeFilter || ""
+  });
+  if (!Array.isArray(sourceList) || !sourceList.length) {
+    return uniqueStd.map(mapTemplateRow);
+  }
+  const enriched = sourceList.map((t) => {
+    const labelKey = normalizeTestLabelKey(t?.label);
+    const st = stdByLabel.get(labelKey);
+    const curVal = t?.value ?? t?.measured ?? "";
+    const curMeasured = t?.measured ?? t?.value ?? "";
+    const curLimit = t?.limit || t?.defaultLimit || st?.defaultLimit || t?.maxLimit || t?.minLimit || "";
+    return {
+      ...(st || {}),
+      ...(t || {}),
+      key: t?.key || st?.key || st?.label || t?.label || "",
+      label: t?.label || st?.label || "",
+      unit: st?.unit || t?.unit || "",
+      operator: t?.operator || st?.operator || "",
+      defaultLimit: t?.defaultLimit || curLimit,
+      limit: curLimit,
+      minLimit: t?.minLimit ?? st?.minLimit ?? "",
+      maxLimit: t?.maxLimit ?? st?.maxLimit ?? "",
+      value: curVal,
+      measured: curMeasured,
+      manualResult: t?.manualResult || "",
+      status: t?.status || "",
+      identifier: t?.identifier || "",
+      note: t?.note || "",
+      equipTypeFilter: st?.equipTypeFilter || t?.equipTypeFilter || ""
+    };
+  });
+  const seenEmpty = new Set();
+  const collapsed = enriched.filter((row) => {
+    const isManual = row.operator === "manual";
+    const hasVal = isManual
+      ? Boolean(String(row.manualResult || row.value || "").trim())
+      : Boolean(String(row.measured ?? row.value ?? "").trim());
+    const hasExtra =
+      Boolean(String(row.identifier || "").trim()) ||
+      Boolean(String(row.note || "").trim()) ||
+      Boolean(String(row.status || "").trim());
+    if (!hasVal && !hasExtra) {
+      const k = normalizeTestLabelKey(row.label);
+      if (seenEmpty.has(k)) return false;
+      seenEmpty.add(k);
+    }
+    return true;
+  });
+  const existingKeys = new Set(collapsed.map((row) => normalizeTestLabelKey(row.label)));
+  const missing = uniqueStd
+    .filter((st) => !existingKeys.has(normalizeTestLabelKey(st.label)))
+    .map(mapTemplateRow);
+  return [...collapsed, ...missing];
+}
+
 export function duplicateTestResultRow(allTests = [], targetIndex) {
   if (!Array.isArray(allTests) || targetIndex < 0 || targetIndex >= allTests.length) return allTests;
   const target = allTests[targetIndex];
-  const targetLabel = String(target.label || "").trim();
+  const targetKey = normalizeTestLabelKey(target.label || "");
   const sameLabelIds = allTests
-    .filter((t) => String(t.label || "").trim() === targetLabel)
+    .filter((t) => normalizeTestLabelKey(t.label || "") === targetKey)
     .map((t) => t.identifier || "");
   const nextId = suggestNextEquipmentIdentifier(target.identifier || "", sameLabelIds);
   const clone = {

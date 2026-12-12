@@ -25,6 +25,7 @@ import {
   formatPlainNumber,
   formatRial,
   isJournalBalanced,
+  mergeTemplateTests,
   newDocId,
   nextCaseNo,
   nextContractCode,
@@ -32,6 +33,7 @@ import {
   nextLetterNumber,
   nextMinuteNumber,
   normalizeIdentifierKey,
+  normalizeTestLabelKey,
   parseNum,
   parseRosterCsv,
   syncAttendeesWithInvoices,
@@ -41,9 +43,13 @@ import {
 } from "./erp-math.mjs";
 import {
   filterOptionsForService,
+  isAutoElevatorStandardPreset,
   matchesUsageFilter,
   mergeWithInspectionDefaults,
   resolveEffectiveService,
+  resolveElevatorFilterForSpecs,
+  standardPresetForElevatorFilter,
+  syncElevatorSpecsForFilter,
   usageGuidanceFor
 } from "./erp-templates.mjs";
 import { createSignaturePad, processWatermarkedImageFile } from "./erp-views.js";
@@ -240,8 +246,12 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
         })
       : [{ title: svc.name || "خدمات بازرسی", description: svc.name || "خدمات بازرسی", qty: 1, unit: "مورد", unitPrice: netAmount, total: netAmount, vatApplicable: !ct }];
     const totals = computeInvoiceTotals(lineItems, 0, vatPct, !ct);
-    const specs = {};
-    (svc.specFields || []).forEach((sf) => { if (sf.key) specs[sf.key] = ""; });
+    const rawSpecs = {};
+    (svc.specFields || []).forEach((sf) => { if (sf.key) rawSpecs[sf.key] = ""; });
+    const chosenFilter = filterSel ? filterSel.value : "";
+    const specs = (svc.code === "elevator" && chosenFilter)
+      ? syncElevatorSpecsForFilter(chosenFilter, rawSpecs)
+      : rawSpecs;
 
     await actions.createCase({
       caseNo: document.getElementById("mcCaseNo").value.trim(),
@@ -250,7 +260,7 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
       clientName: activeClients.find((c) => c.id === clientId)?.name || "",
       serviceCode: svc.code,
       serviceName: svc.name || svc.code,
-      equipTypeFilter: filterSel ? filterSel.value : "",
+      equipTypeFilter: chosenFilter,
       costCenter: ct ? (ct.costCenter || "CONTRACTING") : "INSPECTION",
       stage: 0,
       lineItems,
@@ -267,22 +277,7 @@ export function showCreateCaseModal(state, actions, preselectedContractId = "") 
       description: document.getElementById("mcDesc").value.trim(),
       specs,
       instrumentIds: [],
-      testResults: (svc.tests || []).map((t) => ({
-        key: t.key || t.label,
-        label: t.label,
-        unit: t.unit || "",
-        operator: t.operator || "",
-        defaultLimit: t.defaultLimit || t.limit || "",
-        limit: t.limit || t.defaultLimit || "",
-        minLimit: t.minLimit || "",
-        maxLimit: t.maxLimit || "",
-        value: "",
-        status: "",
-        manualResult: "",
-        identifier: t.identifier || "",
-        note: t.note || "",
-        equipTypeFilter: t.equipTypeFilter || ""
-      })),
+      testResults: mergeTemplateTests([], svc.tests || []),
       contractId: ct ? ct.id : "",
       contractCode: ct ? ct.contractCode : "",
       contractTitle: ct ? ct.title : ""
@@ -470,7 +465,13 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     ? "FINANCE"
     : (canFin && Number(caseItem.stage) <= 1 ? "FINANCE" : "FIELD");
 
-  let usageFilter = caseItem.equipTypeFilter || "";
+  let usageFilter = caseItem.serviceCode === "elevator"
+    ? resolveElevatorFilterForSpecs(
+        caseItem.equipTypeFilter || "",
+        caseItem.specs?.equipmentType || "",
+        caseItem.specs?.inspectionKind || ""
+      )
+    : (caseItem.equipTypeFilter || "");
   let showAllSections = false;
   let draftVisitDate = caseItem.visitDateShamsi || todayShamsi();
   let draftGps = caseItem.gpsCoords || "";
@@ -488,36 +489,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
   let identifierFilter = "";
   let showBatchAddPanel = false;
   const tplTests = template?.tests || [];
-  let draftTests = (Array.isArray(caseItem.testResults) && caseItem.testResults.length)
-    ? caseItem.testResults.map((t) => {
-        const match = tplTests.find((bt) => bt.label === t.label || bt.key === t.key);
-        return {
-          ...match,
-          ...t,
-          operator: t.operator || match?.operator || "",
-          defaultLimit: t.defaultLimit || t.limit || match?.defaultLimit || "",
-          limit: t.limit || t.defaultLimit || match?.defaultLimit || t.maxLimit || t.minLimit || "",
-          identifier: t.identifier || "",
-          note: t.note || "",
-          equipTypeFilter: t.equipTypeFilter || match?.equipTypeFilter || ""
-        };
-      })
-    : tplTests.map((t) => ({
-        key: t.key || t.label,
-        label: t.label,
-        unit: t.unit || "",
-        operator: t.operator || "",
-        defaultLimit: t.defaultLimit || t.limit || "",
-        limit: t.limit || t.defaultLimit || "",
-        minLimit: t.minLimit || "",
-        maxLimit: t.maxLimit || "",
-        value: "",
-        status: "",
-        manualResult: "",
-        identifier: "",
-        note: "",
-        equipTypeFilter: t.equipTypeFilter || ""
-      }));
+  let draftTests = mergeTemplateTests(caseItem.testResults, tplTests);
 
   let inspPad = null;
   let clientPad = null;
@@ -600,10 +572,10 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     const visibleTests = activeIdKey
       ? usageFilteredTests.filter(({ t }) => normalizeIdentifierKey(t.identifier) === activeIdKey)
       : usageFilteredTests;
-    const stdLabelSet = new Set(tplTests.map((t) => String(t.label || "").trim()));
+    const stdLabelSet = new Set(tplTests.map((t) => normalizeTestLabelKey(t.label)));
     const labelCounts = new Map();
     draftTests.forEach((t) => {
-      const lbl = String(t.label || "").trim();
+      const lbl = normalizeTestLabelKey(t.label);
       labelCounts.set(lbl, (labelCounts.get(lbl) || 0) + 1);
     });
     const visibleSections = sections.filter((sec) => matchesUsageFilter(sec.equipTypeFilter, usageFilter, showAllSections));
@@ -802,7 +774,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
             : (t.operator && curLim)
               ? `حد مجاز: ${t.operator} ${curLim} ${t.unit || ""}`
               : `حد مجاز: ${t.minLimit || t.limit || "-"} تا ${t.maxLimit || "-"} ${t.unit || ""}`;
-          const lblTrim = String(t.label || "").trim();
+          const lblTrim = normalizeTestLabelKey(t.label);
           const canDelRow = canField && ((labelCounts.get(lblTrim) || 0) > 1 || !stdLabelSet.has(lblTrim));
           return `
             <div style="border-bottom:1px solid var(--border);padding-bottom:10px;margin-bottom:10px;">
@@ -1018,8 +990,32 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         filterEl.onchange = () => {
           captureFieldDraft();
           usageFilter = filterEl.value;
+          if (caseItem.serviceCode === "elevator" && usageFilter) {
+            draftSpecs = syncElevatorSpecsForFilter(usageFilter, draftSpecs);
+          }
           renderModal();
         };
+      }
+      if (caseItem.serviceCode === "elevator") {
+        ["equipmentType", "inspectionKind"].forEach((specKey) => {
+          const specEl = document.querySelector(`.cf-spec-val[data-spec-key="${specKey}"]`);
+          if (specEl) {
+            specEl.onchange = () => {
+              captureFieldDraft();
+              const resolved = resolveElevatorFilterForSpecs(
+                usageFilter,
+                draftSpecs.equipmentType || "",
+                draftSpecs.inspectionKind || ""
+              );
+              usageFilter = resolved;
+              const stdPreset = standardPresetForElevatorFilter(resolved);
+              if (stdPreset && isAutoElevatorStandardPreset(draftSpecs.appliedStandard || "")) {
+                draftSpecs.appliedStandard = stdPreset;
+              }
+              renderModal();
+            };
+          }
+        });
       }
       const showAllEl = document.getElementById("cfShowAllSec");
       if (showAllEl) {

@@ -126,12 +126,18 @@ object DefaultTemplates {
         )
         "elevator" -> listOf(
             "" to "همه بخش‌ها",
-            "traction" to "آسانسور کششی با موتورخانه",
-            "mrl" to "آسانسور کششی بدون موتورخانه (MRL)",
-            "hydraulic" to "آسانسور هیدرولیک",
-            "cargo" to "آسانسور باربر و کارگاهی",
-            "escalator" to "پله‌برقی و پیاده‌رو متحرک",
-            "dumbwaiter" to "بالابر کوچک‌بر، غذابر و هم‌سطح‌ساز"
+            "traction_periodic" to "آسانسور کششی موجود — بازرسی ادواری (پیوست ث INSO 6303-1)",
+            "traction" to "آسانسور کششی با موتورخانه — بازرسی اولیه (INSO 6303-20 / 6303-50)",
+            "mrl_periodic" to "آسانسور MRL موجود — بازرسی ادواری (پیوست ث INSO 6303-1)",
+            "mrl" to "آسانسور کششی بدون موتورخانه MRL — بازرسی اولیه (INSO 6303-20)",
+            "hydraulic_periodic" to "آسانسور هیدرولیک موجود — بازرسی ادواری (پیوست ث INSO 6303-2)",
+            "hydraulic" to "آسانسور هیدرولیک — بازرسی اولیه (INSO 6303-2 / 6303-20)",
+            "cargo_periodic" to "آسانسور باربر و کارگاهی موجود — بازرسی ادواری (پیوست ث ۶۳۰۳-۱ / ۱۲۹۶۱)",
+            "cargo" to "آسانسور باربر و کارگاهی — بازرسی اولیه (INSO 6303-20 / 12961)",
+            "escalator_periodic" to "پله‌برقی و پیاده‌رو متحرک موجود — بازرسی ادواری (INSO 13836-2 / 22517)",
+            "escalator" to "پله‌برقی و پیاده‌رو متحرک — بازرسی اولیه (INSO 13836-1)",
+            "dumbwaiter_periodic" to "غذابر و هم‌سطح‌ساز موجود — بازرسی ادواری (پیوست ث INSO 6303-3)",
+            "dumbwaiter" to "بالابر کوچک‌بر، غذابر و هم‌سطح‌ساز — بازرسی اولیه (INSO 6303-3 / EN 1570-1)"
         )
         "pressure" -> listOf(
             "" to "همه بخش‌ها",
@@ -223,12 +229,18 @@ object DefaultTemplates {
             "lifting:telehandler" -> "EN 1459 / ANSI B56.6: نمودار بار در اکستنشن بوم، لودممان اندیکاتور (LLMI) و تراز شاسی."
             "lifting:slings" -> "EN 13414 / ASME B30.9: شمارش سیم‌های بریده (< ۱۰٪ در ۶d)، زنجیر بدون کشیدگی ≤ ۵٪ و زاویه ایمن شاخه‌ها."
 
-            "elevator:traction" -> "INSO 6303-20 / 6303-50 و مبحث ۱۵: پاراشوت، گاورنر، UCM، ACOP، هم‌ترازی ≤ ۱۰mm، قفل درب ≥ ۷mm و موتورخانه."
-            "elevator:mrl" -> "INSO 6303-20: ترمز دوقلوی گیرلس، UCM، گاورنر ریموت، تابلو نجات اضطراری بیرون چاه و UPS."
-            "elevator:hydraulic" -> "INSO 6303-2 / 6303-20: شیر ترکیدگی لوله، نزول دستی، افت ≤ ۱۰mm، دمای روغن ≤ ۷۰°C و ضدلغزش."
-            "elevator:cargo" -> "INSO 6303-20 / INSO 12961: استحکام ریل و دکل، حفاظ سبد، اضافه بار ۱۱۰٪، تست افت سقوط و قفل درب."
-            "elevator:escalator" -> "INSO 13836-1 / 13836-2 / INSO 22517: شانه ایمنی ≤ ۴mm، دامنه ≤ ۴mm، ترمز اصلی و کمکی، سنسور پله و هندریل."
-            "elevator:dumbwaiter" -> "INSO 6303-3 / EN 1570-1: ممانعت ورود نفر (ارتفاع ≤ ۱.۲m)، اینترلاک درب، شل‌شدگی کشش و پایه داک‌لولر."
+            "elevator:traction" -> "بازرسی اولیه INSO 6303-20 / 6303-50 و مبحث ۱۵: پاراشوت با بار/تریپ، گاورنر، UCM، ACOP، فضای پناه بالاسری و چاهک، تست کشش ۱۲۵٪ و موتورخانه."
+            "elevator:traction_periodic" -> "بازرسی ادواری آسانسور کششی موجود (پیوست ث INSO 6303-1): پاراشوت و گاورنر در سرعت بازرسی با کابین خالی، تست کشش خالی، سایش شیار فلکه/کفشک و انطباق پرونده فنی."
+            "elevator:mrl" -> "بازرسی اولیه INSO 6303-20 (MRL): ترمز دوقلوی گیرلس، UCM، ACOP، فضای پناه چاه، گاورنر ریموت، تابلو نجات بیرون چاه و UPS."
+            "elevator:mrl_periodic" -> "بازرسی ادواری MRL موجود (پیوست ث INSO 6303-1): عملکرد دوگانه ترمز، UPS/ARD، تست کشش و پاراشوت کابین خالی، گاورنر ریموت و فن درایو."
+            "elevator:hydraulic" -> "بازرسی اولیه INSO 6303-2 / 6303-20: شیر ترکیدگی لوله، نزول دستی، افت ≤ ۱۰mm، دمای روغن ≤ ۷۰°C، فضای پناه و ضدلغزش."
+            "elevator:hydraulic_periodic" -> "بازرسی ادواری هیدرولیک موجود (پیوست ث INSO 6303-2): سلامت پلمب شیر ترکیدگی و اطمینان ۱۴۰٪، تست نشتی جک/شیر یک‌طرفه، خزش ۱۰ دقیقه و نزول دستی."
+            "elevator:cargo" -> "بازرسی اولیه INSO 6303-20 / INSO 12961: استحکام ریل و دکل، مهاربندی، اضافه بار ۱۱۰٪، تست افت سقوط، قفل درب و فضای پناه."
+            "elevator:cargo_periodic" -> "بازرسی ادواری باربر و کارگاهی موجود (پیوست ث INSO 6303-1 / 12961): پاراشوت و گاورنر خالی، سایش ریل/دنده، لقی کفشک، قفل درب و مهاربندی."
+            "elevator:escalator" -> "بازرسی اولیه INSO 13836-1 (EN 115-1): زاویه شیب ≤ ۳۰°، سرعت ≤ ۰.۷۵ m/s، شانه و دامنه ≤ ۴mm، ترمز با بار و سنسور پله/هندریل."
+            "elevator:escalator_periodic" -> "بازرسی ادواری پله‌برقی موجود (INSO 13836-2 / INSO 22517): آزمون ترمز اصلی و کمکی، سایش زنجیر پله، دندانه‌های شانه، دامنه ≤ ۴mm و توقف اضطراری."
+            "elevator:dumbwaiter" -> "بازرسی اولیه INSO 6303-3 / EN 1570-1: ممانعت ورود نفر (ارتفاع ≤ ۱.۲m، مساحت ≤ ۱.۰m²)، اینترلاک درب، شل‌شدگی کشش و پایه داک‌لولر."
+            "elevator:dumbwaiter_periodic" -> "بازرسی ادواری غذابر و هم‌سطح‌ساز موجود (پیوست ث INSO 6303-3): اینترلاک و قفل درب طبقات، سایش تسمه/زنجیر و سوئیچ شل‌شدگی، شیر ترکیدگی و پایه تعمیرات."
 
             "pressure:air_vessel" -> "ASME VIII / API 510: ضخامت‌سنجی التراسونیک (NDT)، شیر اطمینان پلمب‌دار، تله آبگیر اتوماتیک و تست هیدرو/پنوماتیک."
             "pressure:steam_boiler" -> "ASME I / ISIRI 7911: کنترلر کم‌آبی دوتایی (LWCO)، شیشه آب‌نما، سختی آب، PSV بخار و ایمنی مشعل."
@@ -317,20 +329,27 @@ object DefaultTemplates {
         if (existing == null) return std
 
         val stdSpecKeys = std.specFields.map { it.key.trim() }.toSet()
-        val extraCustomSpecs = existing.specFields.filter { it.key.trim() !in stdSpecKeys }
+        val extraCustomSpecs = existing.specFields
+            .filter { it.key.trim() !in stdSpecKeys }
+            .distinctBy { it.key.trim() }
         val mergedSpecFields = std.specFields + extraCustomSpecs
 
-        val stdTestLabels = std.tests.map { it.label.trim() }.toSet()
-        val extraCustomTests = existing.tests.filter { it.label.trim() !in stdTestLabels }
+        fun normTestLabel(raw: String): String =
+            raw.trim().replace('ي', 'ی').replace('ك', 'ک').replace(Regex("\\s+"), " ")
+
+        val stdTestLabels = std.tests.map { normTestLabel(it.label) }.toSet()
+        val extraCustomTests = existing.tests
+            .filter { normTestLabel(it.label) !in stdTestLabels }
+            .distinctBy { normTestLabel(it.label) }
         val mergedTests = std.tests + extraCustomTests
 
         val stdItemCodes = std.sections.flatMap { sec -> sec.items.map { it.code.trim() } }.toSet()
-        val stdItemTexts = std.sections.flatMap { sec -> sec.items.map { it.text.trim() } }.toSet()
+        val stdItemTexts = std.sections.flatMap { sec -> sec.items.map { normTestLabel(it.text) } }.toSet()
         val customChecklistItems = existing.sections
             .flatMap { it.items }
             .filter { item ->
                 val c = item.code.trim()
-                val t = item.text.trim()
+                val t = normTestLabel(item.text)
                 c.isNotBlank() && c !in stdItemCodes && t !in stdItemTexts
             }
             .distinctBy { it.code.trim() }
@@ -393,11 +412,134 @@ object DefaultTemplates {
         return mergedStandard + extraServices
     }
 
+    private fun normFaText(raw: String): String =
+        raw.trim().replace('ي', 'ی').replace('ك', 'ک').replace(Regex("\\s+"), " ")
+
+    fun standardPresetForElevatorFilter(filterKey: String): String = when (filterKey.trim().lowercase()) {
+        "traction_periodic", "mrl_periodic" -> "INSO 6303-1 (پیوست ث — آسانسورهای کششی موجود)"
+        "traction", "mrl" -> "INSO 6303-20 / 6303-50"
+        "hydraulic_periodic" -> "INSO 6303-2 (پیوست ث — هیدرولیک موجود)"
+        "hydraulic" -> "INSO 6303-2 / 6303-20"
+        "cargo_periodic" -> "INSO 6303-1 (پیوست ث) / INSO 12961"
+        "cargo" -> "INSO 6303-20 / INSO 12961"
+        "escalator_periodic" -> "INSO 13836-2 / INSO 22517 (پله‌برقی موجود)"
+        "escalator" -> "INSO 13836-1 (پله‌برقی — بازرسی اولیه)"
+        "dumbwaiter_periodic" -> "INSO 6303-3 (پیوست ث — غذابر موجود)"
+        "dumbwaiter" -> "INSO 6303-3 / EN 1570-1 (غذابر)"
+        else -> ""
+    }
+
+    private val ELEV_AUTO_STANDARD_PRESETS = setOf(
+        "",
+        "INSO 6303-20 / 6303-50",
+        "INSO 6303-1 (پیوست ث — آسانسورهای کششی موجود)",
+        "INSO 6303-1 (آسانسورهای موجود)",
+        "INSO 6303-2 / 6303-20",
+        "INSO 6303-2 (پیوست ث — هیدرولیک موجود)",
+        "INSO 6303-2 (هیدرولیک)",
+        "INSO 6303-1 (پیوست ث) / INSO 12961",
+        "INSO 6303-20 / INSO 12961",
+        "INSO 12961 / EN 12159 (بالابر کارگاهی)",
+        "INSO 13836-1 (پله‌برقی — بازرسی اولیه)",
+        "INSO 13836-2 / INSO 22517 (پله‌برقی موجود)",
+        "INSO 13836-1 / INSO 22517 (پله‌برقی)",
+        "INSO 6303-3 / EN 1570-1 (غذابر)",
+        "INSO 6303-3 (پیوست ث — غذابر موجود)",
+        "INSO 6303-3 (غذابر)"
+    )
+
+    fun isAutoElevatorStandardPreset(value: String): Boolean =
+        normFaText(value) in ELEV_AUTO_STANDARD_PRESETS
+
+    fun resolveElevatorFilterForSpecs(
+        currentFilter: String,
+        equipmentType: String,
+        inspectionKind: String
+    ): String {
+        val cur = currentFilter.trim().lowercase()
+        val eq = normFaText(equipmentType)
+        val kind = normFaText(inspectionKind)
+
+        val base = when {
+            eq.contains("کششی") && (eq.contains("MRL") || eq.contains("mrl") || eq.contains("بدون موتورخانه")) -> "mrl"
+            eq.contains("کششی") -> "traction"
+            eq.contains("هیدرولیک") -> "hydraulic"
+            eq.contains("باربر") || eq.contains("کارگاهی") -> "cargo"
+            eq.contains("پله") || eq.contains("پیاده") -> "escalator"
+            eq.contains("غذابر") || eq.contains("کوچک") || eq.contains("هم‌سطح") || eq.contains("هم سطح") -> "dumbwaiter"
+            cur.isNotBlank() -> cur.removeSuffix("_periodic")
+            else -> ""
+        }
+        if (base.isBlank()) return currentFilter
+
+        val isPeriodic = when {
+            kind.contains("ادواری") || kind.contains("موجود") || kind.contains("تعمیرات") || kind.contains("حادثه") -> true
+            kind.contains("اولیه") || kind.contains("تأییدیه") || kind.contains("تاییدیه") -> false
+            else -> cur.endsWith("_periodic")
+        }
+        return if (isPeriodic) "${base}_periodic" else base
+    }
+
+    fun syncElevatorSpecsForFilter(
+        filterKey: String,
+        currentSpecs: Map<String, String>
+    ): Map<String, String> {
+        val clean = filterKey.trim().lowercase()
+        val updated = currentSpecs.toMutableMap()
+        if (clean.isBlank()) return updated
+
+        val isPeriodic = clean.endsWith("_periodic")
+        val base = clean.removeSuffix("_periodic")
+        val mappedEquipment = when (base) {
+            "traction" -> "آسانسور کششی (با موتورخانه)"
+            "mrl" -> "آسانسور کششی MRL"
+            "hydraulic" -> "آسانسور هیدرولیک"
+            "cargo" -> "آسانسور باربر / کارگاهی"
+            "escalator" -> "پله‌برقی / پیاده‌رو متحرک"
+            "dumbwaiter" -> "بالابر کوچک‌بر / هم‌سطح‌ساز"
+            else -> ""
+        }
+        if (mappedEquipment.isNotBlank()) {
+            updated["equipmentType"] = mappedEquipment
+        }
+
+        val curKind = normFaText(updated["inspectionKind"].orEmpty())
+        val curKindIsPeriodic = curKind.contains("ادواری") || curKind.contains("موجود") || curKind.contains("تعمیرات") || curKind.contains("حادثه")
+        if (isPeriodic) {
+            if (!curKindIsPeriodic) {
+                updated["inspectionKind"] = "بازرسی ادواری سالانه"
+            }
+        } else {
+            updated["inspectionKind"] = "بازرسی اولیه (تأییدیه استاندارد)"
+        }
+
+        val stdPreset = standardPresetForElevatorFilter(clean)
+        if (stdPreset.isNotBlank() && isAutoElevatorStandardPreset(updated["appliedStandard"].orEmpty())) {
+            updated["appliedStandard"] = stdPreset
+        }
+        return updated
+    }
+
     private const val EARTH_ALL = "hosp,proc,term,ind,pwr,com,res,datacenter,fuel,pool,temp,mine,single"
     private const val EARTH_BUILDING = "hosp,proc,term,ind,pwr,com,res,datacenter,fuel,pool,temp,mine"
     private const val FIRE_ALL = "alarm,sprinkler,extinguisher,gaseous,escape,warehouse,foam,kitchen_hood"
     private const val LIFT_ALL = "overhead,jib,mobile,tower,forklift,hoist,telehandler,slings"
-    private const val ELEV_ALL = "traction,mrl,hydraulic,cargo,escalator,dumbwaiter"
+    private const val ELEV_ALL = "traction,traction_periodic,mrl,mrl_periodic,hydraulic,hydraulic_periodic,cargo,cargo_periodic,escalator,escalator_periodic,dumbwaiter,dumbwaiter_periodic"
+    private const val ELEV_TRAC_ALL = "traction,traction_periodic"
+    private const val ELEV_MRL_ALL = "mrl,mrl_periodic"
+    private const val ELEV_TRAC_MRL_ALL = "traction,traction_periodic,mrl,mrl_periodic"
+    private const val ELEV_TRAC_MRL_INIT = "traction,mrl"
+    private const val ELEV_TRAC_MRL_PERIODIC = "traction_periodic,mrl_periodic"
+    private const val ELEV_HYD_ALL = "hydraulic,hydraulic_periodic"
+    private const val ELEV_CARGO_ALL = "cargo,cargo_periodic"
+    private const val ELEV_ESC_ALL = "escalator,escalator_periodic"
+    private const val ELEV_DUMB_ALL = "dumbwaiter,dumbwaiter_periodic"
+    private const val ELEV_CAR_INIT = "traction,mrl,hydraulic,cargo"
+    private const val ELEV_CAR_ALL = "traction,traction_periodic,mrl,mrl_periodic,hydraulic,hydraulic_periodic,cargo,cargo_periodic"
+    private const val ELEV_CAR_WITH_DUMB = "traction,traction_periodic,mrl,mrl_periodic,hydraulic,hydraulic_periodic,cargo,cargo_periodic,dumbwaiter,dumbwaiter_periodic"
+    private const val ELEV_ROPE_ALL = "traction,traction_periodic,mrl,mrl_periodic,cargo,cargo_periodic"
+    private const val ELEV_ROPE_INIT = "traction,mrl,cargo"
+    private const val ELEV_PERIODIC_CAR = "traction_periodic,mrl_periodic,hydraulic_periodic,cargo_periodic"
     private const val PRESS_ALL = "air_vessel,steam_boiler,autoclave,lpg_cryo,storage_tank,heat_exchanger"
     private const val BOILER_ALL = "steam,hot_water,chiller,gas_train,pump_piping"
     private const val ELEC_ALL = "lv,mv,gen,ex_elec,solar,mcc_vfd"
@@ -1197,7 +1339,24 @@ object DefaultTemplates {
             specFields = listOf(
                 SpecFieldDef("equipmentType", "نوع تجهیز", "sel", listOf("آسانسور کششی (با موتورخانه)", "آسانسور کششی MRL", "آسانسور هیدرولیک", "آسانسور باربر / کارگاهی", "پله‌برقی / پیاده‌رو متحرک", "بالابر کوچک‌بر / هم‌سطح‌ساز")),
                 SpecFieldDef("inspectionKind", "نوع بازرسی استاندارد", "sel", listOf("بازرسی اولیه (تأییدیه استاندارد)", "بازرسی ادواری سالانه", "بازرسی پس از تعمیرات اساسی", "بازرسی پس از حادثه")),
-                SpecFieldDef("appliedStandard", "استاندارد مرجع ملاک عمل", "combo", listOf("INSO 6303-20 / 6303-50", "INSO 6303-1 (آسانسورهای موجود)", "INSO 6303-2 (هیدرولیک)", "INSO 6303-3 (غذابر)", "INSO 13836-1 / INSO 22517 (پله‌برقی)", "INSO 12961 / EN 12159 (بالابر کارگاهی)", "مبحث ۱۵ مقررات ملی (ویرایش سوم)")),
+                SpecFieldDef(
+                    "appliedStandard",
+                    "استاندارد مرجع ملاک عمل",
+                    "combo",
+                    listOf(
+                        "INSO 6303-20 / 6303-50",
+                        "INSO 6303-1 (پیوست ث — آسانسورهای کششی موجود)",
+                        "INSO 6303-2 / 6303-20",
+                        "INSO 6303-2 (پیوست ث — هیدرولیک موجود)",
+                        "INSO 6303-1 (پیوست ث) / INSO 12961",
+                        "INSO 6303-20 / INSO 12961",
+                        "INSO 13836-1 (پله‌برقی — بازرسی اولیه)",
+                        "INSO 13836-2 / INSO 22517 (پله‌برقی موجود)",
+                        "INSO 6303-3 / EN 1570-1 (غذابر)",
+                        "INSO 6303-3 (پیوست ث — غذابر موجود)",
+                        "مبحث ۱۵ مقررات ملی (ویرایش سوم)"
+                    )
+                ),
                 SpecFieldDef("trackingNoInso", "کد رهگیری سامانه مدیریت بازرسی / شناسه یکتا", "text"),
                 SpecFieldDef("capacityKg", "ظرفیت نامی (نفر / کیلوگرم)", "text"),
                 SpecFieldDef("speed", "سرعت نامی (m/s)", "text"),
@@ -1212,74 +1371,84 @@ object DefaultTemplates {
                 SpecFieldDef("location", "محل استقرار / شناسه تجهیز", "text")
             ),
             tests = listOf(
-                TestTemplateDef("تست عملکرد پاراشوت (تدریجی/آنی) و گاورنر در سرعت تریپ", "", "manual", "قفل مطمئن کابین بدون ضربه مخرب", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("نسبت سرعت عمل گاورنر به سرعت نامی (۱۱۵٪ تا ۱۲۵٪)", "%", "<=", "125", "traction,mrl,cargo"),
-                TestTemplateDef("تست کنتاکت پیش‌عملکرد گاورنر (قطع مدار ایمنی پیش از قفل مکانیکی)", "", "manual", "قطع فوری مدار قبل از درگیری فک", "traction,mrl,cargo"),
-                TestTemplateDef("تست سیستم محافظ حرکت ناخواسته کابین با درب باز (UCM - INSO 6303-20)", "mm", "<=", "1200", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("تست حفاظت از افزایش سرعت رو به بالا (ACOP - INSO 6303-20)", "", "manual", "توقف مطمئن با ترمز اضطراری / گیربکس", "traction,mrl"),
-                TestTemplateDef("تست نجات اضطراری در قطع برق (UPS / ARD / چرخ دستی / شیر دستی)", "", "manual", "هم‌ترازی ایمن و باز شدن درب", "traction,mrl,hydraulic,cargo,dumbwaiter"),
-                TestTemplateDef("تست ترمز دوقلوی موتور گیرلس و نظارت مستقل باز و بسته شدن هر کفشک", "", "manual", "عملکرد مستقل دو مدار ترمز", "mrl,traction"),
-                TestTemplateDef("کنترل ارتفاع بالاسری چاه (Headroom) فضای پناه ایستاده (حداقل)", "mm", ">=", "1000", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("کنترل فضای پناه ایمن در چاهک (Pit Refuge Clearance)", "mm", ">=", "500", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("فاصله افقی آستانه درب طبقه تا آستانه کابین (INSO 6303-20)", "mm", "<=", "35", "traction,mrl,hydraulic,cargo,dumbwaiter"),
-                TestTemplateDef("فاصله افقی لبه داخلی درب چاه تا سطح داخلی دیواره چاه", "mm", "<=", "150", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("حداقل فاصله ایمنی بین کابین و وزنه تعادل در کل مسیر حرکت", "mm", ">=", "50", "traction,mrl,cargo"),
-                TestTemplateDef("کورس اضافه مسیر بالا و پایین پیش از درگیری بافر (Overtravel)", "mm", ">=", "100", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("دقت توقف کابین در تراز طبقه (Stopping Accuracy)", "mm", "<=", "10", "traction,mrl,hydraulic,cargo,dumbwaiter"),
-                TestTemplateDef("دقت هم‌ترازی مجدد در حین بارگیری و تخلیه (Leveling Accuracy)", "mm", "<=", "20", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("انحراف سرعت واقعی حرکت کابین از سرعت نامی پلاک", "%", "<=", "5", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("نیروی استاتیکی بسته شدن درب اتوماتیک کابین و طبقه", "N", "<=", "150", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("انرژی جنبشی درب کشویی اتوماتیک در سرعت بسته شدن", "J", "<=", "10", "traction,mrl,cargo"),
-                TestTemplateDef("عمق درگیری زبانه قفل مکانیکی درب طبقات پیش از برقراری کنتاکت", "mm", ">=", "7", "traction,mrl,hydraulic,cargo,dumbwaiter"),
-                TestTemplateDef("عملکرد قفل مکانیکی و کنتاکت ایمنی تمام درب‌های طبقات (عدم حرکت با درب باز)", "", "manual", "قطع فوری مدار ایمنی در تمام طبقات", "traction,mrl,hydraulic,cargo,dumbwaiter"),
+                TestTemplateDef("تست عملکرد پاراشوت (تدریجی/آنی) و گاورنر در سرعت تریپ", "", "manual", "قفل مطمئن کابین بدون ضربه مخرب", ELEV_CAR_INIT),
+                TestTemplateDef("تست عملکرد پاراشوت و گاورنر در سرعت بازرسی با کابین خالی (پیوست ث INSO 6303-1)", "", "manual", "قفل و توقف مطمئن بدون آسیب به ریل", ELEV_PERIODIC_CAR),
+                TestTemplateDef("نسبت سرعت عمل گاورنر به سرعت نامی (۱۱۵٪ تا ۱۲۵٪)", "%", "<=", "125", ELEV_ROPE_ALL),
+                TestTemplateDef("تست کنتاکت پیش‌عملکرد گاورنر (قطع مدار ایمنی پیش از قفل مکانیکی)", "", "manual", "قطع فوری مدار قبل از درگیری فک", ELEV_ROPE_ALL),
+                TestTemplateDef("تست سیستم محافظ حرکت ناخواسته کابین با درب باز (UCM - INSO 6303-20)", "mm", "<=", "1200", ELEV_CAR_INIT),
+                TestTemplateDef("تست حفاظت از افزایش سرعت رو به بالا (ACOP - INSO 6303-20)", "", "manual", "توقف مطمئن با ترمز اضطراری / گیربکس", ELEV_TRAC_MRL_INIT),
+                TestTemplateDef("تست نجات اضطراری در قطع برق (UPS / ARD / چرخ دستی / شیر دستی)", "", "manual", "هم‌ترازی ایمن و باز شدن درب", ELEV_CAR_WITH_DUMB),
+                TestTemplateDef("تست ترمز دوقلوی موتور گیرلس و نظارت مستقل باز و بسته شدن هر کفشک", "", "manual", "عملکرد مستقل دو مدار ترمز", ELEV_TRAC_MRL_ALL),
+                TestTemplateDef("کنترل ارتفاع بالاسری چاه (Headroom) فضای پناه ایستاده (حداقل)", "mm", ">=", "1000", ELEV_CAR_INIT),
+                TestTemplateDef("کنترل فضای پناه ایمن در چاهک (Pit Refuge Clearance)", "mm", ">=", "500", ELEV_CAR_INIT),
+                TestTemplateDef("فاصله افقی آستانه درب طبقه تا آستانه کابین", "mm", "<=", "35", ELEV_CAR_WITH_DUMB),
+                TestTemplateDef("فاصله افقی لبه داخلی درب چاه تا سطح داخلی دیواره چاه", "mm", "<=", "150", ELEV_CAR_INIT),
+                TestTemplateDef("حداقل فاصله ایمنی بین کابین و وزنه تعادل در کل مسیر حرکت", "mm", ">=", "50", ELEV_ROPE_ALL),
+                TestTemplateDef("کورس اضافه مسیر بالا و پایین پیش از درگیری بافر (Overtravel)", "mm", ">=", "100", ELEV_CAR_ALL),
+                TestTemplateDef("دقت توقف کابین در تراز طبقه (Stopping Accuracy)", "mm", "<=", "10", ELEV_CAR_WITH_DUMB),
+                TestTemplateDef("دقت هم‌ترازی مجدد در حین بارگیری و تخلیه (Leveling Accuracy)", "mm", "<=", "20", ELEV_CAR_ALL),
+                TestTemplateDef("انحراف سرعت واقعی حرکت کابین از سرعت نامی پلاک", "%", "<=", "5", ELEV_CAR_ALL),
+                TestTemplateDef("نیروی استاتیکی بسته شدن درب اتوماتیک کابین و طبقه", "N", "<=", "150", ELEV_CAR_ALL),
+                TestTemplateDef("انرژی جنبشی درب کشویی اتوماتیک در سرعت بسته شدن", "J", "<=", "10", ELEV_ROPE_INIT),
+                TestTemplateDef("عمق درگیری زبانه قفل مکانیکی درب طبقات پیش از برقراری کنتاکت", "mm", ">=", "7", ELEV_CAR_WITH_DUMB),
+                TestTemplateDef("عملکرد قفل مکانیکی و کنتاکت ایمنی تمام درب‌های طبقات (عدم حرکت با درب باز)", "", "manual", "قطع فوری مدار ایمنی در تمام طبقات", ELEV_CAR_WITH_DUMB),
                 TestTemplateDef("تست لیمیت‌گیر مکانیکی باز شدن درب کابین خارج از محدوده طبقه (Door Restrictor)", "mm", "<=", "50", "traction,mrl,hydraulic"),
-                TestTemplateDef("تست سنسور پرده نوری درب (Light Curtain) از ارتفاع ۲۵mm تا ۱۶۰۰mm", "", "manual", "برگشت فوری درب بدون برخورد", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("تست اضافه بار کابین (Overload در ۱۱۰٪ ظرفیت نامی)", "", "manual", "هشدار صوتی/نوری و ممانعت از حرکت", "traction,mrl,hydraulic,cargo,dumbwaiter"),
-                TestTemplateDef("تست ضربه‌گیرهای چاهک (Buffers) و کلید حد نهایی مسیر (Final Limit Switch)", "", "manual", "عملکرد صحیح و قطع دوطرفه تغذیه", "traction,mrl,hydraulic,cargo,dumbwaiter"),
-                TestTemplateDef("اختلاف کشش بین رشته‌های سیم‌بکسل تعلیق (تنش متعادل)", "%", "<=", "5", "traction,mrl,cargo"),
-                TestTemplateDef("کاهش قطر سیم‌بکسل نسبت به قطر نامی (سایش و خوردگی مجاز)", "%", "<=", "6", "traction,mrl,cargo"),
-                TestTemplateDef("حداکثر تعداد مفتول بریده در یک گام سیم‌بکسل (6d / 30d)", "عدد", "<=", "4", "traction,mrl,cargo"),
-                TestTemplateDef("تست کشش اصطکاکی (Traction Check) در توقف اضطراری بالا و پایین با بار ۱۲۵٪", "", "manual", "توقف بدون سر خوردن سیم‌بکسل", "traction,mrl"),
-                TestTemplateDef("تست کلید ایمنی فلکه کششی انتهایی / وزنه کشش گاورنر چاهک", "", "manual", "قطع مدار ایمنی هنگام شل‌شدن/پارگی", "traction,mrl,cargo"),
-                TestTemplateDef("ارتفاع نرده محافظ سقف کابین در صورت فاصله افقی > ۳۰cm (INSO 6303-20)", "mm", ">=", "700", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("زمان تاخیر مدار حداکثر زمان کار موتور (Motor Run Timer)", "s", "<=", "45", "traction,mrl,hydraulic,cargo,dumbwaiter"),
-                TestTemplateDef("تست شیر ترکیدگی لوله (Rupture Valve) در سرعت افت بیش از مجاز", "", "manual", "توقف مطمئن بدون سقوط", "hydraulic,dumbwaiter"),
-                TestTemplateDef("تست شیر محدودکننده جریان (Restrictor) در نزول دستی", "", "manual", "سرعت نزول ایمن ≤ 0.3 m/s", "hydraulic"),
-                TestTemplateDef("نسبت فشار تنظیم شیر اطمینان هیدرولیک (Relief Valve) به فشار بار کامل", "%", "<=", "140", "hydraulic"),
-                TestTemplateDef("افت آهسته کابین در توقف (Creep) در مدت ۱۰ دقیقه با بار نامی", "mm", "<=", "10", "hydraulic"),
-                TestTemplateDef("دمای کاری روغن مخزن پاوریونیت زیر بار مداوم", "°C", "<=", "70", "hydraulic"),
-                TestTemplateDef("تست هم‌ترازی خودکار مجدد (Anti-Creep / Re-leveling) و بازگشت خودکار طبقه پایه", "", "manual", "عملکرد صحیح در افت ≥ ۱۵mm", "hydraulic"),
-                TestTemplateDef("تست افت سقوط بار نامی و عملکرد ترمز دنده‌ای بالابر کارگاهی (INSO 12961)", "", "manual", "قفل فوری بدون لرزش و شکست دنده", "cargo"),
-                TestTemplateDef("انحراف شاغولی دکل و فاصله مجاز مهاربندی به سازه ساختمان", "mm", "<=", "25", "cargo"),
-                TestTemplateDef("تست سیستم تماس اضطراری ۲طرفه کابین و آژیر با تغذیه اضطراری", "", "manual", "مکالمه شفاف به نگهبانی/سرویس‌کار", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("روشنایی داخل کابین در حالت بهره‌برداری عادی (INSO 6303-20)", "lux", ">=", "100", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("روشنایی اضطراری داخل کابین در قطع برق (تداوم ≥ ۶۰ دقیقه)", "lux", ">=", "5", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("روشنایی فضای داخل چاه (در فاصله ۱ متری بالا و کف چاهک)", "lux", ">=", "50", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("روشنایی موتورخانه و فضای کار جلوی تابلو کنترل (MRL / موتورخانه)", "lux", ">=", "200", "traction,mrl,hydraulic,cargo"),
-                TestTemplateDef("تراز صدای داخل کابین در حین حرکت و توقف", "dB", "<=", "65", "traction,mrl,hydraulic"),
+                TestTemplateDef("تست سنسور پرده نوری درب (Light Curtain) از ارتفاع ۲۵mm تا ۱۶۰۰mm", "", "manual", "برگشت فوری درب بدون برخورد", ELEV_CAR_INIT),
+                TestTemplateDef("تست اضافه بار کابین (Overload در ۱۱۰٪ ظرفیت نامی)", "", "manual", "هشدار صوتی/نوری و ممانعت از حرکت", ELEV_CAR_WITH_DUMB),
+                TestTemplateDef("تست ضربه‌گیرهای چاهک (Buffers) و کلید حد نهایی مسیر (Final Limit Switch)", "", "manual", "عملکرد صحیح و قطع دوطرفه تغذیه", ELEV_CAR_WITH_DUMB),
+                TestTemplateDef("اختلاف کشش بین رشته‌های سیم‌بکسل تعلیق (تنش متعادل)", "%", "<=", "5", ELEV_ROPE_ALL),
+                TestTemplateDef("کاهش قطر سیم‌بکسل نسبت به قطر نامی (سایش و خوردگی مجاز)", "%", "<=", "6", ELEV_ROPE_ALL),
+                TestTemplateDef("حداکثر تعداد مفتول بریده در یک گام سیم‌بکسل (6d / 30d)", "عدد", "<=", "4", ELEV_ROPE_ALL),
+                TestTemplateDef("تست کشش اصطکاکی (Traction Check) در توقف اضطراری بالا و پایین با بار ۱۲۵٪", "", "manual", "توقف بدون سر خوردن سیم‌بکسل", ELEV_TRAC_MRL_INIT),
+                TestTemplateDef("تست کشش اصطکاکی سیم‌بکسل با کابین خالی در بالاترین طبقه و توقف اضطراری (پیوست ث ۶۳۰۳-۱)", "", "manual", "توقف مطمئن بدون لغزش سیم‌بکسل روی فلکه", ELEV_TRAC_MRL_PERIODIC),
+                TestTemplateDef("تست عدم بالارفتن کابین خالی هنگام نشست وزنه تعادل روی بافر (پیوست ث INSO 6303-1)", "", "manual", "عدم حرکت کابین و لغزش کنترل‌شده سیم‌بکسل", ELEV_TRAC_MRL_PERIODIC),
+                TestTemplateDef("کنترل عمق نشست سیم‌بکسل در شیار فلکه کششی و سایش نامتوازن شیارها (پیوست ث ۶۳۰۳-۱)", "mm", "<=", "2", ELEV_TRAC_MRL_PERIODIC),
+                TestTemplateDef("لقی مجموع بین کفشک راهنمای کابین/وزنه و ریل راهنما (سایش لقمه - پیوست ث ۶۳۰۳-۱)", "mm", "<=", "3", "traction_periodic,mrl_periodic,cargo_periodic"),
+                TestTemplateDef("تست کلید ایمنی فلکه کششی انتهایی / وزنه کشش گاورنر چاهک", "", "manual", "قطع مدار ایمنی هنگام شل‌شدن/پارگی", ELEV_ROPE_ALL),
+                TestTemplateDef("ارتفاع نرده محافظ سقف کابین در صورت فاصله افقی > ۳۰cm (INSO 6303-20)", "mm", ">=", "700", ELEV_CAR_INIT),
+                TestTemplateDef("زمان تاخیر مدار حداکثر زمان کار موتور (Motor Run Timer)", "s", "<=", "45", ELEV_CAR_WITH_DUMB),
+                TestTemplateDef("تست شیر ترکیدگی لوله (Rupture Valve) در سرعت افت بیش از مجاز", "", "manual", "توقف مطمئن بدون سقوط", "hydraulic,hydraulic_periodic,dumbwaiter,dumbwaiter_periodic"),
+                TestTemplateDef("تست شیر محدودکننده جریان (Restrictor) در نزول دستی", "", "manual", "سرعت نزول ایمن ≤ 0.3 m/s", ELEV_HYD_ALL),
+                TestTemplateDef("نسبت فشار تنظیم شیر اطمینان هیدرولیک (Relief Valve) به فشار بار کامل", "%", "<=", "140", ELEV_HYD_ALL),
+                TestTemplateDef("افت آهسته کابین در توقف (Creep) در مدت ۱۰ دقیقه", "mm", "<=", "10", ELEV_HYD_ALL),
+                TestTemplateDef("دمای کاری روغن مخزن پاوریونیت زیر بار مداوم", "°C", "<=", "70", ELEV_HYD_ALL),
+                TestTemplateDef("تست هم‌ترازی خودکار مجدد (Anti-Creep / Re-leveling) و بازگشت خودکار طبقه پایه", "", "manual", "عملکرد صحیح در افت ≥ ۱۵mm", ELEV_HYD_ALL),
+                TestTemplateDef("تست ادواری نشتی پوسته جک/سیلندر و شیر یک‌طرفه هیدرولیک (پیوست ث ۶۳۰۳-۲)", "", "manual", "بدون نشتی روغن و افت غیرمجاز در توقف", "hydraulic_periodic"),
+                TestTemplateDef("تست افت سقوط بار نامی و عملکرد ترمز دنده‌ای بالابر کارگاهی (INSO 12961)", "", "manual", "قفل فوری بدون لرزش و شکست دنده", ELEV_CARGO_ALL),
+                TestTemplateDef("انحراف شاغولی دکل و فاصله مجاز مهاربندی به سازه ساختمان", "mm", "<=", "25", ELEV_CARGO_ALL),
+                TestTemplateDef("تست سیستم تماس اضطراری ۲طرفه کابین و آژیر با تغذیه اضطراری", "", "manual", "مکالمه شفاف به نگهبانی/سرویس‌کار", ELEV_CAR_ALL),
+                TestTemplateDef("روشنایی داخل کابین در حالت بهره‌برداری عادی (INSO 6303-20)", "lux", ">=", "100", ELEV_CAR_INIT),
+                TestTemplateDef("روشنایی داخل کابین در حالت بهره‌برداری عادی (پیوست ث INSO 6303-1)", "lux", ">=", "50", ELEV_PERIODIC_CAR),
+                TestTemplateDef("روشنایی اضطراری داخل کابین در قطع برق (تداوم ≥ ۶۰ دقیقه)", "lux", ">=", "5", ELEV_CAR_ALL),
+                TestTemplateDef("روشنایی فضای داخل چاه (در فاصله ۱ متری بالا و کف چاهک)", "lux", ">=", "50", ELEV_CAR_ALL),
+                TestTemplateDef("روشنایی موتورخانه و فضای کار جلوی تابلو کنترل (MRL / موتورخانه)", "lux", ">=", "200", ELEV_CAR_ALL),
+                TestTemplateDef("تراز صدای داخل کابین در حین حرکت و توقف", "dB", "<=", "65", "traction,traction_periodic,mrl,mrl_periodic,hydraulic,hydraulic_periodic"),
                 TestTemplateDef("زاویه شیب پله‌برقی (حداکثر مجاز INSO 13836-1)", "°", "<=", "30", "escalator"),
                 TestTemplateDef("سرعت نامی پله‌برقی با شیب تا ۳۰ درجه", "m/s", "<=", "0.75", "escalator"),
-                TestTemplateDef("فاصله دندانه صفحه‌شانه تا شیار پله (Comb Plate Mesh)", "mm", "<=", "4", "escalator"),
-                TestTemplateDef("فاصله افقی لبه پله تا دیواره دامنه هر سمت (Skirt Clearance)", "mm", "<=", "4", "escalator"),
-                TestTemplateDef("فاصله بین دو پله متوالی در مسیر افقی و مایل (Step Gap)", "mm", "<=", "6", "escalator"),
-                TestTemplateDef("مسافت توقف ترمز اصلی پله‌برقی در سرعت ۰.۵ m/s (بدون بار - INSO 22517)", "m", "<=", "1.0", "escalator"),
+                TestTemplateDef("فاصله دندانه صفحه‌شانه تا شیار پله (Comb Plate Mesh)", "mm", "<=", "4", ELEV_ESC_ALL),
+                TestTemplateDef("فاصله افقی لبه پله تا دیواره دامنه هر سمت (Skirt Clearance)", "mm", "<=", "4", ELEV_ESC_ALL),
+                TestTemplateDef("فاصله بین دو پله متوالی در مسیر افقی و مایل (Step Gap)", "mm", "<=", "6", ELEV_ESC_ALL),
+                TestTemplateDef("مسافت توقف ترمز اصلی پله‌برقی در سرعت ۰.۵ m/s (بدون بار - INSO 22517)", "m", "<=", "1.0", ELEV_ESC_ALL),
                 TestTemplateDef("تست عملکرد ترمز اصلی پله‌برقی با بار ترمز استاندارد (Brake Load)", "", "manual", "توقف در بازه جدول INSO 13836-1", "escalator"),
-                TestTemplateDef("اختلاف سرعت دستگیره متحرک (Handrail) نسبت به سرعت پله", "%", "<=", "2", "escalator"),
-                TestTemplateDef("زمان واکنش توقف اضطراری دکمه‌های بالا/پایین و میکروسوئیچ ورودی هندریل", "s", "<=", "1", "escalator"),
-                TestTemplateDef("آزمون سنسور ضربه و گیرکردن صفحه شانه (Comb Impact Switch)", "", "manual", "توقف فوری با نیروی افقی/عمودی", "escalator"),
-                TestTemplateDef("آزمون سوئیچ انحراف دامنه (Skirt Deflection) با نیروی ۱۵۰۰N", "mm", "<=", "4", "escalator"),
-                TestTemplateDef("آزمون سنسور افتادگی پله (Missing Step)، شکست زنجیر محرکه و پله", "", "manual", "توقف فوری و قفل خطا", "escalator"),
-                TestTemplateDef("تست کنترل افزایش سرعت (> 1.2x) و تغییر جهت ناخواسته پله‌برقی", "", "manual", "توقف فوری پیش از معکوس شدن", "escalator"),
-                TestTemplateDef("عملکرد ترمز کمکی پله‌برقی (Auxiliary Brake در سرعت > 1.4x یا قطع زنجیر)", "", "manual", "درگیری مستقل مکانیکی", "escalator"),
-                TestTemplateDef("تراز صدای موتورخانه / درایو پله‌برقی و پیاده‌رو متحرک", "dB", "<=", "70", "escalator"),
-                TestTemplateDef("روشنایی در سطوح ورودی، خروجی و زیر پله‌های پله‌برقی (INSO 13836-1)", "lux", ">=", "50", "escalator"),
-                TestTemplateDef("حداکثر ارتفاع داخلی کابین غذابر جهت ممانعت از ورود نفر (INSO 6303-3)", "m", "<=", "1.2", "dumbwaiter"),
-                TestTemplateDef("حداکثر مساحت کف کابین غذابر (INSO 6303-3)", "m²", "<=", "1.0", "dumbwaiter"),
-                TestTemplateDef("سرعت نامی مجاز بالابر غذابر (INSO 6303-3)", "m/s", "<=", "1.0", "dumbwaiter"),
-                TestTemplateDef("تست سنسور شل‌شدن یا پارگی تسمه/سیم‌بکسل/زنجیر تعلیق بالابر غذابر", "", "manual", "قطع فوری تغذیه موتور", "dumbwaiter"),
-                TestTemplateDef("تست پایه نگهداری تعمیرات و شیر ضدترکیدگی داک‌لولر و هم‌سطح‌ساز بار", "", "manual", "قفل مکانیکی مطمئن و بدون افت", "dumbwaiter"),
+                TestTemplateDef("اختلاف سرعت دستگیره متحرک (Handrail) نسبت به سرعت پله", "%", "<=", "2", ELEV_ESC_ALL),
+                TestTemplateDef("زمان واکنش توقف اضطراری دکمه‌های بالا/پایین و میکروسوئیچ ورودی هندریل", "s", "<=", "1", ELEV_ESC_ALL),
+                TestTemplateDef("آزمون سنسور ضربه و گیرکردن صفحه شانه (Comb Impact Switch)", "", "manual", "توقف فوری با نیروی افقی/عمودی", ELEV_ESC_ALL),
+                TestTemplateDef("آزمون سوئیچ انحراف دامنه (Skirt Deflection) با نیروی ۱۵۰۰N", "mm", "<=", "4", ELEV_ESC_ALL),
+                TestTemplateDef("آزمون سنسور افتادگی پله (Missing Step)، شکست زنجیر محرکه و پله", "", "manual", "توقف فوری و قفل خطا", ELEV_ESC_ALL),
+                TestTemplateDef("تست کنترل افزایش سرعت (> 1.2x) و تغییر جهت ناخواسته پله‌برقی", "", "manual", "توقف فوری پیش از معکوس شدن", ELEV_ESC_ALL),
+                TestTemplateDef("عملکرد ترمز کمکی پله‌برقی (Auxiliary Brake در سرعت > 1.4x یا قطع زنجیر)", "", "manual", "درگیری مستقل مکانیکی", ELEV_ESC_ALL),
+                TestTemplateDef("تست ادواری ترمز اصلی، ترمز کمکی و شاسی‌های ایمنی پله‌برقی موجود (INSO 13836-2 / 22517)", "", "manual", "توقف در حد مجاز بدون لغزش و قطع کامل ایمنی", "escalator_periodic"),
+                TestTemplateDef("بازرسی ادواری سایش زنجیر پله، دندانه‌های شانه و فاصله دامنه پله‌برقی موجود (INSO 22517)", "", "manual", "بدون کشیدگی زنجیر، شکستگی دندانه یا لقی", "escalator_periodic"),
+                TestTemplateDef("تراز صدای موتورخانه / درایو پله‌برقی و پیاده‌رو متحرک", "dB", "<=", "70", ELEV_ESC_ALL),
+                TestTemplateDef("روشنایی در سطوح ورودی، خروجی و زیر پله‌های پله‌برقی", "lux", ">=", "50", ELEV_ESC_ALL),
+                TestTemplateDef("حداکثر ارتفاع داخلی کابین غذابر جهت ممانعت از ورود نفر (INSO 6303-3)", "m", "<=", "1.2", ELEV_DUMB_ALL),
+                TestTemplateDef("حداکثر مساحت کف کابین غذابر (INSO 6303-3)", "m²", "<=", "1.0", ELEV_DUMB_ALL),
+                TestTemplateDef("سرعت نامی مجاز بالابر غذابر (INSO 6303-3)", "m/s", "<=", "1.0", ELEV_DUMB_ALL),
+                TestTemplateDef("تست سنسور شل‌شدن یا پارگی تسمه/سیم‌بکسل/زنجیر تعلیق بالابر غذابر", "", "manual", "قطع فوری تغذیه موتور", ELEV_DUMB_ALL),
+                TestTemplateDef("تست ادواری قفل درب، حد بالا/پایین و سنسور تعلیق غذابر موجود (پیوست ث INSO 6303-3)", "", "manual", "عدم باز شدن درب بدون کابین و قطع مدار ایمنی", "dumbwaiter_periodic"),
+                TestTemplateDef("تست پایه نگهداری تعمیرات و شیر ضدترکیدگی داک‌لولر و هم‌سطح‌ساز بار", "", "manual", "قفل مکانیکی مطمئن و بدون افت", ELEV_DUMB_ALL),
                 TestTemplateDef("مقاومت عایقی مدارهای قدرت و فرمان تابلو در ولتاژ تست 500V DC", "MΩ", ">=", "1.0", ELEV_ALL),
-                TestTemplateDef("مقاومت عایقی مدار ایمنی الکتریکی در ۵۰۰V DC (INSO 6303-20)", "MΩ", ">=", "0.5", ELEV_ALL),
+                TestTemplateDef("مقاومت عایقی مدار ایمنی الکتریکی در ۵۰۰V DC", "MΩ", ">=", "0.5", ELEV_ALL),
                 TestTemplateDef("مقاومت هم‌بندی ارت بدنه موتور، تابلو، کابین و ریل‌های راهنما", "Ω", "<=", "0.1", ELEV_ALL),
                 TestTemplateDef("زمان قطع کلید محافظ جان (RCD 30mA) مدار روشنایی و پریز در 5×IΔn", "ms", "<=", "40", ELEV_ALL),
                 TestTemplateDef("جریان قطع واقعی کلید محافظ جان (RCD) در آزمون رمپ", "mA", "<=", "30", ELEV_ALL)
@@ -1289,137 +1458,195 @@ object DefaultTemplates {
                     title = "۱. مستندات فنی، استاندارد نصب و علائم بهره‌برداری",
                     equipTypeFilter = ELEV_ALL,
                     items = listOf(
-                        ChecklistItemDef("el0a", "پرونده فنی کامل شامل نقشه‌های تاییدشده سازه چاه و مدار الکتریکی موجود است", "INSO 6303-20 / مبحث ۱۵"),
+                        ChecklistItemDef("el0a", "پرونده فنی کامل شامل نقشه‌های تاییدشده سازه چاه و مدار الکتریکی موجود است", "INSO 6303-1 / 6303-20"),
                         ChecklistItemDef("el0b", "گواهینامه بازرسی استاندارد اولیه یا تاییدیه ادواری سالانه معتبر موجود است", "INSO 6303-1 / سامانه توانمند"),
                         ChecklistItemDef("el0c", "قرارداد سرویس و نگهداری معتبر به همراه ثبت مستمر گزارش‌های سرویس ماهانه موجود است", "مبحث ۱۵ مقررات ملی"),
-                        ChecklistItemDef("el0d", "پلاک مشخصات فنی و ظرفیت مجاز (نفر/کیلوگرم) در داخل کابین یا ورودی تجهیز نصب شده است", "INSO 6303-20 / INSO 13836-1"),
-                        ChecklistItemDef("el0e", "شماره تماس شرکت سرویس‌کار ۲۴ ساعته و دستورالعمل مکتوب نجات اضطراری در محل نصب شده است", "مبحث ۱۵ / INSO 6303-20"),
-                        ChecklistItemDef("el0f", "برچسب‌های هشدار خطر برق‌گرفتگی روی درب تابلو فرمان و ورودی موتورخانه نصب و خواناست", "مبحث ۱۳ / INSO 6303-20"),
-                        ChecklistItemDef("el0g", "دسترسی به موتورخانه، تابلو فرمان و چاه فقط برای افراد مجاز با قفل اختصاصی ایمن محدود شده است", "INSO 6303-20 / INSO 13836-1"),
-                        ChecklistItemDef("el0h", "کلید مثلثی اضطراری بازگشایی درب طبقات در اختیار فرد آموزش‌دیده/نگهبانی نگهداری می‌شود", "INSO 6303-20"),
+                        ChecklistItemDef("el0d", "پلاک مشخصات فنی و ظرفیت مجاز (نفر/کیلوگرم) در داخل کابین یا ورودی تجهیز نصب شده است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("el0e", "شماره تماس شرکت سرویس‌کار ۲۴ ساعته و دستورالعمل مکتوب نجات اضطراری در محل نصب شده است", "مبحث ۱۵ / INSO 6303-1"),
+                        ChecklistItemDef("el0f", "برچسب‌های هشدار خطر برق‌گرفتگی روی درب تابلو فرمان و ورودی موتورخانه نصب و خواناست", "مبحث ۱۳ / INSO 6303-1"),
+                        ChecklistItemDef("el0g", "دسترسی به موتورخانه، تابلو فرمان و چاه فقط برای افراد مجاز با قفل اختصاصی ایمن محدود شده است", "INSO 6303-1 / 13836-1"),
+                        ChecklistItemDef("el0h", "کلید مثلثی اضطراری بازگشایی درب طبقات در اختیار فرد آموزش‌دیده/نگهبانی نگهداری می‌شود", "INSO 6303-1 / 6303-20"),
                         ChecklistItemDef("el0i", "دفترچه ثبت گزارش خرابی‌ها، حوادث و تعمیرات در پرونده فنی ساختمان نگهداری می‌شود", "INSO 6303-1"),
-                        ChecklistItemDef("el0j", "پلاک استاندارد ملی و علائم ایمنی مسیر تخلیه اضطراری به شکل خوانا نصب شده‌اند", "INSO 6303-20 / مبحث ۱۵")
+                        ChecklistItemDef("el0j", "پلاک استاندارد ملی و علائم ایمنی مسیر تخلیه اضطراری به شکل خوانا نصب شده‌اند", "INSO 6303-1 / مبحث ۱۵")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۲. موتورخانه، فلکه‌ها و سیستم نجات کششی (Traction)",
+                    title = "۲. موتورخانه، فلکه‌ها و سیستم نجات کششی (بهره‌برداری ایمن)",
+                    equipTypeFilter = ELEV_TRAC_ALL,
+                    items = listOf(
+                        ChecklistItemDef("et01", "درب موتورخانه فلزی با قفل کلیدخور مناسب بوده و به سمت بیرون باز می‌شود", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("et03", "سیستم تهویه مناسب موتورخانه جهت حفظ دمای کاری مناسب تابلو و موتور فعال است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("et04", "هیچ‌گونه لوله‌کشی آب، گاز یا تأسیسات غیرمرتبط از فضای موتورخانه عبور نکرده است", "INSO 6303-1 / مبحث ۱۵"),
+                        ChecklistItemDef("et05", "روشنایی حداقل ۲۰۰ لوکس روی کف موتورخانه و جلوی تابلو کنترل برقرار است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("et06", "کلید قطع اصلی تغذیه قدرت با قابلیت قفل‌گذاری (LOTO) در دسترس ورودی موتورخانه نصب است", "INSO 6303-1 / مبحث ۱۳"),
+                        ChecklistItemDef("et07", "کلید مستقل روشنایی چاه و کابین از کلید قطع اصلی موتور جدا شده است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("et08", "کپسول اطفای حریق سالم و شارژشده CO2 در ورودی موتورخانه نصب شده است", "مبحث ۳ و ۱۵"),
+                        ChecklistItemDef("et09", "حفاظ مکانیکی ایمن روی فلکه کششی، فلکه هرزگرد و نقاط گیر افتادن نصب شده است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("et10", "شیارهای فلکه کششی سالم بوده و فاقد سایش غیرمتعارف یا لغزش غیرمجاز است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("et11", "پیچ تنظیم گاورنر دارای پلمب معتبر بوده و سرعت تریپ پلاک با سرعت نامی منطبق است", "INSO 6303-1 / 6303-50"),
+                        ChecklistItemDef("et12", "روزنه‌های عبور سیم‌بکسل در کف موتورخانه دارای لبه محافظ (حداقل ۵۰mm) و غلاف ایمن است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("et15", "لنت‌های ترمز موتور و سطح روغن گیربکس بدون نشتی و سایش در وضعیت سالم هستند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("et16", "چرخ دستی نجات، اهرم آزادسازی دستی ترمز و علامت تراز طبقات روی سیم‌بکسل آماده و سالم‌اند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("et17", "کفپوش عایق الکتریکی استاندارد جلوی تابلو فرمان پهن شده و فضای کار کافی برقرار است", "مبحث ۱۳ و ۱۵"),
+                        ChecklistItemDef("et18", "کنترل فاز، حفاظت حرارتی موتور و تایمر حداکثر زمان کار موتور (Motor Run Timer) فعال‌اند", "INSO 6303-1 / 6303-20")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۲-ب. الزامات تکمیلی ساخت و نصب موتورخانه (بازرسی اولیه INSO 6303-20)",
                     equipTypeFilter = "traction",
                     items = listOf(
-                        ChecklistItemDef("et01", "درب موتورخانه فلزی با قفل کلیدخور مناسب بوده و به سمت بیرون باز می‌شود", "INSO 6303-20"),
-                        ChecklistItemDef("et02", "مسیر دسترسی و ابعاد مفید فضای موتورخانه مطابق حداقل‌های استاندارد است", "INSO 6303-20 / مبحث ۱۵"),
-                        ChecklistItemDef("et03", "سیستم تهویه مناسب موتورخانه جهت حفظ دمای کاری ۵ تا ۴۰ درجه سانتی‌گراد فعال است", "INSO 6303-20"),
-                        ChecklistItemDef("et04", "هیچ‌گونه لوله‌کشی آب، گاز یا تأسیسات غیرمرتبط از فضای موتورخانه عبور نکرده است", "INSO 6303-20 / مبحث ۱۵"),
-                        ChecklistItemDef("et05", "روشنایی حداقل ۲۰۰ لوکس روی کف موتورخانه و جلوی تابلو کنترل برقرار است", "INSO 6303-20"),
-                        ChecklistItemDef("et06", "کلید قطع اصلی تغذیه قدرت با قابلیت قفل‌گذاری (LOTO) در دسترس ورودی موتورخانه نصب است", "INSO 6303-20 / مبحث ۱۳"),
-                        ChecklistItemDef("et07", "کلید مستقل روشنایی چاه و کابین از کلید قطع اصلی موتور جدا شده است", "INSO 6303-20"),
-                        ChecklistItemDef("et08", "کپسول اطفای حریق سالم و شارژشده CO2 در ورودی موتورخانه نصب شده است", "مبحث ۳ و ۱۵"),
-                        ChecklistItemDef("et09", "حفاظ مکانیکی ایمن روی فلکه کششی، فلکه هرزگرد و نقاط گیر افتادن نصب شده است", "INSO 6303-20"),
-                        ChecklistItemDef("et10", "شیارهای فلکه کششی سالم بوده و فاقد سایش غیرمتعارف یا لغزش غیرمجاز است", "INSO 6303-20"),
-                        ChecklistItemDef("et11", "پیچ تنظیم گاورنر دارای پلمب معتبر بوده و سرعت تریپ پلاک با سرعت نامی منطبق است", "INSO 6303-50"),
-                        ChecklistItemDef("et12", "روزنه‌های عبور سیم‌بکسل در کف موتورخانه دارای لبه محافظ (حداقل ۵۰mm) و غلاف ایمن است", "INSO 6303-20"),
+                        ChecklistItemDef("et02", "مسیر دسترسی و ابعاد مفید فضای موتورخانه مطابق حداقل‌های استاندارد جدید است", "INSO 6303-20 / مبحث ۱۵"),
                         ChecklistItemDef("et13", "قلاب/تیرآهن استاندارد با ظرفیت بار مجاز ثبت‌شده در سقف بالای موتور نصب است", "INSO 6303-20"),
                         ChecklistItemDef("et14", "سکوهای دارای اختلاف سطح بیش از ۵۰۰mm در کف موتورخانه مجهز به نرده محافظ و قرنیز هستند", "INSO 6303-20"),
-                        ChecklistItemDef("et15", "لنت‌های ترمز موتور و سطح روغن گیربکس بدون نشتی و سایش در وضعیت سالم هستند", "INSO 6303-20"),
-                        ChecklistItemDef("et16", "چرخ دستی نجات، اهرم آزادسازی دستی ترمز و علامت تراز طبقات روی سیم‌بکسل آماده و سالم‌اند", "INSO 6303-20"),
-                        ChecklistItemDef("et17", "کفپوش عایق الکتریکی استاندارد جلوی تابلو فرمان پهن شده و فضای کار حداقل ۷۰۰mm برقرار است", "مبحث ۱۳ و ۱۵"),
-                        ChecklistItemDef("et18", "کنترل فاز، حفاظت حرارتی موتور و تایمر حداکثر زمان کار موتور (Motor Run Timer) فعال‌اند", "INSO 6303-20")
+                        ChecklistItemDef("et19", "ارتفاع مفید موتورخانه (حداقل ۲.۱ متر) و فضای کار ۷۰۰mm جلوی تابلو فرمان رعایت شده است", "INSO 6303-20")
                     )
                 ),
                 ChecklistSectionDef(
                     title = "۳. سیستم آسانسور بدون موتورخانه (MRL)",
-                    equipTypeFilter = "mrl",
+                    equipTypeFilter = ELEV_MRL_ALL,
                     items = listOf(
-                        ChecklistItemDef("em01", "تابلو کنترل و نجات اضطراری بالاترین طبقه دارای قفل ایمن و شیشه دید مناسب است", "INSO 6303-20"),
-                        ChecklistItemDef("em02", "برچسب راهنمای عملیات نجات و گوشی اینترکام متصل به کابین روی تابلو نصب است", "INSO 6303-20"),
-                        ChecklistItemDef("em03", "نمایشگر جهت حرکت و هم‌ترازی کابین روی تابلو نجات بدون بازکردن درب چاه عمل می‌کند", "INSO 6303-20"),
-                        ChecklistItemDef("em04", "باتری سیستم نجات اضطراری (UPS/ARD) و کلید آزادسازی الکتریکی ترمز سالم‌اند", "INSO 6303-20"),
-                        ChecklistItemDef("em05", "ترمز دوقلوی موتور گیرلس دارای میکروسوئیچ نظارت مستقل بر باز و بسته شدن هر دو کفشک است", "INSO 6303-20"),
-                        ChecklistItemDef("em06", "گاورنر از راه دور (Remote Trip & Reset) بدون نیاز به ورود به چاه تست شده و پلمب دارد", "INSO 6303-20 / 6303-50"),
-                        ChecklistItemDef("em07", "پین ایمنی مکانیکی و شاسی‌های قفل توقف کار روی سقف کابین سالم و در دسترس‌اند", "INSO 6303-20"),
-                        ChecklistItemDef("em08", "فضا و دریچه دسترسی سرویس روی سقف یا بالاترین طبقه دارای قفل و نور کافی است", "INSO 6303-20"),
-                        ChecklistItemDef("em09", "فن خنک‌کننده درایو VVVF و تهویه فضای بالای چاه بدون گرفتگی و خطای دمای بالا کار می‌کند", "INSO 6303-20"),
+                        ChecklistItemDef("em01", "تابلو کنترل و نجات اضطراری بالاترین طبقه دارای قفل ایمن و شیشه دید مناسب است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("em02", "برچسب راهنمای عملیات نجات و گوشی اینترکام متصل به کابین روی تابلو نصب است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("em03", "نمایشگر جهت حرکت و هم‌ترازی کابین روی تابلو نجات بدون بازکردن درب چاه عمل می‌کند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("em04", "باتری سیستم نجات اضطراری (UPS/ARD) و کلید آزادسازی الکتریکی ترمز سالم‌اند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("em05", "ترمز دوقلوی موتور گیرلس دارای میکروسوئیچ نظارت مستقل بر باز و بسته شدن هر دو کفشک است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("em06", "گاورنر از راه دور (Remote Trip & Reset) بدون نیاز به ورود به چاه تست شده و پلمب دارد", "INSO 6303-1 / 6303-50"),
+                        ChecklistItemDef("em07", "پین ایمنی مکانیکی و شاسی‌های قفل توقف کار روی سقف کابین سالم و در دسترس‌اند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("em08", "فضا و دریچه دسترسی سرویس روی سقف یا بالاترین طبقه دارای قفل و نور کافی است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("em09", "فن خنک‌کننده درایو VVVF و تهویه فضای بالای چاه بدون گرفتگی و خطای دمای بالا کار می‌کند", "INSO 6303-1 / 6303-20"),
                         ChecklistItemDef("em10", "بست کششی مطمئن (Strain Relief) و اتصال ارت شیلد کابل‌های موتور گیرلس و انکودر برقرار است", "INSO 6303-20 / مبحث ۱۳")
                     )
                 ),
                 ChecklistSectionDef(
                     title = "۴. پاوریونیت و ایمنی آسانسور هیدرولیک",
-                    equipTypeFilter = "hydraulic",
+                    equipTypeFilter = ELEV_HYD_ALL,
                     items = listOf(
-                        ChecklistItemDef("eh01", "بدنه مخزن روغن پاوریونیت سالم بوده و سینی نشت‌گیر مناسب زیر مخزن قرار دارد", "INSO 6303-2 / 6303-20"),
-                        ChecklistItemDef("eh02", "فشارسنج روغن و شیر قطع دستی مسیر بین جک و پاوریونیت سالم و بدون نشتی است", "INSO 6303-20"),
-                        ChecklistItemDef("eh03", "شیلنگ‌های فشار قوی هیدرولیک دارای تاریخ تولید معتبر بوده و عاری از ترک یا سایش هستند", "INSO 6303-20"),
-                        ChecklistItemDef("eh04", "شیر ترکیدگی لوله (Rupture Valve) مستقیماً روی سیلندر جک نصب و پلمب کارخانه دارد", "INSO 6303-2 / 6303-20"),
-                        ChecklistItemDef("eh05", "شیر اطمینان فشار بالا (Pressure Relief Valve) پلمب شده و با فشار مجاز پلاک منطبق است", "INSO 6303-20"),
-                        ChecklistItemDef("eh06", "پمپ دستی بالابر اضطراری و شیر پایین‌آورنده دستی با سرعت کنترل‌شده سالم و فعال‌اند", "INSO 6303-20"),
-                        ChecklistItemDef("eh07", "سنسور سطح حداقل روغن و ترموستات دمای بیش از حد روغن در مخزن عمل می‌کنند", "INSO 6303-20"),
-                        ChecklistItemDef("eh08", "تایمر حداکثر زمان کار موتور پمپ هیدرولیک روی تابلو تنظیم و فعال است", "INSO 6303-20"),
-                        ChecklistItemDef("eh09", "سیستم ضدلغزش جک (Anti-Creep / Re-leveling) و بازگشت خودکار به طبقه پایه فعال است", "INSO 6303-20"),
+                        ChecklistItemDef("eh01", "بدنه مخزن روغن پاوریونیت سالم بوده و سینی نشت‌گیر مناسب زیر مخزن قرار دارد", "INSO 6303-2"),
+                        ChecklistItemDef("eh02", "فشارسنج روغن و شیر قطع دستی مسیر بین جک و پاوریونیت سالم و بدون نشتی است", "INSO 6303-2"),
+                        ChecklistItemDef("eh03", "شیلنگ‌های فشار قوی هیدرولیک دارای تاریخ تولید معتبر بوده و عاری از ترک یا سایش هستند", "INSO 6303-2"),
+                        ChecklistItemDef("eh04", "شیر ترکیدگی لوله (Rupture Valve) مستقیماً روی سیلندر جک نصب و پلمب کارخانه دارد", "INSO 6303-2"),
+                        ChecklistItemDef("eh05", "شیر اطمینان فشار بالا (Pressure Relief Valve) پلمب شده و با فشار مجاز پلاک منطبق است", "INSO 6303-2"),
+                        ChecklistItemDef("eh06", "پمپ دستی بالابر اضطراری و شیر پایین‌آورنده دستی با سرعت کنترل‌شده سالم و فعال‌اند", "INSO 6303-2"),
+                        ChecklistItemDef("eh07", "سنسور سطح حداقل روغن و ترموستات دمای بیش از حد روغن در مخزن عمل می‌کنند", "INSO 6303-2"),
+                        ChecklistItemDef("eh08", "تایمر حداکثر زمان کار موتور پمپ هیدرولیک روی تابلو تنظیم و فعال است", "INSO 6303-2"),
+                        ChecklistItemDef("eh09", "سیستم ضدلغزش جک (Anti-Creep / Re-leveling) و بازگشت خودکار به طبقه پایه فعال است", "INSO 6303-2"),
                         ChecklistItemDef("eh10", "کاسه‌نمدهای سرسیلندر جک بدون نشتی روغن بوده و پله‌های جک تلسکوپی هم‌زمان حرکت می‌کنند", "INSO 6303-2"),
-                        ChecklistItemDef("eh11", "پایه‌های جک در چاهک کاملاً تراز بوده و شیر هواگیری سرسیلندر سالم است", "INSO 6303-20"),
-                        ChecklistItemDef("eh12", "کلید ایمنی شل‌شدن سیم‌بکسل یا زنجیر در سیستم‌های هیدرولیک غیرمستقیم فعال است", "INSO 6303-20"),
-                        ChecklistItemDef("eh13", "قفل پنجه یا پاراشوت مکانیکی در صورت عبور چاه از زیر فضای قابل تردد نصب و سالم است", "INSO 6303-20"),
-                        ChecklistItemDef("eh14", "اتاق پاوریونیت دارای کپسول اطفای حریق، تهویه کافی و روشنایی حداقل ۲۰۰ لوکس است", "مبحث ۳ و ۱۵ / INSO 6303-20")
+                        ChecklistItemDef("eh11", "پایه‌های جک در چاهک کاملاً تراز بوده و شیر هواگیری سرسیلندر سالم است", "INSO 6303-2"),
+                        ChecklistItemDef("eh12", "کلید ایمنی شل‌شدن سیم‌بکسل یا زنجیر در سیستم‌های هیدرولیک غیرمستقیم فعال است", "INSO 6303-2"),
+                        ChecklistItemDef("eh13", "قفل پنجه یا پاراشوت مکانیکی در صورت عبور چاه از زیر فضای قابل تردد نصب و سالم است", "INSO 6303-2"),
+                        ChecklistItemDef("eh14", "اتاق پاوریونیت دارای کپسول اطفای حریق، تهویه کافی و روشنایی حداقل ۲۰۰ لوکس است", "مبحث ۳ و ۱۵ / INSO 6303-2")
                     )
                 ),
                 ChecklistSectionDef(
                     title = "۵. آسانسور باربر و کارگاهی (حفاظت و مدار قفل)",
-                    equipTypeFilter = "cargo",
+                    equipTypeFilter = ELEV_CARGO_ALL,
                     items = listOf(
-                        ChecklistItemDef("ec01", "ریل‌ها و براکت‌های چاه از نظر استحکام متناسب با ضربه بارگیری لیفتراک و جک‌پالت سالم‌اند", "INSO 6303-20"),
-                        ChecklistItemDef("ec02", "پلاک ظرفیت بار مجاز (کیلوگرم) در ورودی تمام طبقات و داخل کابین نصب شده است", "INSO 6303-20 / INSO 12961"),
+                        ChecklistItemDef("ec01", "ریل‌ها و براکت‌های چاه از نظر استحکام متناسب با ضربه بارگیری لیفتراک و جک‌پالت سالم‌اند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("ec02", "پلاک ظرفیت بار مجاز (کیلوگرم) در ورودی تمام طبقات و داخل کابین نصب شده است", "INSO 6303-1 / INSO 12961"),
                         ChecklistItemDef("ec03", "تابلو خوانای «حمل مسافر اکیداً ممنوع» روی ورودی بالابرهای باری خالص نصب شده است", "INSO 12961 / مبحث ۱۵"),
-                        ChecklistItemDef("ec04", "قفل مکانیکی و میکروسوئیچ تایید بسته بودن کامل درب‌های طبقات و کابین سالم‌اند", "INSO 6303-20"),
-                        ChecklistItemDef("ec05", "ضربه‌گیر دیواره‌های داخلی و کفپوش ضدلغزش کابین باربر در وضعیت ایمن هستند", "INSO 6303-20"),
-                        ChecklistItemDef("ec06", "حسگر اضافه‌بار و چراغ یا آژیر هشدار هنگام حرکت کابین باربر فعال است", "INSO 6303-20"),
+                        ChecklistItemDef("ec04", "قفل مکانیکی و میکروسوئیچ تایید بسته بودن کامل درب‌های طبقات و کابین سالم‌اند", "INSO 6303-1 / 12961"),
+                        ChecklistItemDef("ec05", "ضربه‌گیر دیواره‌های داخلی و کفپوش ضدلغزش کابین باربر در وضعیت ایمن هستند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("ec06", "حسگر اضافه‌بار و چراغ یا آژیر هشدار هنگام حرکت کابین باربر فعال است", "INSO 6303-1 / 6303-20"),
                         ChecklistItemDef("ec07", "دنده و چرخ‌دنده شانه (Rack & Pinion) یا درام سیم‌بکسل بدون شکستگی، سایش بیش از حد و نشتی است", "INSO 12961 / EN 12159"),
                         ChecklistItemDef("ec08", "مهاربندی دکل بالابر کارگاهی به سازه ساختمان در فواصل استاندارد طبق نقشه اجرا شده است", "INSO 12961"),
                         ChecklistItemDef("ec09", "فنس حفاظتی پایه و دروازه‌های ورودی طبقات بالابر کارگاهی مجهز به اینترلاک ایمن هستند", "INSO 12961 / EN 12159"),
                         ChecklistItemDef("ec10", "گواهینامه معتبر تست افت سقوط (Drop Test) برای پاراشوت سانتریفیوژ بالابر کارگاهی موجود است", "INSO 12961"),
                         ChecklistItemDef("ec11", "کلید قطع اضطراری بالا و پایین دکل و میکروسوئیچ‌های حد نهایی مسیر فعال‌اند", "INSO 12961"),
-                        ChecklistItemDef("ec12", "روشنایی محافظ‌دار، خط ارتباط صوتی و راه نجات اضطراری کابین در وضعیت سالم است", "INSO 6303-20")
+                        ChecklistItemDef("ec12", "روشنایی محافظ‌دار، خط ارتباط صوتی و راه نجات اضطراری کابین در وضعیت سالم است", "INSO 6303-1 / 6303-20")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۶. چاه، فضای پناه، ریل‌ها، سیم‌بکسل‌ها و چاهک",
-                    equipTypeFilter = "traction,mrl,hydraulic,cargo",
+                    title = "۶. چاه، ریل‌ها، سیم‌بکسل‌ها و چاهک (بهره‌برداری ایمن)",
+                    equipTypeFilter = ELEV_CAR_ALL,
                     items = listOf(
-                        ChecklistItemDef("es01", "دیواره چاه کاملاً بسته بوده و بین دو آسانسور در یک چاه مشترک جداکننده استاندارد نصب است", "INSO 6303-20"),
+                        ChecklistItemDef("es01", "دیواره چاه کاملاً بسته بوده و بین دو آسانسور در یک چاه مشترک جداکننده استاندارد نصب است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("es03", "ریل‌های راهنمای کابین و وزنه تعادل کاملاً شاغولی، تراز و دارای روغن‌کاری مناسب‌اند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("es04", "لقمه و براکت‌های اتصال ریل به دیواره چاه عاری از ترک، خوردگی یا پیچ شل‌شدگی هستند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("es05", "سیم‌بکسل‌های کششی عاری از زنگ‌زدگی، لهیدگی و مفتول بریده بیش از حد استاندارد هستند", "INSO 6303-1 / ISO 4344"),
+                        ChecklistItemDef("es06", "کشش بین رشته‌های سیم‌بکسل متعادل بوده و سرسیم‌بکسلی‌ها دارای اشپیل و مهره قفل هستند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("es07", "سیم‌بکسل گاورنر سالم بوده و سوئیچ کشش وزنه گاورنر در کف چاهک مدار ایمنی را قطع می‌کند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("es08", "صفحه فلزی محافظ وزنه تعادل در چاهک (تا ارتفاع ۲.۵ متر از کف) به‌درستی نصب شده است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("es09", "ضربه‌گیرهای چاهک (Buffers) و میکروسوئیچ بافرهای هیدرولیکی سالم و دارای روغن کافی هستند", "INSO 6303-1 / 6303-50"),
+                        ChecklistItemDef("es10", "میکروسوئیچ‌های حد نهایی بالا و پایین مسیر (Final Limit) قبل از برخورد به بافر عمل می‌کنند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("es11", "تراول‌کابل (Travel Cable) بدون کشیدگی، گره‌خوردگی یا سایش به سازه چاه حرکت می‌کند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("es13", "نردبان استاندارد دسترسی چاهک و کلید توقف اضطراری قابل دسترس از ورودی و کف چاهک نصب‌اند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("es14", "روشنایی چاه (حداقل ۵۰ لوکس)، جعبه رویزیون سقف کابین و نرده محافظ سقف کابین سالم و فعال‌اند", "INSO 6303-1 / 6303-20")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۶-ب. ابعاد سازه‌ای چاه، فضای پناه و بالاسری (بازرسی اولیه INSO 6303-20)",
+                    equipTypeFilter = ELEV_CAR_INIT,
+                    items = listOf(
                         ChecklistItemDef("es02", "حداقل ابعاد فضای پناه ایمن در بالای چاه (Headroom) برای توقف ایمن سرویس‌کار برقرار است", "INSO 6303-20"),
-                        ChecklistItemDef("es03", "ریل‌های راهنمای کابین و وزنه تعادل کاملاً شاغولی، تراز و دارای روغن‌کاری مناسب‌اند", "INSO 6303-20"),
-                        ChecklistItemDef("es04", "لقمه و براکت‌های اتصال ریل به دیواره چاه عاری از ترک، خوردگی یا پیچ شل‌شدگی هستند", "INSO 6303-20"),
-                        ChecklistItemDef("es05", "سیم‌بکسل‌های کششی عاری از زنگ‌زدگی، لهیدگی و مفتول بریده بیش از حد استاندارد هستند", "INSO 6303-20 / ISO 4344"),
-                        ChecklistItemDef("es06", "کشش بین رشته‌های سیم‌بکسل متعادل بوده و سرسیم‌بکسلی‌ها دارای اشپیل و مهره قفل هستند", "INSO 6303-20"),
-                        ChecklistItemDef("es07", "سیم‌بکسل گاورنر سالم بوده و سوئیچ کشش وزنه گاورنر در کف چاهک مدار ایمنی را قطع می‌کند", "INSO 6303-20"),
-                        ChecklistItemDef("es08", "صفحه فلزی محافظ وزنه تعادل در چاهک (تا ارتفاع ۲.۵ متر از کف) به‌درستی نصب شده است", "INSO 6303-20"),
-                        ChecklistItemDef("es09", "ضربه‌گیرهای چاهک (Buffers) و میکروسوئیچ بافرهای هیدرولیکی سالم و دارای روغن کافی هستند", "INSO 6303-20 / 6303-50"),
-                        ChecklistItemDef("es10", "میکروسوئیچ‌های حد نهایی بالا و پایین مسیر (Final Limit) قبل از برخورد به بافر عمل می‌کنند", "INSO 6303-20"),
-                        ChecklistItemDef("es11", "تراول‌کابل (Travel Cable) بدون کشیدگی، گره‌خوردگی یا سایش به سازه چاه حرکت می‌کند", "INSO 6303-20"),
-                        ChecklistItemDef("es12", "کف چاهک خشک و تمیز (عاری از آب و روغن) بوده و فضای پناه چاهک (Pit Refuge) رعایت شده است", "INSO 6303-20"),
-                        ChecklistItemDef("es13", "نردبان استاندارد دسترسی چاهک و کلید توقف اضطراری قابل دسترس از ورودی و کف چاهک نصب‌اند", "INSO 6303-20"),
-                        ChecklistItemDef("es14", "روشنایی چاه (حداقل ۵۰ لوکس) و جعبه رویزیون همراه با نرده محافظ سقف کابین سالم و فعال‌اند", "INSO 6303-20")
+                        ChecklistItemDef("es12", "فضای پناه ایمن چاهک (Pit Refuge ۵۰۰mm) رعایت شده و کف چاهک خشک و عاری از آب است", "INSO 6303-20"),
+                        ChecklistItemDef("es15", "فاصله افقی لبه داخلی درب چاه تا سطح داخلی دیواره روبه‌رویی چاه ≤ ۱۵۰mm رعایت شده است", "INSO 6303-20"),
+                        ChecklistItemDef("es16", "جنس و استحکام مکانیکی دیواره‌های چاه و تکیه‌گاه ریل‌ها با الزامات طراحی جدید منطبق است", "INSO 6303-20")
                     )
                 ),
                 ChecklistSectionDef(
                     title = "۷. کابین، درب‌های طبقات و ایمنی مسافر",
-                    equipTypeFilter = "traction,mrl,hydraulic,cargo",
+                    equipTypeFilter = ELEV_CAR_ALL,
                     items = listOf(
-                        ChecklistItemDef("ecab01", "دیواره و کف کابین مستحکم بوده و بدون لقی، ترک‌خوردگی یا لبه تیز هستند", "INSO 6303-20"),
-                        ChecklistItemDef("ecab02", "شیشه‌های سکوریت و لمینت درب و دیواره کابین دارای نشان استاندارد و بدون ترک هستند", "INSO 6303-20"),
-                        ChecklistItemDef("ecab03", "تهویه کابین (حداقل ۱٪ سطح کف کابین یا فن اضطراری فعال) مطابق استاندارد برقرار است", "INSO 6303-20"),
-                        ChecklistItemDef("ecab04", "سیستم اینترکام/تلفن اضطراری دوطرفه کابین به نگهبانی یا مرکز امداد پاسخگویی شفاف دارد", "INSO 6303-20"),
-                        ChecklistItemDef("ecab05", "زنگ اخبار و روشنایی اضطراری ۵ لوکس داخل کابین هنگام قطع برق به مدت ۶۰ دقیقه روشن می‌ماند", "INSO 6303-20"),
-                        ChecklistItemDef("ecab06", "پرده نوری درب (Light Curtain) و لبه ایمنی درب اتوماتیک بدون آسیب به مسافر برگشت می‌دهند", "INSO 6303-20"),
-                        ChecklistItemDef("ecab07", "درگیری مکانیکی زبانه قفل تمام درب‌های طبقات حداقل ۷ میلی‌متر پیش از بسته شدن کنتاکت است", "INSO 6303-20 / 6303-50"),
-                        ChecklistItemDef("ecab08", "کنتاکت تایید بسته‌بودن تمام درب‌های طبقات و درب کابین بدون هیچ‌گونه پل (Bypass) عمل می‌کند", "INSO 6303-20"),
-                        ChecklistItemDef("ecab09", "مکانیسم بسته‌شدن خودکار فنری یا وزنه‌ای درب‌های طبقات پس از رهاسازی به‌درستی قفل می‌شود", "INSO 6303-20"),
-                        ChecklistItemDef("ecab10", "سینی حفاظ پایین آستانه کابین (Toe Guard / Apron) با ارتفاع حداقل ۷۵۰mm سالم و پابرجاست", "INSO 6303-20"),
-                        ChecklistItemDef("ecab11", "فاصله آستانه درب طبقه تا آستانه کابین ≤ ۳۵mm بوده و لیمیت‌گیر درب کابین فعال است", "INSO 6303-20"),
-                        ChecklistItemDef("ecab12", "برچسب «هنگام حریق از آسانسور استفاده نکنید» در تمام طبقات نصب و سناریوی حریق تایید شد", "INSO 6303-73 / مبحث ۱۵")
+                        ChecklistItemDef("ecab01", "دیواره و کف کابین مستحکم بوده و بدون لقی، ترک‌خوردگی یا لبه تیز هستند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("ecab02", "شیشه‌های سکوریت و لمینت درب و دیواره کابین دارای نشان استاندارد و بدون ترک هستند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("ecab03", "تهویه کابین و فن اضطراری در وضعیت سالم و بدون انسداد دریچه‌ها برقرار است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("ecab04", "سیستم اینترکام/تلفن اضطراری دوطرفه کابین به نگهبانی یا مرکز امداد پاسخگویی شفاف دارد", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("ecab05", "زنگ اخبار و روشنایی اضطراری ۵ لوکس داخل کابین هنگام قطع برق به‌مدت ۶۰ دقیقه روشن می‌ماند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("ecab07", "درگیری مکانیکی زبانه قفل تمام درب‌های طبقات حداقل ۷ میلی‌متر پیش از بسته شدن کنتاکت است", "INSO 6303-1 / 6303-50"),
+                        ChecklistItemDef("ecab08", "کنتاکت تایید بسته‌بودن تمام درب‌های طبقات و درب کابین بدون هیچ‌گونه پل (Bypass) عمل می‌کند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("ecab09", "مکانیسم بسته‌شدن خودکار فنری یا وزنه‌ای درب‌های طبقات پس از رهاسازی به‌درستی قفل می‌شود", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("ecab10", "سینی حفاظ پایین آستانه کابین (Toe Guard / Apron) با ارتفاع حداقل ۷۵۰mm سالم و پابرجاست", "INSO 6303-1 / 6303-20")
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۸. ایمنی پله‌برقی و پیاده‌رو متحرک",
-                    equipTypeFilter = "escalator",
+                    title = "۷-ب. الزامات تکمیلی کابین و درب (بازرسی اولیه INSO 6303-20 / 6303-73)",
+                    equipTypeFilter = ELEV_CAR_INIT,
+                    items = listOf(
+                        ChecklistItemDef("ecab06", "پرده نوری درب (Light Curtain ۲۵ تا ۱۶۰۰mm) و لبه ایمنی درب اتوماتیک بدون برخورد برگشت می‌دهند", "INSO 6303-20"),
+                        ChecklistItemDef("ecab11", "فاصله آستانه درب طبقه تا آستانه کابین ≤ ۳۵mm بوده و لیمیت‌گیر مکانیکی درب کابین فعال است", "INSO 6303-20"),
+                        ChecklistItemDef("ecab12", "برچسب «هنگام حریق از آسانسور استفاده نکنید» در تمام طبقات نصب و سناریوی حریق تایید شد", "INSO 6303-73 / مبحث ۱۵"),
+                        ChecklistItemDef("ecab13", "مدار حفاظت حرکت ناخواسته کابین با درب باز (UCM) و افزایش سرعت رو به بالا (ACOP) تایید شد", "INSO 6303-20")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۸. بررسی‌های اختصاصی بازرسی ادواری آسانسورهای موجود (پیوست ث INSO 6303-1 / 6303-2)",
+                    equipTypeFilter = ELEV_PERIODIC_CAR,
+                    items = listOf(
+                        ChecklistItemDef("ep01", "تطابق مشخصات قطعات اصلی با پرونده فنی اولیه و عدم انجام تغییرات عمده ثبت‌نشده تایید شد", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ep02", "گزارش‌های سرویس و نگهداری ماهانه شرکت مجاز در طول یک سال گذشته تکمیل و مستند است", "INSO 6303-1 پیوست ث / مبحث ۱۵"),
+                        ChecklistItemDef("ep03", "کف چاهک و زیر موتورخانه تمیز و عاری از آب‌گرفتگی، نشت غیرعادی روغن و مواد قابل اشتعال است", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ep04", "سایش کفشک‌های راهنمای کابین و وزنه (لقی جانبی ≤ ۳mm) و روغن‌دان‌های ریل در وضعیت مناسب است", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ep05", "فاصله افقی آستانه درب طبقات تا کابین ≤ ۳۵mm و سلامت حسگر لبه ایمنی یا فتوسل درب برقرار است", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ep06", "علائم هشدار «هنگام حریق از آسانسور استفاده نکنید» و راهنمای نجات مسافران محبوس خوانا و کامل است", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ep07", "تست ادواری عملکرد پاراشوت و گاورنر با کابین خالی در سرعت بازرسی بدون آسیب به ریل انجام شد", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ep08", "پلمب پیچ تنظیم گاورنر و شیرهای ایمنی مخدوش نشده و تاریخ اعتبار کپسول اطفای حریق برقرار است", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ep09", "کفشک‌های ایمنی و کلیدهای شاسی احضار طبقات، پنل داخل کابین و نمایشگر طبقات بدون نقص کار می‌کنند", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ep10", "در صورت مشاهده تغییرات عمده (تغییر سرعت، ظرفیت یا نوع تابلو/موتور)، بازرسی مجدد انطباق الزامی اعلام شد", "INSO 6303-1 پیوست ث")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۸-ب. آزمون‌ها و بررسی‌های کششی موجود در بازرسی ادواری (پیوست ث INSO 6303-1)",
+                    equipTypeFilter = ELEV_TRAC_MRL_PERIODIC,
+                    items = listOf(
+                        ChecklistItemDef("ept01", "عمق فرورفتگی سیم‌بکسل‌ها در شیارهای فلکه کششی یکنواخت بوده و سایش دیواره شیارها مجاز است", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ept02", "آزمون کشش اصطکاکی با کابین خالی در بالاترین طبقه و توقف اضطراری بدون لغزش غیرمجاز انجام شد", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ept03", "آزمون عدم بالارفتن کابین خالی هنگام استقرار وزنه تعادل روی بافرهای چاهک با موفقیت انجام شد", "INSO 6303-1 پیوست ث"),
+                        ChecklistItemDef("ept04", "لقی محور فلکه‌ها، هم‌محوری کوپلینگ و عملکرد آزادسازی دستی ترمز موتور بدون گیرپاژ تایید شد", "INSO 6303-1 پیوست ث")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۸-ج. آزمون‌ها و بررسی‌های هیدرولیک موجود در بازرسی ادواری (پیوست ث INSO 6303-2)",
+                    equipTypeFilter = "hydraulic_periodic",
+                    items = listOf(
+                        ChecklistItemDef("eph01", "شیر ترکیدگی لوله دارای پلمب سالم است و در تست نزول سریع عملکرد بدون نشتی از خود نشان داد", "INSO 6303-2 پیوست ث"),
+                        ChecklistItemDef("eph02", "پوسته جک، اتصالات فلنجی و لوله‌های صلب هیدرولیک عاری از تعریق و نشت روغن در فشار کاری‌اند", "INSO 6303-2 پیوست ث"),
+                        ChecklistItemDef("eph03", "کیفیت و سطح روغن مخزن (عدم کف‌کردن، آلودگی آب یا تغییر رنگ شدید) و تاریخ شیلنگ‌ها تایید شد", "INSO 6303-2 پیوست ث"),
+                        ChecklistItemDef("eph04", "عملکرد شیر اطمینان فشار ۱۴۰٪، تست خزش ۱۰ دقیقه‌ای و سیستم نزول دستی اضطراری تایید شدند", "INSO 6303-2 پیوست ث")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۹. ایمنی پله‌برقی و پیاده‌رو متحرک",
+                    equipTypeFilter = ELEV_ESC_ALL,
                     items = listOf(
                         ChecklistItemDef("ee01", "شاسی توقف اضطراری قرمز رنگ بالا و پایین در دسترس بوده و دارای محافظ عدم تحریک تصادفی است", "INSO 13836-1 / 22517"),
                         ChecklistItemDef("ee02", "براش‌های ایمنی دیواره دامنه (Skirt Brushes) در کل طول مسیر پله‌برقی سالم و پیوسته نصب‌اند", "INSO 13836-1"),
@@ -1442,8 +1669,19 @@ object DefaultTemplates {
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۹. بالابر کوچک‌بر، غذابر (Dumbwaiter) و هم‌سطح‌ساز بار",
-                    equipTypeFilter = "dumbwaiter",
+                    title = "۹-ب. بررسی‌های ادواری پله‌برقی و پیاده‌رو متحرک موجود (INSO 13836-2 / 22517)",
+                    equipTypeFilter = "escalator_periodic",
+                    items = listOf(
+                        ChecklistItemDef("eep01", "کشیدگی و سایش زنجیر پله‌ها و رولرهای راهنما در محدوده مجاز دفترچه سازنده قرار دارد", "INSO 13836-2 / 22517"),
+                        ChecklistItemDef("eep02", "فاصله افقی لبه پله تا دیواره دامنه (≤ ۴mm یک‌طرف / ۷mm مجموع) در کل طول مسیر کنترل شد", "INSO 22517"),
+                        ChecklistItemDef("eep03", "لنت‌های ترمز اصلی و مکانیزم پین ترمز کمکی عاری از روغن‌زدگی، شکستگی و تاخیر عملکردند", "INSO 13836-2 / 22517"),
+                        ChecklistItemDef("eep04", "تست توقف بدون بار در سرعت بهره‌برداری با مسافت توقف ثبت‌شده سال قبل تطبیق داده شد", "INSO 22517"),
+                        ChecklistItemDef("eep05", "تمیزکاری چاهک زیرین از پرز و گریس اشتعال‌زا و تکمیل گزارش سرویس‌های دوره‌ای تایید شد", "INSO 13836-2 / مبحث ۳")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۱۰. بالابر کوچک‌بر، غذابر (Dumbwaiter) و هم‌سطح‌ساز بار",
+                    equipTypeFilter = ELEV_DUMB_ALL,
                     items = listOf(
                         ChecklistItemDef("ed01", "ظرفیت اسمی (≤ ۳۰۰kg) و ابعاد داخلی کابین غذابر مطابق حدود ممانعت از ورود نفر است", "INSO 6303-3"),
                         ChecklistItemDef("ed02", "تابلو خوانای «حمل مسافر اکیداً ممنوع» همراه با ظرفیت مجاز روی تمام درب‌ها نصب است", "INSO 6303-3"),
@@ -1458,19 +1696,29 @@ object DefaultTemplates {
                     )
                 ),
                 ChecklistSectionDef(
-                    title = "۱۰. ایمنی برق، تابلو فرمان، حفاظت و ارتینگ سیستم",
+                    title = "۱۰-ب. بررسی ادواری غذابر و داک‌لولر موجود (پیوست ث INSO 6303-3 / EN 1570-1)",
+                    equipTypeFilter = "dumbwaiter_periodic",
+                    items = listOf(
+                        ChecklistItemDef("edp01", "سایش زبانه قفل درب‌های غذابر و عدم امکان بازشدن بدون حضور کابین در تمام طبقات کنترل شد", "INSO 6303-3 پیوست ث"),
+                        ChecklistItemDef("edp02", "تست ادواری سنسور شل‌شدگی یا پارگی تسمه/زنجیر تعلیق با شبیه‌سازی قطع تنش انجام شد", "INSO 6303-3 پیوست ث"),
+                        ChecklistItemDef("edp03", "لولاهای لبه متحرک (Lip) و جوش‌های پایه نگهداری تعمیرات هم‌سطح‌ساز بار عاری از ترک‌اند", "EN 1570-1"),
+                        ChecklistItemDef("edp04", "نوارهای درزگیر دود/حریق درب‌های غذابر و نبود تغییرات غیراستاندارد در مدار فرمان تایید شد", "INSO 6303-3 پیوست ث")
+                    )
+                ),
+                ChecklistSectionDef(
+                    title = "۱۱. ایمنی برق، تابلو فرمان، حفاظت و ارتینگ سیستم",
                     equipTypeFilter = ELEV_ALL,
                     items = listOf(
-                        ChecklistItemDef("eel01", "کلید قطع اصلی تغذیه سه فاز قابل قفل‌گذاری (LOTO) با برچسب مدارها روی تابلو نصب است", "INSO 6303-20 / مبحث ۱۳"),
-                        ChecklistItemDef("eel02", "تغذیه روشنایی کابین، چاه و موتورخانه از کلید قطع اصلی موتور به‌طور مستقل تفکیک شده است", "INSO 6303-20"),
-                        ChecklistItemDef("eel03", "کلید محافظ جان (RCD 30mA) مدارهای روشنایی چاه، چاهک و پریزهای سرویس نصب و فعال است", "INSO 6303-20 / مبحث ۱۳"),
+                        ChecklistItemDef("eel01", "کلید قطع اصلی تغذیه سه فاز قابل قفل‌گذاری (LOTO) با برچسب مدارها روی تابلو نصب است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("eel02", "تغذیه روشنایی کابین، چاه و موتورخانه از کلید قطع اصلی موتور به‌طور مستقل تفکیک شده است", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("eel03", "کلید محافظ جان (RCD 30mA) مدارهای روشنایی چاه، چاهک و پریزهای سرویس نصب و فعال است", "مبحث ۱۳ / INSO 6303-1"),
                         ChecklistItemDef("eel04", "بدنه موتور، تابلو فرمان، درایو و ترانس به سیستم ارت اصلی ساختمان متصل هستند", "مبحث ۱۳ و ۱۵"),
-                        ChecklistItemDef("eel05", "ریل‌های راهنما، سازه چاه، درب‌های فلزی طبقات و کابین به شبکه هم‌بندی ارت متصل شده‌اند", "INSO 6303-20 / مبحث ۱۳"),
-                        ChecklistItemDef("eel06", "مدارهای قدرت از مدارهای فرمان و ایمنی داخل تابلو و داکت‌های چاه به‌درستی جدا شده‌اند", "INSO 6303-20"),
-                        ChecklistItemDef("eel07", "کابل‌ها و ترمینال‌های مدار ایمنی بدون روکش زخمی و فاقد هرگونه پل‌شدگی (Bypass) هستند", "INSO 6303-20"),
+                        ChecklistItemDef("eel05", "ریل‌های راهنما، سازه چاه، درب‌های فلزی طبقات و کابین به شبکه هم‌بندی ارت متصل شده‌اند", "INSO 6303-1 / مبحث ۱۳"),
+                        ChecklistItemDef("eel06", "مدارهای قدرت از مدارهای فرمان و ایمنی داخل تابلو و داکت‌های چاه به‌درستی جدا شده‌اند", "INSO 6303-1 / 6303-20"),
+                        ChecklistItemDef("eel07", "کابل‌ها و ترمینال‌های مدار ایمنی بدون روکش زخمی و فاقد هرگونه پل‌شدگی (Bypass) هستند", "INSO 6303-1 / 6303-20"),
                         ChecklistItemDef("eel08", "تجهیزات حفاظت اضافه‌بار و اتصال کوتاه در تابلو استاندارد بوده و فاقد فیوز دست‌ساز است", "مبحث ۱۳"),
-                        ChecklistItemDef("eel09", "روشنایی اضطراری موتورخانه و جلوی تابلو کنترل در زمان قطع برق شبکه به‌درستی کار می‌کند", "INSO 6303-20 / INSO 13836-1"),
-                        ChecklistItemDef("eel10", "تغذیه اضطراری آژیر و اینترکام کابین پس از قطع کلید اصلی قدرت بدون اختلال فعال می‌ماند", "INSO 6303-20")
+                        ChecklistItemDef("eel09", "روشنایی اضطراری موتورخانه و جلوی تابلو کنترل در زمان قطع برق شبکه به‌درستی کار می‌کند", "INSO 6303-1 / 13836-1"),
+                        ChecklistItemDef("eel10", "تغذیه اضطراری آژیر و اینترکام کابین پس از قطع کلید اصلی قدرت بدون اختلال فعال می‌ماند", "INSO 6303-1 / 6303-20")
                     )
                 )
             )

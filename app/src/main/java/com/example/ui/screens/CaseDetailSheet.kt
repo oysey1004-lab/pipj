@@ -189,7 +189,19 @@ fun CaseDetailSheet(
         .collectAsStateWithLifecycle(initialValue = emptyList())
 
     // Mutable field execution state
-    var equipTypeFilter by remember(caseItem.id) { mutableStateOf(caseItem.equipTypeFilter) }
+    var equipTypeFilter by remember(caseItem.id) {
+        mutableStateOf(
+            if (caseItem.serviceCode == "elevator") {
+                DefaultTemplates.resolveElevatorFilterForSpecs(
+                    caseItem.equipTypeFilter,
+                    caseItem.specs["equipmentType"].orEmpty(),
+                    caseItem.specs["inspectionKind"].orEmpty()
+                )
+            } else {
+                caseItem.equipTypeFilter
+            }
+        )
+    }
     var showAllFiltered by remember { mutableStateOf(false) }
     var gpsCoords by remember(caseItem.id) { mutableStateOf(caseItem.gpsCoords) }
     var selectedEquipId by remember(caseItem.id) { mutableStateOf(caseItem.equipmentId) }
@@ -809,11 +821,14 @@ fun CaseDetailSheet(
                     val canEditField = viewModel.canEditCaseFieldInspection
                     val filterOpts = DefaultTemplates.filterOptionsForService(caseItem.serviceCode)
                     val stdLabels = remember(service?.tests) {
-                        service?.tests.orEmpty().map { it.label.trim() }.toSet()
+                        service?.tests.orEmpty().map { InspectionReportFilter.normalizeLabelKey(it.label) }.toSet()
                     }
-                    val missingStandardTests = service?.tests.orEmpty().filter { st ->
-                        testList.value.none { it.label.trim() == st.label.trim() }
-                    }
+                    val missingStandardTests = service?.tests.orEmpty()
+                        .distinctBy { InspectionReportFilter.normalizeLabelKey(it.label) }
+                        .filter { st ->
+                            val key = InspectionReportFilter.normalizeLabelKey(st.label)
+                            testList.value.none { InspectionReportFilter.normalizeLabelKey(it.label) == key }
+                        }
                     val usageFilteredTests = testList.value.mapIndexed { idx, t -> idx to t }.filter { (_, t) ->
                         InspectionReportFilter.matchesUsageFilter(t.equipTypeFilter, equipTypeFilter, showAllFiltered)
                     }
@@ -1061,7 +1076,17 @@ fun CaseDetailSheet(
                                             )
                                             ExposedDropdownMenu(expanded = exp && canEditField, onDismissRequest = { exp = false }) {
                                                 filterOpts.forEach { (k, v) ->
-                                                    DropdownMenuItem(text = { Text(v) }, onClick = { equipTypeFilter = k; exp = false })
+                                                    DropdownMenuItem(
+                                                        text = { Text(v) },
+                                                        onClick = {
+                                                            equipTypeFilter = k
+                                                            if (caseItem.serviceCode == "elevator" && k.isNotBlank()) {
+                                                                val synced = DefaultTemplates.syncElevatorSpecsForFilter(k, specsMap.toMap())
+                                                                synced.forEach { (sk, sv) -> if (sv.isNotBlank()) specsMap[sk] = sv }
+                                                            }
+                                                            exp = false
+                                                        }
+                                                    )
                                                 }
                                             }
                                         }
@@ -1201,6 +1226,22 @@ fun CaseDetailSheet(
                                         }
                                         AnimatedVisibility(visible = specsExpanded) {
                                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                val onElevatorSpecUpdated: (String) -> Unit = { changedKey ->
+                                                    if (caseItem.serviceCode == "elevator" && (changedKey == "equipmentType" || changedKey == "inspectionKind")) {
+                                                        val resolvedFilter = DefaultTemplates.resolveElevatorFilterForSpecs(
+                                                            equipTypeFilter,
+                                                            specsMap["equipmentType"].orEmpty(),
+                                                            specsMap["inspectionKind"].orEmpty()
+                                                        )
+                                                        if (resolvedFilter != equipTypeFilter) {
+                                                            equipTypeFilter = resolvedFilter
+                                                        }
+                                                        val stdPreset = DefaultTemplates.standardPresetForElevatorFilter(resolvedFilter)
+                                                        if (stdPreset.isNotBlank() && DefaultTemplates.isAutoElevatorStandardPreset(specsMap["appliedStandard"].orEmpty())) {
+                                                            specsMap["appliedStandard"] = stdPreset
+                                                        }
+                                                    }
+                                                }
                                                 service.specFields.forEach { sf ->
                                                     val curVal = specsMap[sf.key].orEmpty()
                                                     when {
@@ -1232,6 +1273,7 @@ fun CaseDetailSheet(
                                                                             text = { Text("— پاک کردن انتخاب —", color = MaterialTheme.colorScheme.onSurfaceVariant) },
                                                                             onClick = {
                                                                                 specsMap.remove(sf.key)
+                                                                                onElevatorSpecUpdated(sf.key)
                                                                                 selExpanded = false
                                                                             }
                                                                         )
@@ -1241,6 +1283,7 @@ fun CaseDetailSheet(
                                                                             text = { Text(opt) },
                                                                             onClick = {
                                                                                 specsMap[sf.key] = opt
+                                                                                onElevatorSpecUpdated(sf.key)
                                                                                 selExpanded = false
                                                                             }
                                                                         )
@@ -1256,7 +1299,12 @@ fun CaseDetailSheet(
                                                             ) {
                                                                 OutlinedTextField(
                                                                     value = curVal,
-                                                                    onValueChange = { if (canEditField) specsMap[sf.key] = it },
+                                                                    onValueChange = {
+                                                                        if (canEditField) {
+                                                                            specsMap[sf.key] = it
+                                                                            onElevatorSpecUpdated(sf.key)
+                                                                        }
+                                                                    },
                                                                     readOnly = !canEditField,
                                                                     enabled = canEditField,
                                                                     label = { Text(sf.label) },
@@ -1275,6 +1323,7 @@ fun CaseDetailSheet(
                                                                             text = { Text(opt) },
                                                                             onClick = {
                                                                                 specsMap[sf.key] = opt
+                                                                                onElevatorSpecUpdated(sf.key)
                                                                                 comboExpanded = false
                                                                             }
                                                                         )
@@ -1414,20 +1463,20 @@ fun CaseDetailSheet(
                             }
                         }
                         if (visibleTests.isNotEmpty()) {
-                            val labelCounts = testList.value.groupingBy { it.label.trim() }.eachCount()
+                            val labelCounts = testList.value.groupingBy { InspectionReportFilter.normalizeLabelKey(it.label) }.eachCount()
                             items(visibleTests, key = { "test_row_${it.first}_${it.second.label}" }) { (origIdx, test) ->
-                                val curLabel = test.label.trim()
+                                val curLabel = InspectionReportFilter.normalizeLabelKey(test.label)
                                 val curIdKey = InspectionReportFilter.normalizeIdentifierKey(test.identifier)
                                 val prevTests = previousEquipCase?.testResults
                                     .orEmpty()
                                     .filter { it.hasEnteredValue() }
                                 val prevReading = if (curIdKey.isNotBlank()) {
                                     prevTests.firstOrNull {
-                                        it.label.trim() == curLabel &&
+                                        InspectionReportFilter.normalizeLabelKey(it.label) == curLabel &&
                                             InspectionReportFilter.normalizeIdentifierKey(it.identifier) == curIdKey
-                                    } ?: prevTests.firstOrNull { it.label.trim() == curLabel }
+                                    } ?: prevTests.firstOrNull { InspectionReportFilter.normalizeLabelKey(it.label) == curLabel }
                                 } else {
-                                    prevTests.firstOrNull { it.label.trim() == curLabel }
+                                    prevTests.firstOrNull { InspectionReportFilter.normalizeLabelKey(it.label) == curLabel }
                                 }
                                 val canRemoveRow = canEditField &&
                                     ((labelCounts[curLabel] ?: 0) > 1 || curLabel !in stdLabels)

@@ -392,12 +392,16 @@ object InspectionReportFilter {
         return result
     }
 
+    fun normalizeLabelKey(raw: String): String =
+        raw.trim().replace('ي', 'ی').replace('ك', 'ک').replace(Regex("\\s+"), " ")
+
     fun mergeTemplateTestsPreservingDuplicates(
         sourceList: List<TestResultItem>,
         stdTests: List<TestTemplateDef>
     ): List<TestResultItem> {
+        val uniqueStdTests = stdTests.distinctBy { normalizeLabelKey(it.label) }
         if (sourceList.isEmpty()) {
-            return stdTests.map { st ->
+            return uniqueStdTests.map { st ->
                 TestResultItem(
                     label = st.label,
                     unit = st.unit,
@@ -407,9 +411,9 @@ object InspectionReportFilter {
                 )
             }
         }
-        val stdByLabel = stdTests.associateBy { it.label.trim() }
+        val stdByLabel = uniqueStdTests.associateBy { normalizeLabelKey(it.label) }
         val enrichedExisting = sourceList.map { prev ->
-            val st = stdByLabel[prev.label.trim()]
+            val st = stdByLabel[normalizeLabelKey(prev.label)]
             if (st != null) {
                 prev.copy(
                     unit = st.unit.ifBlank { prev.unit },
@@ -421,9 +425,20 @@ object InspectionReportFilter {
                 prev
             }
         }
-        val existingLabels = sourceList.map { it.label.trim() }.toSet()
-        val missingStandard = stdTests
-            .filter { it.label.trim() !in existingLabels }
+        val seenEmptyLabels = HashSet<String>()
+        val collapsedExisting = enrichedExisting.filter { row ->
+            val isBlankRow = !row.hasEnteredValue() &&
+                row.identifier.trim().isBlank() &&
+                row.note.trim().isBlank()
+            if (isBlankRow) {
+                seenEmptyLabels.add(normalizeLabelKey(row.label))
+            } else {
+                true
+            }
+        }
+        val existingLabels = collapsedExisting.map { normalizeLabelKey(it.label) }.toSet()
+        val missingStandard = uniqueStdTests
+            .filter { normalizeLabelKey(it.label) !in existingLabels }
             .map { st ->
                 TestResultItem(
                     label = st.label,
@@ -433,7 +448,7 @@ object InspectionReportFilter {
                     equipTypeFilter = st.equipTypeFilter
                 )
             }
-        return enrichedExisting + missingStandard
+        return collapsedExisting + missingStandard
     }
 
     fun duplicateTestResultWithNextIdentifier(
@@ -442,8 +457,9 @@ object InspectionReportFilter {
     ): List<TestResultItem> {
         if (targetIndex !in allTests.indices) return allTests
         val target = allTests[targetIndex]
+        val targetKey = normalizeLabelKey(target.label)
         val existingSameLabelIds = allTests
-            .filter { it.label.trim() == target.label.trim() }
+            .filter { normalizeLabelKey(it.label) == targetKey }
             .map { it.identifier }
         val nextId = suggestNextEquipmentIdentifier(target.identifier, existingSameLabelIds)
         val clone = target.copy(

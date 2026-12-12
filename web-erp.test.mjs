@@ -44,6 +44,7 @@ import {
   generateQrSvg,
   gregorianToJalali,
   isJournalBalanced,
+  mergeTemplateTests,
   nextCaseNo,
   nextContractCode,
   nextCourseCode,
@@ -54,6 +55,7 @@ import {
   normalizeIdentifierKey,
   normalizeInviteCode,
   normalizePublicSitePayload,
+  normalizeTestLabelKey,
   normalizeWhatsappNumber,
   parseCertLayout,
   parseNum,
@@ -75,9 +77,13 @@ import {
   INSPECTION_SERVICE_CODES,
   defaultServices,
   filterOptionsForService,
+  isAutoElevatorStandardPreset,
   matchesUsageFilter,
   mergeWithInspectionDefaults,
   resolveEffectiveService,
+  resolveElevatorFilterForSpecs,
+  standardPresetForElevatorFilter,
+  syncElevatorSpecsForFilter,
   usageGuidanceFor
 } from "./docs/erp-templates.mjs";
 
@@ -478,16 +484,30 @@ test("9 built-in HSE service templates, usage filters, and effective resolution"
   assert.equal(matchesUsageFilter("", "", false), true);
   assert.equal(matchesUsageFilter("", "hosp", false), false);
 
+  // Zero duplicate test labels, checklist codes, or checklist texts across ALL 8 inspection templates
+  for (const code of INSPECTION_SERVICE_CODES) {
+    const svc = defs.find((s) => s.code === code);
+    const tKeys = svc.tests.map((t) => normalizeTestLabelKey(t.label));
+    assert.equal(new Set(tKeys).size, tKeys.length, `duplicate test label in ${code}`);
+    const items = svc.sections.flatMap((s) => s.items);
+    assert.equal(new Set(items.map((i) => i.code)).size, items.length, `duplicate item code in ${code}`);
+    const iTexts = items.map((i) => normalizeTestLabelKey(i.text));
+    assert.equal(new Set(iTexts).size, iTexts.length, `duplicate item text in ${code}`);
+  }
+
   const elev = defs.find((s) => s.code === "elevator");
   assert.equal(elev.specFields.length, 15);
-  assert.equal(elev.tests.length, 71);
-  assert.equal(elev.sections.length, 10);
+  assert.equal(elev.tests.length, 81);
+  assert.equal(elev.sections.length, 18);
   const elevItems = elev.sections.flatMap((s) => s.items);
-  assert.equal(elevItems.length, 128);
-  assert.equal(new Set(elevItems.map((i) => i.code)).size, 128);
+  assert.equal(elevItems.length, 159);
+  assert.equal(new Set(elevItems.map((i) => i.code)).size, 159);
   assert.ok(elev.tests.some((t) => t.label.includes("UCM") && t.defaultLimit === "1200"));
   assert.ok(elev.tests.some((t) => t.label.includes("INSO 22517")));
-  for (const [usageKey] of filterOptionsForService("elevator").filter(([k]) => !!k)) {
+  assert.ok(elev.tests.some((t) => t.label.includes("پیوست ث") && t.label.includes("6303-1")));
+  const elevFilterOpts = filterOptionsForService("elevator").filter(([k]) => !!k);
+  assert.equal(elevFilterOpts.length, 12);
+  for (const [usageKey] of elevFilterOpts) {
     const tCount = elev.tests.filter((t) => matchesUsageFilter(t.equipTypeFilter, usageKey, false)).length;
     const iCount = elev.sections
       .filter((s) => matchesUsageFilter(s.equipTypeFilter, usageKey, false))
@@ -496,6 +516,37 @@ test("9 built-in HSE service templates, usage filters, and effective resolution"
     assert.ok(iCount >= 30, `expected >= 30 atomic items for elevator:${usageKey}, got ${iCount}`);
     assert.ok(usageGuidanceFor("elevator", usageKey).includes("INSO"));
   }
+
+  // Periodic traction loads INSO 6303-1 Appendix Th and excludes 6303-20 initial construction tests/sections
+  const perTracTests = elev.tests.filter((t) => matchesUsageFilter(t.equipTypeFilter, "traction_periodic", false));
+  const perTracSections = elev.sections.filter((s) => matchesUsageFilter(s.equipTypeFilter, "traction_periodic", false));
+  assert.ok(perTracTests.some((t) => t.label.includes("پیوست ث INSO 6303-1")));
+  assert.equal(perTracTests.some((t) => t.label.includes("UCM - INSO 6303-20")), false);
+  assert.equal(perTracTests.some((t) => t.label.includes("ACOP - INSO 6303-20")), false);
+  assert.ok(perTracSections.some((s) => s.title.startsWith("۸.") && s.title.includes("پیوست ث")));
+  assert.ok(perTracSections.some((s) => s.title.startsWith("۸-ب.") && s.title.includes("پیوست ث")));
+  assert.equal(perTracSections.some((s) => s.title.startsWith("۲-ب.") || s.title.startsWith("۶-ب.") || s.title.startsWith("۷-ب.")), false);
+
+  // Two-way sync helpers between elevator usageFilter & specs
+  assert.equal(
+    resolveElevatorFilterForSpecs("traction", "آسانسور کششی (با موتورخانه)", "بازرسی ادواری سالانه"),
+    "traction_periodic"
+  );
+  assert.equal(
+    resolveElevatorFilterForSpecs("traction_periodic", "آسانسور کششی MRL", "بازرسی اولیه (تأییدیه استاندارد)"),
+    "mrl"
+  );
+  const syncedSpecs = syncElevatorSpecsForFilter("traction_periodic", {});
+  assert.equal(syncedSpecs.equipmentType, "آسانسور کششی (با موتورخانه)");
+  assert.equal(syncedSpecs.inspectionKind, "بازرسی ادواری سالانه");
+  assert.equal(isAutoElevatorStandardPreset(standardPresetForElevatorFilter("traction_periodic")), true);
+  assert.equal(
+    syncElevatorSpecsForFilter("hydraulic_periodic", {
+      inspectionKind: "بازرسی پس از تعمیرات اساسی",
+      appliedStandard: "استاندارد خاص کارفرما"
+    }).appliedStandard,
+    "استاندارد خاص کارفرما"
+  );
 });
 
 test("Operator-based test evaluation, itemized VAT math, exact splitting, CSV & annual leave", () => {
@@ -733,6 +784,24 @@ test("Multi-equipment identifiers, duplicate rows, batch expansion, and cross-pl
   assert.deepEqual(distinctTestIdentifiers(dup), ["RCD-01", "RCD-02"]);
   assert.equal(evaluateTestItem({ operator: "<=", measured: "210", limit: "300" }).status, "PASS");
   assert.equal(evaluateTestItem({ operator: "manual", manualResult: "مردود" }).status, "FAIL");
+
+  // mergeTemplateTests collapses redundant empty duplicates while preserving entered rows & identifiers
+  const stdMerge = [
+    { label: "مقاومت چاه ارت", unit: "Ω", operator: "<=", defaultLimit: "2", equipTypeFilter: "ind" },
+    { label: "تست RCD", unit: "ms", operator: "<=", defaultLimit: "300", equipTypeFilter: "ind" }
+  ];
+  const merged = mergeTemplateTests(
+    [
+      { label: "مقاومت چاه ارت", value: "", identifier: "" },
+      { label: "مقاومت چاه  ارت", value: "", identifier: "" },
+      { label: "تست RCD", value: "210", measured: "210", identifier: "RCD-01" },
+      { label: "تست RCD", value: "250", measured: "250", identifier: "RCD-02" }
+    ],
+    stdMerge
+  );
+  assert.equal(merged.length, 3);
+  assert.equal(merged.filter((r) => normalizeTestLabelKey(r.label) === "مقاومت چاه ارت").length, 1);
+  assert.equal(merged.filter((r) => normalizeTestLabelKey(r.label) === "تست RCD").length, 2);
 });
 
 test("summarizeWebSyncState accurately reflects server sync, cache-only, pending writes, offline, and listener errors", () => {
