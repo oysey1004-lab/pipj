@@ -940,5 +940,57 @@ test("unified inspection report signature slots resolve dynamically (1..4) and s
   assert.ok(Math.abs(rt.elements.COMPANY_STAMP.y - 0.44) < 0.002);
 });
 
+test("independent signature sigScale and unifiedBoxScale clamp, propagate per role, and survive JSON round-trip", () => {
+  const layouts = parseSealLayouts("");
+  const insp = layouts.INSPECTION_REPORT;
+  assert.equal(insp.unifiedBoxScale, 1.0);
+  assert.equal(insp.elements.SELLER_BOX.sigScale, 1.0);
+
+  const customized = {
+    ...insp,
+    includeDirectorSig: true,
+    unifiedBoxScale: 1.55,
+    elements: {
+      ...insp.elements,
+      SELLER_BOX: { ...insp.elements.SELLER_BOX, scale: 1.85, sigScale: 0.65 },
+      THIRD_BOX: { ...insp.elements.THIRD_BOX, scale: 0.70, sigScale: 1.45 },
+      SELLER_SIG_IMG: { ...insp.elements.SELLER_SIG_IMG, scale: 1.30 },
+      CLIENT_BOX: { ...insp.elements.CLIENT_BOX, scale: 1.60, sigScale: 0.80 }
+    }
+  };
+  layouts.INSPECTION_REPORT = customized;
+  layouts.INVOICE = {
+    ...layouts.INVOICE,
+    elements: {
+      ...layouts.INVOICE.elements,
+      CLIENT_BOX: { ...layouts.INVOICE.elements.CLIENT_BOX, scale: 1.90, sigScale: 0.55 }
+    }
+  };
+
+  const json = serializeSealLayouts(layouts);
+  const parsed = parseSealLayouts(json);
+  const rtInsp = parsed.INSPECTION_REPORT;
+  assert.ok(Math.abs(rtInsp.unifiedBoxScale - 1.55) < 0.002);
+  assert.ok(Math.abs(rtInsp.elements.SELLER_BOX.scale - 1.85) < 0.002);
+  assert.ok(Math.abs(rtInsp.elements.SELLER_BOX.sigScale - 0.65) < 0.002);
+  assert.ok(Math.abs(rtInsp.elements.THIRD_BOX.sigScale - 1.45) < 0.002);
+  assert.ok(Math.abs(rtInsp.elements.SELLER_SIG_IMG.scale - 1.30) < 0.002);
+  assert.ok(Math.abs(rtInsp.elements.CLIENT_BOX.sigScale - 0.80) < 0.002);
+  assert.ok(Math.abs(parsed.INVOICE.elements.CLIENT_BOX.scale - 1.90) < 0.002);
+  assert.ok(Math.abs(parsed.INVOICE.elements.CLIENT_BOX.sigScale - 0.55) < 0.002);
+
+  const slots = resolveUnifiedInspectionSlots(
+    rtInsp,
+    { name: "تست", techDirectorSignatureBase64: "dGVjaA==", directorSignatureBase64: "ZGly" },
+    { expertSigStroke: "0.1,0.2;0.5,0.6", clientSigStroke: "0.2,0.3;0.7,0.8", isEditorPreview: false }
+  );
+  assert.deepEqual(slots.map((s) => s.key), ["INSPECTOR", "TECH_DIRECTOR", "DIRECTOR", "CLIENT"]);
+  assert.ok(Math.abs(slots[0].sigScale - 0.65) < 0.002);
+  assert.ok(Math.abs(slots[1].sigScale - 1.45) < 0.002);
+  assert.ok(Math.abs(slots[2].sigScale - 1.30) < 0.002);
+  assert.ok(Math.abs(slots[3].sigScale - 0.80) < 0.002);
+});
+
+
 
 

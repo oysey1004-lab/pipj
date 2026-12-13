@@ -334,8 +334,9 @@ fun InvoiceLayoutEditorDialog(
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                         contentAlignment = Alignment.Center
                     ) {
+                        val studioTotalH = InvoiceSealRenderer.studioCertTotalHeight(activeConfig)
                         val canvasRatio = if (isUnifiedInspection) {
-                            InvoiceSealRenderer.FOOTER_W / InvoiceSealRenderer.STUDIO_CERT_TOTAL_H
+                            InvoiceSealRenderer.FOOTER_W / studioTotalH
                         } else {
                             InvoiceSealRenderer.FOOTER_W / InvoiceSealRenderer.FOOTER_H
                         }
@@ -359,7 +360,8 @@ fun InvoiceLayoutEditorDialog(
                                                 val h = size.height.toFloat().coerceAtLeast(1f)
                                                 if (isUnifiedInspection) {
                                                     selectedKey = InvoiceSealElementKey.COMPANY_STAMP
-                                                    val py = (offset.y / h) * InvoiceSealRenderer.STUDIO_CERT_TOTAL_H
+                                                    val curTotalH = InvoiceSealRenderer.studioCertTotalHeight(latestActiveConfig)
+                                                    val py = (offset.y / h) * curTotalH
                                                     val nextAttach = if (py < InvoiceSealRenderer.STUDIO_CERT_SPLIT_Y) {
                                                         InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
                                                     } else {
@@ -420,6 +422,7 @@ fun InvoiceLayoutEditorDialog(
                                                     val curCfg = latestRootConfig.forScope(curScope)
                                                     if (curScope == DocumentSealScope.INSPECTION_REPORT) {
                                                         val sp = curCfg.spec(InvoiceSealElementKey.COMPANY_STAMP)
+                                                        val curTotalH = InvoiceSealRenderer.studioCertTotalHeight(curCfg)
                                                         val curPx = sp.x * InvoiceSealRenderer.FOOTER_W
                                                         val curPy = if (curCfg.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE) {
                                                             InvoiceSealRenderer.STUDIO_CERT_ZONE_TOP +
@@ -429,8 +432,8 @@ fun InvoiceLayoutEditorDialog(
                                                         }
                                                         val nextPx = (curPx + dragAmount.x * (InvoiceSealRenderer.FOOTER_W / w))
                                                             .coerceIn(0.06f * InvoiceSealRenderer.FOOTER_W, 0.94f * InvoiceSealRenderer.FOOTER_W)
-                                                        val nextPy = (curPy + dragAmount.y * (InvoiceSealRenderer.STUDIO_CERT_TOTAL_H / h))
-                                                            .coerceIn(10f, InvoiceSealRenderer.STUDIO_CERT_TOTAL_H - 12f)
+                                                        val nextPy = (curPy + dragAmount.y * (curTotalH / h))
+                                                            .coerceIn(10f, curTotalH - 12f)
                                                         val nextAttach = if (nextPy < InvoiceSealRenderer.STUDIO_CERT_SPLIT_Y) {
                                                             InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
                                                         } else {
@@ -465,9 +468,10 @@ fun InvoiceLayoutEditorDialog(
                                         val nc = canvas.nativeCanvas
                                         nc.save()
                                         if (isUnifiedInspection) {
+                                            val curTotalH = InvoiceSealRenderer.studioCertTotalHeight(activeConfig)
                                             nc.scale(
                                                 size.width / InvoiceSealRenderer.FOOTER_W,
-                                                size.height / InvoiceSealRenderer.STUDIO_CERT_TOTAL_H
+                                                size.height / curTotalH
                                             )
                                             InvoiceSealRenderer.drawUnifiedInspectionStudioPreview(
                                                 canvas = nc,
@@ -744,10 +748,26 @@ fun InvoiceLayoutEditorDialog(
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        "در گواهینامه فقط یک کادر یکپارچه چاپ می‌شود و به تعداد امضاهای واردشده در پرونده با خط‌چین عمودی تقسیم می‌گردد.",
+                                        "در گواهینامه فقط یک کادر یکپارچه چاپ می‌شود و به تعداد امضاهای واردشده در پرونده با خط‌چین عمودی تقسیم می‌گردد. تغییر ابعاد کادر تأثیری روی اندازه امضاها ندارد.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+
+                                    Column {
+                                        Text(
+                                            ShamsiCalendar.toPersianDigits("ارتفاع کادر یکپارچه امضاها: ${(activeConfig.unifiedBoxScale * 100).roundToInt()}٪"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Slider(
+                                            value = activeConfig.unifiedBoxScale,
+                                            onValueChange = { bs ->
+                                                updateActiveScope { it.copy(unifiedBoxScale = bs.coerceIn(0.70f, 1.65f)) }
+                                            },
+                                            valueRange = 0.70f..1.65f,
+                                            modifier = Modifier.testTag("cert_unified_box_scale_slider")
+                                        )
+                                    }
 
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
@@ -769,6 +789,23 @@ fun InvoiceLayoutEditorDialog(
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
+                                    }
+                                    if (sellerSpec.visible) {
+                                        Column(modifier = Modifier.padding(start = 12.dp)) {
+                                            Text(
+                                                ShamsiCalendar.toPersianDigits("ابعاد امضای بازرس: ${(sellerSpec.sigScale * 100).roundToInt()}٪"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Slider(
+                                                value = sellerSpec.sigScale,
+                                                onValueChange = { sc ->
+                                                    updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.SELLER_BOX) { it.copy(sigScale = sc) } }
+                                                },
+                                                valueRange = 0.45f..2.0f,
+                                                modifier = Modifier.testTag("cert_inspector_sig_scale_slider")
+                                            )
+                                        }
                                     }
 
                                     Row(
@@ -792,14 +829,34 @@ fun InvoiceLayoutEditorDialog(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
+                                    if (techSpec.visible) {
+                                        Column(modifier = Modifier.padding(start = 12.dp)) {
+                                            Text(
+                                                ShamsiCalendar.toPersianDigits("ابعاد امضای مدیر فنی: ${(techSpec.sigScale * 100).roundToInt()}٪"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Slider(
+                                                value = techSpec.sigScale,
+                                                onValueChange = { sc ->
+                                                    updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.THIRD_BOX) { it.copy(sigScale = sc) } }
+                                                },
+                                                valueRange = 0.45f..2.0f,
+                                                modifier = Modifier.testTag("cert_tech_sig_scale_slider")
+                                            )
+                                        }
+                                    }
 
+                                    val dirEnabled = activeConfig.includeDirectorSig ||
+                                        activeConfig.sellerSigSource == "DIRECTOR" ||
+                                        activeConfig.sellerSigSource == "AUTO"
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Switch(
-                                            checked = activeConfig.includeDirectorSig || activeConfig.sellerSigSource == "DIRECTOR" || activeConfig.sellerSigSource == "AUTO",
+                                            checked = dirEnabled,
                                             onCheckedChange = { inc ->
                                                 updateActiveScope { c ->
                                                     c.copy(
@@ -818,6 +875,23 @@ fun InvoiceLayoutEditorDialog(
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
+                                    }
+                                    if (dirEnabled) {
+                                        Column(modifier = Modifier.padding(start = 12.dp)) {
+                                            Text(
+                                                ShamsiCalendar.toPersianDigits("ابعاد امضای مدیرعامل: ${(dirSpec.scale * 100).roundToInt()}٪"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Slider(
+                                                value = dirSpec.scale,
+                                                onValueChange = { sc ->
+                                                    updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.SELLER_SIG_IMG) { it.copy(scale = sc) } }
+                                                },
+                                                valueRange = 0.45f..2.0f,
+                                                modifier = Modifier.testTag("cert_director_sig_scale_slider")
+                                            )
+                                        }
                                     }
 
                                     Row(
@@ -840,6 +914,23 @@ fun InvoiceLayoutEditorDialog(
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
+                                    }
+                                    if (clientSpec.visible) {
+                                        Column(modifier = Modifier.padding(start = 12.dp)) {
+                                            Text(
+                                                ShamsiCalendar.toPersianDigits("ابعاد امضای کارفرما: ${(clientSpec.sigScale * 100).roundToInt()}٪"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            Slider(
+                                                value = clientSpec.sigScale,
+                                                onValueChange = { sc ->
+                                                    updateActiveScope { c -> c.withUpdated(InvoiceSealElementKey.CLIENT_BOX) { it.copy(sigScale = sc) } }
+                                                },
+                                                valueRange = 0.45f..2.0f,
+                                                modifier = Modifier.testTag("cert_client_sig_scale_slider")
+                                            )
+                                        }
                                     }
 
                                     Row(
@@ -960,9 +1051,15 @@ fun InvoiceLayoutEditorDialog(
                                         }
                                     }
 
+                                    val isBoxElement = selectedKey == InvoiceSealElementKey.SELLER_BOX ||
+                                        selectedKey == InvoiceSealElementKey.CLIENT_BOX ||
+                                        selectedKey == InvoiceSealElementKey.THIRD_BOX
                                     Column {
                                         Text(
-                                            ShamsiCalendar.toPersianDigits("اندازه و مقیاس: ${(activeSpec.scale * 100).roundToInt()}٪"),
+                                            ShamsiCalendar.toPersianDigits(
+                                                if (isBoxElement) "اندازه کادر (بدون تغییر اندازه امضا): ${(activeSpec.scale * 100).roundToInt()}٪"
+                                                else "اندازه و مقیاس: ${(activeSpec.scale * 100).roundToInt()}٪"
+                                            ),
                                             style = MaterialTheme.typography.labelMedium
                                         )
                                         Slider(
@@ -972,6 +1069,22 @@ fun InvoiceLayoutEditorDialog(
                                             },
                                             valueRange = 0.45f..2.0f
                                         )
+                                    }
+                                    if (isBoxElement) {
+                                        Column {
+                                            Text(
+                                                ShamsiCalendar.toPersianDigits("اندازه امضای داخل کادر: ${(activeSpec.sigScale * 100).roundToInt()}٪"),
+                                                style = MaterialTheme.typography.labelMedium
+                                            )
+                                            Slider(
+                                                value = activeSpec.sigScale,
+                                                onValueChange = { sc ->
+                                                    updateActiveScope { c -> c.withUpdated(selectedKey) { it.copy(sigScale = sc) } }
+                                                },
+                                                valueRange = 0.45f..2.0f,
+                                                modifier = Modifier.testTag("classic_box_sig_scale_slider")
+                                            )
+                                        }
                                     }
 
                                     if (selectedKey.supportsCustomText) {

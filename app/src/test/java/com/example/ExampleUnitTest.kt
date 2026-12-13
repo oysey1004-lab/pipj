@@ -1857,5 +1857,43 @@ class ExampleUnitTest {
     assertEquals(InvoiceSealRenderer.UNIFIED_BOX_BOTTOM, certBottom, 0.01f)
     assertTrue(sigTop <= certTop)
   }
+
+  @Test
+  fun `sigScale and unifiedBoxScale propagate independently per role without coupling to box size`() {
+    val ws = Workspace(name = "پرهام ایمن پرداز جنوب", techDirectorSignatureBase64 = "dGVjaA==", directorSignatureBase64 = "ZGly")
+    val base = InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.INSPECTION_REPORT)
+      .copy(unifiedBoxScale = 1.55f, includeDirectorSig = true)
+      .withUpdated(InvoiceSealElementKey.SELLER_BOX) { it.copy(scale = 1.85f, sigScale = 0.65f) }
+      .withUpdated(InvoiceSealElementKey.THIRD_BOX) { it.copy(scale = 0.70f, sigScale = 1.45f) }
+      .withUpdated(InvoiceSealElementKey.SELLER_SIG_IMG) { it.copy(scale = 1.30f) }
+      .withUpdated(InvoiceSealElementKey.CLIENT_BOX) { it.copy(scale = 1.60f, sigScale = 0.80f) }
+
+    val slots = base.resolveUnifiedInspectionSlots(
+      workspace = ws,
+      useDigitalStamp = true,
+      inspectorStrokeData = "0.1,0.2;0.5,0.6",
+      clientStrokeData = "0.2,0.3;0.8,0.8",
+      isEditorPreview = false
+    )
+    assertEquals(listOf("INSPECTOR", "TECH_DIRECTOR", "DIRECTOR", "CLIENT"), slots.map { it.key })
+    assertEquals(0.65f, slots[0].sigScale, 0.002f)
+    assertEquals(1.45f, slots[1].sigScale, 0.002f)
+    assertEquals(1.30f, slots[2].sigScale, 0.002f)
+    assertEquals(0.80f, slots[3].sigScale, 0.002f)
+
+    // measureUnifiedInspectionBounds increases when unifiedBoxScale increases
+    val smallBounds = InvoiceSealRenderer.measureUnifiedInspectionBounds(
+      config = InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.INSPECTION_REPORT).copy(unifiedBoxScale = 0.75f, stampAttachment = InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE),
+      workspace = ws,
+      useDigitalStamp = true
+    )
+    val largeBounds = InvoiceSealRenderer.measureUnifiedInspectionBounds(
+      config = InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.INSPECTION_REPORT).copy(unifiedBoxScale = 1.60f, stampAttachment = InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE),
+      workspace = ws,
+      useDigitalStamp = true
+    )
+    assertTrue((largeBounds.second - largeBounds.first) > (smallBounds.second - smallBounds.first) + 40f)
+  }
 }
+
 

@@ -1317,7 +1317,7 @@ tr:last-child td {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  min-height: 110px;
+  min-height: 100%;
   text-align: center;
 }
 

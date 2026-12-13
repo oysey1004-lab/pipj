@@ -1334,6 +1334,7 @@ function clampSealSpec(spec) {
     x: Math.min(0.94, Math.max(0.06, Number(spec.x) || 0.5)),
     y: Math.min(0.90, Math.max(0.10, Number(spec.y) || 0.5)),
     scale: Math.min(2.0, Math.max(0.45, Number(spec.scale) || 1.0)),
+    sigScale: Math.min(2.0, Math.max(0.45, Number(spec.sigScale) || 1.0)),
     visible: spec.visible !== false,
     customText: String(spec.customText ?? spec.text ?? "").slice(0, 80)
   };
@@ -1341,7 +1342,7 @@ function clampSealSpec(spec) {
 
 export function defaultSealConfigForScope(scopeKey = "INVOICE") {
   const meta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === scopeKey) || DOCUMENT_SEAL_SCOPES[0];
-  const mk = (x, y, scale, visible, customText = "") => ({ x, y, scale, visible, customText });
+  const mk = (x, y, scale, visible, customText = "", sigScale = 1.0) => ({ x, y, scale, sigScale, visible, customText });
   const map = {
     INVOICE: {
       showSealsOnProforma: true,
@@ -1373,6 +1374,7 @@ export function defaultSealConfigForScope(scopeKey = "INVOICE") {
       stampAttachment: "SIGNATURES",
       alwaysShowClientSlot: false,
       includeDirectorSig: false,
+      unifiedBoxScale: 1.0,
       elements: {
         SELLER_BOX: mk(0.66, 0.50, 1.0, true, meta.defaultSellerTitle),
         CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle),
@@ -1473,17 +1475,20 @@ function mergeSingleScopeObj(rawObj, fallback) {
           x: r.x ?? def.x,
           y: r.y ?? def.y,
           scale: r.scale ?? def.scale,
+          sigScale: r.sigScale ?? def.sigScale ?? 1.0,
           visible: r.visible !== undefined ? !!r.visible : def.visible,
           text: r.text !== undefined ? r.text : (r.customText !== undefined ? r.customText : def.customText)
         })
       : { ...def };
   }
+  const rawBoxScale = Number(rawObj.unifiedBoxScale ?? fallback.unifiedBoxScale ?? 1.0) || 1.0;
   return {
     showSealsOnProforma: rawObj.showSealsOnProforma !== undefined ? !!rawObj.showSealsOnProforma : fallback.showSealsOnProforma,
     sellerSigSource: rawObj.sellerSigSource || fallback.sellerSigSource || "AUTO",
     stampAttachment: normalizeStampAttachment(rawObj.stampAttachment ?? fallback.stampAttachment),
     alwaysShowClientSlot: rawObj.alwaysShowClientSlot !== undefined ? !!rawObj.alwaysShowClientSlot : !!fallback.alwaysShowClientSlot,
     includeDirectorSig: rawObj.includeDirectorSig !== undefined ? !!rawObj.includeDirectorSig : !!fallback.includeDirectorSig,
+    unifiedBoxScale: Math.min(1.65, Math.max(0.70, rawBoxScale)),
     elements
   };
 }
@@ -1503,10 +1508,16 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
   const clientDigitalSigBase64 = String(opts.clientDigitalSigBase64 ?? "").trim();
   const scopeMeta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === "INSPECTION_REPORT") || DOCUMENT_SEAL_SCOPES[2];
 
-  const sellerBoxSpec = els.SELLER_BOX || { visible: true, customText: scopeMeta.defaultSellerTitle };
-  const thirdBoxSpec = els.THIRD_BOX || { visible: true, customText: scopeMeta.defaultThirdTitle };
-  const directorSpec = els.SELLER_SIG_IMG || { visible: false, customText: "تأیید مدیرعامل" };
-  const clientBoxSpec = els.CLIENT_BOX || { visible: true, customText: scopeMeta.defaultClientTitle };
+  const sellerBoxSpec = els.SELLER_BOX || { visible: true, customText: scopeMeta.defaultSellerTitle, sigScale: 1.0 };
+  const thirdBoxSpec = els.THIRD_BOX || { visible: true, customText: scopeMeta.defaultThirdTitle, sigScale: 1.0 };
+  const directorSpec = els.SELLER_SIG_IMG || { visible: false, customText: "تأیید مدیرعامل", scale: 0.95 };
+  const clientBoxSpec = els.CLIENT_BOX || { visible: true, customText: scopeMeta.defaultClientTitle, sigScale: 1.0 };
+
+  const clampSigS = (v) => Math.min(2.0, Math.max(0.45, Number(v) || 1.0));
+  const inspSigScale = clampSigS(sellerBoxSpec.sigScale);
+  const techSigScale = clampSigS(thirdBoxSpec.sigScale);
+  const dirSigScale = clampSigS(directorSpec.scale);
+  const cliSigScale = clampSigS(clientBoxSpec.sigScale);
 
   const slots = [];
 
@@ -1518,7 +1529,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
       title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
       strokeData: inspectorStrokeData,
       imageBase64: inspectorStrokeData ? "" : inspectorDigital,
-      isPreviewPlaceholder: false
+      isPreviewPlaceholder: false,
+      sigScale: inspSigScale
     });
   }
 
@@ -1530,7 +1542,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
       title: thirdBoxSpec.customText || scopeMeta.defaultThirdTitle,
       strokeData: thirdStrokeData,
       imageBase64: thirdStrokeData ? "" : techDigital,
-      isPreviewPlaceholder: false
+      isPreviewPlaceholder: false,
+      sigScale: techSigScale
     });
   }
 
@@ -1542,7 +1555,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
       title: directorSpec.customText || "تأیید مدیرعامل",
       strokeData: "",
       imageBase64: directorDigital,
-      isPreviewPlaceholder: false
+      isPreviewPlaceholder: false,
+      sigScale: dirSigScale
     });
   }
 
@@ -1554,7 +1568,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
       title: clientBoxSpec.customText || scopeMeta.defaultClientTitle,
       strokeData: clientStrokeData,
       imageBase64: clientStrokeData ? "" : clientDigital,
-      isPreviewPlaceholder: false
+      isPreviewPlaceholder: false,
+      sigScale: cliSigScale
     });
   }
 
@@ -1566,7 +1581,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
         title: directorSpec.customText || "تأیید مدیرعامل",
         strokeData: "",
         imageBase64: wsDir,
-        isPreviewPlaceholder: false
+        isPreviewPlaceholder: false,
+        sigScale: dirSigScale
       });
     } else if (isEditorPreview) {
       if (sellerBoxSpec.visible !== false) {
@@ -1575,7 +1591,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
           title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
           strokeData: "",
           imageBase64: "",
-          isPreviewPlaceholder: true
+          isPreviewPlaceholder: true,
+          sigScale: inspSigScale
         });
       }
       if (thirdBoxSpec.visible !== false && String(workspace?.techDirectorSignatureBase64 || "").trim()) {
@@ -1584,7 +1601,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
           title: thirdBoxSpec.customText || scopeMeta.defaultThirdTitle,
           strokeData: "",
           imageBase64: useDigitalStamp && allowSellerSig ? String(workspace.techDirectorSignatureBase64).trim() : "",
-          isPreviewPlaceholder: !useDigitalStamp
+          isPreviewPlaceholder: !useDigitalStamp,
+          sigScale: techSigScale
         });
       }
       if (clientBoxSpec.visible !== false) {
@@ -1593,7 +1611,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
           title: clientBoxSpec.customText || scopeMeta.defaultClientTitle,
           strokeData: "",
           imageBase64: "",
-          isPreviewPlaceholder: true
+          isPreviewPlaceholder: true,
+          sigScale: cliSigScale
         });
       }
       if (slots.length === 0) {
@@ -1602,7 +1621,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
           title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
           strokeData: "",
           imageBase64: "",
-          isPreviewPlaceholder: true
+          isPreviewPlaceholder: true,
+          sigScale: inspSigScale
         });
       }
     } else if (sellerBoxSpec.visible !== false || thirdBoxSpec.visible !== false || clientBoxSpec.visible !== false) {
@@ -1611,7 +1631,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
         title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
         strokeData: "",
         imageBase64: "",
-        isPreviewPlaceholder: false
+        isPreviewPlaceholder: false,
+        sigScale: inspSigScale
       });
     }
   } else if (isEditorPreview && slots.length === 1 && clientBoxSpec.visible !== false && slots[0].key !== "CLIENT") {
@@ -1620,7 +1641,8 @@ export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
       title: clientBoxSpec.customText || scopeMeta.defaultClientTitle,
       strokeData: "",
       imageBase64: "",
-      isPreviewPlaceholder: true
+      isPreviewPlaceholder: true,
+      sigScale: cliSigScale
     });
   }
   return slots;
@@ -1665,10 +1687,15 @@ function scopeCfgToJsonObj(cfg) {
     out.includeDirectorSig = true;
   }
   const round3 = (n) => Math.round((Number(n) || 0) * 1000) / 1000;
+  const uBoxScale = Math.min(1.65, Math.max(0.70, Number(cfg.unifiedBoxScale) || 1.0));
+  if (Math.abs(uBoxScale - 1.0) > 0.002) {
+    out.unifiedBoxScale = round3(uBoxScale);
+  }
   for (const kMeta of SEAL_ELEMENT_KEYS) {
     const s = clampSealSpec(cfg.elements?.[kMeta.key] || {});
     const obj = { x: round3(s.x), y: round3(s.y), scale: round3(s.scale), visible: s.visible };
     if (s.customText) obj.text = s.customText;
+    if (Math.abs(s.sigScale - 1.0) > 0.002) obj.sigScale = round3(s.sigScale);
     out[kMeta.key] = obj;
   }
   return out;

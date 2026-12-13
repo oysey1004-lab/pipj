@@ -403,5 +403,67 @@ class ExampleRobolectricTest {
     )
     assertTrue(bmpFooter.width == 560 && bmpStudio.height == InvoiceSealRenderer.STUDIO_CERT_TOTAL_H.toInt())
   }
+
+  @Test
+  fun `centeredSigBox stays constant across outer box sizes and scales cleanly with sigScale`() {
+    val smallContainer = RectF(0f, 0f, 200f, 100f)
+    val largeContainer = RectF(0f, 0f, 520f, 180f)
+
+    val boxSmallContainer = InvoiceSealRenderer.centeredSigBox(smallContainer, sigScale = 1.0f)
+    val boxLargeContainer = InvoiceSealRenderer.centeredSigBox(largeContainer, sigScale = 1.0f)
+    assertEquals(InvoiceSealRenderer.BASE_SIG_W, boxSmallContainer.width(), 0.01f)
+    assertEquals(InvoiceSealRenderer.BASE_SIG_H, boxSmallContainer.height(), 0.01f)
+    assertEquals(boxSmallContainer.width(), boxLargeContainer.width(), 0.01f)
+    assertEquals(boxSmallContainer.height(), boxLargeContainer.height(), 0.01f)
+
+    val scaledDown = InvoiceSealRenderer.centeredSigBox(largeContainer, sigScale = 0.6f)
+    val scaledUp = InvoiceSealRenderer.centeredSigBox(largeContainer, sigScale = 1.5f)
+    assertEquals(InvoiceSealRenderer.BASE_SIG_W * 0.6f, scaledDown.width(), 0.01f)
+    assertEquals(InvoiceSealRenderer.BASE_SIG_W * 1.5f, scaledUp.width(), 0.01f)
+    assertTrue(scaledUp.height() > scaledDown.height())
+
+    val tinyContainer = RectF(0f, 0f, 90f, 36f)
+    val clampedFit = InvoiceSealRenderer.centeredSigBox(tinyContainer, sigScale = 1.6f)
+    assertTrue(clampedFit.width() <= tinyContainer.width() + 0.01f)
+    assertTrue(clampedFit.height() <= tinyContainer.height() + 0.01f)
+
+    val tallCfg = InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.INSPECTION_REPORT)
+      .copy(unifiedBoxScale = 1.60f)
+    assertTrue(InvoiceSealRenderer.studioCertTotalHeight(tallCfg) > InvoiceSealRenderer.STUDIO_CERT_TOTAL_H)
+
+    // JSON round-trip & clamping across unified inspection & classic scopes
+    val inspCustom = InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.INSPECTION_REPORT)
+      .copy(unifiedBoxScale = 1.55f, includeDirectorSig = true)
+      .withUpdated(InvoiceSealElementKey.SELLER_BOX) { it.copy(scale = 1.85f, sigScale = 0.65f) }
+      .withUpdated(InvoiceSealElementKey.THIRD_BOX) { it.copy(scale = 0.70f, sigScale = 1.45f) }
+      .withUpdated(InvoiceSealElementKey.SELLER_SIG_IMG) { it.copy(scale = 1.30f) }
+      .withUpdated(InvoiceSealElementKey.CLIENT_BOX) { it.copy(scale = 1.60f, sigScale = 0.80f) }
+    val invCustom = InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.INVOICE)
+      .withUpdated(InvoiceSealElementKey.CLIENT_BOX) { it.copy(scale = 1.90f, sigScale = 0.55f) }
+
+    val rt = InvoiceSealLayoutConfig.fromJson(
+      InvoiceSealLayoutConfig.default()
+        .withScope(DocumentSealScope.INSPECTION_REPORT, inspCustom)
+        .withScope(DocumentSealScope.INVOICE, invCustom)
+        .toJson()
+    )
+    val rtInsp = rt.forScope(DocumentSealScope.INSPECTION_REPORT)
+    assertEquals(1.55f, rtInsp.unifiedBoxScale, 0.002f)
+    assertEquals(0.65f, rtInsp.spec(InvoiceSealElementKey.SELLER_BOX).sigScale, 0.002f)
+    assertEquals(1.45f, rtInsp.spec(InvoiceSealElementKey.THIRD_BOX).sigScale, 0.002f)
+    assertEquals(1.30f, rtInsp.spec(InvoiceSealElementKey.SELLER_SIG_IMG).scale, 0.002f)
+    assertEquals(0.80f, rtInsp.spec(InvoiceSealElementKey.CLIENT_BOX).sigScale, 0.002f)
+    assertEquals(1.90f, rt.forScope(DocumentSealScope.INVOICE).spec(InvoiceSealElementKey.CLIENT_BOX).scale, 0.002f)
+    assertEquals(0.55f, rt.forScope(DocumentSealScope.INVOICE).spec(InvoiceSealElementKey.CLIENT_BOX).sigScale, 0.002f)
+
+    val rtClamped = InvoiceSealLayoutConfig.fromJson(
+      inspCustom.copy(unifiedBoxScale = 3.5f)
+        .withUpdated(InvoiceSealElementKey.SELLER_BOX) { it.copy(sigScale = 5.0f) }
+        .toJson()
+    )
+    assertEquals(1.65f, rtClamped.unifiedBoxScale, 0.002f)
+    assertEquals(2.0f, rtClamped.spec(InvoiceSealElementKey.SELLER_BOX).sigScale, 0.002f)
+  }
 }
+
 

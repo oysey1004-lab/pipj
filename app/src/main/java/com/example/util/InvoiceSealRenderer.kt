@@ -38,6 +38,56 @@ object InvoiceSealRenderer {
     private const val HSE_NAVY = 0xFF06398A.toInt()
     private const val HSE_AMBER = 0xFFE06D06.toInt()
 
+    const val BASE_SIG_W = 104f
+    const val BASE_SIG_H = 42f
+
+    fun unifiedBoxHeight(unifiedBoxScale: Float = 1f): Float =
+        (UNIFIED_BOX_BOTTOM - UNIFIED_BOX_TOP) * unifiedBoxScale.coerceIn(0.70f, 1.65f)
+
+    /**
+     * Computes the unified inspection signature frame rectangle respecting [unifiedBoxScale].
+     */
+    fun unifiedBoxRect(originX: Float, originY: Float, unifiedBoxScale: Float = 1f): RectF {
+        val boxH = unifiedBoxHeight(unifiedBoxScale)
+        return RectF(
+            originX + UNIFIED_BOX_LEFT,
+            originY + UNIFIED_BOX_TOP,
+            originX + UNIFIED_BOX_RIGHT,
+            originY + UNIFIED_BOX_TOP + boxH
+        )
+    }
+
+    /**
+     * Computes dynamic total canvas height for the unified inspection studio preview canvas.
+     */
+    fun studioCertTotalHeight(config: InvoiceSealLayoutConfig): Float {
+        val boxBottomInStage = STUDIO_CERT_SIG_TOP + UNIFIED_BOX_TOP + unifiedBoxHeight(config.unifiedBoxScale)
+        return maxOf(STUDIO_CERT_TOTAL_H, boxBottomInStage + 24f)
+    }
+
+    /**
+     * Computes a fixed-aspect centered signature box at `[BASE_SIG_W * sigScale] x [BASE_SIG_H * sigScale]`,
+     * never stretching up to match a wider/taller outer container box (only clamping down if container is smaller).
+     */
+    fun centeredSigBox(
+        bounds: RectF,
+        sigScale: Float = 1f,
+        baseW: Float = BASE_SIG_W,
+        baseH: Float = BASE_SIG_H
+    ): RectF {
+        val s = sigScale.coerceIn(0.45f, 2.0f)
+        val desiredW = baseW * s
+        val desiredH = baseH * s
+        val maxW = bounds.width().coerceAtLeast(16f)
+        val maxH = bounds.height().coerceAtLeast(12f)
+        val fitRatio = minOf(1f, maxW / desiredW, maxH / desiredH)
+        val w = desiredW * fitRatio
+        val h = desiredH * fitRatio
+        val cx = bounds.centerX()
+        val cy = bounds.centerY()
+        return RectF(cx - w / 2f, cy - h / 2f, cx + w / 2f, cy + h / 2f)
+    }
+
     /**
      * Computes RTL-ordered equal column rectangles inside [boxRect] (col 0 on right, last col on left).
      */
@@ -81,7 +131,7 @@ object InvoiceSealRenderer {
         val bottoms = mutableListOf<Float>()
         if (slots.isNotEmpty()) {
             tops += UNIFIED_BOX_TOP
-            bottoms += UNIFIED_BOX_BOTTOM
+            bottoms += UNIFIED_BOX_TOP + unifiedBoxHeight(config.unifiedBoxScale)
         }
         val stampSpec = config.spec(InvoiceSealElementKey.COMPANY_STAMP)
         val drawStampInFooter = useDigitalStamp &&
@@ -218,20 +268,21 @@ object InvoiceSealRenderer {
                 InvoiceSealElementKey.SELLER_BOX -> {
                     val box = boxRect(cx, cy, spec, compactBoxes)
                     val title = spec.customText.ifBlank { sellerFallbackTitle }
-                    drawPartyBox(canvas, tf, box, title, spec.scale, inspectorStrokeData)
+                    drawPartyBox(canvas, tf, box, title, spec.sigScale, inspectorStrokeData)
                 }
 
                 InvoiceSealElementKey.CLIENT_BOX -> {
                     val box = boxRect(cx, cy, spec, compactBoxes)
                     val title = spec.customText.ifBlank { clientFallbackTitle }
-                    drawPartyBox(canvas, tf, box, title, spec.scale, clientStrokeData)
+                    drawPartyBox(canvas, tf, box, title, spec.sigScale, clientStrokeData)
                     if (clientStrokeData.isBlank() && clientDigitalSigBase64.isNotBlank() && sealsAllowed) {
-                        val sigBounds = RectF(
-                            box.left + 10f,
-                            box.top + 22f * spec.scale,
-                            box.right - 10f,
-                            box.bottom - 6f
+                        val availBounds = RectF(
+                            box.left + 8f,
+                            box.top + 22f,
+                            box.right - 8f,
+                            (box.bottom - 6f).coerceAtLeast(box.top + 34f)
                         )
+                        val sigBounds = centeredSigBox(availBounds, sigScale = spec.sigScale)
                         drawSigImage(canvas, clientDigitalSigBase64, sigBounds, alpha = 255)
                     }
                 }
@@ -239,7 +290,7 @@ object InvoiceSealRenderer {
                 InvoiceSealElementKey.THIRD_BOX -> {
                     val box = boxRect(cx, cy, spec, compactBoxes = true)
                     val title = spec.customText.ifBlank { thirdFallbackTitle }
-                    drawPartyBox(canvas, tf, box, title, spec.scale, thirdStrokeData)
+                    drawPartyBox(canvas, tf, box, title, spec.sigScale, thirdStrokeData)
                 }
 
                 InvoiceSealElementKey.COMPANY_STAMP -> {
@@ -401,12 +452,7 @@ object InvoiceSealRenderer {
             isEditorPreview = isEditorPreview
         )
         if (slots.isNotEmpty()) {
-            val boxRect = RectF(
-                originX + UNIFIED_BOX_LEFT,
-                originY + UNIFIED_BOX_TOP,
-                originX + UNIFIED_BOX_RIGHT,
-                originY + UNIFIED_BOX_BOTTOM
-            )
+            val boxRect = unifiedBoxRect(originX, originY, config.unifiedBoxScale)
             val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(236, 255, 255, 255)
                 style = Paint.Style.FILL
@@ -460,20 +506,23 @@ object InvoiceSealRenderer {
                 val sigAreaTop = cr.top + 25f
                 canvas.drawLine(cr.left + 12f, sigAreaTop - 3f, cr.right - 12f, sigAreaTop - 3f, headerLinePaint)
 
-                val sigBounds = RectF(cr.left + 10f, sigAreaTop, cr.right - 10f, cr.bottom - 8f)
+                val availBounds = RectF(cr.left + 8f, sigAreaTop, cr.right - 8f, (cr.bottom - 6f).coerceAtLeast(sigAreaTop + 12f))
+                val targetSigRect = centeredSigBox(availBounds, sigScale = slot.sigScale)
                 when {
                     slot.strokeData.isNotBlank() -> {
-                        drawStrokeDataIntoRect(canvas, sigBounds, slot.strokeData, strokeScale = 1.0f)
+                        drawStrokeDataIntoRect(canvas, targetSigRect, slot.strokeData, strokeScale = slot.sigScale)
                     }
                     slot.imageBase64.isNotBlank() -> {
-                        drawSigImage(canvas, slot.imageBase64, sigBounds, alpha = 255)
+                        drawSigImage(canvas, slot.imageBase64, targetSigRect, alpha = 255)
                     }
                     slot.isPreviewPlaceholder && isEditorPreview -> {
+                        val phW = minOf(targetSigRect.width() * 0.85f, maxOf(42f, 64f * slot.sigScale)).coerceAtLeast(36f)
+                        val phH = minOf(targetSigRect.height() * 0.82f, maxOf(22f, 28f * slot.sigScale)).coerceAtLeast(18f)
                         val phRect = RectF(
-                            sigBounds.centerX() - minOf(44f, sigBounds.width() * 0.36f),
-                            sigBounds.centerY() - 14f,
-                            sigBounds.centerX() + minOf(44f, sigBounds.width() * 0.36f),
-                            sigBounds.centerY() + 14f
+                            targetSigRect.centerX() - phW / 2f,
+                            targetSigRect.centerY() - phH / 2f,
+                            targetSigRect.centerX() + phW / 2f,
+                            targetSigRect.centerY() + phH / 2f
                         )
                         drawPlaceholderBox(canvas, tf, phRect, "جایگاه امضا", Color.rgb(100, 116, 139))
                     }
@@ -531,8 +580,9 @@ object InvoiceSealRenderer {
             color = Color.argb(46, 6, 57, 138)
             style = Paint.Style.FILL
         }
+        val totalH = studioCertTotalHeight(config)
         var dy = 8f
-        while (dy < STUDIO_CERT_TOTAL_H) {
+        while (dy < totalH) {
             var dx = 8f
             while (dx < FOOTER_W) {
                 canvas.drawCircle(dx, dy, 0.85f, dotPaint)
@@ -740,7 +790,7 @@ object InvoiceSealRenderer {
         tf: Typeface,
         boxRect: RectF,
         title: String,
-        scale: Float,
+        sigScale: Float,
         strokeData: String
     ) {
         val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -757,7 +807,7 @@ object InvoiceSealRenderer {
 
         val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.rgb(71, 85, 105)
-            textSize = (8.2f * scale).coerceIn(6f, 15f)
+            textSize = 8.2f
             typeface = Typeface.create(tf, Typeface.BOLD)
         }
         val labelW = (boxRect.width() - 10f).toInt().coerceAtLeast(24)
@@ -767,18 +817,19 @@ object InvoiceSealRenderer {
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .build()
         canvas.save()
-        canvas.translate(boxRect.left + 5f, boxRect.top + 5f * scale)
+        canvas.translate(boxRect.left + 5f, boxRect.top + 5f)
         layout.draw(canvas)
         canvas.restore()
 
         if (strokeData.isNotBlank()) {
             val sigRect = RectF(
                 boxRect.left + 6f,
-                boxRect.top + 22f * scale,
+                boxRect.top + 22f,
                 boxRect.right - 6f,
-                (boxRect.bottom - 4f).coerceAtLeast(boxRect.top + 22f * scale + 10f)
+                (boxRect.bottom - 4f).coerceAtLeast(boxRect.top + 32f)
             )
-            drawStrokeDataIntoRect(canvas, sigRect, strokeData, scale)
+            val target = centeredSigBox(sigRect, sigScale = sigScale)
+            drawStrokeDataIntoRect(canvas, target, strokeData, sigScale)
         }
     }
 

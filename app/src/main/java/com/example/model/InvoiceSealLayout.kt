@@ -86,12 +86,14 @@ data class InvoiceSealElementSpec(
     val y: Float,
     val scale: Float = 1f,
     val visible: Boolean = true,
-    val customText: String = ""
+    val customText: String = "",
+    val sigScale: Float = 1f
 ) {
     fun clamped(): InvoiceSealElementSpec = copy(
         x = x.coerceIn(0.06f, 0.94f),
         y = y.coerceIn(0.10f, 0.90f),
-        scale = scale.coerceIn(0.45f, 2.0f)
+        scale = scale.coerceIn(0.45f, 2.0f),
+        sigScale = sigScale.coerceIn(0.45f, 2.0f)
     )
 }
 
@@ -100,7 +102,8 @@ data class UnifiedInspectionSignatureSlot(
     val title: String,
     val strokeData: String = "",
     val imageBase64: String = "",
-    val isPreviewPlaceholder: Boolean = false
+    val isPreviewPlaceholder: Boolean = false,
+    val sigScale: Float = 1f
 )
 
 data class InvoiceSealLayoutConfig(
@@ -110,6 +113,7 @@ data class InvoiceSealLayoutConfig(
     val stampAttachment: String = STAMP_ATTACH_SIGNATURES, // SIGNATURES | CERTIFICATE
     val alwaysShowClientSlot: Boolean = false,
     val includeDirectorSig: Boolean = false,
+    val unifiedBoxScale: Float = 1f,
     val docLayouts: Map<DocumentSealScope, InvoiceSealLayoutConfig> = emptyMap()
 ) {
     fun spec(key: InvoiceSealElementKey): InvoiceSealElementSpec =
@@ -139,10 +143,11 @@ data class InvoiceSealLayoutConfig(
                 sellerSigSource = clean.sellerSigSource,
                 stampAttachment = clean.stampAttachment,
                 alwaysShowClientSlot = clean.alwaysShowClientSlot,
-                includeDirectorSig = clean.includeDirectorSig
+                includeDirectorSig = clean.includeDirectorSig,
+                unifiedBoxScale = clean.unifiedBoxScale.coerceIn(0.70f, 1.65f)
             )
         } else {
-            copy(docLayouts = docLayouts + (scope to clean))
+            copy(docLayouts = docLayouts + (scope to clean.copy(unifiedBoxScale = clean.unifiedBoxScale.coerceIn(0.70f, 1.65f))))
         }
     }
 
@@ -172,7 +177,8 @@ data class InvoiceSealLayoutConfig(
                 key = "INSPECTOR",
                 title = sellerBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultSellerTitle },
                 strokeData = inspectorStrokeData,
-                imageBase64 = if (inspectorStrokeData.isBlank()) inspectorDigital else ""
+                imageBase64 = if (inspectorStrokeData.isBlank()) inspectorDigital else "",
+                sigScale = sellerBoxSpec.sigScale
             )
         }
 
@@ -183,7 +189,8 @@ data class InvoiceSealLayoutConfig(
                 key = "TECH_DIRECTOR",
                 title = thirdBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultThirdTitle },
                 strokeData = thirdStrokeData,
-                imageBase64 = if (thirdStrokeData.isBlank()) techDigital else ""
+                imageBase64 = if (thirdStrokeData.isBlank()) techDigital else "",
+                sigScale = thirdBoxSpec.sigScale
             )
         }
 
@@ -193,7 +200,8 @@ data class InvoiceSealLayoutConfig(
             slots += UnifiedInspectionSignatureSlot(
                 key = "DIRECTOR",
                 title = directorSpec.customText.ifBlank { "تأیید مدیرعامل" },
-                imageBase64 = directorDigital
+                imageBase64 = directorDigital,
+                sigScale = directorSpec.scale
             )
         }
 
@@ -204,7 +212,8 @@ data class InvoiceSealLayoutConfig(
                 key = "CLIENT",
                 title = clientBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultClientTitle },
                 strokeData = clientStrokeData,
-                imageBase64 = if (clientStrokeData.isBlank()) clientDigital else ""
+                imageBase64 = if (clientStrokeData.isBlank()) clientDigital else "",
+                sigScale = clientBoxSpec.sigScale
             )
         }
 
@@ -215,14 +224,16 @@ data class InvoiceSealLayoutConfig(
                 slots += UnifiedInspectionSignatureSlot(
                     key = "DIRECTOR",
                     title = directorSpec.customText.ifBlank { "تأیید مدیرعامل" },
-                    imageBase64 = workspace.directorSignatureBase64
+                    imageBase64 = workspace.directorSignatureBase64,
+                    sigScale = directorSpec.scale
                 )
             } else if (isEditorPreview) {
                 if (sellerBoxSpec.visible) {
                     slots += UnifiedInspectionSignatureSlot(
                         key = "INSPECTOR",
                         title = sellerBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultSellerTitle },
-                        isPreviewPlaceholder = true
+                        isPreviewPlaceholder = true,
+                        sigScale = sellerBoxSpec.sigScale
                     )
                 }
                 if (thirdBoxSpec.visible && workspace.techDirectorSignatureBase64.isNotBlank()) {
@@ -230,27 +241,31 @@ data class InvoiceSealLayoutConfig(
                         key = "TECH_DIRECTOR",
                         title = thirdBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultThirdTitle },
                         imageBase64 = if (sealsAllowed && allowSellerSig) workspace.techDirectorSignatureBase64 else "",
-                        isPreviewPlaceholder = !sealsAllowed
+                        isPreviewPlaceholder = !sealsAllowed,
+                        sigScale = thirdBoxSpec.sigScale
                     )
                 }
                 if (clientBoxSpec.visible) {
                     slots += UnifiedInspectionSignatureSlot(
                         key = "CLIENT",
                         title = clientBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultClientTitle },
-                        isPreviewPlaceholder = true
+                        isPreviewPlaceholder = true,
+                        sigScale = clientBoxSpec.sigScale
                     )
                 }
                 if (slots.isEmpty()) {
                     slots += UnifiedInspectionSignatureSlot(
                         key = "INSPECTOR",
                         title = sellerBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultSellerTitle },
-                        isPreviewPlaceholder = true
+                        isPreviewPlaceholder = true,
+                        sigScale = sellerBoxSpec.sigScale
                     )
                 }
             } else if (sellerBoxSpec.visible || thirdBoxSpec.visible || clientBoxSpec.visible) {
                 slots += UnifiedInspectionSignatureSlot(
                     key = "INSPECTOR",
-                    title = sellerBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultSellerTitle }
+                    title = sellerBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultSellerTitle },
+                    sigScale = sellerBoxSpec.sigScale
                 )
             }
         } else if (isEditorPreview && slots.size == 1 && clientBoxSpec.visible && slots[0].key != "CLIENT") {
@@ -258,7 +273,8 @@ data class InvoiceSealLayoutConfig(
             slots += UnifiedInspectionSignatureSlot(
                 key = "CLIENT",
                 title = clientBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultClientTitle },
-                isPreviewPlaceholder = true
+                isPreviewPlaceholder = true,
+                sigScale = clientBoxSpec.sigScale
             )
         }
         return slots
@@ -305,6 +321,9 @@ data class InvoiceSealLayoutConfig(
             if (cfg.includeDirectorSig) {
                 obj.put("includeDirectorSig", true)
             }
+            if (kotlin.math.abs(cfg.unifiedBoxScale - 1.0f) > 0.002f) {
+                obj.put("unifiedBoxScale", round3(cfg.unifiedBoxScale.coerceIn(0.70f, 1.65f)))
+            }
             cfg.elements.forEach { (key, spec) ->
                 val eObj = JSONObject()
                 eObj.put("x", round3(spec.x))
@@ -312,6 +331,9 @@ data class InvoiceSealLayoutConfig(
                 eObj.put("scale", round3(spec.scale))
                 eObj.put("visible", spec.visible)
                 if (spec.customText.isNotBlank()) eObj.put("text", spec.customText)
+                if (kotlin.math.abs(spec.sigScale - 1.0f) > 0.002f) {
+                    eObj.put("sigScale", round3(spec.sigScale))
+                }
                 obj.put(key.name, eObj)
             }
             return obj
@@ -329,7 +351,8 @@ data class InvoiceSealLayoutConfig(
                             y = obj.optDouble("y", d.y.toDouble()).toFloat(),
                             scale = obj.optDouble("scale", d.scale.toDouble()).toFloat(),
                             visible = obj.optBoolean("visible", d.visible),
-                            customText = obj.optString("text", d.customText)
+                            customText = obj.optString("text", d.customText),
+                            sigScale = obj.optDouble("sigScale", d.sigScale.toDouble()).toFloat()
                         ).clamped()
                     }
                 }
@@ -342,7 +365,8 @@ data class InvoiceSealLayoutConfig(
                     if (root.has("stampAttachment")) root.optString("stampAttachment", base.stampAttachment) else base.stampAttachment
                 ),
                 alwaysShowClientSlot = root.optBoolean("alwaysShowClientSlot", base.alwaysShowClientSlot),
-                includeDirectorSig = root.optBoolean("includeDirectorSig", base.includeDirectorSig)
+                includeDirectorSig = root.optBoolean("includeDirectorSig", base.includeDirectorSig),
+                unifiedBoxScale = root.optDouble("unifiedBoxScale", base.unifiedBoxScale.toDouble()).toFloat().coerceIn(0.70f, 1.65f)
             )
         }
 

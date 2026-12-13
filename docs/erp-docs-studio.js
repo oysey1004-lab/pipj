@@ -117,10 +117,13 @@ function closeStudioModal() {
 
 // ==================== SHARED PRINTABLE SEAL FOOTER RENDERER ====================
 
-function renderStrokeSvgTransparent(strokeStr) {
+function renderStrokeSvgTransparent(strokeStr, sigScale = 1.0) {
   if (!strokeStr || typeof strokeStr !== "string") return "";
+  const s = Math.min(2.0, Math.max(0.45, Number(sigScale) || 1.0));
+  const wPx = Math.round(108 * s);
+  const hPx = Math.round(44 * s);
   if (strokeStr.startsWith("data:image")) {
-    return `<img src="${escHtml(strokeStr)}" alt="signature" style="max-height:54px;max-width:136px;object-fit:contain;" />`;
+    return `<img src="${escHtml(strokeStr)}" alt="signature" style="height:${hPx}px;width:auto;max-width:min(94%, ${wPx}px);max-height:100%;object-fit:contain;pointer-events:none;" />`;
   }
   const paths = [];
   for (const seg of strokeStr.split("|")) {
@@ -133,7 +136,7 @@ function renderStrokeSvgTransparent(strokeStr) {
     }
   }
   if (!paths.length) return "";
-  return `<svg viewBox="0 0 200 80" width="130" height="52" style="max-width:100%;height:auto;background:transparent;">${paths.join("")}</svg>`;
+  return `<svg viewBox="0 0 200 80" width="${wPx}" height="${hPx}" style="width:${wPx}px;height:auto;max-width:94%;max-height:100%;background:transparent;pointer-events:none;">${paths.join("")}</svg>`;
 }
 
 function renderStampItemHtml(workspace, stampSpec, { interactive = false, selected = false, leftPct = null, topPct = null, baseSizePx = 88 } = {}) {
@@ -175,6 +178,9 @@ export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", o
       ...opts,
       isEditorPreview: showInteractive
     });
+    const boxScale = Math.min(1.65, Math.max(0.70, Number(cfg.unifiedBoxScale) || 1.0));
+    const boxMinH = Math.round(112 * boxScale);
+    const stageMinH = Math.max(88, boxMinH + 10);
     const stampSpec = els.COMPANY_STAMP;
     const drawStampHere = allowStamp &&
       workspace?.useDigitalStampOnPdf !== false &&
@@ -188,25 +194,31 @@ export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", o
         })
       : "";
     const colsHtml = slots.map((slot) => {
+      const sScale = Math.min(2.0, Math.max(0.45, Number(slot.sigScale) || 1.0));
+      const sigH = Math.round(44 * sScale);
+      const sigW = Math.round(108 * sScale);
       let body = "";
       if (slot.strokeData) {
-        body = renderStrokeSvgTransparent(slot.strokeData);
+        body = renderStrokeSvgTransparent(slot.strokeData, sScale);
       } else if (slot.imageBase64) {
-        body = `<img src="${escHtml(imgSrcFromBase64(slot.imageBase64))}" alt="sig" style="max-height:52px;max-width:92%;object-fit:contain;pointer-events:none;" />`;
+        body = `<img src="${escHtml(imgSrcFromBase64(slot.imageBase64))}" alt="sig" style="height:${sigH}px;width:auto;max-width:min(94%, ${sigW}px);max-height:100%;object-fit:contain;pointer-events:none;" />`;
       } else if (slot.isPreviewPlaceholder && showInteractive) {
-        body = `<span style="border:1px dashed #94a3b8;color:#64748b;border-radius:6px;padding:4px 10px;font-size:0.72rem;">جایگاه امضا</span>`;
+        const phFont = (0.70 * Math.min(1.25, sScale)).toFixed(2);
+        const phPadV = Math.max(2, Math.round(4 * sScale));
+        const phPadH = Math.max(6, Math.round(10 * sScale));
+        body = `<span style="border:1px dashed #94a3b8;color:#64748b;border-radius:6px;padding:${phPadV}px ${phPadH}px;font-size:${phFont}rem;">جایگاه امضا</span>`;
       }
       return `
-        <div class="cert-unified-sig-col">
+        <div class="cert-unified-sig-col" data-slot-key="${slot.key}" style="min-height:${boxMinH}px;">
           <div class="cert-unified-sig-col-title">${escHtml(slot.title)}</div>
-          <div class="cert-unified-sig-col-body">${body}</div>
+          <div class="cert-unified-sig-col-body" style="min-height:0;overflow:hidden;">${body}</div>
         </div>
       `;
     }).join("");
 
     return `
-      <div class="cert-unified-sig-stage" id="${showInteractive ? "sealStudioStage" : ""}">
-        ${slots.length ? `<div class="cert-unified-sig-box" style="grid-template-columns:repeat(${slots.length}, minmax(0, 1fr));">${colsHtml}</div>` : ""}
+      <div class="cert-unified-sig-stage" id="${showInteractive ? "sealStudioStage" : ""}" style="min-height:${stageMinH}px;">
+        ${slots.length ? `<div class="cert-unified-sig-box" style="grid-template-columns:repeat(${slots.length}, minmax(0, 1fr));min-height:${boxMinH}px;">${colsHtml}</div>` : ""}
         ${stampHtml}
       </div>
     `;
@@ -227,20 +239,22 @@ export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", o
       <div class="seal-item ${showInteractive && selectedKey === key ? "selected" : ""}"
            data-seal-key="${key}"
            style="left:${leftPct}%;top:${topPct}%;width:${wPct}%;z-index:1;">
-        <div class="seal-box-card" style="width:100%;min-height:${hPx}px;font-size:${(0.72 * Math.min(1.25, spec.scale)).toFixed(2)}rem;">
+        <div class="seal-box-card" style="width:100%;min-height:${hPx}px;font-size:0.74rem;">
           <div style="width:100%;border-bottom:1px dashed #cbd5e1;padding-bottom:3px;">${escHtml(label)}</div>
-          <div style="flex:1;display:flex;align-items:center;justify-content:center;width:100%;">${strokeHtml}</div>
+          <div class="seal-box-sig-body" style="flex:1;min-height:0;display:flex;align-items:center;justify-content:center;width:100%;overflow:hidden;">${strokeHtml}</div>
         </div>
       </div>
     `;
   };
 
+  const cliSigScale = Math.min(2.0, Math.max(0.45, Number(els.CLIENT_BOX?.sigScale) || 1.0));
+  const thirdSigScale = Math.min(2.0, Math.max(0.45, Number(els.THIRD_BOX?.sigScale) || 1.0));
   const clientSigHtml = opts.clientDigitalSigBase64
-    ? `<img src="${escHtml(imgSrcFromBase64(opts.clientDigitalSigBase64))}" alt="client-sig" style="max-height:42px;max-width:90%;object-fit:contain;" />`
+    ? `<img src="${escHtml(imgSrcFromBase64(opts.clientDigitalSigBase64))}" alt="client-sig" style="height:${Math.round(42 * cliSigScale)}px;width:auto;max-width:min(92%, ${Math.round(104 * cliSigScale)}px);max-height:100%;object-fit:contain;pointer-events:none;" />`
     : opts.clientSigStroke
-      ? renderStaticSignatureSvg(opts.clientSigStroke)
+      ? renderStrokeSvgTransparent(opts.clientSigStroke, cliSigScale)
       : "";
-  const thirdSigHtml = opts.thirdStrokeData ? renderStaticSignatureSvg(opts.thirdStrokeData) : "";
+  const thirdSigHtml = opts.thirdStrokeData ? renderStrokeSvgTransparent(opts.thirdStrokeData, thirdSigScale) : "";
 
   // Stamp layer
   const stampSpec = els.COMPANY_STAMP;
@@ -276,11 +290,11 @@ export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", o
     const hPx = Math.round(48 * sellerSigSpec.scale);
     let innerSig = "";
     if (imgB64 && srcPref !== "EXPERT") {
-      innerSig = `<img src="${escHtml(imgSrcFromBase64(imgB64))}" alt="sig" style="max-width:${wPx}px;max-height:${hPx}px;object-fit:contain;pointer-events:none;" />`;
+      innerSig = `<img src="${escHtml(imgSrcFromBase64(imgB64))}" alt="sig" style="height:${hPx}px;width:auto;max-width:${wPx}px;object-fit:contain;pointer-events:none;" />`;
     } else if (stroke) {
-      innerSig = `<div style="transform:scale(${Math.min(1.2, sellerSigSpec.scale * 0.72).toFixed(2)});pointer-events:none;">${renderStaticSignatureSvg(stroke)}</div>`;
+      innerSig = renderStrokeSvgTransparent(stroke, sellerSigSpec.scale);
     } else if (imgB64) {
-      innerSig = `<img src="${escHtml(imgSrcFromBase64(imgB64))}" alt="sig" style="max-width:${wPx}px;max-height:${hPx}px;object-fit:contain;pointer-events:none;" />`;
+      innerSig = `<img src="${escHtml(imgSrcFromBase64(imgB64))}" alt="sig" style="height:${hPx}px;width:auto;max-width:${wPx}px;object-fit:contain;pointer-events:none;" />`;
     } else if (showInteractive) {
       innerSig = `<div style="border:1px dashed #06398a;background:rgba(220,231,250,0.65);color:#06398a;border-radius:6px;padding:4px 8px;font-size:0.72rem;white-space:nowrap;">جایگاه امضای اول</div>`;
     }
@@ -303,7 +317,7 @@ export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", o
     const wPx = Math.round(100 * techSigSpec.scale);
     const hPx = Math.round(44 * techSigSpec.scale);
     const innerTech = tImg
-      ? `<img src="${escHtml(imgSrcFromBase64(tImg))}" alt="tech-sig" style="max-width:${wPx}px;max-height:${hPx}px;object-fit:contain;pointer-events:none;" />`
+      ? `<img src="${escHtml(imgSrcFromBase64(tImg))}" alt="tech-sig" style="height:${hPx}px;width:auto;max-width:${wPx}px;object-fit:contain;pointer-events:none;" />`
       : showInteractive
         ? `<div style="border:1px dashed #158017;background:rgba(220,252,231,0.7);color:#158017;border-radius:6px;padding:4px 8px;font-size:0.72rem;white-space:nowrap;">جایگاه امضای دوم / فنی</div>`
         : "";
@@ -346,26 +360,43 @@ export function showSealLayoutStudioModal(state, actions, initialScope = "INVOIC
     if (isUnifiedInspection) {
       const stampSpec = cfg.elements.COMPANY_STAMP || { x: 0.84, y: 0.52, scale: 0.95, visible: true };
       const attachCert = cfg.stampAttachment === "CERTIFICATE";
+      const boxScale = Math.min(1.65, Math.max(0.70, Number(cfg.unifiedBoxScale) || 1.0));
+      const studioTotalH = Math.max(260, Math.round(95 + 18 + 114 * boxScale + 24));
+      const studioBoxH = Math.round(114 * boxScale);
       const slots = resolveUnifiedInspectionSlots(cfg, workspace, {
         ...previewOpts,
         isEditorPreview: true
       });
       const colsHtml = slots.map((slot) => {
+        const sScale = Math.min(2.0, Math.max(0.45, Number(slot.sigScale) || 1.0));
+        const sigH = Math.round(42 * sScale);
+        const sigW = Math.round(104 * sScale);
         let body = "";
-        if (slot.strokeData) body = renderStrokeSvgTransparent(slot.strokeData);
-        else if (slot.imageBase64) body = `<img src="${escHtml(imgSrcFromBase64(slot.imageBase64))}" alt="sig" style="max-height:46px;max-width:90%;object-fit:contain;" />`;
-        else body = `<span style="border:1px dashed #94a3b8;color:#64748b;border-radius:6px;padding:3px 8px;font-size:0.7rem;">جایگاه امضا</span>`;
+        if (slot.strokeData) body = renderStrokeSvgTransparent(slot.strokeData, sScale);
+        else if (slot.imageBase64) body = `<img src="${escHtml(imgSrcFromBase64(slot.imageBase64))}" alt="sig" style="height:${sigH}px;width:auto;max-width:min(92%, ${sigW}px);max-height:100%;object-fit:contain;pointer-events:none;" />`;
+        else {
+          const phFont = (0.70 * Math.min(1.25, sScale)).toFixed(2);
+          const phPadV = Math.max(2, Math.round(3 * sScale));
+          const phPadH = Math.max(6, Math.round(8 * sScale));
+          body = `<span style="border:1px dashed #94a3b8;color:#64748b;border-radius:6px;padding:${phPadV}px ${phPadH}px;font-size:${phFont}rem;">جایگاه امضا</span>`;
+        }
         return `
-          <div class="cert-unified-sig-col" style="min-height:94px;padding:5px 6px;">
+          <div class="cert-unified-sig-col" data-slot-key="${slot.key}" style="min-height:${studioBoxH}px;padding:5px 6px;">
             <div class="cert-unified-sig-col-title" style="font-size:0.72rem;">${escHtml(slot.title)}</div>
-            <div class="cert-unified-sig-col-body">${body}</div>
+            <div class="cert-unified-sig-col-body" style="min-height:0;overflow:hidden;">${body}</div>
           </div>
         `;
       }).join("");
 
-      const stageTopPct = attachCert
-        ? (2.3 + stampSpec.y * 29.0).toFixed(2)
-        : (36.5 + stampSpec.y * 59.0).toFixed(2);
+      const certBandTopPct = ((6 / studioTotalH) * 100).toFixed(2);
+      const certBandH = ((78 / studioTotalH) * 100).toFixed(2);
+      const sigBandTopPct = ((95 / studioTotalH) * 100).toFixed(2);
+      const sigBandBottomPct = ((16 / studioTotalH) * 100).toFixed(2);
+      const computeStageTopPct = (attach, normY) => (attach
+        ? ((6 + normY * 78) / studioTotalH) * 100
+        : ((95 + normY * 165) / studioTotalH) * 100
+      );
+      const stageTopPct = computeStageTopPct(attachCert, stampSpec.y).toFixed(2);
       const stampHtml = stampSpec.visible
         ? renderStampItemHtml(workspace, stampSpec, {
             interactive: true,
@@ -380,12 +411,16 @@ export function showSealLayoutStudioModal(state, actions, initialScope = "INVOIC
       const techSpec = cfg.elements.THIRD_BOX;
       const dirSpec = cfg.elements.SELLER_SIG_IMG;
       const clientSpec = cfg.elements.CLIENT_BOX;
+      const inspSigScale = Math.min(2.0, Math.max(0.45, Number(sellerSpec.sigScale) || 1.0));
+      const techSigScale = Math.min(2.0, Math.max(0.45, Number(techSpec.sigScale) || 1.0));
+      const dirSigScale = Math.min(2.0, Math.max(0.45, Number(dirSpec.scale) || 1.0));
+      const cliSigScale = Math.min(2.0, Math.max(0.45, Number(clientSpec.sigScale) || 1.0));
 
       openStudioModal(
         "طراح یکپارچه مهر و امضای گواهینامه بازرسی (۹ قالب)",
         `
           <div class="alert alert-blue" style="margin-bottom:10px;">
-            در گواهینامه بازرسی، همه امضاهای واردشده در <strong>یک کادر یکپارچه با جداکننده خط‌چین</strong> قرار می‌گیرند. مهر شرکت را روی بوم زیر به روی امضاها یا بخش گواهینامه (QR) بکشید.
+            در گواهینامه بازرسی، همه امضاهای واردشده در <strong>یک کادر یکپارچه با جداکننده خط‌چین</strong> قرار می‌گیرند. اندازه هر امضا و ارتفاع کادر امضا به صورت مستقل قابل تنظیم است.
           </div>
 
           <div class="chips-row" style="margin-bottom:10px;">
@@ -394,16 +429,16 @@ export function showSealLayoutStudioModal(state, actions, initialScope = "INVOIC
             `).join("")}
           </div>
 
-          <div class="cert-studio-composite" id="certSealStudioStage">
-            <div class="cert-studio-cert-band ${attachCert ? "active-zone" : ""}">
+          <div class="cert-studio-composite" id="certSealStudioStage" style="aspect-ratio: 535 / ${studioTotalH};">
+            <div class="cert-studio-cert-band ${attachCert ? "active-zone" : ""}" style="top:${certBandTopPct}%;height:${certBandH}%;">
               <div>
                 <div style="font-weight:700;font-size:0.8rem;color:#0f172a;">بخش گواهینامه و کد اصالت (QR)</div>
                 <div class="muted" style="font-size:0.7rem;">برای الصاق مهر روی گواهینامه، مهر را به این ناحیه بکشید</div>
               </div>
               <div style="width:42px;height:42px;border:1px solid #64748b;border-radius:4px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:0.75rem;color:#475569;background:#fff;">QR</div>
             </div>
-            <div class="cert-studio-sig-band">
-              <div class="cert-unified-sig-box" style="grid-template-columns:repeat(${Math.max(1, slots.length)}, minmax(0, 1fr));min-height:96px;height:100%;">
+            <div class="cert-studio-sig-band" style="top:${sigBandTopPct}%;bottom:${sigBandBottomPct}%;">
+              <div class="cert-unified-sig-box" style="grid-template-columns:repeat(${Math.max(1, slots.length)}, minmax(0, 1fr));min-height:${studioBoxH}px;height:100%;">
                 ${colsHtml}
               </div>
             </div>
@@ -442,25 +477,37 @@ export function showSealLayoutStudioModal(state, actions, initialScope = "INVOIC
 
           <div class="card" style="margin-bottom:10px;">
             <div class="list-row" style="margin-bottom:8px;">
-              <strong>کادر یکپارچه امضاها (تقسیم خودکار با خط‌چین)</strong>
+              <strong>کادر یکپارچه و اندازه مستقل امضاها</strong>
               <button type="button" class="btn btn-outline btn-sm" id="stResetScope">بازنشانی این قالب</button>
+            </div>
+            <div class="field" style="margin-bottom:10px;background:var(--surface-alt);padding:8px 10px;border-radius:10px;">
+              <label>ارتفاع کادر امضاها (بدون تغییر اندازه امضاها): <span id="uBoxSVal">${toPersianDigits(boxScale.toFixed(2))}×</span></label>
+              <input type="range" min="70" max="165" value="${Math.round(boxScale * 100)}" id="uUnifiedBoxScale" />
             </div>
             <div class="grid-2">
               <div class="field" style="margin:0;">
                 <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="uInspVis" ${sellerSpec.visible !== false ? "checked" : ""} /> امضای بازرس مسئول</label>
                 <input class="input" id="uInspText" maxlength="80" value="${escHtml(sellerSpec.customText || "")}" placeholder="${escHtml(scopeMeta.defaultSellerTitle)}" />
+                <label style="font-size:0.78rem;margin-top:4px;display:block;">اندازه امضای بازرس: <span id="uInspSVal">${toPersianDigits(inspSigScale.toFixed(2))}×</span></label>
+                <input type="range" min="45" max="200" value="${Math.round(inspSigScale * 100)}" id="uInspSigScale" />
               </div>
               <div class="field" style="margin:0;">
                 <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="uTechVis" ${techSpec.visible !== false ? "checked" : ""} /> امضای مدیر فنی (در صورت ثبت)</label>
                 <input class="input" id="uTechText" maxlength="80" value="${escHtml(techSpec.customText || "")}" placeholder="${escHtml(scopeMeta.defaultThirdTitle)}" />
+                <label style="font-size:0.78rem;margin-top:4px;display:block;">اندازه امضای مدیر فنی: <span id="uTechSVal">${toPersianDigits(techSigScale.toFixed(2))}×</span></label>
+                <input type="range" min="45" max="200" value="${Math.round(techSigScale * 100)}" id="uTechSigScale" />
               </div>
               <div class="field" style="margin:0;">
                 <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="uDirVis" ${cfg.includeDirectorSig || cfg.sellerSigSource === "DIRECTOR" || cfg.sellerSigSource === "AUTO" ? "checked" : ""} /> امضای مدیرعامل (در صورت ثبت)</label>
                 <input class="input" id="uDirText" maxlength="80" value="${escHtml(dirSpec.customText || "")}" placeholder="تأیید مدیرعامل" />
+                <label style="font-size:0.78rem;margin-top:4px;display:block;">اندازه امضای مدیرعامل: <span id="uDirSVal">${toPersianDigits(dirSigScale.toFixed(2))}×</span></label>
+                <input type="range" min="45" max="200" value="${Math.round(dirSigScale * 100)}" id="uDirSigScale" />
               </div>
               <div class="field" style="margin:0;">
                 <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="uClientVis" ${clientSpec.visible !== false ? "checked" : ""} /> امضای کارفرما</label>
                 <input class="input" id="uClientText" maxlength="80" value="${escHtml(clientSpec.customText || "")}" placeholder="${escHtml(scopeMeta.defaultClientTitle)}" />
+                <label style="font-size:0.78rem;margin-top:4px;display:block;">اندازه امضای کارفرما: <span id="uClientSVal">${toPersianDigits(cliSigScale.toFixed(2))}×</span></label>
+                <input type="range" min="45" max="200" value="${Math.round(cliSigScale * 100)}" id="uClientSigScale" />
               </div>
             </div>
             <label style="display:flex;align-items:center;gap:6px;margin-top:8px;font-size:0.84rem;">
@@ -506,18 +553,19 @@ export function showSealLayoutStudioModal(state, actions, initialScope = "INVOIC
           const rect = compStage.getBoundingClientRect();
           const nx = Math.min(0.94, Math.max(0.06, (clientX - rect.left) / Math.max(1, rect.width)));
           const nyFrac = Math.min(0.96, Math.max(0.04, (clientY - rect.top) / Math.max(1, rect.height)));
-          const inCert = nyFrac < 0.342;
+          const py = nyFrac * studioTotalH;
+          const inCert = py < 89;
           cfg.stampAttachment = inCert ? "CERTIFICATE" : "SIGNATURES";
           const localY = inCert
-            ? Math.min(0.90, Math.max(0.10, (nyFrac - 0.023) / 0.29))
-            : Math.min(0.90, Math.max(0.10, (nyFrac - 0.365) / 0.59));
+            ? Math.min(0.90, Math.max(0.10, (py - 6) / 78))
+            : Math.min(0.90, Math.max(0.10, (py - 95) / 165));
           stampSpec.x = nx;
           stampSpec.y = localY;
           const stampNode = compStage.querySelector(`.seal-item[data-seal-key="COMPANY_STAMP"]`);
           const certBand = compStage.querySelector(".cert-studio-cert-band");
           if (certBand) certBand.classList.toggle("active-zone", inCert);
           if (stampNode) {
-            const topPct = inCert ? (2.3 + localY * 29.0) : (36.5 + localY * 59.0);
+            const topPct = computeStageTopPct(inCert, localY);
             stampNode.style.left = `${(nx * 100).toFixed(2)}%`;
             stampNode.style.top = `${topPct.toFixed(2)}%`;
           }
@@ -578,27 +626,81 @@ export function showSealLayoutStudioModal(state, actions, initialScope = "INVOIC
         document.getElementById("stYVal").textContent = `${e.target.value}٪`;
         const stampNode = compStage?.querySelector(`.seal-item[data-seal-key="COMPANY_STAMP"]`);
         if (stampNode) {
-          const topPct = cfg.stampAttachment === "CERTIFICATE" ? (2.3 + stampSpec.y * 29.0) : (36.5 + stampSpec.y * 59.0);
+          const topPct = computeStageTopPct(cfg.stampAttachment === "CERTIFICATE", stampSpec.y);
           stampNode.style.top = `${topPct.toFixed(2)}%`;
         }
       };
       document.getElementById("stElScale").oninput = (e) => {
         stampSpec.scale = Number(e.target.value) / 100;
         document.getElementById("stSVal").textContent = `${toPersianDigits(stampSpec.scale.toFixed(2))}×`;
+        const stampImg = compStage?.querySelector(`.seal-item[data-seal-key="COMPANY_STAMP"] img`);
+        const stampFb = compStage?.querySelector(`.seal-item[data-seal-key="COMPANY_STAMP"] .seal-stamp-fallback`);
+        const px = Math.round(78 * stampSpec.scale);
+        if (stampImg) { stampImg.style.width = `${px}px`; stampImg.style.height = `${px}px`; }
+        if (stampFb) { stampFb.style.width = `${px}px`; stampFb.style.height = `${px}px`; }
       };
       document.getElementById("stElScale").onchange = renderStudio;
 
+      document.getElementById("uUnifiedBoxScale").oninput = (e) => {
+        const s = Math.min(1.65, Math.max(0.70, Number(e.target.value) / 100));
+        cfg.unifiedBoxScale = s;
+        document.getElementById("uBoxSVal").textContent = `${toPersianDigits(s.toFixed(2))}×`;
+        const nextTotalH = Math.max(260, Math.round(95 + 18 + 114 * s + 24));
+        const nextBoxH = Math.round(114 * s);
+        if (compStage) {
+          compStage.style.aspectRatio = `535 / ${nextTotalH}`;
+          const uBox = compStage.querySelector(".cert-unified-sig-box");
+          if (uBox) uBox.style.minHeight = `${nextBoxH}px`;
+          compStage.querySelectorAll(".cert-unified-sig-col").forEach((c) => { c.style.minHeight = `${nextBoxH}px`; });
+        }
+      };
+      document.getElementById("uUnifiedBoxScale").onchange = renderStudio;
+
+      const bindSlotSigScale = (inputId, valId, slotKey, setter) => {
+        const inp = document.getElementById(inputId);
+        if (!inp) return;
+        inp.oninput = (e) => {
+          const s = Math.min(2.0, Math.max(0.45, Number(e.target.value) / 100));
+          setter(s);
+          const lbl = document.getElementById(valId);
+          if (lbl) lbl.textContent = `${toPersianDigits(s.toFixed(2))}×`;
+          const colBody = compStage?.querySelector(`.cert-unified-sig-col[data-slot-key="${slotKey}"] .cert-unified-sig-col-body`);
+          if (colBody) {
+            const sigH = Math.round(42 * s);
+            const sigW = Math.round(104 * s);
+            const img = colBody.querySelector("img");
+            if (img) {
+              img.style.height = `${sigH}px`;
+              img.style.maxWidth = `min(92%, ${sigW}px)`;
+            }
+            const svg = colBody.querySelector("svg");
+            if (svg) svg.style.width = `${sigW}px`;
+            const ph = colBody.querySelector("span");
+            if (ph) ph.style.fontSize = `${(0.70 * Math.min(1.25, s)).toFixed(2)}rem`;
+          }
+        };
+        inp.onchange = renderStudio;
+      };
+      bindSlotSigScale("uInspSigScale", "uInspSVal", "INSPECTOR", (s) => { sellerSpec.sigScale = s; });
+      bindSlotSigScale("uTechSigScale", "uTechSVal", "TECH_DIRECTOR", (s) => { techSpec.sigScale = s; });
+      bindSlotSigScale("uDirSigScale", "uDirSVal", "DIRECTOR", (s) => { dirSpec.scale = s; });
+      bindSlotSigScale("uClientSigScale", "uClientSVal", "CLIENT", (s) => { clientSpec.sigScale = s; });
+
       document.getElementById("uInspVis").onchange = (e) => { sellerSpec.visible = e.target.checked; renderStudio(); };
+      document.getElementById("uInspText").oninput = (e) => { sellerSpec.customText = e.target.value.slice(0, 80); };
       document.getElementById("uInspText").onchange = (e) => { sellerSpec.customText = e.target.value.slice(0, 80); renderStudio(); };
       document.getElementById("uTechVis").onchange = (e) => { techSpec.visible = e.target.checked; renderStudio(); };
+      document.getElementById("uTechText").oninput = (e) => { techSpec.customText = e.target.value.slice(0, 80); };
       document.getElementById("uTechText").onchange = (e) => { techSpec.customText = e.target.value.slice(0, 80); renderStudio(); };
       document.getElementById("uDirVis").onchange = (e) => {
         cfg.includeDirectorSig = e.target.checked;
         cfg.sellerSigSource = e.target.checked ? "DIRECTOR" : "EXPERT";
         renderStudio();
       };
+      document.getElementById("uDirText").oninput = (e) => { dirSpec.customText = e.target.value.slice(0, 80); };
       document.getElementById("uDirText").onchange = (e) => { dirSpec.customText = e.target.value.slice(0, 80); renderStudio(); };
       document.getElementById("uClientVis").onchange = (e) => { clientSpec.visible = e.target.checked; renderStudio(); };
+      document.getElementById("uClientText").oninput = (e) => { clientSpec.customText = e.target.value.slice(0, 80); };
       document.getElementById("uClientText").onchange = (e) => { clientSpec.customText = e.target.value.slice(0, 80); renderStudio(); };
       document.getElementById("uAlwaysClient").onchange = (e) => { cfg.alwaysShowClientSlot = e.target.checked; renderStudio(); };
       document.getElementById("stResetScope").onclick = () => {
@@ -607,13 +709,15 @@ export function showSealLayoutStudioModal(state, actions, initialScope = "INVOIC
       };
     } else {
       const elMeta = SEAL_ELEMENT_KEYS.find((k) => k.key === selectedKey) || SEAL_ELEMENT_KEYS[0];
-      const spec = cfg.elements[selectedKey] || { x: 0.5, y: 0.5, scale: 1, visible: true, customText: "" };
+      const spec = cfg.elements[selectedKey] || { x: 0.5, y: 0.5, scale: 1, sigScale: 1, visible: true, customText: "" };
+      const isBoxElement = ["SELLER_BOX", "CLIENT_BOX", "THIRD_BOX"].includes(selectedKey);
+      const specSigScale = Math.min(2.0, Math.max(0.45, Number(spec.sigScale) || 1.0));
 
       openStudioModal(
         "استودیو و طراح جایگاه مهر و امضای همه مستندات (۹ قالب)",
         `
           <div class="alert alert-blue" style="margin-bottom:10px;">
-            قالب سند مورد نظر را انتخاب کنید، سپس هر کادر، مهر یا امضا را در بوم زیر <strong>بکشید و رها کنید</strong> یا مقیاس و عنوان آن را دقیق تنظیم نمایید. تنظیمات بین نسخه وب و اندروید کاملاً همگام می‌شود.
+            قالب سند مورد نظر را انتخاب کنید، سپس هر کادر، مهر یا امضا را در بوم زیر <strong>بکشید و رها کنید</strong>. اندازه کادر و اندازه امضای داخل کادر کاملاً مستقل تنظیم می‌شوند.
           </div>
 
           <div class="chips-row" style="margin-bottom:10px;">
@@ -655,10 +759,17 @@ export function showSealLayoutStudioModal(state, actions, initialScope = "INVOIC
                 <input type="range" min="10" max="90" value="${Math.round(spec.y * 100)}" id="stElY" />
               </div>
               <div class="field" style="margin:0;">
-                <label>مقیاس اندازه: <span id="stSVal">${toPersianDigits(spec.scale.toFixed(2))}×</span></label>
+                <label>${isBoxElement ? "اندازه کادر (بدون تغییر امضا)" : "مقیاس اندازه"}: <span id="stSVal">${toPersianDigits(spec.scale.toFixed(2))}×</span></label>
                 <input type="range" min="45" max="200" value="${Math.round(spec.scale * 100)}" id="stElScale" />
               </div>
             </div>
+
+            ${isBoxElement ? `
+              <div class="field" style="margin-top:8px;margin-bottom:0;">
+                <label>اندازه امضای داخل کادر: <span id="stSigSVal">${toPersianDigits(specSigScale.toFixed(2))}×</span></label>
+                <input type="range" min="45" max="200" value="${Math.round(specSigScale * 100)}" id="stElSigScale" />
+              </div>
+            ` : ""}
 
             ${elMeta.supportsCustomText ? `
               <div class="field" style="margin-top:10px;margin-bottom:0;">
@@ -782,8 +893,35 @@ export function showSealLayoutStudioModal(state, actions, initialScope = "INVOIC
       document.getElementById("stElScale").oninput = (e) => {
         spec.scale = Number(e.target.value) / 100;
         document.getElementById("stSVal").textContent = `${toPersianDigits(spec.scale.toFixed(2))}×`;
+        const node = stage?.querySelector(`.seal-item[data-seal-key="${selectedKey}"]`);
+        if (node && isBoxElement) {
+          const boxHalfW = cfg.elements.THIRD_BOX?.visible ? 0.155 : 0.21;
+          node.style.width = `${(Math.round(boxHalfW * 200) * spec.scale).toFixed(1)}%`;
+          const card = node.querySelector(".seal-box-card");
+          if (card) card.style.minHeight = `${Math.round(86 * spec.scale)}px`;
+        }
       };
       document.getElementById("stElScale").onchange = renderStudio;
+      const sigScaleInp = document.getElementById("stElSigScale");
+      if (sigScaleInp) {
+        sigScaleInp.oninput = (e) => {
+          spec.sigScale = Math.min(2.0, Math.max(0.45, Number(e.target.value) / 100));
+          document.getElementById("stSigSVal").textContent = `${toPersianDigits(spec.sigScale.toFixed(2))}×`;
+          const bodyNode = stage?.querySelector(`.seal-item[data-seal-key="${selectedKey}"] .seal-box-sig-body`);
+          if (bodyNode) {
+            const sigH = Math.round(42 * spec.sigScale);
+            const sigW = Math.round(108 * spec.sigScale);
+            const img = bodyNode.querySelector("img");
+            if (img) {
+              img.style.height = `${sigH}px`;
+              img.style.maxWidth = `min(92%, ${sigW}px)`;
+            }
+            const svg = bodyNode.querySelector("svg");
+            if (svg) svg.style.width = `${sigW}px`;
+          }
+        };
+        sigScaleInp.onchange = renderStudio;
+      }
       document.getElementById("stElVisible").onchange = (e) => {
         spec.visible = e.target.checked;
         renderStudio();
