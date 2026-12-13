@@ -481,4 +481,27 @@ class ExampleRobolectricTest {
     assertTrue(uncached != null && uncached !== cached1)
     assertNull(com.example.util.WatermarkedPhotoHelper.decodeBase64Bitmap("   "))
   }
+
+  @Test
+  fun `inspection report final result colors match status and unified signature box aligns edge-to-edge`() {
+    val (failText, failColor) = PdfGenerator.resolveOverallResultDisplayAndColor("عدم انطباق / نیازمند اصلاح")
+    assertEquals("عدم انطباق / نیازمند اصلاح", failText)
+    assertEquals(android.graphics.Color.rgb(185, 28, 28), failColor)
+
+    val (rawFailText, rawFailColor) = PdfGenerator.resolveOverallResultDisplayAndColor("FAIL")
+    assertEquals("عدم انطباق / نیازمند اصلاح", rawFailText)
+    assertEquals(android.graphics.Color.rgb(185, 28, 28), rawFailColor)
+
+    val (passText, passColor) = PdfGenerator.resolveOverallResultDisplayAndColor("تأیید و منطبق با استاندارد")
+    assertEquals("تأیید و منطبق با استاندارد", passText)
+    assertEquals(android.graphics.Color.rgb(4, 120, 87), passColor)
+
+    val (pendingText, pendingColor) = PdfGenerator.resolveOverallResultDisplayAndColor("")
+    assertEquals("در حال ارزیابی", pendingText)
+    assertNull(pendingColor)
+
+    val exportedBox = InvoiceSealRenderer.unifiedBoxRect(originX = 0f, originY = 0f, unifiedBoxScale = 1f, edgeToEdge = true)
+    assertEquals(0f, exportedBox.left, 0.001f)
+    assertEquals(InvoiceSealRenderer.FOOTER_W, exportedBox.right, 0.001f)
+  }
 }

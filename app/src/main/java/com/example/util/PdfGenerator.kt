@@ -15,9 +15,13 @@ import android.graphics.pdf.PdfDocument
 import android.os.Handler
 import android.os.Looper
 import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
@@ -73,6 +77,31 @@ object PdfGenerator {
 
     internal fun formatInspectionReportFooter(workspace: Workspace): String =
         workspace.reportFooterContactText()
+
+    internal fun resolveOverallResultDisplayAndColor(rawResult: String): Pair<String, Int?> {
+        val trimmed = rawResult.trim()
+        val display = when (trimmed.uppercase()) {
+            "PASS" -> "تأیید و منطبق با استاندارد"
+            "FAIL" -> "عدم انطباق / نیازمند اصلاح"
+            "CONDITIONAL" -> "مشروط به رفع نقص"
+            else -> trimmed.ifBlank { "در حال ارزیابی" }
+        }
+        val color = when {
+            display.isBlank() || display == "-" || display.contains("در حال") -> null
+            display.contains("عدم انطباق") ||
+                display.contains("مردود") ||
+                display.contains("نامنطبق") ||
+                trimmed.contains("fail", ignoreCase = true) -> Color.rgb(185, 28, 28)
+            display.contains("مشروط") ||
+                trimmed.contains("conditional", ignoreCase = true) -> Color.rgb(180, 83, 9)
+            display.contains("تأیید") ||
+                display.contains("منطبق") ||
+                display.contains("قبول") ||
+                trimmed.contains("pass", ignoreCase = true) -> Color.rgb(4, 120, 87)
+            else -> null
+        }
+        return display to color
+    }
 
     internal fun computeSidebarSlotRects(
         sidebarRect: RectF,
@@ -440,8 +469,15 @@ object PdfGenerator {
             if (dottedBackground) drawDottedSecurityOverlay()
         }
 
+        fun pageBodyStartY(): Float =
+            MARGIN + (if (repeatFullHeader) REPORT_HEADER_HEIGHT_PT + 10f else 36f)
+
+        fun usableBodyHeight(): Float =
+            (PAGE_H - MARGIN - footerReserveH - 4f - pageBodyStartY()).coerceAtLeast(100f)
+
         fun ensureSpace(needed: Float) {
-            if (y + needed > PAGE_H - MARGIN - footerReserveH - 4f) {
+            val bodyStart = pageBodyStartY()
+            if (y > bodyStart + 1f && y + needed > PAGE_H - MARGIN - footerReserveH - 4f) {
                 drawFooter()
                 doc.finishPage(page)
                 pageNum++
@@ -484,14 +520,25 @@ object PdfGenerator {
             return layout.height.toFloat()
         }
 
-        fun drawSectionHeading(title: String) {
-            ensureSpace(30f)
+        fun drawSectionHeading(title: String, minFollowingSpace: Float = 38f) {
+            ensureSpace(34f + minFollowingSpace.coerceAtLeast(0f))
             y += 4f
             canvas.drawRect(contentRight - 4f, y + 2f, contentRight, y + 18f, primaryFill)
             val h = drawStaticRtl(title, sectionPaint, contentWidth - 12f, contentLeft, y)
             y += maxOf(h, 18f) + 3f
             canvas.drawLine(contentLeft, y, contentRight, y, borderPaint)
             y += 7f
+        }
+
+        fun measureParagraphBoxHeight(text: String, paint: TextPaint = bodyPaint, fillBox: Boolean = false): Float {
+            val w = contentWidth - if (fillBox) 18f else 0f
+            val clean = ShamsiCalendar.toPersianDigits(text)
+            val layout = StaticLayout.Builder.obtain(clean, 0, clean.length, paint, w.toInt().coerceAtLeast(20))
+                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                .setLineSpacing(2f, 1.2f)
+                .build()
+            return if (fillBox) layout.height + 20f else layout.height + 6f
         }
 
         fun drawParagraphBox(text: String, paint: TextPaint = bodyPaint, fillBox: Boolean = false) {
@@ -521,23 +568,42 @@ object PdfGenerator {
             }
         }
 
-        fun drawTwoColumnInfoGrid(pairs: List<Pair<String, String>>) {
+        fun drawTwoColumnInfoGrid(
+            pairs: List<Pair<String, String>>,
+            valueColors: Map<String, Int> = emptyMap()
+        ) {
             val filtered = pairs.filter { it.second.isNotBlank() }
             if (filtered.isEmpty()) return
             val totalW = contentWidth
             val colW = totalW / 2f
             val rows = filtered.chunked(2)
+
+            fun buildCellSeq(label: String, value: String, valueColor: Int?): CharSequence {
+                val prefix = ShamsiCalendar.toPersianDigits("$label: ")
+                val valClean = ShamsiCalendar.toPersianDigits(value)
+                if (valueColor == null) return "$prefix$valClean"
+                return SpannableStringBuilder().apply {
+                    append(prefix)
+                    val start = length
+                    append(valClean)
+                    setSpan(ForegroundColorSpan(valueColor), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    setSpan(StyleSpan(Typeface.BOLD), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+            }
+
             for ((idx, rowPair) in rows.withIndex()) {
                 val rightItem = rowPair[0]
                 val leftItem = rowPair.getOrNull(1)
-                val rTxt = ShamsiCalendar.toPersianDigits("${rightItem.first}: ${rightItem.second}")
-                val lTxt = leftItem?.let { ShamsiCalendar.toPersianDigits("${it.first}: ${it.second}") }.orEmpty()
+                val rSeq = buildCellSeq(rightItem.first, rightItem.second, valueColors[rightItem.first])
+                val lSeq: CharSequence = leftItem?.let {
+                    buildCellSeq(it.first, it.second, valueColors[it.first])
+                } ?: ""
 
-                val rLayout = StaticLayout.Builder.obtain(rTxt, 0, rTxt.length, bodyPaint, (colW - 14f).toInt().coerceAtLeast(10))
+                val rLayout = StaticLayout.Builder.obtain(rSeq, 0, rSeq.length, bodyPaint, (colW - 14f).toInt().coerceAtLeast(10))
                     .setTextDirection(TextDirectionHeuristics.RTL)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                     .build()
-                val lLayout = StaticLayout.Builder.obtain(lTxt, 0, lTxt.length, bodyPaint, (colW - 14f).toInt().coerceAtLeast(10))
+                val lLayout = StaticLayout.Builder.obtain(lSeq, 0, lSeq.length, bodyPaint, (colW - 14f).toInt().coerceAtLeast(10))
                     .setTextDirection(TextDirectionHeuristics.RTL)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                     .build()
@@ -553,7 +619,7 @@ object PdfGenerator {
                 canvas.drawRect(leftRect, borderPaint)
 
                 canvas.save(); canvas.translate(contentLeft + colW + 7f, y + 5f); rLayout.draw(canvas); canvas.restore()
-                if (lTxt.isNotBlank()) {
+                if (lSeq.isNotEmpty()) {
                     canvas.save(); canvas.translate(contentLeft + 7f, y + 5f); lLayout.draw(canvas); canvas.restore()
                 }
                 y += rowH
@@ -1215,18 +1281,20 @@ object PdfGenerator {
         )
 
         val linkedAsset = equipment.firstOrNull { it.id == caseItem.equipmentId }
+        val (overallDisplay, overallColor) = resolveOverallResultDisplayAndColor(caseItem.overallResult)
         w.drawSectionHeading("اطلاعات عمومی پرونده و نتیجه نهایی")
         w.drawTwoColumnInfoGrid(
-            listOf(
+            pairs = listOf(
                 "کارفرما / بهره‌بردار" to caseItem.clientName,
-                "نتیجه نهایی ارزیابی" to caseItem.overallResult.ifBlank { "در حال ارزیابی" },
+                "نتیجه نهایی ارزیابی" to overallDisplay,
                 "شماره پرونده" to caseItem.caseNo,
                 "کارشناس / بازرس" to caseItem.expertName.ifBlank { "-" },
                 "تاریخ بازدید میدانی" to caseItem.visitDateShamsi.ifBlank { caseItem.dateShamsi },
                 "مختصات جغرافیایی (GPS)" to caseItem.gpsCoords.ifBlank { "-" },
                 "تجهیز / دارایی مرتبط" to (linkedAsset?.let { "${it.name} (QR: ${it.qrCode})" } ?: "-"),
                 "نشانی محل پروژه / بازرسی" to (caseItem.projectAddress.ifBlank { "-" })
-            )
+            ),
+            valueColors = overallColor?.let { mapOf("نتیجه نهایی ارزیابی" to it) } ?: emptyMap()
         )
 
         val nonBlankSpecs = caseItem.specs.entries.filter { it.value.isNotBlank() }
@@ -1375,7 +1443,9 @@ object PdfGenerator {
         }
 
         if (caseItem.inspectorNote.isNotBlank()) {
-            w.drawSectionHeading("نظریه کارشناس و توصیه‌های اصلاحی")
+            val noteBoxH = w.measureParagraphBoxHeight(caseItem.inspectorNote, w.bodyPaint, fillBox = true)
+            val maxFollowH = (w.usableBodyHeight() - 40f).coerceAtLeast(48f)
+            w.drawSectionHeading("نظریه کارشناس و توصیه‌های اصلاحی", minFollowingSpace = noteBoxH.coerceAtMost(maxFollowH))
             w.drawParagraphBox(caseItem.inspectorNote, w.bodyPaint, fillBox = true)
         }
 

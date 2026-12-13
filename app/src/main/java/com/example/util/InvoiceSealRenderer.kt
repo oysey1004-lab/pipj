@@ -47,12 +47,19 @@ object InvoiceSealRenderer {
     /**
      * Computes the unified inspection signature frame rectangle respecting [unifiedBoxScale].
      */
-    fun unifiedBoxRect(originX: Float, originY: Float, unifiedBoxScale: Float = 1f): RectF {
+    fun unifiedBoxRect(
+        originX: Float,
+        originY: Float,
+        unifiedBoxScale: Float = 1f,
+        edgeToEdge: Boolean = false
+    ): RectF {
         val boxH = unifiedBoxHeight(unifiedBoxScale)
+        val leftInset = if (edgeToEdge) 0f else UNIFIED_BOX_LEFT
+        val rightEdge = if (edgeToEdge) FOOTER_W else UNIFIED_BOX_RIGHT
         return RectF(
-            originX + UNIFIED_BOX_LEFT,
+            originX + leftInset,
             originY + UNIFIED_BOX_TOP,
-            originX + UNIFIED_BOX_RIGHT,
+            originX + rightEdge,
             originY + UNIFIED_BOX_TOP + boxH
         )
     }
@@ -452,7 +459,12 @@ object InvoiceSealRenderer {
             isEditorPreview = isEditorPreview
         )
         if (slots.isNotEmpty()) {
-            val boxRect = unifiedBoxRect(originX, originY, config.unifiedBoxScale)
+            val boxRect = unifiedBoxRect(
+                originX = originX,
+                originY = originY,
+                unifiedBoxScale = config.unifiedBoxScale,
+                edgeToEdge = !isEditorPreview
+            )
             val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb(236, 255, 255, 255)
                 style = Paint.Style.FILL

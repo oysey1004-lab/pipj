@@ -1064,6 +1064,7 @@ test("manual test evaluation, clearing stale FAIL, Blackout alias migration, che
   assert.ok(studioJs.includes("isPrintableChecklistAnswer(v)"));
   assert.ok(studioJs.includes("cert-theme-fail"));
   assert.ok(studioJs.includes("function renderCertHeaderHtml("));
+  assert.ok(!studioJs.slice(studioJs.indexOf("function renderCertHeaderHtml("), studioJs.indexOf("function renderA4HeaderHtml(")).includes("شناسه ملی"));
   assert.ok(studioJs.includes("printing-cert-fail"));
   assert.ok(studioJs.includes("baseSizePx: 74"));
 

@@ -1314,11 +1314,6 @@ function showPrintDocumentModal({ title, scopeKey, isFailed = false, renderSheet
 
 function renderCertHeaderHtml(workspace, reportSubTitle, qrCode, caseItem) {
   const companyName = escHtml(workspace?.name || "پرهام ایمن پرداز جنوب");
-  const idParts = [
-    workspace?.nid ? `شناسه ملی: ${toPersianDigits(workspace.nid)}` : "",
-    workspace?.reg ? `ثبت: ${toPersianDigits(workspace.reg)}` : "",
-    workspace?.phone ? `تلفن: ${toPersianDigits(workspace.phone)}` : ""
-  ].filter(Boolean).join(" | ");
   const issuedStr = toPersianDigits(caseItem.issuedDateShamsi || caseItem.dateShamsi || "-");
   const validStr = toPersianDigits(caseItem.validUntilShamsi || "-");
   const visitStr = toPersianDigits(caseItem.visitDateShamsi || caseItem.dateShamsi || "-");
@@ -1326,10 +1321,7 @@ function renderCertHeaderHtml(workspace, reportSubTitle, qrCode, caseItem) {
     <div class="print-header-band">
       <div class="cert-header-logo-wrap"><img src="./logo-hse-header.png" alt="لوگوی شرکت" /></div>
       <div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2.5px;overflow:hidden;">
-        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:nowrap;">
-          <div style="font-size:11.2pt;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${companyName}</div>
-          ${idParts ? `<div style="font-size:6.9pt;color:rgba(255,255,255,0.88);white-space:nowrap;flex-shrink:0;">${idParts}</div>` : ""}
-        </div>
+        <div style="font-size:11.2pt;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${companyName}</div>
         <div style="font-size:8.6pt;font-weight:800;color:#feb603;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(reportSubTitle)}</div>
         <div style="font-size:7.1pt;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
           کد رهگیری: <span style="direction:ltr;display:inline-block;">${escHtml(qrCode)}</span> | پرونده: <strong>${escHtml(caseItem.caseNo || "-")}</strong> | بازدید: ${visitStr} | صدور: ${issuedStr} | اعتبار تا: ${validStr}
