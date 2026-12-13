@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import {
   ALL_PERMISSION_KEYS,
   DOCUMENT_SEAL_SCOPES,
@@ -16,6 +17,8 @@ import {
   buildStatementApprovalJournalLines,
   buildSubcontractPaymentJournalLines,
   buildSubcontractStatementJournalLines,
+  canonicalTestLabel,
+  computeCaseOverallResult,
   computeCommission,
   computeContractPnl,
   computeFinanceUids,
@@ -45,7 +48,9 @@ import {
   formatRial,
   generateQrSvg,
   gregorianToJalali,
+  hasEnteredTestValue,
   isJournalBalanced,
+  isPrintableChecklistAnswer,
   mergeTemplateTests,
   moveReportSidebarLogo,
   nextCaseNo,
@@ -54,9 +59,11 @@ import {
   nextJournalEntryNo,
   nextLetterNumber,
   normalizeCertDocId,
+  normalizeChecklistAnswer,
   normalizeDocId,
   normalizeIdentifierKey,
   normalizeInviteCode,
+  normalizeManualResult,
   normalizePublicSitePayload,
   normalizeReportSidebarLogos,
   normalizeTestLabelKey,
@@ -991,6 +998,64 @@ test("independent signature sigScale and unifiedBoxScale clamp, propagate per ro
   assert.ok(Math.abs(slots[3].sigScale - 0.80) < 0.002);
 });
 
+test("manual test evaluation, clearing stale FAIL, Blackout alias migration, checklist normalization & print parity", () => {
+  // Manual result with PASS / قبول
+  const passItem = { operator: "manual", manualResult: "قبول", value: "", status: "FAIL" };
+  assert.equal(normalizeManualResult("PASS"), "قبول");
+  assert.equal(normalizeManualResult("نامنطبق"), "مردود");
+  assert.equal(normalizeManualResult("N/A"), "عدم شمول");
+  assert.equal(hasEnteredTestValue(passItem), true);
+  assert.deepEqual(evaluateTestItem(passItem), { status: "PASS", labelFa: "قبول" });
 
+  // Clearing manualResult or measured value ignores stale status="FAIL"
+  const clearedManual = { operator: "manual", manualResult: "", value: "", status: "FAIL" };
+  assert.equal(hasEnteredTestValue(clearedManual), false);
+  assert.deepEqual(evaluateTestItem(clearedManual), { status: null, labelFa: "" });
 
+  const clearedNumeric = { operator: "<=", limit: "2", measured: "", value: "", status: "FAIL" };
+  assert.equal(hasEnteredTestValue(clearedNumeric), false);
+  assert.deepEqual(evaluateTestItem(clearedNumeric), { status: null, labelFa: "" });
 
+  // Legacy "Blackout" alias migrates to canonical label and collapses ghost duplicates without reappearing as مردود
+  const legacyBlackoutLabel = "تست نجات اضطراری (Blackout / UPS / چرخ دستی / شیر دستی)";
+  const canonicalLabel = "تست نجات اضطراری در قطع برق (UPS / ARD / چرخ دستی / شیر دستی)";
+  assert.equal(canonicalTestLabel(legacyBlackoutLabel), canonicalLabel);
+
+  const mergedBlackout = mergeTemplateTests(
+    [
+      { label: legacyBlackoutLabel, operator: "manual", manualResult: "قبول", status: "FAIL" },
+      { label: canonicalLabel, operator: "manual", manualResult: "", value: "", status: "FAIL" }
+    ],
+    [{ label: canonicalLabel, operator: "manual", defaultLimit: "عملکرد کامل", equipTypeFilter: "traction" }]
+  );
+  assert.equal(mergedBlackout.length, 1);
+  assert.equal(mergedBlackout[0].label, canonicalLabel);
+  assert.equal(mergedBlackout[0].manualResult, "قبول");
+  assert.equal(mergedBlackout[0].status, "PASS");
+
+  // Checklist normalization & printable filtering
+  assert.equal(normalizeChecklistAnswer("PASS"), "منطبق");
+  assert.equal(normalizeChecklistAnswer("FAIL"), "نامنطبق");
+  assert.equal(normalizeChecklistAnswer("NA"), "عدم شمول");
+  assert.equal(isPrintableChecklistAnswer("PASS"), true);
+  assert.equal(isPrintableChecklistAnswer("عدم شمول"), false);
+  assert.equal(isPrintableChecklistAnswer("NA"), false);
+
+  // Overall case result respects cleared items and fails on مردود / نامنطبق
+  assert.equal(computeCaseOverallResult([passItem], { C1: "PASS" }), "تأیید و منطبق با استاندارد");
+  assert.equal(computeCaseOverallResult([clearedManual], { C1: "منطبق" }), "تأیید و منطبق با استاندارد");
+  assert.equal(computeCaseOverallResult([clearedManual], { C1: "عدم شمول" }), "");
+  assert.equal(computeCaseOverallResult([passItem], { C1: "FAIL" }), "عدم انطباق / نیازمند اصلاح");
+  assert.equal(computeCaseOverallResult([{ operator: "manual", manualResult: "مردود" }], {}), "عدم انطباق / نیازمند اصلاح");
+
+  // Print stylesheet & studio report isolate modal from page chrome and sync failure/filter logic
+  const css = fs.readFileSync("./docs/styles-erp.css", "utf8");
+  assert.ok(css.includes("body:has(#modalBackdrop.open) > :not(#modalBackdrop)"));
+  assert.ok(css.includes("body.printing-modal > :not(#modalBackdrop)"));
+  assert.ok(css.includes(".cert-report-shell.cert-theme-fail"));
+
+  const studioJs = fs.readFileSync("./docs/erp-docs-studio.js", "utf8");
+  assert.ok(studioJs.includes("hasEnteredTestValue(t)"));
+  assert.ok(studioJs.includes("isPrintableChecklistAnswer(v)"));
+  assert.ok(studioJs.includes("cert-theme-fail"));
+});

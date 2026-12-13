@@ -301,7 +301,7 @@ fun AdminOfficeScreen(
                                         Text("مرتبط با: ${letter.linkedTitle}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                                     }
                                     if (letter.scanImageBase64.isNotBlank()) {
-                                        val bmp = remember(letter.scanImageBase64) { WatermarkedPhotoHelper.decodeBase64Bitmap(letter.scanImageBase64) }
+                                        val bmp = WatermarkedPhotoHelper.rememberDecodedBase64Bitmap(letter.scanImageBase64)
                                         if (bmp != null) {
                                             Image(
                                                 bitmap = bmp.asImageBitmap(),

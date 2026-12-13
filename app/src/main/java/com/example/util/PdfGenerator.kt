@@ -54,10 +54,21 @@ object PdfGenerator {
     internal const val REPORT_SIDEBAR_GAP_PT = 8f
     private val archiveIoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private fun loadHeaderLogoBitmap(context: Context): Bitmap? = try {
-        BitmapFactory.decodeResource(context.resources, R.drawable.ic_company_hse_logo_header)
-    } catch (_: Exception) {
-        null
+    @Volatile
+    private var cachedTypeface: Typeface? = null
+
+    @Volatile
+    private var cachedHeaderLogo: Bitmap? = null
+
+    private fun loadHeaderLogoBitmap(context: Context): Bitmap? {
+        cachedHeaderLogo?.takeUnless { it.isRecycled }?.let { return it }
+        return try {
+            BitmapFactory.decodeResource(context.resources, R.drawable.ic_company_hse_logo_header)?.also {
+                cachedHeaderLogo = it
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     internal fun formatInspectionReportFooter(workspace: Workspace): String =
@@ -84,10 +95,15 @@ object PdfGenerator {
         }
     }
 
-    internal fun loadTypeface(context: Context): Typeface = try {
-        ResourcesCompat.getFont(context, R.font.vazirmatn) ?: Typeface.DEFAULT
-    } catch (_: Exception) {
-        Typeface.DEFAULT
+    internal fun loadTypeface(context: Context): Typeface {
+        cachedTypeface?.let { return it }
+        return try {
+            (ResourcesCompat.getFont(context, R.font.vazirmatn) ?: Typeface.DEFAULT).also {
+                cachedTypeface = it
+            }
+        } catch (_: Exception) {
+            Typeface.DEFAULT
+        }
     }
 
     internal fun saveToArchiveAndShare(
@@ -1173,7 +1189,10 @@ object PdfGenerator {
         silentOutputFile: File? = null
     ): File? {
         val tf = loadTypeface(context)
-        val isFailed = caseItem.overallResult.contains("عدم انطباق") || caseItem.overallResult.contains("مردود")
+        val isFailed = caseItem.overallResult.contains("عدم انطباق") ||
+            caseItem.overallResult.contains("مردود") ||
+            caseItem.overallResult.contains("نامنطبق") ||
+            caseItem.overallResult.contains("FAIL", ignoreCase = true)
         val primaryCol = if (isFailed) Color.rgb(153, 27, 27) else Color.rgb(6, 57, 138)
 
         val sidebarLogoBitmaps = workspace.normalizedReportSidebarLogos()
@@ -1280,12 +1299,12 @@ object PdfGenerator {
                         "مردود" -> Color.rgb(254, 226, 226)
                         else -> null
                     }
-                    val measuredDisplay = if (tr.operator == "manual") {
-                        tr.manualResult.ifBlank { "-" }
+                    val measuredDisplay = if (tr.operator.equals("manual", ignoreCase = true)) {
+                        ev.ifBlank { tr.manualResult.ifBlank { "-" } }
                     } else {
                         if (tr.measured.isBlank()) "-" else "${tr.measured} ${tr.unit}".trim()
                     }
-                    val limitDisplay = if (tr.operator == "manual") {
+                    val limitDisplay = if (tr.operator.equals("manual", ignoreCase = true)) {
                         tr.limit.ifBlank { "کنترل کیفی" }
                     } else {
                         "${tr.operator} ${tr.limit} ${tr.unit}".trim()
@@ -1321,7 +1340,8 @@ object PdfGenerator {
         if (printableChecklist.isNotEmpty()) {
             w.drawSectionHeading("جدول چک‌لیست انطباق ایمنی")
             val itemLookup = service?.sections.orEmpty().flatMap { it.items }.associateBy { it.code }
-            val orderedRows = printableChecklist.map { (code, ans) ->
+            val orderedRows = printableChecklist.map { (code, rawAns) ->
+                val ans = com.example.model.InspectionReportFilter.normalizeChecklistAnswer(rawAns)
                 val def = itemLookup[code]
                 val note = caseItem.checklistNotes[code].orEmpty()
                 val textDesc = buildString {
@@ -1359,32 +1379,39 @@ object PdfGenerator {
             w.drawParagraphBox(caseItem.inspectorNote, w.bodyPaint, fillBox = true)
         }
 
-        // Field Evidence Photos (2-column grid with captions)
-        val decodedPhotos = photos.mapNotNull { ph ->
-            val bmp = WatermarkedPhotoHelper.decodeBase64Bitmap(ph.thumbnailBase64)
-            if (bmp != null) ph to bmp else null
-        }
-        if (decodedPhotos.isNotEmpty()) {
-            w.drawSectionHeading("مستندات تصویری بازرسی میدانی (${ShamsiCalendar.toPersianDigits(decodedPhotos.size.toString())} تصویر)")
+        // Field Evidence Photos (2-column grid with captions), decoded chunk-by-chunk to minimize memory pressure
+        val photosWithData = photos.filter { it.thumbnailBase64.isNotBlank() }
+        if (photosWithData.isNotEmpty()) {
+            w.drawSectionHeading("مستندات تصویری بازرسی میدانی (${ShamsiCalendar.toPersianDigits(photosWithData.size.toString())} تصویر)")
             val cellW = (w.contentWidth - 12f) / 2f
             val imgH = 132f
-            decodedPhotos.chunked(2).forEach { pair ->
-                w.ensureSpace(imgH + 34f)
-                pair.forEachIndexed { colIdx, (ph, bmp) ->
-                    val left = if (colIdx == 0) w.contentRight - cellW else w.contentLeft
-                    val frameRect = RectF(left, w.y, left + cellW, w.y + imgH + 24f)
-                    w.canvas.drawRoundRect(frameRect, 6f, 6f, w.lightBgPaint)
-                    w.canvas.drawRoundRect(frameRect, 6f, 6f, w.borderPaint)
-                    w.canvas.drawBitmap(
-                        bmp,
-                        null,
-                        Rect((left + 4f).toInt(), (w.y + 4f).toInt(), (left + cellW - 4f).toInt(), (w.y + imgH).toInt()),
-                        null
-                    )
-                    val cap = "${ph.caption.ifBlank { ph.itemKey }} | ${ph.capturedAtShamsi}"
-                    w.drawStaticRtl(cap, w.mutedPaint, cellW - 10f, left + 5f, w.y + imgH + 4f)
+            photosWithData.chunked(2).forEach { pair ->
+                val decodedChunk = pair.mapNotNull { ph ->
+                    val bmp = WatermarkedPhotoHelper.decodeBase64Bitmap(ph.thumbnailBase64, useCache = false)
+                    if (bmp != null) ph to bmp else null
                 }
-                w.y += imgH + 32f
+                if (decodedChunk.isNotEmpty()) {
+                    w.ensureSpace(imgH + 34f)
+                    decodedChunk.forEachIndexed { colIdx, (ph, bmp) ->
+                        try {
+                            val left = if (colIdx == 0) w.contentRight - cellW else w.contentLeft
+                            val frameRect = RectF(left, w.y, left + cellW, w.y + imgH + 24f)
+                            w.canvas.drawRoundRect(frameRect, 6f, 6f, w.lightBgPaint)
+                            w.canvas.drawRoundRect(frameRect, 6f, 6f, w.borderPaint)
+                            w.canvas.drawBitmap(
+                                bmp,
+                                null,
+                                Rect((left + 4f).toInt(), (w.y + 4f).toInt(), (left + cellW - 4f).toInt(), (w.y + imgH).toInt()),
+                                null
+                            )
+                            val cap = "${ph.caption.ifBlank { ph.itemKey }} | ${ph.capturedAtShamsi}"
+                            w.drawStaticRtl(cap, w.mutedPaint, cellW - 10f, left + 5f, w.y + imgH + 4f)
+                        } finally {
+                            if (!bmp.isRecycled) bmp.recycle()
+                        }
+                    }
+                    w.y += imgH + 32f
+                }
             }
         }
 

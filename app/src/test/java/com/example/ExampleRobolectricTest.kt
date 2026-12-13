@@ -464,6 +464,21 @@ class ExampleRobolectricTest {
     assertEquals(1.65f, rtClamped.unifiedBoxScale, 0.002f)
     assertEquals(2.0f, rtClamped.spec(InvoiceSealElementKey.SELLER_BOX).sigScale, 0.002f)
   }
+
+  @Test
+  fun `WatermarkedPhotoHelper decodeBase64Bitmap caches when useCache is true and returns fresh instance when false`() {
+    val src = android.graphics.Bitmap.createBitmap(16, 16, android.graphics.Bitmap.Config.ARGB_8888)
+    src.eraseColor(android.graphics.Color.BLUE)
+    val baos = java.io.ByteArrayOutputStream()
+    src.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, baos)
+    val b64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+
+    val cached1 = com.example.util.WatermarkedPhotoHelper.decodeBase64Bitmap(b64, useCache = true)
+    val cached2 = com.example.util.WatermarkedPhotoHelper.decodeBase64Bitmap(b64, useCache = true)
+    assertTrue(cached1 != null && cached1 === cached2)
+
+    val uncached = com.example.util.WatermarkedPhotoHelper.decodeBase64Bitmap(b64, useCache = false)
+    assertTrue(uncached != null && uncached !== cached1)
+    assertNull(com.example.util.WatermarkedPhotoHelper.decodeBase64Bitmap("   "))
+  }
 }
-
-

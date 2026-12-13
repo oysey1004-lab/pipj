@@ -106,22 +106,30 @@ fun DashboardScreen(
     val today = remember { ShamsiCalendar.todayShamsi() }
     val summary = remember(journals) { AccountingRepository.computeFinancialSummary(journals) }
 
-    val activeCasesCount = cases.count { it.stage < 4 }
-    val activeContractsCount = contracts.count { it.statusEnum() == ContractStatus.ACTIVE }
-    val openNcCount = nonConformities.count { it.statusEnum() == NcStatus.OPEN }
-    val overdueNc = nonConformities.filter { it.statusEnum() == NcStatus.OPEN && it.dueDateShamsi < today }
-    val expiringCalibrations = equipment.filter {
-        it.kindEnum() == EquipmentKind.LAB_INSTRUMENT &&
-            it.calibrationExpiryShamsi.isNotBlank() &&
-            ShamsiCalendar.daysBetweenShamsi(today, it.calibrationExpiryShamsi) <= 30
+    val activeCasesCount = remember(cases) { cases.count { it.stage < 4 } }
+    val activeContractsCount = remember(contracts) { contracts.count { it.statusEnum() == ContractStatus.ACTIVE } }
+    val openNcCount = remember(nonConformities) { nonConformities.count { it.statusEnum() == NcStatus.OPEN } }
+    val overdueNc = remember(nonConformities, today) {
+        nonConformities.filter { it.statusEnum() == NcStatus.OPEN && it.dueDateShamsi < today }
     }
-    val dueCheques = cheques.filter {
-        it.statusEnum() == ChequeStatus.PENDING &&
-            ShamsiCalendar.daysBetweenShamsi(today, it.dueDateShamsi) <= 7
+    val expiringCalibrations = remember(equipment, today) {
+        equipment.filter {
+            it.kindEnum() == EquipmentKind.LAB_INSTRUMENT &&
+                it.calibrationExpiryShamsi.isNotBlank() &&
+                ShamsiCalendar.daysBetweenShamsi(today, it.calibrationExpiryShamsi) <= 30
+        }
     }
-    val expiringCerts = cases.filter {
-        it.stage == 4 && !it.renewed && it.validUntilShamsi.isNotBlank() &&
-            ShamsiCalendar.daysBetweenShamsi(today, it.validUntilShamsi) <= 30
+    val dueCheques = remember(cheques, today) {
+        cheques.filter {
+            it.statusEnum() == ChequeStatus.PENDING &&
+                ShamsiCalendar.daysBetweenShamsi(today, it.dueDateShamsi) <= 7
+        }
+    }
+    val expiringCerts = remember(cases, today) {
+        cases.filter {
+            it.stage == 4 && !it.renewed && it.validUntilShamsi.isNotBlank() &&
+                ShamsiCalendar.daysBetweenShamsi(today, it.validUntilShamsi) <= 30
+        }
     }
     val expiringGuarantees = remember(contracts, today) {
         contracts.flatMap { c -> c.guarantees.map { g -> c to g } }

@@ -12,6 +12,10 @@ import android.graphics.Typeface
 import android.media.ExifInterface
 import android.net.Uri
 import android.util.Base64
+import android.util.LruCache
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
 import kotlinx.coroutines.Dispatchers
@@ -27,6 +31,31 @@ data class ProcessedPhotoResult(
 )
 
 object WatermarkedPhotoHelper {
+    private val bitmapCache: LruCache<String, Bitmap> by lazy {
+        val maxKb = (Runtime.getRuntime().maxMemory() / 1024L).toInt().coerceAtLeast(16 * 1024)
+        val cacheKb = (maxKb / 10).coerceIn(4 * 1024, 24 * 1024)
+        object : LruCache<String, Bitmap>(cacheKb) {
+            override fun sizeOf(key: String, value: Bitmap): Int =
+                (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
+    }
+
+    @Volatile
+    private var cachedWatermarkTypeface: Typeface? = null
+
+    private fun cacheKey(base64: String): String =
+        "${base64.length}:${base64.hashCode()}:${base64.take(24)}:${base64.takeLast(24)}"
+
+    private fun cachedTypeface(context: Context): Typeface {
+        cachedWatermarkTypeface?.let { return it }
+        val loaded = try {
+            ResourcesCompat.getFont(context, R.font.vazirmatn) ?: Typeface.DEFAULT
+        } catch (_: Exception) {
+            Typeface.DEFAULT
+        }
+        cachedWatermarkTypeface = loaded
+        return loaded
+    }
 
     suspend fun processAndSaveWatermarkedPhotoAsync(
         context: Context,
@@ -93,14 +122,54 @@ object WatermarkedPhotoHelper {
         }
     }
 
-    fun decodeBase64Bitmap(base64: String): Bitmap? {
+    fun decodeBase64Bitmap(base64: String, useCache: Boolean = true): Bitmap? {
         if (base64.isBlank()) return null
+        val key = if (useCache) cacheKey(base64) else ""
+        if (useCache) {
+            bitmapCache.get(key)?.let { cached ->
+                if (!cached.isRecycled) return cached
+            }
+        }
         return try {
-            val bytes = Base64.decode(base64, Base64.DEFAULT)
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val clean = base64.substringAfter("base64,", base64)
+            val bytes = Base64.decode(clean, Base64.DEFAULT)
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            if (bmp != null && useCache) {
+                bitmapCache.put(key, bmp)
+            }
+            bmp
         } catch (_: Throwable) {
             null
         }
+    }
+
+    suspend fun decodeBase64BitmapAsync(base64: String, useCache: Boolean = true): Bitmap? {
+        if (base64.isBlank()) return null
+        if (useCache) {
+            bitmapCache.get(cacheKey(base64))?.let { cached ->
+                if (!cached.isRecycled) return cached
+            }
+        }
+        return withContext(Dispatchers.Default) {
+            decodeBase64Bitmap(base64, useCache = useCache)
+        }
+    }
+
+    @Composable
+    fun rememberDecodedBase64Bitmap(base64: String): Bitmap? {
+        val initial = if (base64.isBlank()) {
+            null
+        } else {
+            bitmapCache.get(cacheKey(base64))?.takeUnless { it.isRecycled }
+        }
+        val state by produceState<Bitmap?>(initialValue = initial, key1 = base64) {
+            if (base64.isBlank()) {
+                value = null
+            } else if (value == null || value?.isRecycled == true) {
+                value = decodeBase64BitmapAsync(base64, useCache = true)
+            }
+        }
+        return state
     }
 
     private fun decodeSampledBitmap(context: Context, uri: Uri, reqW: Int, reqH: Int): Bitmap? {

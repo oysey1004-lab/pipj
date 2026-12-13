@@ -6,6 +6,8 @@ import {
   PERMISSION_DEFS,
   USER_ROLES,
   buildCertificateVerifyUrl,
+  canonicalTestLabel,
+  computeCaseOverallResult,
   computeContractPnl,
   computeInvoiceTotals,
   computePayrollSlip,
@@ -24,6 +26,7 @@ import {
   formatGroupedNumericInput,
   formatPlainNumber,
   formatRial,
+  hasEnteredTestValue,
   isJournalBalanced,
   mergeTemplateTests,
   newDocId,
@@ -32,7 +35,9 @@ import {
   nextCourseCode,
   nextLetterNumber,
   nextMinuteNumber,
+  normalizeChecklistAnswer,
   normalizeIdentifierKey,
+  normalizeManualResult,
   normalizeReportSidebarLogos,
   normalizeTestLabelKey,
   parseNum,
@@ -129,6 +134,7 @@ export function attachThousandSeparatorInputs(root) {
 
 export function openModal(title, bodyHtml, footerHtml = "", wide = false) {
   document.body.classList.remove("printing-cert-report");
+  document.body.classList.add("printing-modal");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
   if (panel) panel.style.maxWidth = wide ? "980px" : "";
@@ -142,6 +148,7 @@ export function openModal(title, bodyHtml, footerHtml = "", wide = false) {
 
 export function closeModal() {
   document.body.classList.remove("printing-cert-report");
+  document.body.classList.remove("printing-modal");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
   if (panel) panel.style.maxWidth = "";
@@ -487,7 +494,11 @@ export async function showCaseDetailModal(caseItem, state, actions) {
   let draftNote = caseItem.inspectorNote || "";
   let draftInstrumentSet = new Set(Array.isArray(caseItem.instrumentIds) ? caseItem.instrumentIds : []);
   let draftSpecs = { ...(caseItem.specs || {}) };
-  let draftChecklist = { ...(caseItem.checklistAnswers || {}) };
+  let draftChecklist = {};
+  Object.entries(caseItem.checklistAnswers || {}).forEach(([k, v]) => {
+    const norm = normalizeChecklistAnswer(v);
+    if (norm) draftChecklist[k] = norm;
+  });
   let draftChecklistNotes = { ...(caseItem.checklistNotes || {}) };
   let draftInspSig = caseItem.inspectorSignature || "";
   let draftClientSig = caseItem.clientSignature || "";
@@ -500,12 +511,21 @@ export async function showCaseDetailModal(caseItem, state, actions) {
   let inspPad = null;
   let clientPad = null;
 
+  const isManualOverallChoice = (val) => val === "مشروط به رفع نقص" || val === "CONDITIONAL";
+  const normalizeOverallDisplay = (val) => {
+    if (val === "PASS") return "تأیید و منطبق با استاندارد";
+    if (val === "FAIL") return "عدم انطباق / نیازمند اصلاح";
+    if (val === "CONDITIONAL") return "مشروط به رفع نقص";
+    return val || "";
+  };
+  draftOverall = normalizeOverallDisplay(draftOverall);
+
   const captureFieldDraft = () => {
     const vEl = document.getElementById("cfVisitDate");
     if (!vEl) return;
     draftVisitDate = vEl.value.trim();
     draftGps = document.getElementById("cfGps")?.value?.trim() ?? draftGps;
-    draftOverall = document.getElementById("cfOverall")?.value ?? draftOverall;
+    draftOverall = normalizeOverallDisplay(document.getElementById("cfOverall")?.value ?? draftOverall);
     draftEquipmentId = document.getElementById("cfEquipId")?.value ?? draftEquipmentId;
     draftHours = document.getElementById("cfHours")?.value ?? draftHours;
     draftNote = document.getElementById("cfNote")?.value?.trim() ?? draftNote;
@@ -534,20 +554,26 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     document.querySelectorAll(".cf-test-val").forEach((inp) => {
       const idx = Number(inp.dataset.idx);
       if (draftTests[idx]) {
-        draftTests[idx].value = inp.value;
-        draftTests[idx].measured = inp.value;
+        const cleanVal = inp.value.trim();
+        draftTests[idx].value = cleanVal;
+        draftTests[idx].measured = cleanVal;
+        const ev = evaluateTestItem(draftTests[idx]);
+        draftTests[idx].status = ev.status === "PASS" || ev.status === "FAIL" ? ev.status : "";
       }
     });
     document.querySelectorAll(".cf-test-manual").forEach((inp) => {
       const idx = Number(inp.dataset.idx);
-      if (draftTests[idx]) draftTests[idx].manualResult = inp.value;
-    });
-    document.querySelectorAll(".cf-test-st").forEach((sel) => {
-      const idx = Number(sel.dataset.idx);
-      if (draftTests[idx]) draftTests[idx].status = sel.value;
+      if (draftTests[idx]) {
+        const normM = normalizeManualResult(inp.value);
+        draftTests[idx].manualResult = normM;
+        draftTests[idx].value = normM;
+        const ev = evaluateTestItem(draftTests[idx]);
+        draftTests[idx].status = ev.status === "PASS" || ev.status === "FAIL" || ev.status === "NA" ? ev.status : "";
+      }
     });
     document.querySelectorAll(".cf-chk-ans").forEach((sel) => {
-      if (sel.value) draftChecklist[sel.dataset.key] = sel.value;
+      const norm = normalizeChecklistAnswer(sel.value);
+      if (norm) draftChecklist[sel.dataset.key] = norm;
       else delete draftChecklist[sel.dataset.key];
     });
     document.querySelectorAll(".cf-chk-note").forEach((inp) => {
@@ -557,7 +583,30 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     });
     if (inspPad) draftInspSig = inspPad.serialize();
     if (clientPad) draftClientSig = clientPad.serialize();
+    if (!isManualOverallChoice(draftOverall)) {
+      draftOverall = computeCaseOverallResult(draftTests, draftChecklist);
+    }
   };
+
+  const buildLiveDraftCase = () => ({
+    ...caseItem,
+    visitDateShamsi: draftVisitDate || caseItem.visitDateShamsi || todayShamsi(),
+    gpsCoords: draftGps,
+    equipTypeFilter: usageFilter,
+    equipmentId: draftEquipmentId,
+    instrumentIds: Array.from(draftInstrumentSet),
+    specs: { ...draftSpecs },
+    testResults: draftTests.map((t) => ({ ...t })),
+    checklistAnswers: { ...draftChecklist },
+    checklistNotes: { ...draftChecklistNotes },
+    inspectorNote: draftNote,
+    overallResult: isManualOverallChoice(draftOverall)
+      ? "مشروط به رفع نقص"
+      : (computeCaseOverallResult(draftTests, draftChecklist) || draftOverall),
+    hoursWorked: Math.max(0, parseNum(draftHours, 0)),
+    inspectorSignature: draftInspSig,
+    clientSignature: draftClientSig
+  });
 
   const renderModal = () => {
     const st = CASE_STAGES.find((s) => s.step === Number(caseItem.stage)) || CASE_STAGES[0];
@@ -570,6 +619,11 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     const usageFilteredTests = draftTests
       .map((t, idx) => ({ t, idx }))
       .filter(({ t }) => matchesUsageFilter(t.equipTypeFilter, usageFilter, showAllSections));
+    const hiddenEnteredTests = !showAllSections && usageFilter
+      ? draftTests
+          .map((t, idx) => ({ t, idx }))
+          .filter(({ t }) => !matchesUsageFilter(t.equipTypeFilter, usageFilter, false) && hasEnteredTestValue(t))
+      : [];
     const distinctIds = distinctTestIdentifiers(usageFilteredTests.map((x) => x.t));
     const activeIdKey =
       identifierFilter && distinctIds.some((id) => normalizeIdentifierKey(id) === normalizeIdentifierKey(identifierFilter))
@@ -578,7 +632,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     const visibleTests = activeIdKey
       ? usageFilteredTests.filter(({ t }) => normalizeIdentifierKey(t.identifier) === activeIdKey)
       : usageFilteredTests;
-    const stdLabelSet = new Set(tplTests.map((t) => normalizeTestLabelKey(t.label)));
+    const stdLabelSet = new Set(tplTests.map((t) => normalizeTestLabelKey(canonicalTestLabel(t.label))));
     const labelCounts = new Map();
     draftTests.forEach((t) => {
       const lbl = normalizeTestLabelKey(t.label);
@@ -672,12 +726,12 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           </div>
         </div>
         <div class="field">
-          <label>نتیجه کلی بازرسی</label>
+          <label>نتیجه کلی بازرسی (تعیین خودکار از آزمون‌ها و چک‌لیست)</label>
           <select class="select" id="cfOverall" ${roAttr}>
-            <option value="">-- انتخاب نتیجه --</option>
-            <option value="PASS" ${draftOverall === "PASS" ? "selected" : ""}>تأیید و منطبق (PASS)</option>
-            <option value="CONDITIONAL" ${draftOverall === "CONDITIONAL" ? "selected" : ""}>مشروط به رفع نقص</option>
-            <option value="FAIL" ${draftOverall === "FAIL" ? "selected" : ""}>عدم انطباق (FAIL)</option>
+            <option value="" ${!draftOverall ? "selected" : ""}>-- در حال ارزیابی --</option>
+            <option value="تأیید و منطبق با استاندارد" ${draftOverall === "تأیید و منطبق با استاندارد" ? "selected" : ""}>تأیید و منطبق با استاندارد (✓)</option>
+            <option value="مشروط به رفع نقص" ${draftOverall === "مشروط به رفع نقص" ? "selected" : ""}>مشروط به رفع نقص</option>
+            <option value="عدم انطباق / نیازمند اصلاح" ${draftOverall === "عدم انطباق / نیازمند اصلاح" ? "selected" : ""}>عدم انطباق / نیازمند اصلاح (✕)</option>
           </select>
         </div>
       </div>
@@ -793,8 +847,18 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           </div>
         ` : ""}
 
+        ${hiddenEnteredTests.length ? `
+          <div class="alert alert-amber" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <span style="font-size:0.82rem;">⚠️ <strong>${toPersianDigits(hiddenEnteredTests.length)}</strong> آزمون خارج از فیلتر فعلی دارای مقدار ثبت‌شده است و در گزارش چاپ می‌شود.</span>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-outline btn-sm" id="cfShowAllHiddenBtn">نمایش همه بخش‌ها</button>
+              ${canField ? `<button type="button" class="btn btn-outline btn-sm" style="color:var(--crimson);" id="cfClearHiddenTestsBtn">پاک کردن موارد خارج از فیلتر</button>` : ""}
+            </div>
+          </div>
+        ` : ""}
+
         ${visibleTests.length ? visibleTests.map(({ t, idx }) => {
-          const isManual = t.operator === "manual";
+          const isManual = String(t.operator || "").trim().toLowerCase() === "manual";
           const curLim = t.limit || t.defaultLimit || t.maxLimit || t.minLimit || "";
           const limText = isManual
             ? `کنترل چشمی / دستی: ${curLim || "-"}`
@@ -803,39 +867,51 @@ export async function showCaseDetailModal(caseItem, state, actions) {
               : `حد مجاز: ${t.minLimit || t.limit || "-"} تا ${t.maxLimit || "-"} ${t.unit || ""}`;
           const lblTrim = normalizeTestLabelKey(t.label);
           const canDelRow = canField && ((labelCounts.get(lblTrim) || 0) > 1 || !stdLabelSet.has(lblTrim));
+          const ev = evaluateTestItem(t);
+          const normManual = isManual ? normalizeManualResult(t.manualResult !== undefined ? t.manualResult : t.value) : "";
+          const hasEntered = hasEnteredTestValue(t);
+          const badgeCls = ev.status === "PASS"
+            ? "badge-emerald"
+            : ev.status === "FAIL"
+              ? "badge-crimson"
+              : ev.status === "NA"
+                ? "badge-slate"
+                : ev.labelFa
+                  ? "badge-blue"
+                  : "badge-slate";
+          const badgeTxt = ev.labelFa || "ثبت نشده";
           return `
             <div style="border-bottom:1px solid var(--border);padding-bottom:10px;margin-bottom:10px;">
               <div class="list-row" style="margin-bottom:6px;gap:8px;flex-wrap:wrap;">
                 <div>
                   <strong style="font-size:0.88rem;">${escHtml(t.label)}</strong>
                   ${t.identifier ? `<span class="badge badge-teal" style="margin-right:6px;">شناسه: ${escHtml(t.identifier)}</span>` : ""}
+                  <span class="badge ${badgeCls} cf-test-badge" data-idx="${idx}" style="margin-right:6px;">${escHtml(badgeTxt)}</span>
                   <div class="muted" style="font-size:0.76rem;">${escHtml(limText)}</div>
                 </div>
-                ${canField ? `
-                  <div style="display:flex;gap:6px;">
-                    <button type="button" class="btn btn-outline btn-sm cf-test-dup" data-idx="${idx}">+ افزودن مجدد</button>
-                    ${canDelRow ? `<button type="button" class="btn btn-outline btn-sm cf-test-del" data-idx="${idx}" style="color:var(--crimson);">حذف</button>` : ""}
-                  </div>
-                ` : ""}
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  ${canField && hasEntered ? `<button type="button" class="btn btn-outline btn-sm cf-test-clear" data-idx="${idx}" style="color:var(--crimson);">پاک کردن</button>` : ""}
+                  ${canField ? `<button type="button" class="btn btn-outline btn-sm cf-test-dup" data-idx="${idx}">+ افزودن مجدد</button>` : ""}
+                  ${canDelRow ? `<button type="button" class="btn btn-outline btn-sm cf-test-del" data-idx="${idx}" style="color:var(--crimson);">حذف</button>` : ""}
+                </div>
               </div>
               <div class="grid-2" style="margin-bottom:6px;">
                 <input class="input cf-test-id" data-idx="${idx}" placeholder="شناسه تجهیز / کد نقطه (مثلاً: MDP-01، RCD-2، چاه ارت کمکی ۱)" value="${escHtml(t.identifier || "")}" ${roAttr} />
                 <input class="input cf-test-note" data-idx="${idx}" placeholder="محل استقرار / توضیح تجهیز (اختیاری)" value="${escHtml(t.note || "")}" ${roAttr} />
               </div>
-              <div class="grid-3" style="align-items:center;">
-                ${isManual
-                  ? `<input class="input cf-test-manual" data-idx="${idx}" placeholder="شرح نتیجه مشاهده / تایید" value="${escHtml(t.manualResult || t.value || "")}" ${roAttr} />`
-                  : `<input class="input input-ltr cf-test-val" data-idx="${idx}" placeholder="مقدار (${escHtml(t.unit || "-")})" value="${escHtml(t.value ?? t.measured ?? "")}" ${roAttr} />`}
-                ${isManual
-                  ? `<div class="muted" style="font-size:0.76rem;">ارزیابی کیفی/عملکردی</div>`
-                  : `<input class="input input-ltr cf-test-lim" data-idx="${idx}" placeholder="حد (${escHtml(t.operator || "<=")})" value="${escHtml(curLim)}" ${roAttr} />`}
-                <select class="select cf-test-st" data-idx="${idx}" ${roAttr}>
-                  <option value="" ${!t.status ? "selected" : ""}>وضعیت تست</option>
-                  <option value="PASS" ${t.status === "PASS" ? "selected" : ""}>PASS (تأیید)</option>
-                  <option value="FAIL" ${t.status === "FAIL" ? "selected" : ""}>FAIL (مردود)</option>
-                  <option value="NA" ${t.status === "NA" ? "selected" : ""}>غیرمرتبط</option>
-                </select>
-              </div>
+              ${isManual ? `
+                <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;">
+                  <button type="button" class="chip cf-manual-chip ${normManual === "قبول" ? "active" : ""}" data-idx="${idx}" data-val="قبول" ${roAttr}>قبول ✓</button>
+                  <button type="button" class="chip cf-manual-chip ${normManual === "مردود" ? "active" : ""}" data-idx="${idx}" data-val="مردود" ${roAttr}>مردود ✕</button>
+                  <button type="button" class="chip cf-manual-chip ${normManual === "عدم شمول" ? "active" : ""}" data-idx="${idx}" data-val="عدم شمول" ${roAttr}>عدم شمول</button>
+                  <input class="input cf-test-manual" data-idx="${idx}" style="flex:1;min-width:180px;min-height:38px;" placeholder="یا شرح مشاهده/نتیجه دستی (مثلاً: سالم و بدون نشتی)..." value="${escHtml(normManual)}" ${roAttr} />
+                </div>
+              ` : `
+                <div class="grid-2" style="align-items:center;">
+                  <input class="input input-ltr cf-test-val" data-idx="${idx}" placeholder="مقدار اندازه‌گیری (${escHtml(t.unit || "-")})" value="${escHtml(t.value ?? t.measured ?? "")}" ${roAttr} />
+                  <input class="input input-ltr cf-test-lim" data-idx="${idx}" placeholder="حد مجاز (${escHtml(t.operator || "<=")})" value="${escHtml(curLim)}" ${roAttr} />
+                </div>
+              `}
             </div>
           `;
         }).join("") : `<div class="muted" style="font-size:0.84rem;">آزمونی مطابق فیلتر انتخابی یافت نشد؛ برای تعریف یا افزودن از «افزودن مجدد / تجهیز جدید» استفاده کنید.</div>`}
@@ -843,20 +919,32 @@ export async function showCaseDetailModal(caseItem, state, actions) {
 
       ${visibleSections.length ? `
         <div class="card" style="background:var(--surface-alt);">
-          <strong style="display:block;margin-bottom:8px;">چک‌لیست استاندارد بازرسی (${toPersianDigits(visibleSections.length)} بخش)</strong>
-          ${visibleSections.map((sec) => {
+          <div class="section-header" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+            <strong>چک‌لیست استاندارد بازرسی (${toPersianDigits(visibleSections.length)} بخش)</strong>
+            ${canField ? `
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" id="cfAllChkPassBtn" style="color:var(--emerald);">همه منطبق ✓</button>
+                <button type="button" class="btn btn-outline btn-sm" id="cfAllChkClearBtn" style="color:var(--crimson);">پاک کردن همه</button>
+              </div>
+            ` : ""}
+          </div>
+          ${visibleSections.map((sec, secIdx) => {
             const secItems = sec.items || [];
-            const passCnt = secItems.filter((it) => draftChecklist[it.key || it.code] === "PASS").length;
-            const failCnt = secItems.filter((it) => draftChecklist[it.key || it.code] === "FAIL").length;
+            const passCnt = secItems.filter((it) => normalizeChecklistAnswer(draftChecklist[it.key || it.code]) === "منطبق").length;
+            const failCnt = secItems.filter((it) => normalizeChecklistAnswer(draftChecklist[it.key || it.code]) === "نامنطبق").length;
             return `
               <div style="margin-bottom:12px;">
-                <div class="list-row" style="margin-bottom:6px;">
+                <div class="list-row" style="margin-bottom:6px;gap:6px;flex-wrap:wrap;">
                   <div style="font-weight:700;color:var(--primary-dark);">${escHtml(sec.title)}</div>
-                  <span class="badge badge-teal">✓ ${toPersianDigits(passCnt)} / ✕ ${toPersianDigits(failCnt)}</span>
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                    <span class="badge badge-teal cf-sec-cnt" data-sec-idx="${secIdx}">✓ ${toPersianDigits(passCnt)} / ✕ ${toPersianDigits(failCnt)}</span>
+                    ${canField ? `<button type="button" class="btn btn-outline btn-sm cf-sec-pass" data-sec-idx="${secIdx}" style="min-height:30px;padding:2px 8px;color:var(--emerald);">تأیید بخش ✓</button>` : ""}
+                    ${canField ? `<button type="button" class="btn btn-outline btn-sm cf-sec-clear" data-sec-idx="${secIdx}" style="min-height:30px;padding:2px 8px;color:var(--crimson);">پاک</button>` : ""}
+                  </div>
                 </div>
                 ${secItems.map((it) => {
                   const k = it.key || it.code;
-                  const ans = draftChecklist[k] || "";
+                  const ans = normalizeChecklistAnswer(draftChecklist[k] || "");
                   const noteVal = draftChecklistNotes[k] || "";
                   return `
                     <div style="padding:6px 0;border-bottom:1px dashed var(--border);">
@@ -865,11 +953,11 @@ export async function showCaseDetailModal(caseItem, state, actions) {
                           <div style="font-size:0.85rem;">${it.code ? `<span class="muted" style="font-size:0.75rem;">[${escHtml(it.code)}]</span> ` : ""}${escHtml(it.text)}</div>
                           ${it.standardRef ? `<div class="muted" style="font-size:0.73rem;">مرجع: ${escHtml(it.standardRef)}</div>` : ""}
                         </div>
-                        <select class="select cf-chk-ans" data-key="${escHtml(k)}" style="width:140px;min-height:36px;" ${roAttr}>
-                          <option value="" ${!ans ? "selected" : ""}>--</option>
-                          <option value="PASS" ${ans === "PASS" ? "selected" : ""}>انطباق (✓)</option>
-                          <option value="FAIL" ${ans === "FAIL" ? "selected" : ""}>عدم انطباق (✕)</option>
-                          <option value="NA" ${ans === "NA" ? "selected" : ""}>غیرمرتبط</option>
+                        <select class="select cf-chk-ans" data-key="${escHtml(k)}" data-sec-idx="${secIdx}" style="width:146px;min-height:36px;" ${roAttr}>
+                          <option value="" ${!ans ? "selected" : ""}>-- بدون پاسخ --</option>
+                          <option value="منطبق" ${ans === "منطبق" ? "selected" : ""}>منطبق ✓</option>
+                          <option value="نامنطبق" ${ans === "نامنطبق" ? "selected" : ""}>نامنطبق ✕</option>
+                          <option value="عدم شمول" ${ans === "عدم شمول" ? "selected" : ""}>عدم شمول</option>
                         </select>
                       </div>
                       <input class="input cf-chk-note" data-key="${escHtml(k)}" style="margin-top:4px;min-height:32px;font-size:0.78rem;padding:4px 8px;" placeholder="مشاهده / توضیح بند (اختیاری)..." value="${escHtml(noteVal)}" ${roAttr} />
@@ -1109,18 +1197,41 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         };
       }
 
+      const syncOverallUi = () => {
+        const ovEl = document.getElementById("cfOverall");
+        if (!ovEl) return;
+        if (!isManualOverallChoice(ovEl.value)) {
+          const computed = computeCaseOverallResult(draftTests, draftChecklist);
+          ovEl.value = computed;
+          draftOverall = computed;
+        }
+      };
+
+      const refreshTestRowUi = (idx) => {
+        const t = draftTests[idx];
+        if (!t) return;
+        const ev = evaluateTestItem(t);
+        const badge = document.querySelector(`.cf-test-badge[data-idx="${idx}"]`);
+        if (badge) {
+          badge.className = `badge ${ev.status === "PASS" ? "badge-emerald" : ev.status === "FAIL" ? "badge-crimson" : ev.status === "NA" ? "badge-slate" : ev.labelFa ? "badge-blue" : "badge-slate"} cf-test-badge`;
+          badge.textContent = ev.labelFa || "ثبت نشده";
+        }
+        syncOverallUi();
+      };
+
       const autoEvalRow = (idx) => {
         const t = draftTests[idx];
         if (!t) return;
         const valInp = document.querySelector(`.cf-test-val[data-idx="${idx}"]`);
         const limInp = document.querySelector(`.cf-test-lim[data-idx="${idx}"]`);
-        const curVal = valInp ? valInp.value : (t.measured ?? t.value);
+        const curVal = (valInp ? valInp.value : (t.measured ?? t.value ?? "")).trim();
         const curLim = limInp ? limInp.value : t.limit;
-        const evaluated = evaluateTestItem({ ...t, measured: curVal, value: curVal, limit: curLim });
-        const stSel = document.querySelector(`.cf-test-st[data-idx="${idx}"]`);
-        if ((evaluated.status === "PASS" || evaluated.status === "FAIL") && stSel) {
-          stSel.value = evaluated.status;
-        }
+        t.value = curVal;
+        t.measured = curVal;
+        t.limit = curLim;
+        const evaluated = evaluateTestItem(t);
+        t.status = evaluated.status === "PASS" || evaluated.status === "FAIL" ? evaluated.status : "";
+        refreshTestRowUi(idx);
       };
 
       document.querySelectorAll(".cf-test-val").forEach((inp) => {
@@ -1128,6 +1239,151 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       });
       document.querySelectorAll(".cf-test-lim").forEach((inp) => {
         inp.addEventListener("input", () => autoEvalRow(Number(inp.dataset.idx)));
+      });
+
+      document.querySelectorAll(".cf-manual-chip").forEach((chip) => {
+        chip.onclick = () => {
+          const idx = Number(chip.dataset.idx);
+          const t = draftTests[idx];
+          if (!t) return;
+          const clickedVal = chip.dataset.val || "";
+          const curNorm = normalizeManualResult(t.manualResult !== undefined ? t.manualResult : t.value);
+          const nextVal = curNorm === clickedVal ? "" : clickedVal;
+          t.manualResult = nextVal;
+          t.value = nextVal;
+          const ev = evaluateTestItem(t);
+          t.status = ev.status === "PASS" || ev.status === "FAIL" || ev.status === "NA" ? ev.status : "";
+          const inp = document.querySelector(`.cf-test-manual[data-idx="${idx}"]`);
+          if (inp) inp.value = nextVal;
+          document.querySelectorAll(`.cf-manual-chip[data-idx="${idx}"]`).forEach((b) => {
+            b.classList.toggle("active", b.dataset.val === nextVal && !!nextVal);
+          });
+          refreshTestRowUi(idx);
+        };
+      });
+
+      document.querySelectorAll(".cf-test-manual").forEach((inp) => {
+        inp.addEventListener("input", () => {
+          const idx = Number(inp.dataset.idx);
+          const t = draftTests[idx];
+          if (!t) return;
+          const normM = normalizeManualResult(inp.value);
+          t.manualResult = normM;
+          t.value = normM;
+          const ev = evaluateTestItem(t);
+          t.status = ev.status === "PASS" || ev.status === "FAIL" || ev.status === "NA" ? ev.status : "";
+          document.querySelectorAll(`.cf-manual-chip[data-idx="${idx}"]`).forEach((b) => {
+            b.classList.toggle("active", b.dataset.val === normM && !!normM);
+          });
+          refreshTestRowUi(idx);
+        });
+      });
+
+      document.querySelectorAll(".cf-test-clear").forEach((btn) => {
+        btn.onclick = () => {
+          captureFieldDraft();
+          const idx = Number(btn.dataset.idx);
+          const t = draftTests[idx];
+          if (!t) return;
+          t.value = "";
+          t.measured = "";
+          t.manualResult = "";
+          t.status = "";
+          if (!isManualOverallChoice(draftOverall)) {
+            draftOverall = computeCaseOverallResult(draftTests, draftChecklist);
+          }
+          renderModal();
+        };
+      });
+
+      const showAllHiddenBtn = document.getElementById("cfShowAllHiddenBtn");
+      if (showAllHiddenBtn) {
+        showAllHiddenBtn.onclick = () => {
+          captureFieldDraft();
+          showAllSections = true;
+          renderModal();
+        };
+      }
+      const clearHiddenBtn = document.getElementById("cfClearHiddenTestsBtn");
+      if (clearHiddenBtn) {
+        clearHiddenBtn.onclick = () => {
+          captureFieldDraft();
+          hiddenEnteredTests.forEach(({ t }) => {
+            t.value = "";
+            t.measured = "";
+            t.manualResult = "";
+            t.status = "";
+          });
+          if (!isManualOverallChoice(draftOverall)) {
+            draftOverall = computeCaseOverallResult(draftTests, draftChecklist);
+          }
+          actions.toast("مقادیر آزمون‌های خارج از فیلتر پاک شد.");
+          renderModal();
+        };
+      }
+
+      document.querySelectorAll(".cf-chk-ans").forEach((sel) => {
+        sel.addEventListener("change", () => {
+          const k = sel.dataset.key;
+          const norm = normalizeChecklistAnswer(sel.value);
+          if (norm) draftChecklist[k] = norm;
+          else delete draftChecklist[k];
+          const secIdx = Number(sel.dataset.secIdx);
+          const sec = visibleSections[secIdx];
+          if (sec) {
+            const items = sec.items || [];
+            const pCnt = items.filter((it) => normalizeChecklistAnswer(draftChecklist[it.key || it.code]) === "منطبق").length;
+            const fCnt = items.filter((it) => normalizeChecklistAnswer(draftChecklist[it.key || it.code]) === "نامنطبق").length;
+            const cntEl = document.querySelector(`.cf-sec-cnt[data-sec-idx="${secIdx}"]`);
+            if (cntEl) cntEl.textContent = `✓ ${toPersianDigits(pCnt)} / ✕ ${toPersianDigits(fCnt)}`;
+          }
+          syncOverallUi();
+        });
+      });
+
+      const allChkPassBtn = document.getElementById("cfAllChkPassBtn");
+      if (allChkPassBtn) {
+        allChkPassBtn.onclick = () => {
+          captureFieldDraft();
+          visibleSections.forEach((sec) => {
+            (sec.items || []).forEach((it) => {
+              draftChecklist[it.key || it.code] = "منطبق";
+            });
+          });
+          if (!isManualOverallChoice(draftOverall)) draftOverall = computeCaseOverallResult(draftTests, draftChecklist);
+          renderModal();
+        };
+      }
+      const allChkClearBtn = document.getElementById("cfAllChkClearBtn");
+      if (allChkClearBtn) {
+        allChkClearBtn.onclick = () => {
+          captureFieldDraft();
+          visibleSections.forEach((sec) => {
+            (sec.items || []).forEach((it) => {
+              delete draftChecklist[it.key || it.code];
+            });
+          });
+          if (!isManualOverallChoice(draftOverall)) draftOverall = computeCaseOverallResult(draftTests, draftChecklist);
+          renderModal();
+        };
+      }
+      document.querySelectorAll(".cf-sec-pass").forEach((b) => {
+        b.onclick = () => {
+          captureFieldDraft();
+          const sec = visibleSections[Number(b.dataset.secIdx)];
+          (sec?.items || []).forEach((it) => { draftChecklist[it.key || it.code] = "منطبق"; });
+          if (!isManualOverallChoice(draftOverall)) draftOverall = computeCaseOverallResult(draftTests, draftChecklist);
+          renderModal();
+        };
+      });
+      document.querySelectorAll(".cf-sec-clear").forEach((b) => {
+        b.onclick = () => {
+          captureFieldDraft();
+          const sec = visibleSections[Number(b.dataset.secIdx)];
+          (sec?.items || []).forEach((it) => { delete draftChecklist[it.key || it.code]; });
+          if (!isManualOverallChoice(draftOverall)) draftOverall = computeCaseOverallResult(draftTests, draftChecklist);
+          renderModal();
+        };
       });
 
       document.querySelectorAll(".cf-id-chip").forEach((chip) => {
@@ -1158,6 +1414,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           const idx = Number(btn.dataset.idx);
           if (idx >= 0 && idx < draftTests.length) {
             draftTests.splice(idx, 1);
+            if (!isManualOverallChoice(draftOverall)) draftOverall = computeCaseOverallResult(draftTests, draftChecklist);
             renderModal();
           }
         };
@@ -1341,7 +1598,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
 
       document.getElementById("cfPrintFieldRepBtn").onclick = () => {
         captureFieldDraft();
-        printCaseInspectionReport({ ...caseItem, specs: draftSpecs, testResults: draftTests, checklistAnswers: draftChecklist, checklistNotes: draftChecklistNotes, equipTypeFilter: usageFilter }, photos, state, actions, () => renderModal());
+        printCaseInspectionReport(buildLiveDraftCase(), photos, state, actions, () => renderModal());
       };
       const sealFieldRepBtn = document.getElementById("cfSealFieldRepBtn");
       if (sealFieldRepBtn) {
@@ -1365,31 +1622,33 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       if (saveFieldBtn) {
         saveFieldBtn.onclick = async () => {
           captureFieldDraft();
-          const updatedTests = draftTests.map((t) => ({ ...t }));
+          const draftSnap = buildLiveDraftCase();
           const newStage = Number(caseItem.stage) < 3 ? 3 : Number(caseItem.stage);
           const payload = {
             stage: newStage,
-            visitDateShamsi: draftVisitDate || todayShamsi(),
-            gpsCoords: draftGps,
-            equipTypeFilter: usageFilter,
-            equipmentId: draftEquipmentId,
-            instrumentIds: Array.from(draftInstrumentSet),
-            specs: draftSpecs,
-            testResults: updatedTests,
-            checklistAnswers: draftChecklist,
-            checklistNotes: draftChecklistNotes,
-            inspectorNote: draftNote,
-            overallResult: draftOverall,
-            hoursWorked: Math.max(0, parseNum(draftHours, 0)),
-            inspectorSignature: draftInspSig,
-            clientSignature: draftClientSig
+            visitDateShamsi: draftSnap.visitDateShamsi,
+            gpsCoords: draftSnap.gpsCoords,
+            equipTypeFilter: draftSnap.equipTypeFilter,
+            equipmentId: draftSnap.equipmentId,
+            instrumentIds: draftSnap.instrumentIds,
+            specs: draftSnap.specs,
+            testResults: draftSnap.testResults,
+            checklistAnswers: draftSnap.checklistAnswers,
+            checklistNotes: draftSnap.checklistNotes,
+            inspectorNote: draftSnap.inspectorNote,
+            overallResult: draftSnap.overallResult,
+            hoursWorked: draftSnap.hoursWorked,
+            inspectorSignature: draftSnap.inspectorSignature,
+            clientSignature: draftSnap.clientSignature
           };
           await actions.updateCaseField(caseItem.id, payload, caseItem);
           if (payload.equipmentId && payload.overallResult) {
             await actions.updateEquipmentInspectionStatus(payload.equipmentId, payload.visitDateShamsi, payload.overallResult).catch(() => {});
           }
           Object.assign(caseItem, payload);
+          draftOverall = payload.overallResult;
           actions.toast("اطلاعات بازرسی میدانی ثبت شد.");
+          renderModal();
         };
       }
     } else {
@@ -1485,7 +1744,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       document.getElementById("cfPrintCtrBtn").onclick = () => printCaseContract(caseItem, state, actions, renderModal);
       const sealCtrBtn = document.getElementById("cfSealCtrBtn");
       if (sealCtrBtn) sealCtrBtn.onclick = () => showSealLayoutStudioModal(state, actions, "SERVICE_CONTRACT", renderModal);
-      document.getElementById("cfPrintBtn").onclick = () => printCaseInspectionReport(caseItem, photos, state, actions, renderModal);
+      document.getElementById("cfPrintBtn").onclick = () => printCaseInspectionReport(buildLiveDraftCase(), photos, state, actions, renderModal);
       const sealRepBtn = document.getElementById("cfSealRepBtn");
       if (sealRepBtn) {
         sealRepBtn.onclick = () => {

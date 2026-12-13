@@ -111,6 +111,32 @@ export function addMonthsShamsi(dateStr, months) {
   return `${String(y).padStart(4, "0")}/${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}`;
 }
 
+export function addDaysShamsi(dateStr, days) {
+  const parts = toLatinDigits(dateStr).split("/");
+  if (parts.length !== 3) return dateStr;
+  let y = parseInt(parts[0], 10);
+  let m = parseInt(parts[1], 10);
+  let d = parseInt(parts[2], 10) + (Number(days) || 0);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return dateStr;
+  while (d > daysInJalaliMonth(y, m)) {
+    d -= daysInJalaliMonth(y, m);
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+  }
+  while (d < 1) {
+    m -= 1;
+    if (m < 1) {
+      m = 12;
+      y -= 1;
+    }
+    d += daysInJalaliMonth(y, m);
+  }
+  return `${String(y).padStart(4, "0")}/${String(m).padStart(2, "0")}/${String(d).padStart(2, "0")}`;
+}
+
 export function todayShamsi(now = new Date()) {
   const [jy, jm, jd] = gregorianToJalali(now.getFullYear(), now.getMonth() + 1, now.getDate());
   return `${String(jy).padStart(4, "0")}/${String(jm).padStart(2, "0")}/${String(jd).padStart(2, "0")}`;
@@ -631,23 +657,125 @@ export function evaluateTestValue(rawValue, operatorOrMin, limitOrMax) {
   return null;
 }
 
+export function normalizeManualResult(raw) {
+  const cleaned = String(raw == null ? "" : raw)
+    .trim()
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/\u200c/g, " ")
+    .replace(/\s+/g, " ");
+  if (!cleaned) return "";
+  switch (cleaned.toLowerCase()) {
+    case "قبول":
+    case "تایید":
+    case "تأیید":
+    case "منطبق":
+    case "pass":
+    case "ok":
+    case "true":
+      return "قبول";
+    case "مردود":
+    case "رد":
+    case "نامنطبق":
+    case "fail":
+    case "false":
+      return "مردود";
+    case "عدم شمول":
+    case "غیرمرتبط":
+    case "na":
+    case "n/a":
+      return "عدم شمول";
+    default:
+      return cleaned;
+  }
+}
+
+export function normalizeChecklistAnswer(raw) {
+  const normalized = String(raw == null ? "" : raw)
+    .trim()
+    .replace(/ي/g, "ی")
+    .replace(/ك/g, "ک")
+    .replace(/\u200c/g, " ")
+    .replace(/\s+/g, " ");
+  if (!normalized) return "";
+  switch (normalized.toLowerCase()) {
+    case "منطبق":
+    case "قبول":
+    case "تایید":
+    case "تأیید":
+    case "pass":
+    case "ok":
+      return "منطبق";
+    case "نامنطبق":
+    case "عدم انطباق":
+    case "مردود":
+    case "رد":
+    case "fail":
+      return "نامنطبق";
+    case "عدم شمول":
+    case "غیرمرتبط":
+    case "na":
+    case "n/a":
+      return "عدم شمول";
+    default:
+      return normalized;
+  }
+}
+
+export function isPrintableChecklistAnswer(answer) {
+  const normalized = normalizeChecklistAnswer(answer);
+  if (!normalized) return false;
+  return normalized !== "عدم شمول";
+}
+
 export function evaluateTestItem(testItem) {
   if (!testItem) return { status: null, labelFa: "" };
-  const op = String(testItem.operator || "").trim();
+  const op = String(testItem.operator || "").trim().toLowerCase();
   if (op === "manual") {
-    const manual = String(testItem.manualResult || testItem.value || "").trim();
-    const st = String(testItem.status || "").trim();
-    if (st === "PASS" || manual === "قبول") return { status: "PASS", labelFa: "قبول" };
-    if (st === "FAIL" || manual === "مردود") return { status: "FAIL", labelFa: "مردود" };
-    return { status: manual ? "MANUAL" : null, labelFa: manual };
+    const rawManual = testItem.manualResult !== undefined ? testItem.manualResult : testItem.value;
+    const manual = normalizeManualResult(rawManual);
+    if (!manual) return { status: null, labelFa: "" };
+    if (manual === "قبول") return { status: "PASS", labelFa: "قبول" };
+    if (manual === "مردود") return { status: "FAIL", labelFa: "مردود" };
+    if (manual === "عدم شمول") return { status: "NA", labelFa: "عدم شمول" };
+    return { status: "MANUAL", labelFa: manual };
   }
-  const rawVal = testItem.measured ?? testItem.value;
+  const rawVal = String(testItem.measured ?? testItem.value ?? "").trim();
+  if (!rawVal) return { status: null, labelFa: "" };
   const res = op
     ? evaluateTestValue(rawVal, op, testItem.limit ?? testItem.defaultLimit ?? testItem.maxLimit)
     : evaluateTestValue(rawVal, testItem.minLimit, testItem.maxLimit);
   if (res === "PASS") return { status: "PASS", labelFa: "قبول" };
   if (res === "FAIL") return { status: "FAIL", labelFa: "مردود" };
   return { status: null, labelFa: "" };
+}
+
+export function hasEnteredTestValue(testItem) {
+  if (!testItem) return false;
+  const op = String(testItem.operator || "").trim().toLowerCase();
+  if (op === "manual") {
+    const rawManual = testItem.manualResult !== undefined ? testItem.manualResult : testItem.value;
+    return Boolean(normalizeManualResult(rawManual));
+  }
+  return Boolean(String(testItem.measured ?? testItem.value ?? "").trim());
+}
+
+export function testNcSourceKey(testItem) {
+  const label = canonicalTestLabel(testItem?.label || "");
+  const cleanId = String(testItem?.identifier || "").trim();
+  if (!cleanId) return label.slice(0, 160);
+  return `${label} [شناسه: ${cleanId}]`.slice(0, 160);
+}
+
+export function computeCaseOverallResult(tests = [], checklistAnswers = {}) {
+  const hasTestFail = (Array.isArray(tests) ? tests : []).some((t) => evaluateTestItem(t).status === "FAIL");
+  const normChecks = Object.values(checklistAnswers || {}).map((v) => normalizeChecklistAnswer(v));
+  const hasCheckFail = normChecks.some((v) => v === "نامنطبق");
+  if (hasTestFail || hasCheckFail) return "عدم انطباق / نیازمند اصلاح";
+  const hasAnyEntered =
+    (Array.isArray(tests) ? tests : []).some((t) => hasEnteredTestValue(t)) ||
+    normChecks.some((v) => v === "منطبق");
+  return hasAnyEntered ? "تأیید و منطبق با استاندارد" : "";
 }
 
 export function normalizeIdentifierKey(raw) {
@@ -746,11 +874,25 @@ export function normalizeTestLabelKey(raw) {
     .replace(/\s+/g, " ");
 }
 
+export const LEGACY_TEST_ALIASES = {
+  [normalizeTestLabelKey("تست نجات اضطراری (Blackout / UPS / چرخ دستی / شیر دستی)")]:
+    "تست نجات اضطراری در قطع برق (UPS / ARD / چرخ دستی / شیر دستی)"
+};
+
+export function canonicalTestLabel(raw) {
+  const norm = normalizeTestLabelKey(raw);
+  return LEGACY_TEST_ALIASES[norm] || String(raw == null ? "" : raw).trim();
+}
+
+export function canonicalTestLabelKey(raw) {
+  return normalizeTestLabelKey(canonicalTestLabel(raw));
+}
+
 export function mergeTemplateTests(sourceList = [], stdTests = []) {
   const uniqueStd = [];
   const stdByLabel = new Map();
   for (const st of Array.isArray(stdTests) ? stdTests : []) {
-    const key = normalizeTestLabelKey(st?.label);
+    const key = canonicalTestLabelKey(st?.label);
     if (!key || stdByLabel.has(key)) continue;
     stdByLabel.set(key, st);
     uniqueStd.push(st);
@@ -776,44 +918,90 @@ export function mergeTemplateTests(sourceList = [], stdTests = []) {
     return uniqueStd.map(mapTemplateRow);
   }
   const enriched = sourceList.map((t) => {
-    const labelKey = normalizeTestLabelKey(t?.label);
-    const st = stdByLabel.get(labelKey);
-    const curVal = t?.value ?? t?.measured ?? "";
-    const curMeasured = t?.measured ?? t?.value ?? "";
+    const rawLabel = String(t?.label || "").trim();
+    const canonKey = canonicalTestLabelKey(rawLabel);
+    const st = stdByLabel.get(canonKey);
+    const aliasLabel = LEGACY_TEST_ALIASES[normalizeTestLabelKey(rawLabel)];
+    const migratedLabel = st?.label || aliasLabel || rawLabel;
+    const wasMigrated = migratedLabel !== rawLabel;
+
+    const op = String(t?.operator || st?.operator || "").trim();
+    const isManual = op.toLowerCase() === "manual";
+    let cleanManual = "";
+    let cleanVal = "";
+    let cleanMeasured = "";
+    if (isManual) {
+      // Only migrate legacy status into manualResult when manualResult/value were never present on disk
+      const rawManual =
+        t?.manualResult !== undefined
+          ? t.manualResult
+          : t?.value !== undefined
+            ? t.value
+            : t?.status || "";
+      cleanManual = normalizeManualResult(rawManual);
+      cleanVal = cleanManual;
+    } else {
+      const rawMeas = String(t?.measured ?? t?.value ?? "").trim();
+      cleanMeasured = rawMeas;
+      cleanVal = rawMeas;
+    }
+
     const curLimit = t?.limit || t?.defaultLimit || st?.defaultLimit || t?.maxLimit || t?.minLimit || "";
-    return {
+    const row = {
       ...(st || {}),
       ...(t || {}),
-      key: t?.key || st?.key || st?.label || t?.label || "",
-      label: t?.label || st?.label || "",
+      key: st?.key || t?.key || migratedLabel || "",
+      label: migratedLabel,
       unit: st?.unit || t?.unit || "",
-      operator: t?.operator || st?.operator || "",
+      operator: op,
       defaultLimit: t?.defaultLimit || curLimit,
       limit: curLimit,
       minLimit: t?.minLimit ?? st?.minLimit ?? "",
       maxLimit: t?.maxLimit ?? st?.maxLimit ?? "",
-      value: curVal,
-      measured: curMeasured,
-      manualResult: t?.manualResult || "",
-      status: t?.status || "",
-      identifier: t?.identifier || "",
-      note: t?.note || "",
+      value: cleanVal,
+      measured: cleanMeasured,
+      manualResult: cleanManual,
+      identifier: String(t?.identifier || ""),
+      note: String(t?.note || ""),
       equipTypeFilter: st?.equipTypeFilter || t?.equipTypeFilter || ""
     };
+    const ev = evaluateTestItem(row);
+    row.status = ev.status === "PASS" || ev.status === "FAIL" || ev.status === "NA" ? ev.status : "";
+    return { row, wasMigrated };
   });
+
+  // Drop legacy-aliased ghost rows when an existing canonical row already holds a value for the same identifier
+  const canonicalKeysEntered = new Set(
+    enriched
+      .filter(({ row, wasMigrated }) => !wasMigrated && hasEnteredTestValue(row))
+      .map(({ row }) => `${normalizeTestLabelKey(row.label)}||${normalizeIdentifierKey(row.identifier)}`)
+  );
+  const dedupedAliases = enriched
+    .filter(({ row, wasMigrated }) => {
+      if (!wasMigrated) return true;
+      const pair = `${normalizeTestLabelKey(row.label)}||${normalizeIdentifierKey(row.identifier)}`;
+      return !canonicalKeysEntered.has(pair);
+    })
+    .map(({ row }) => row);
+
+  const nonBlankKeys = new Set(
+    dedupedAliases
+      .filter((row) =>
+        hasEnteredTestValue(row) ||
+        Boolean(String(row.identifier || "").trim()) ||
+        Boolean(String(row.note || "").trim())
+      )
+      .map((row) => normalizeTestLabelKey(row.label))
+  );
+
   const seenEmpty = new Set();
-  const collapsed = enriched.filter((row) => {
-    const isManual = row.operator === "manual";
-    const hasVal = isManual
-      ? Boolean(String(row.manualResult || row.value || "").trim())
-      : Boolean(String(row.measured ?? row.value ?? "").trim());
+  const collapsed = dedupedAliases.filter((row) => {
     const hasExtra =
       Boolean(String(row.identifier || "").trim()) ||
-      Boolean(String(row.note || "").trim()) ||
-      Boolean(String(row.status || "").trim());
-    if (!hasVal && !hasExtra) {
+      Boolean(String(row.note || "").trim());
+    if (!hasEnteredTestValue(row) && !hasExtra) {
       const k = normalizeTestLabelKey(row.label);
-      if (seenEmpty.has(k)) return false;
+      if (nonBlankKeys.has(k) || seenEmpty.has(k)) return false;
       seenEmpty.add(k);
     }
     return true;

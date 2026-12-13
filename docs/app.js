@@ -10,6 +10,7 @@ import {
   FIREBASE_CONFIG,
   FIRESTORE_DATABASE_ID,
   GOOGLE_WEB_CLIENT_ID,
+  addDaysShamsi,
   addMonthsShamsi,
   buildPayrollDisbursementJournalLines,
   buildPayrollJournalLines,
@@ -17,6 +18,8 @@ import {
   buildStatementApprovalJournalLines,
   buildSubcontractPaymentJournalLines,
   buildSubcontractStatementJournalLines,
+  canonicalTestLabel,
+  computeCaseOverallResult,
   computeCommission,
   computeFinanceUids,
   computeFinancialStatements,
@@ -27,6 +30,7 @@ import {
   defaultPublicSiteData,
   escHtml,
   estimatePublicSiteBytes,
+  evaluateTestItem,
   exportTableToCsv,
   extractCertCodeFromScan,
   isJournalBalanced,
@@ -35,8 +39,10 @@ import {
   nextCaseNo,
   nextJournalEntryNo,
   normalizeCertDocId,
+  normalizeChecklistAnswer,
   normalizeDocId,
   normalizeInviteCode,
+  normalizeManualResult,
   normalizePublicSitePayload,
   normalizeWhatsappNumber,
   nowTimeStr,
@@ -46,6 +52,7 @@ import {
   rolesForUid,
   rolesLabelFa,
   summarizeWebSyncState,
+  testNcSourceKey,
   toLatinDigits,
   toPersianDigits,
   todayShamsi
@@ -789,23 +796,199 @@ const actions = {
     if (!perm.canEditCaseField && !perm.canEditCaseFinance) {
       throw new Error("شما مجوز ثبت نتایج فنی یا ویرایش این پرونده را ندارید.");
     }
+    const cleanPayload = { ...(payload || {}) };
+    const normalizedTests = Array.isArray(cleanPayload.testResults)
+      ? cleanPayload.testResults.slice(0, 200).map((tr) => {
+          const cleanLabel = canonicalTestLabel(tr?.label || "");
+          const op = String(tr?.operator || "").trim();
+          const isManual = op.toLowerCase() === "manual";
+          if (isManual) {
+            const rawManual = tr?.manualResult !== undefined ? tr.manualResult : tr?.value;
+            const cleanManual = normalizeManualResult(rawManual);
+            const ev = evaluateTestItem({ ...tr, label: cleanLabel, operator: "manual", manualResult: cleanManual, value: cleanManual });
+            return {
+              ...tr,
+              label: cleanLabel,
+              operator: op || "manual",
+              measured: "",
+              manualResult: cleanManual,
+              value: cleanManual,
+              status: ev.status === "PASS" || ev.status === "FAIL" || ev.status === "NA" ? ev.status : ""
+            };
+          }
+          const cleanMeasured = String(tr?.measured ?? tr?.value ?? "").trim();
+          const ev = evaluateTestItem({ ...tr, label: cleanLabel, operator: op, measured: cleanMeasured, value: cleanMeasured });
+          return {
+            ...tr,
+            label: cleanLabel,
+            measured: cleanMeasured,
+            value: cleanMeasured,
+            manualResult: "",
+            status: ev.status === "PASS" || ev.status === "FAIL" ? ev.status : ""
+          };
+        })
+      : [];
+    if (Array.isArray(cleanPayload.testResults)) {
+      cleanPayload.testResults = normalizedTests;
+    }
+
+    const normalizedChecks = {};
+    if (cleanPayload.checklistAnswers && typeof cleanPayload.checklistAnswers === "object") {
+      Object.entries(cleanPayload.checklistAnswers).forEach(([k, v]) => {
+        const norm = normalizeChecklistAnswer(v);
+        if (norm) normalizedChecks[k] = norm;
+      });
+      cleanPayload.checklistAnswers = normalizedChecks;
+    }
+
+    if (cleanPayload.overallResult !== "مشروط به رفع نقص" && cleanPayload.overallResult !== "CONDITIONAL") {
+      cleanPayload.overallResult =
+        computeCaseOverallResult(normalizedTests, normalizedChecks) ||
+        (cleanPayload.overallResult === "PASS"
+          ? "تأیید و منطبق با استاندارد"
+          : cleanPayload.overallResult === "FAIL"
+            ? "عدم انطباق / نیازمند اصلاح"
+            : String(cleanPayload.overallResult || ""));
+    } else {
+      cleanPayload.overallResult = "مشروط به رفع نقص";
+    }
+
     const allowedStage = Number(originalCase.stage) < 3 ? 3 : Number(originalCase.stage);
     let updatePayload;
     if (perm.canEditCaseFinance && perm.canEditCaseField) {
       updatePayload = {
-        ...pickKeys(payload || {}, CASE_FINANCE_UPDATABLE_KEYS),
+        ...pickKeys(cleanPayload, CASE_FINANCE_UPDATABLE_KEYS),
         updatedAt: serverTimestamp()
       };
     } else if (perm.canEditCaseField) {
       updatePayload = {
         stage: allowedStage,
-        ...pickKeys(payload || {}, CASE_INSPECTOR_UPDATABLE_KEYS),
+        ...pickKeys(cleanPayload, CASE_INSPECTOR_UPDATABLE_KEYS),
         updatedAt: serverTimestamp()
       };
     } else {
       throw new Error("برای ثبت نتایج میدانی و فنی پرونده، دسترسی «ثبت نتایج فنی و چک‌لیست بازرسی» لازم است.");
     }
     await updateDoc(doc(db, "workspaces", ws.id, "cases", caseId), stripUndefined(updatePayload));
+
+    // Bidirectional NC reconciliation (matches Android MainAppViewModel.saveFieldInspection)
+    if (perm.canEditCaseField || perm.canContractOps) {
+      try {
+        const today = todayShamsi();
+        const due = addDaysShamsi(today, 14);
+        const inspectorAuthor = originalCase?.expertName || state.userProfile?.name || "بازرس";
+        const equipmentId = String(cleanPayload.equipmentId || originalCase?.equipmentId || "");
+        const existingNcs = (state.nonConformities || []).filter((n) => n.caseId === caseId);
+        const failedTests = normalizedTests.filter((t) => evaluateTestItem(t).status === "FAIL");
+        const failedTestMap = new Map(failedTests.map((t) => [testNcSourceKey(t), t]));
+        const testSourceKeySet = new Set(normalizedTests.map((t) => testNcSourceKey(t)));
+        const checkNotes = cleanPayload.checklistNotes || originalCase?.checklistNotes || {};
+        const nonCompliantEntries = Object.entries(normalizedChecks).filter(([, v]) => v === "نامنطبق");
+
+        for (const tr of failedTests) {
+          const srcKey = testNcSourceKey(tr);
+          const idSuffix = String(tr.identifier || "").trim() ? ` (شناسه تجهیز: ${String(tr.identifier).trim()})` : "";
+          const desc = String(tr.operator || "").trim().toLowerCase() === "manual"
+            ? `نتیجه آزمون چشمی/عملکردی «${tr.label}»${idSuffix} به صورت «مردود» ثبت شده است.`
+            : `مقدار ثبت‌شده (${tr.measured} ${tr.unit || ""})${idSuffix} خارج از حد مجاز (${tr.operator} ${tr.limit}) است.`;
+          const existing = existingNcs.find((n) => n.source === srcKey);
+          if (!existing) {
+            const ncId = newDocId("nc");
+            await setDoc(doc(db, "workspaces", ws.id, "nonConformities", ncId), {
+              workspaceId: ws.id,
+              memberUids: memberUidsOf(ws),
+              createdByUid: state.uid,
+              caseId,
+              caseNo: String(originalCase?.caseNo || "").slice(0, 60),
+              clientName: String(originalCase?.clientName || "").slice(0, 200),
+              equipmentId: equipmentId.slice(0, 128),
+              source: srcKey,
+              description: desc.slice(0, 1000),
+              dueDateShamsi: due,
+              status: "OPEN",
+              logs: [{ dateShamsi: today, authorName: inspectorAuthor, note: "ثبت خودکار هنگام بازرسی میدانی" }],
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            });
+          } else if (existing.status === "CLOSED") {
+            const logs = [...(Array.isArray(existing.logs) ? existing.logs : []), {
+              dateShamsi: today,
+              authorName: inspectorAuthor,
+              note: "بازگشایی خودکار پس از تکرار مغایرت در گزارش بازرسی"
+            }].slice(-100);
+            await updateDoc(doc(db, "workspaces", ws.id, "nonConformities", existing.id), {
+              status: "OPEN",
+              note: desc.slice(0, 500),
+              dueDateShamsi: existing.dueDateShamsi || due,
+              logs,
+              updatedAt: serverTimestamp()
+            });
+          }
+        }
+
+        for (const [key] of nonCompliantEntries) {
+          const src = `بند چک‌لیست ${key}`.slice(0, 160);
+          const desc = String(checkNotes[key] || "").trim() || "عدم انطباق ثبت‌شده در چک‌لیست";
+          const existing = existingNcs.find((n) => n.source === src);
+          if (!existing) {
+            const ncId = newDocId("nc");
+            await setDoc(doc(db, "workspaces", ws.id, "nonConformities", ncId), {
+              workspaceId: ws.id,
+              memberUids: memberUidsOf(ws),
+              createdByUid: state.uid,
+              caseId,
+              caseNo: String(originalCase?.caseNo || "").slice(0, 60),
+              clientName: String(originalCase?.clientName || "").slice(0, 200),
+              equipmentId: equipmentId.slice(0, 128),
+              source: src,
+              description: desc.slice(0, 1000),
+              dueDateShamsi: due,
+              status: "OPEN",
+              logs: [{ dateShamsi: today, authorName: inspectorAuthor, note: "ثبت خودکار از چک‌لیست" }],
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp()
+            });
+          } else if (existing.status === "CLOSED") {
+            const logs = [...(Array.isArray(existing.logs) ? existing.logs : []), {
+              dateShamsi: today,
+              authorName: inspectorAuthor,
+              note: "بازگشایی خودکار پس از ثبت مجدد عدم انطباق در چک‌لیست"
+            }].slice(-100);
+            await updateDoc(doc(db, "workspaces", ws.id, "nonConformities", existing.id), {
+              status: "OPEN",
+              note: desc.slice(0, 500),
+              dueDateShamsi: existing.dueDateShamsi || due,
+              logs,
+              updatedAt: serverTimestamp()
+            });
+          }
+        }
+
+        for (const nc of existingNcs.filter((n) => n.status !== "CLOSED")) {
+          const isReconciledTest = testSourceKeySet.has(nc.source) && !failedTestMap.has(nc.source);
+          const checkCode = String(nc.source || "").startsWith("بند چک‌لیست ")
+            ? String(nc.source).slice("بند چک‌لیست ".length).trim()
+            : null;
+          const isReconciledCheck = checkCode != null && normalizedChecks[checkCode] !== "نامنطبق";
+          if (isReconciledTest || isReconciledCheck) {
+            const autoFixNote = String(nc.fixNote || "").trim() || `رفع عدم انطباق تأییدشده در گزارش بازرسی میدانی (${today})`;
+            const logs = [...(Array.isArray(nc.logs) ? nc.logs : []), {
+              dateShamsi: today,
+              authorName: inspectorAuthor,
+              note: "بسته‌شدن خودکار پس از رفع نقص در گزارش بازرسی"
+            }].slice(-100);
+            await updateDoc(doc(db, "workspaces", ws.id, "nonConformities", nc.id), {
+              status: "CLOSED",
+              fixNote: autoFixNote.slice(0, 500),
+              logs,
+              updatedAt: serverTimestamp()
+            });
+          }
+        }
+      } catch (ncErr) {
+        console.warn("NC auto-sync warning:", ncErr);
+      }
+    }
   },
 
   async updateCaseFinance(caseId, fields) {

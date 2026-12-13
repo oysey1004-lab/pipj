@@ -1693,8 +1693,28 @@ class MainAppViewModel(
         }
         viewModelScope.launch {
             val canIssueCert = issueCertificate && canManageCaseFinance
-            val hasTestFail = testResults.any { it.evaluate() == "مردود" }
-            val hasCheckFail = checklistAnswers.values.any { it == "نامنطبق" }
+            val normalizedTests = testResults.map { tr ->
+                val cleanLabel = InspectionReportFilter.canonicalLabel(tr.label)
+                if (tr.operator.equals("manual", ignoreCase = true)) {
+                    tr.copy(
+                        label = cleanLabel,
+                        manualResult = InspectionReportFilter.normalizeManualResult(tr.manualResult)
+                    )
+                } else {
+                    tr.copy(
+                        label = cleanLabel,
+                        measured = tr.measured.trim()
+                    )
+                }
+            }
+            val normalizedChecks = checklistAnswers.entries
+                .mapNotNull { (k, v) ->
+                    val norm = InspectionReportFilter.normalizeChecklistAnswer(v)
+                    if (norm.isBlank()) null else k to norm
+                }
+                .toMap()
+            val hasTestFail = normalizedTests.any { it.evaluate() == "مردود" }
+            val hasCheckFail = normalizedChecks.values.any { it == "نامنطبق" }
             val resultStr = if (hasTestFail || hasCheckFail) "عدم انطباق / نیازمند اصلاح" else "تأیید و منطبق با استاندارد"
             val today = effectiveDateShamsi()
             var trackingCode = caseItem.trackingCode
@@ -1730,8 +1750,8 @@ class MainAppViewModel(
                 "equipmentId" to equipmentId,
                 "specs" to specs,
                 "instrumentIds" to instrumentIds,
-                "testResults" to testResults.map { it.toMap() },
-                "checklistAnswers" to checklistAnswers,
+                "testResults" to normalizedTests.map { it.toMap() },
+                "checklistAnswers" to normalizedChecks,
                 "checklistNotes" to checklistNotes,
                 "inspectorNote" to inspectorNote,
                 "overallResult" to resultStr,
@@ -1774,10 +1794,10 @@ class MainAppViewModel(
                 val existingNcs = ncState.value.items().filter { it.caseId == caseItem.id }
                 val due = ShamsiCalendar.addDaysShamsi(today, 14)
                 val inspectorAuthor = caseItem.expertName.ifBlank { "بازرس" }
-                val failedTests = testResults.filter { it.evaluate() == "مردود" }
+                val failedTests = normalizedTests.filter { it.evaluate() == "مردود" }
                 val failedTestMap = failedTests.associateBy { it.ncSourceKey() }
-                val testSourceKeySet = testResults.map { it.ncSourceKey() }.toSet()
-                val nonCompliantMap = checklistAnswers.filterValues { it == "نامنطبق" }
+                val testSourceKeySet = normalizedTests.map { it.ncSourceKey() }.toSet()
+                val nonCompliantMap = normalizedChecks.filterValues { it == "نامنطبق" }
 
                 failedTests.forEach { tr ->
                     val srcKey = tr.ncSourceKey()
@@ -1815,7 +1835,7 @@ class MainAppViewModel(
                             existing.id,
                             mapOf(
                                 "status" to NcStatus.OPEN.name,
-                                "description" to desc,
+                                "note" to desc,
                                 "dueDateShamsi" to existing.dueDateShamsi.ifBlank { due },
                                 "logs" to reopenedLogs.map { it.toMap() }
                             )
@@ -1853,7 +1873,7 @@ class MainAppViewModel(
                             existing.id,
                             mapOf(
                                 "status" to NcStatus.OPEN.name,
-                                "description" to desc,
+                                "note" to desc,
                                 "dueDateShamsi" to existing.dueDateShamsi.ifBlank { due },
                                 "logs" to reopenedLogs.map { it.toMap() }
                             )

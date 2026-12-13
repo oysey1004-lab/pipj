@@ -14,7 +14,11 @@ import {
   formatPlainNumber,
   formatRial,
   generateQrSvg,
+  hasEnteredTestValue,
+  isPrintableChecklistAnswer,
   moveReportSidebarLogo,
+  normalizeChecklistAnswer,
+  normalizeManualResult,
   normalizeReportSidebarLogos,
   parseCertLayout,
   parseNum,
@@ -96,6 +100,7 @@ function imgSrcFromBase64(b64) {
 
 function openStudioModal(title, bodyHtml, footerHtml = "", wide = true) {
   document.body.classList.remove("printing-cert-report");
+  document.body.classList.add("printing-modal");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
   if (panel) panel.style.maxWidth = wide ? "980px" : "880px";
@@ -107,6 +112,7 @@ function openStudioModal(title, bodyHtml, footerHtml = "", wide = true) {
 
 function closeStudioModal() {
   document.body.classList.remove("printing-cert-report");
+  document.body.classList.remove("printing-modal");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
   if (panel) panel.style.maxWidth = "";
@@ -1480,22 +1486,23 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
   const { workspace, services, equipment } = state;
   const tpl = resolveEffectiveService(caseItem.serviceCode, services);
   const specEntries = Object.entries(caseItem.specs || {}).filter(([, v]) => String(v || "").trim());
-  const usedInstruments = (equipment || []).filter((e) => (caseItem.instrumentIds || []).includes(e.id) || e.id === caseItem.equipmentId);
-  const tests = (caseItem.testResults || []).filter(
-    (t) =>
-      String(t.value ?? t.measured ?? "").trim() ||
-      String(t.manualResult ?? "").trim() ||
-      String(t.status || "").trim()
+  const linkedAsset = (equipment || []).find((e) => e.id === caseItem.equipmentId) || null;
+  const usedInstruments = (equipment || []).filter(
+    (e) => (caseItem.instrumentIds || []).includes(e.id) || (e.id && e.id === caseItem.equipmentId)
   );
+  const tests = (caseItem.testResults || []).filter((t) => hasEnteredTestValue(t));
   const hasTestIdentifiers = tests.some((t) => String(t.identifier || "").trim());
-  const checkEntries = Object.entries(caseItem.checklistAnswers || {}).filter(([, v]) => v && v !== "NA");
-  const findCheckLabel = (k) => {
+  const checkEntries = Object.entries(caseItem.checklistAnswers || {}).filter(([, v]) => isPrintableChecklistAnswer(v));
+  const findCheckDef = (k) => {
     for (const sec of tpl?.sections || []) {
-      const f = (sec.items || []).find((it) => it.key === k || it.code === k);
-      if (f) return f.text;
+      const f = (sec.items || []).find((it) => it.code === k || it.key === k);
+      if (f) return f;
     }
-    return k;
+    return null;
   };
+  const photosWithData = (photos || []).filter((ph) => String(ph?.thumbnailBase64 || "").trim());
+  const overallText = String(caseItem.overallResult || "").trim();
+  const isFailedReport = /عدم انطباق|مردود|نامنطبق|fail/i.test(overallText);
   const qrCode = caseItem.trackingCode || caseItem.caseNo;
   const qrPayload = buildCertificateVerifyUrl(qrCode, workspace?.examPortalBaseUrl);
   const qrSvg = generateQrSvg(qrPayload, 78);
@@ -1508,70 +1515,100 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
         const currentWs = state.workspace || workspace;
         const sidebarLogos = normalizeReportSidebarLogos(currentWs?.reportSidebarLogos);
         const footerContactText = formatInspectionReportFooter(currentWs);
+        const reportSubTitle = (tpl?.reportTitle && String(tpl.reportTitle).trim()) || "گزارش بازرسی فنی و گواهی ایمنی";
         const bodyContentHtml = `
-          <div class="print-grid-2">
-            <div><strong>کارفرما:</strong> ${escHtml(caseItem.clientName)}</div>
-            <div><strong>کارشناس مسئول:</strong> ${escHtml(caseItem.expertName || "-")}</div>
-            <div><strong>نشانی محل اجرا:</strong> ${escHtml(caseItem.projectAddress || "-")}</div>
-            <div><strong>نتیجه نهایی بازرسی:</strong> <strong>${escHtml(caseItem.overallResult || "در حال بررسی")}</strong></div>
-            ${caseItem.gpsCoords ? `<div><strong>مختصات GPS:</strong> <span style="direction:ltr;">${escHtml(caseItem.gpsCoords)}</span></div>` : ""}
-            ${caseItem.trackingCode ? `<div><strong>کد رهگیری اصالت:</strong> <span style="direction:ltr;">${escHtml(caseItem.trackingCode)}</span></div>` : ""}
+          <div class="cert-section-heading">اطلاعات عمومی پرونده و نتیجه نهایی</div>
+          <div class="print-grid-2 cert-info-grid">
+            <div><strong>کارفرما / بهره‌بردار:</strong> ${escHtml(caseItem.clientName || "-")}</div>
+            <div><strong>نتیجه نهایی ارزیابی:</strong> <strong class="${isFailedReport ? "cert-text-fail" : "cert-text-pass"}">${escHtml(overallText || "در حال ارزیابی")}</strong></div>
+            <div><strong>شماره پرونده:</strong> ${escHtml(caseItem.caseNo || "-")}</div>
+            <div><strong>کارشناس / بازرس:</strong> ${escHtml(caseItem.expertName || "-")}</div>
+            <div><strong>تاریخ بازدید میدانی:</strong> ${toPersianDigits(caseItem.visitDateShamsi || caseItem.dateShamsi || "-")}</div>
+            <div><strong>مختصات جغرافیایی (GPS):</strong> <span style="direction:ltr;display:inline-block;">${escHtml(caseItem.gpsCoords || "-")}</span></div>
+            <div><strong>تجهیز / دارایی مرتبط:</strong> ${linkedAsset ? `${escHtml(linkedAsset.name)} (QR: ${escHtml(linkedAsset.qrCode || "-")})` : "-"}</div>
+            <div><strong>نشانی محل پروژه / بازرسی:</strong> ${escHtml(caseItem.projectAddress || "-")}</div>
           </div>
 
           ${specEntries.length ? `
-            <div style="margin-bottom:10px;">
-              <strong>مشخصات فنی تجهیز / سامانه مورد ارزیابی:</strong>
-              <div class="print-grid-2" style="margin-top:4px;">
-                ${specEntries.map(([k, v]) => {
-                  const fDef = (tpl?.specFields || []).find((sf) => sf.key === k);
-                  const lbl = k === "equipmentTag" ? "شناسه / کد تجهیز اصلی" : (fDef?.label || k);
-                  return `<div><strong>${escHtml(lbl)}:</strong> ${escHtml(v)}</div>`;
-                }).join("")}
-              </div>
+            <div class="cert-section-heading">مشخصات فنی محل / تجهیز مورد بازرسی</div>
+            <div class="print-grid-2 cert-info-grid">
+              ${specEntries.map(([k, v]) => {
+                const fDef = (tpl?.specFields || []).find((sf) => sf.key === k);
+                const lbl = k === "equipmentTag" ? "شناسه / کد تجهیز اصلی" : (fDef?.label || k);
+                return `<div><strong>${escHtml(lbl)}:</strong> ${escHtml(v)}</div>`;
+              }).join("")}
             </div>
           ` : ""}
 
           ${usedInstruments.length ? `
-            <div style="margin-bottom:10px;font-size:0.82rem;">
-              <strong>تجهیزات و ابزارهای کالیبره مورداستفاده:</strong>
-              ${usedInstruments.map((inst) => `${escHtml(inst.name)} (${escHtml(inst.qrCode)}${inst.calibrationExpiryShamsi ? ` - انقضا کالیبراسیون: ${toPersianDigits(inst.calibrationExpiryShamsi)}` : ""})`).join(" | ")}
-            </div>
+            <div class="cert-section-heading">تجهیزات اندازه‌گیری کالیبره‌شده</div>
+            <table class="cert-table" style="margin-bottom:10px;">
+              <thead>
+                <tr>
+                  <th>نام دستگاه اندازه‌گیری</th>
+                  <th>مدل / سریال</th>
+                  <th>کد QR</th>
+                  <th>اعتبار کالیبراسیون</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${usedInstruments.map((inst) => `
+                  <tr>
+                    <td>${escHtml(inst.name || "-")}</td>
+                    <td style="text-align:center;">${escHtml(inst.modelSerial || "-")}</td>
+                    <td style="text-align:center;direction:ltr;">${escHtml(inst.qrCode || "-")}</td>
+                    <td style="text-align:center;"><strong>${toPersianDigits(inst.calibrationExpiryShamsi || "-")}</strong></td>
+                  </tr>
+                `).join("")}
+              </tbody>
+            </table>
           ` : ""}
 
           ${tests.length ? `
-            <table style="margin-bottom:10px;">
-              <thead><tr><th>#</th><th>آیتم اندازه‌گیری</th>${hasTestIdentifiers ? "<th>شناسه تجهیز</th>" : ""}<th>مقدار قرائت‌شده</th><th>حد مجاز</th><th>نتیجه</th></tr></thead>
+            <div class="cert-section-heading">جدول نتایج اندازه‌گیری و آزمون‌های فنی</div>
+            <table class="cert-table" style="margin-bottom:10px;">
+              <thead>
+                <tr>
+                  <th style="width:32px;text-align:center;">#</th>
+                  <th>عنوان آزمون / پارامتر</th>
+                  ${hasTestIdentifiers ? '<th style="text-align:center;">شناسه تجهیز</th>' : ""}
+                  <th style="text-align:center;">مقدار اندازه‌گیری</th>
+                  <th style="text-align:center;">حد مجاز استاندارد</th>
+                  <th style="text-align:center;">وضعیت</th>
+                </tr>
+              </thead>
               <tbody>
                 ${tests.map((t, idx) => {
-                  const isManual = t.operator === "manual";
-                  const rawVal = isManual ? (t.manualResult || t.value || "-") : (t.value ?? t.measured ?? "-");
+                  const isManual = String(t.operator || "").toLowerCase() === "manual";
+                  const autoEval = evaluateTestItem(t);
+                  const stLabel = autoEval.labelFa || "-";
+                  const pillClass = autoEval.status === "PASS"
+                    ? "cert-pill-pass"
+                    : autoEval.status === "FAIL"
+                      ? "cert-pill-fail"
+                      : "cert-pill-na";
+                  const rawMeasured = isManual
+                    ? (autoEval.labelFa || normalizeManualResult(t.manualResult || t.value) || "-")
+                    : (String(t.value ?? t.measured ?? "").trim() ? `${String(t.value ?? t.measured).trim()} ${t.unit || ""}`.trim() : "-");
                   const limRaw = t.limit || t.defaultLimit || t.maxLimit || t.minLimit || "";
                   const limitStr = isManual
                     ? (limRaw || "کنترل کیفی")
                     : (t.operator && limRaw)
-                      ? `${t.operator} ${limRaw}`
+                      ? `${t.operator} ${limRaw} ${t.unit || ""}`.trim()
                       : (t.minLimit || t.maxLimit)
-                        ? `${t.minLimit || "-"} .. ${t.maxLimit || "-"}`
-                        : (limRaw || "-");
-                  const autoEval = evaluateTestItem(t);
-                  const stText = t.status === "PASS"
-                    ? "قبول ✓"
-                    : t.status === "FAIL"
-                      ? "مردود ✕"
-                      : t.status === "NA"
-                        ? "غیرمرتبط"
-                        : (autoEval.labelFa || t.status || "-");
+                        ? `${t.minLimit || "-"} .. ${t.maxLimit || "-"} ${t.unit || ""}`.trim()
+                        : (limRaw ? `${limRaw} ${t.unit || ""}`.trim() : "-");
                   const noteLine = String(t.note || "").trim()
-                    ? `<div class="muted" style="font-size:0.74rem;">محل/توضیح: ${escHtml(t.note)}</div>`
+                    ? `<div class="muted" style="font-size:0.74rem;margin-top:2px;">محل/توضیح: ${escHtml(t.note.trim())}</div>`
                     : "";
                   return `
                     <tr>
-                      <td>${toPersianDigits(idx + 1)}</td>
+                      <td style="text-align:center;">${toPersianDigits(idx + 1)}</td>
                       <td>${escHtml(t.label)}${noteLine}</td>
-                      ${hasTestIdentifiers ? `<td><strong>${escHtml(t.identifier || "-")}</strong></td>` : ""}
-                      <td style="direction:ltr;">${toPersianDigits(rawVal || "-")} ${!isManual ? escHtml(t.unit || "") : ""}</td>
-                      <td style="direction:ltr;">${toPersianDigits(limitStr)} ${!isManual ? escHtml(t.unit || "") : ""}</td>
-                      <td><strong>${escHtml(stText)}</strong></td>
+                      ${hasTestIdentifiers ? `<td style="text-align:center;"><strong>${escHtml(t.identifier || "-")}</strong></td>` : ""}
+                      <td style="text-align:center;${isManual ? "" : "direction:ltr;"}"><strong>${toPersianDigits(rawMeasured)}</strong></td>
+                      <td style="text-align:center;${isManual ? "" : "direction:ltr;"}">${toPersianDigits(limitStr)}</td>
+                      <td style="text-align:center;"><span class="cert-status-pill ${pillClass}">${escHtml(stLabel)}</span></td>
                     </tr>
                   `;
                 }).join("")}
@@ -1580,40 +1617,64 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
           ` : ""}
 
           ${checkEntries.length ? `
-            <table style="margin-bottom:10px;">
-              <thead><tr><th>کد / بند چک‌لیست</th><th>شرح بررسی ایمنی</th><th>وضعیت</th></tr></thead>
+            <div class="cert-section-heading">جدول چک‌لیست انطباق ایمنی</div>
+            <table class="cert-table" style="margin-bottom:10px;">
+              <thead>
+                <tr>
+                  <th style="width:74px;text-align:center;">کد</th>
+                  <th>شرح بند و مرجع استاندارد</th>
+                  <th style="width:94px;text-align:center;">وضعیت انطباق</th>
+                </tr>
+              </thead>
               <tbody>
-                ${checkEntries.map(([k, v]) => `
-                  <tr>
-                    <td>${escHtml(k)}</td>
-                    <td>${escHtml(findCheckLabel(k))}</td>
-                    <td><strong>${v === "PASS" ? "منطبق ✓" : v === "FAIL" ? "عدم انطباق ✕" : escHtml(v)}</strong></td>
-                  </tr>
-                `).join("")}
+                ${checkEntries.map(([k, v]) => {
+                  const ans = normalizeChecklistAnswer(v);
+                  const def = findCheckDef(k);
+                  const note = String(caseItem.checklistNotes?.[k] || "").trim();
+                  const pillClass = ans === "منطبق"
+                    ? "cert-pill-pass"
+                    : ans === "نامنطبق"
+                      ? "cert-pill-fail"
+                      : "cert-pill-na";
+                  return `
+                    <tr>
+                      <td style="text-align:center;direction:ltr;"><strong>${escHtml(k)}</strong></td>
+                      <td>
+                        ${escHtml(def?.text || `بند بازرسی ${k}`)}
+                        ${def?.standardRef ? `<span class="muted" style="font-size:0.74rem;"> (${escHtml(def.standardRef)})</span>` : ""}
+                        ${note ? `<div class="muted" style="font-size:0.74rem;margin-top:2px;">توضیح: ${escHtml(note)}</div>` : ""}
+                      </td>
+                      <td style="text-align:center;"><span class="cert-status-pill ${pillClass}">${escHtml(ans)}</span></td>
+                    </tr>
+                  `;
+                }).join("")}
               </tbody>
             </table>
           ` : ""}
 
-          ${caseItem.inspectorNote ? `<p><strong>توضیحات و جمع‌بندی فنی کارشناس:</strong> ${escHtml(caseItem.inspectorNote)}</p>` : ""}
+          ${caseItem.inspectorNote ? `
+            <div class="cert-section-heading">نظریه کارشناس و توصیه‌های اصلاحی</div>
+            <div class="cert-note-box">${escHtml(caseItem.inspectorNote)}</div>
+          ` : ""}
 
-          ${photos.length ? `
-            <div style="margin:10px 0;">
-              <strong>مستندات تصویری بازرسی میدانی:</strong>
-              <div class="photo-grid" style="margin-top:6px;">
-                ${photos.map((ph) => `
-                  <div class="photo-card">
-                    <img src="data:image/jpeg;base64,${escHtml(ph.thumbnailBase64)}" alt="${escHtml(ph.caption)}" />
-                    <div class="photo-meta">${escHtml(ph.caption || "")} (${toPersianDigits(ph.capturedAtShamsi || "")})</div>
-                  </div>
-                `).join("")}
-              </div>
+          ${photosWithData.length ? `
+            <div class="cert-section-heading">مستندات تصویری بازرسی میدانی (${toPersianDigits(photosWithData.length)} تصویر)</div>
+            <div class="cert-photo-grid" style="margin-bottom:10px;">
+              ${photosWithData.map((ph) => `
+                <div class="cert-photo-card">
+                  <img src="data:image/jpeg;base64,${escHtml(ph.thumbnailBase64)}" alt="${escHtml(ph.caption || ph.itemKey || "تصویر بازرسی")}" />
+                  <div class="photo-meta">${escHtml(ph.caption || ph.itemKey || "")}${ph.capturedAtShamsi ? ` | ${toPersianDigits(ph.capturedAtShamsi)}` : ""}</div>
+                </div>
+              `).join("")}
             </div>
           ` : ""}
 
+          ${currentWs?.terms ? `<div class="cert-terms-box">${escHtml(currentWs.terms)}</div>` : ""}
+
           <div class="cert-verify-strip">
             <div>
-              <strong>استعلام آنلاین اصالت گزارش و گواهینامه فنی</strong>
-              <div class="muted">با اسکن بارکد QR مستقیماً در وب شرکت بررسی شود • کد رهگیری: <span style="direction:ltr;">${escHtml(qrCode)}</span> • اعتبار: ${toPersianDigits(caseItem.validUntilShamsi || "-")}</div>
+              <strong>تأیید اصالت گواهی / گزارش فنی با اسکن QR Code</strong>
+              <div class="muted">استعلام آنلاین از وب‌سایت شرکت • کد رهگیری: <span style="direction:ltr;display:inline-block;">${escHtml(qrCode)}</span> • پرونده: ${escHtml(caseItem.caseNo)} • اعتبار: ${toPersianDigits(caseItem.validUntilShamsi || "-")}</div>
             </div>
             <div>${qrSvg}</div>
             ${(() => {
@@ -1641,11 +1702,11 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
         `;
 
         return `
-          <div class="cert-report-shell">
+          <div class="cert-report-shell ${isFailedReport ? "cert-theme-fail" : ""}">
             <div class="cert-fixed-header">
-              ${renderA4HeaderHtml(currentWs, `گزارش فنی ${caseItem.serviceName}`, [
-                `شماره پرونده: <strong>${escHtml(caseItem.caseNo)}</strong>`,
-                `تاریخ بازدید: ${toPersianDigits(caseItem.visitDateShamsi || caseItem.dateShamsi)}`
+              ${renderA4HeaderHtml(currentWs, reportSubTitle, [
+                `کد رهگیری: <span style="direction:ltr;display:inline-block;">${escHtml(qrCode)}</span> | صدور: ${toPersianDigits(caseItem.issuedDateShamsi || caseItem.dateShamsi)} | اعتبار تا: ${toPersianDigits(caseItem.validUntilShamsi || "-")}`,
+                `شماره پرونده: <strong>${escHtml(caseItem.caseNo)}</strong> | بازدید: ${toPersianDigits(caseItem.visitDateShamsi || caseItem.dateShamsi)}`
               ], "./logo-hse-header.png")}
             </div>
             <div class="cert-report-body-wrap">

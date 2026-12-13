@@ -1115,14 +1115,7 @@ private fun NonConformitiesTab(
                             Text("شرح اصلاحیه: ${nc.fixNote}", style = MaterialTheme.typography.bodySmall, color = PassEmerald)
                         }
                         if (nc.fixPhotoThumb.isNotBlank()) {
-                            val bmp = remember(nc.fixPhotoThumb) {
-                                try {
-                                    val bytes = Base64.decode(nc.fixPhotoThumb, Base64.DEFAULT)
-                                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                                } catch (_: Exception) {
-                                    null
-                                }
-                            }
+                            val bmp = WatermarkedPhotoHelper.rememberDecodedBase64Bitmap(nc.fixPhotoThumb)
                             if (bmp != null) {
                                 Image(
                                     bitmap = bmp.asImageBitmap(),

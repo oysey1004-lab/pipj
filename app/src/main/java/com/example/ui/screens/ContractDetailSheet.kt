@@ -820,7 +820,7 @@ fun ContractDetailSheet(
                                     if (log.photos.isNotEmpty()) {
                                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             log.photos.forEach { ph ->
-                                                val bmp = remember(ph.thumbnailBase64) { WatermarkedPhotoHelper.decodeBase64Bitmap(ph.thumbnailBase64) }
+                                                val bmp = WatermarkedPhotoHelper.rememberDecodedBase64Bitmap(ph.thumbnailBase64)
                                                 if (bmp != null) {
                                                     Image(
                                                         bitmap = bmp.asImageBitmap(),

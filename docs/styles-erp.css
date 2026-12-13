@@ -921,6 +921,17 @@ tr:last-child td {
 /* ==================== PRINT STYLES ==================== */
 
 @media print {
+  html,
+  body {
+    background: #fff !important;
+    overflow: visible !important;
+    height: auto !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
   .topbar,
   .sidebar,
   .bottom-nav,
@@ -928,29 +939,67 @@ tr:last-child td {
   .toast-container {
     display: none !important;
   }
+
+  body.printing-modal > :not(#modalBackdrop),
+  body:has(#modalBackdrop.open) > :not(#modalBackdrop) {
+    display: none !important;
+  }
+
   .app-shell {
     display: block;
   }
   .main-content {
     padding: 0;
   }
-  body {
-    background: #fff;
-  }
+
   .modal-backdrop.open {
-    position: static;
-    background: none;
-    padding: 0;
-    display: block;
+    position: static !important;
+    inset: auto !important;
+    background: none !important;
+    padding: 0 !important;
+    display: block !important;
+    z-index: auto !important;
   }
   .modal-panel {
-    box-shadow: none;
-    max-height: none;
-    max-width: 100%;
+    box-shadow: none !important;
+    max-height: none !important;
+    max-width: none !important;
+    width: 100% !important;
+    border-radius: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+    background: transparent !important;
+  }
+  .modal-body {
+    padding: 0 !important;
+    overflow: visible !important;
+    flex: none !important;
   }
   .modal-header,
   .modal-footer {
-    display: none;
+    display: none !important;
+  }
+
+  .print-a4-sheet {
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .cert-section-heading {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .cert-info-grid,
+  .cert-note-box,
+  .cert-photo-card,
+  .cert-verify-strip,
+  .cert-unified-sig-stage,
+  .cert-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
 
@@ -1118,6 +1167,9 @@ tr:last-child td {
 /* ==================== SAFETY CERTIFICATE REPEATING HEADER, 24MM HEADER-MATCHED LOGO SIDEBAR & FOOTER ==================== */
 
 .cert-report-shell {
+  --cert-accent: #06398a;
+  --cert-accent-dark: #021d66;
+  --cert-accent-soft: #eef4ff;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -1129,6 +1181,18 @@ tr:last-child td {
   background-size: 9px 9px;
   -webkit-print-color-adjust: exact;
   print-color-adjust: exact;
+}
+
+.cert-report-shell.cert-theme-fail {
+  --cert-accent: #991b1b;
+  --cert-accent-dark: #7f1d1d;
+  --cert-accent-soft: #fef2f2;
+  background-image: radial-gradient(rgba(153, 27, 27, 0.14) 0.9px, transparent 0.9px);
+}
+
+.cert-report-shell.cert-theme-fail .print-header-band {
+  background: linear-gradient(135deg, #7f1d1d 0%, #991b1b 100%) !important;
+  border-bottom-color: #fca5a5 !important;
 }
 
 .cert-fixed-header .print-header-band {
@@ -1147,12 +1211,141 @@ tr:last-child td {
   display: flex;
   align-items: center;
   justify-content: center;
+  padding: 1mm;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.18);
 }
 
 .cert-header-logo-wrap img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  display: block;
+}
+
+.cert-section-heading {
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--cert-accent-dark, #021d66);
+  border-right: 4px solid var(--cert-accent, #06398a);
+  border-bottom: 1.5px solid #cbd5e1;
+  background: var(--cert-accent-soft, #eef4ff);
+  padding: 5px 10px;
+  border-radius: 6px 2px 2px 6px;
+  margin: 10px 0 6px;
+}
+
+.cert-section-heading:first-child {
+  margin-top: 0;
+}
+
+.cert-info-grid {
+  background: rgba(255, 255, 255, 0.94);
+  margin-bottom: 8px;
+}
+
+.cert-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #cbd5e1;
+  font-size: 0.78rem;
+}
+
+.cert-table th {
+  background: var(--cert-accent-soft, #eef4ff);
+  color: var(--cert-accent-dark, #021d66);
+  font-weight: 800;
+  padding: 6px 8px;
+  border: 1px solid #cbd5e1;
+  white-space: nowrap;
+}
+
+.cert-table td {
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  vertical-align: middle;
+}
+
+.cert-status-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.cert-pill-pass {
+  background: #dcfce7;
+  color: #047857;
+  border: 1px solid #86efac;
+}
+
+.cert-pill-fail {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fca5a5;
+}
+
+.cert-pill-na {
+  background: #f1f5f9;
+  color: #475569;
+  border: 1px solid #cbd5e1;
+}
+
+.cert-text-pass {
+  color: #047857;
+}
+
+.cert-text-fail {
+  color: #b91c1c;
+}
+
+.cert-note-box {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: rgba(248, 250, 252, 0.95);
+  padding: 8px 12px;
+  white-space: pre-wrap;
+  line-height: 1.8;
+  font-size: 0.8rem;
+  margin-bottom: 8px;
+}
+
+.cert-terms-box {
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.9);
+  padding: 7px 10px;
+  color: #475569;
+  font-size: 0.75rem;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  margin-bottom: 8px;
+}
+
+.cert-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cert-photo-card {
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.96);
+  overflow: hidden;
+  padding: 4px;
+}
+
+.cert-photo-card img {
+  width: 100%;
+  height: 132px;
+  object-fit: cover;
+  border-radius: 5px;
   display: block;
 }
 

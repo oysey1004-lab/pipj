@@ -1894,6 +1894,61 @@ class ExampleUnitTest {
     )
     assertTrue((largeBounds.second - largeBounds.first) > (smallBounds.second - smallBounds.first) + 40f)
   }
+
+  @Test
+  fun `manual test evaluation normalization, cleared values, Blackout alias dedupe, and checklist normalization`() {
+    // Manual PASS normalization & evaluation (never falls back to measured or stale status)
+    val manualPass = TestResultItem(
+      label = "تست نجات اضطراری در قطع برق (UPS / ARD / چرخ دستی / شیر دستی)",
+      operator = "manual",
+      limit = "عملکرد کامل",
+      measured = "مردود",
+      manualResult = "قبول"
+    )
+    assertTrue(manualPass.hasEnteredValue())
+    assertEquals("قبول", manualPass.evaluate())
+    assertEquals("قبول", InspectionReportFilter.normalizeManualResult("PASS"))
+    assertEquals("مردود", InspectionReportFilter.normalizeManualResult("نامنطبق"))
+    assertEquals("عدم شمول", InspectionReportFilter.normalizeManualResult("N/A"))
+
+    // Clearing manualResult ensures evaluate() is blank even if measured previously held "مردود"
+    val clearedManual = manualPass.copy(manualResult = "")
+    assertFalse(clearedManual.hasEnteredValue())
+    assertEquals("", clearedManual.evaluate())
+
+    // Clearing numeric measured ensures evaluate() is blank even if manualResult previously held "مردود"
+    val clearedNumeric = TestResultItem(
+      label = "مقاومت عایق",
+      operator = ">=",
+      limit = "1",
+      measured = "   ",
+      manualResult = "مردود"
+    )
+    assertFalse(clearedNumeric.hasEnteredValue())
+    assertEquals("", clearedNumeric.evaluate())
+
+    // Legacy "Blackout" alias merges into canonical template without leaving a ghost duplicate row
+    val legacyLabel = "تست نجات اضطراری (Blackout / UPS / چرخ دستی / شیر دستی)"
+    val canonicalLabel = "تست نجات اضطراری در قطع برق (UPS / ARD / چرخ دستی / شیر دستی)"
+    assertEquals(canonicalLabel, InspectionReportFilter.canonicalLabel(legacyLabel))
+
+    val merged = InspectionReportFilter.mergeTemplateTestsPreservingDuplicates(
+      sourceList = listOf(
+        TestResultItem(label = legacyLabel, operator = "manual", manualResult = "PASS"),
+        TestResultItem(label = canonicalLabel, operator = "manual", manualResult = "")
+      ),
+      stdTests = listOf(
+        TestTemplateDef(label = canonicalLabel, operator = "manual", defaultLimit = "عملکرد کامل", equipTypeFilter = "traction")
+      )
+    )
+    assertEquals(1, merged.size)
+    assertEquals(canonicalLabel, merged[0].label)
+    assertEquals("قبول", merged[0].manualResult)
+    assertEquals("قبول", merged[0].evaluate())
+
+    // Legacy checklist codes normalize to Persian labels cleanly
+    assertEquals("منطبق", InspectionReportFilter.normalizeChecklistAnswer("PASS"))
+    assertEquals("نامنطبق", InspectionReportFilter.normalizeChecklistAnswer("FAIL"))
+    assertEquals("عدم شمول", InspectionReportFilter.normalizeChecklistAnswer("NA"))
+  }
 }
-
-

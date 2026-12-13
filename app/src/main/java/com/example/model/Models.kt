@@ -219,10 +219,12 @@ data class TestResultItem(
     val note: String = ""
 ) {
     fun evaluate(): String {
-        if (operator == "manual") return manualResult
+        if (operator.equals("manual", ignoreCase = true)) {
+            return InspectionReportFilter.normalizeManualResult(manualResult)
+        }
         val m = com.example.util.ShamsiCalendar.parseDoubleOrNull(measured) ?: return ""
         val l = com.example.util.ShamsiCalendar.parseDoubleOrNull(limit) ?: return ""
-        val ok = when (operator) {
+        val ok = when (operator.trim()) {
             "<=" -> m <= l
             ">=" -> m >= l
             "<" -> m < l
@@ -235,7 +237,7 @@ data class TestResultItem(
 
     fun hasEnteredValue(): Boolean {
         return if (operator.equals("manual", ignoreCase = true)) {
-            manualResult.trim().isNotBlank()
+            InspectionReportFilter.normalizeManualResult(manualResult).isNotBlank()
         } else {
             measured.trim().isNotBlank()
         }
@@ -270,6 +272,31 @@ data class TestResultItem(
 }
 
 object InspectionReportFilter {
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val TRAILING_DIGITS_CAPTURE_REGEX = Regex("^(.*?)([0-9۰-۹٠-٩]+)$")
+    private val TRAILING_DIGITS_ONLY_REGEX = Regex("[0-9۰-۹٠-٩]+$")
+
+    private val LEGACY_LABEL_ALIASES: Map<String, String> by lazy {
+        mapOf(
+            normalizeLabelKey("تست نجات اضطراری (Blackout / UPS / چرخ دستی / شیر دستی)") to
+                "تست نجات اضطراری در قطع برق (UPS / ARD / چرخ دستی / شیر دستی)"
+        )
+    }
+
+    fun normalizeManualResult(raw: String): String {
+        val cleaned = raw.trim()
+            .replace('ي', 'ی')
+            .replace('ك', 'ک')
+            .replace(WHITESPACE_REGEX, " ")
+        if (cleaned.isBlank()) return ""
+        return when (cleaned.lowercase()) {
+            "قبول", "تایید", "تأیید", "منطبق", "pass", "ok", "true" -> "قبول"
+            "مردود", "رد", "نامنطبق", "fail", "false" -> "مردود"
+            "عدم شمول", "غیرمرتبط", "na", "n/a" -> "عدم شمول"
+            else -> cleaned
+        }
+    }
+
     private fun toLatinDigitsRaw(raw: String): String {
         val sb = StringBuilder(raw.length)
         for (ch in raw) {
@@ -297,7 +324,7 @@ object InspectionReportFilter {
         toLatinDigitsRaw(raw.trim())
             .replace('ي', 'ی')
             .replace('ك', 'ک')
-            .replace(Regex("\\s+"), " ")
+            .replace(WHITESPACE_REGEX, " ")
             .lowercase()
 
     fun suggestNextEquipmentIdentifier(
@@ -315,7 +342,7 @@ object InspectionReportFilter {
             }
             return "مورد ${toPersianDigitsRaw((used.size + 2).toString())}"
         }
-        val trailingMatch = Regex("^(.*?)([0-9۰-۹٠-٩]+)$").find(base)
+        val trailingMatch = TRAILING_DIGITS_CAPTURE_REGEX.find(base)
         if (trailingMatch != null) {
             val prefix = trailingMatch.groupValues[1]
             val numRaw = trailingMatch.groupValues[2]
@@ -368,7 +395,7 @@ object InspectionReportFilter {
             }
             return result
         }
-        val hasTrailingDigits = Regex("[0-9۰-۹٠-٩]+$").containsMatchIn(cleanBase)
+        val hasTrailingDigits = TRAILING_DIGITS_ONLY_REGEX.containsMatchIn(cleanBase)
         val initialCandidate = if (hasTrailingDigits) {
             cleanBase
         } else {
@@ -393,7 +420,18 @@ object InspectionReportFilter {
     }
 
     fun normalizeLabelKey(raw: String): String =
-        raw.trim().replace('ي', 'ی').replace('ك', 'ک').replace(Regex("\\s+"), " ")
+        raw.trim().replace('ي', 'ی').replace('ك', 'ک').replace(WHITESPACE_REGEX, " ")
+
+    fun canonicalLabel(raw: String): String {
+        val norm = normalizeLabelKey(raw)
+        return LEGACY_LABEL_ALIASES[norm] ?: raw.trim()
+    }
+
+    fun canonicalLabelKey(raw: String): String {
+        val norm = normalizeLabelKey(raw)
+        val mapped = LEGACY_LABEL_ALIASES[norm]
+        return if (mapped != null) normalizeLabelKey(mapped) else norm
+    }
 
     fun mergeTemplateTestsPreservingDuplicates(
         sourceList: List<TestResultItem>,
@@ -413,25 +451,70 @@ object InspectionReportFilter {
         }
         val stdByLabel = uniqueStdTests.associateBy { normalizeLabelKey(it.label) }
         val enrichedExisting = sourceList.map { prev ->
-            val st = stdByLabel[normalizeLabelKey(prev.label)]
-            if (st != null) {
+            val canonKey = canonicalLabelKey(prev.label)
+            val st = stdByLabel[canonKey]
+            val cleanManual = if (prev.operator.equals("manual", ignoreCase = true)) {
+                normalizeManualResult(prev.manualResult)
+            } else {
+                prev.manualResult.trim()
+            }
+            val cleanMeasured = prev.measured.trim()
+            val aliasLabel = LEGACY_LABEL_ALIASES[normalizeLabelKey(prev.label)]
+            val migratedLabel = st?.label ?: aliasLabel ?: prev.label
+            val migrated = if (st != null) {
                 prev.copy(
+                    label = migratedLabel,
                     unit = st.unit.ifBlank { prev.unit },
                     operator = st.operator.ifBlank { prev.operator },
                     limit = prev.limit.ifBlank { st.defaultLimit },
-                    equipTypeFilter = st.equipTypeFilter.ifBlank { prev.equipTypeFilter }
+                    equipTypeFilter = st.equipTypeFilter.ifBlank { prev.equipTypeFilter },
+                    measured = cleanMeasured,
+                    manualResult = cleanManual
                 )
             } else {
-                prev
+                prev.copy(
+                    label = migratedLabel,
+                    measured = cleanMeasured,
+                    manualResult = cleanManual
+                )
             }
+            migrated to (migratedLabel != prev.label)
         }
+        // If legacy alias collided with an already-existing canonical row with the same identifier,
+        // collapse the legacy duplicate safely without losing user input or multi-equipment duplicates.
+        val canonicalKeysAlreadyEntered = enrichedExisting
+            .filter { (row, wasMigrated) -> !wasMigrated && row.hasEnteredValue() }
+            .map { (row, _) -> normalizeLabelKey(row.label) to normalizeIdentifierKey(row.identifier) }
+            .toSet()
+
+        val dedupedFromAliases = enrichedExisting.filter { (row, wasMigrated) ->
+            if (!wasMigrated) return@filter true
+            val pair = normalizeLabelKey(row.label) to normalizeIdentifierKey(row.identifier)
+            if (pair in canonicalKeysAlreadyEntered) {
+                // Canonical row already holds a value for this equipment slot; drop legacy ghost row.
+                false
+            } else {
+                true
+            }
+        }.map { it.first }
+
+        val nonBlankLabelKeys = dedupedFromAliases
+            .filter { row ->
+                row.hasEnteredValue() ||
+                    row.identifier.trim().isNotBlank() ||
+                    row.note.trim().isNotBlank()
+            }
+            .map { normalizeLabelKey(it.label) }
+            .toSet()
+
         val seenEmptyLabels = HashSet<String>()
-        val collapsedExisting = enrichedExisting.filter { row ->
+        val collapsedExisting = dedupedFromAliases.filter { row ->
             val isBlankRow = !row.hasEnteredValue() &&
                 row.identifier.trim().isBlank() &&
                 row.note.trim().isBlank()
             if (isBlankRow) {
-                seenEmptyLabels.add(normalizeLabelKey(row.label))
+                val key = normalizeLabelKey(row.label)
+                key !in nonBlankLabelKeys && seenEmptyLabels.add(key)
             } else {
                 true
             }
@@ -490,17 +573,25 @@ object InspectionReportFilter {
     fun printableTests(tests: List<TestResultItem>): List<TestResultItem> =
         tests.filter { it.hasEnteredValue() }
 
-    fun isPrintableChecklistAnswer(answer: String): Boolean {
-        val normalized = answer.trim()
+    fun normalizeChecklistAnswer(raw: String): String {
+        val normalized = raw.trim()
             .replace('ي', 'ی')
             .replace('ك', 'ک')
             .replace("\u200c", " ")
-            .replace(Regex("\\s+"), " ")
-        if (normalized.isBlank()) return false
-        if (normalized == "عدم شمول" || normalized.equals("N/A", ignoreCase = true) || normalized.equals("NA", ignoreCase = true)) {
-            return false
+            .replace(WHITESPACE_REGEX, " ")
+        if (normalized.isBlank()) return ""
+        return when (normalized.lowercase()) {
+            "منطبق", "قبول", "تایید", "تأیید", "pass", "ok" -> "منطبق"
+            "نامنطبق", "عدم انطباق", "مردود", "رد", "fail" -> "نامنطبق"
+            "عدم شمول", "غیرمرتبط", "na", "n/a" -> "عدم شمول"
+            else -> normalized
         }
-        return true
+    }
+
+    fun isPrintableChecklistAnswer(answer: String): Boolean {
+        val normalized = normalizeChecklistAnswer(answer)
+        if (normalized.isBlank()) return false
+        return normalized != "عدم شمول"
     }
 
     fun printableChecklistEntries(answers: Map<String, String>): List<Map.Entry<String, String>> =
