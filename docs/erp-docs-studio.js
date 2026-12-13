@@ -99,7 +99,7 @@ function imgSrcFromBase64(b64) {
 }
 
 function openStudioModal(title, bodyHtml, footerHtml = "", wide = true) {
-  document.body.classList.remove("printing-cert-report");
+  document.body.classList.remove("printing-cert-report", "printing-cert-fail", "printing-landscape-cert");
   document.body.classList.add("printing-modal");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
@@ -111,7 +111,7 @@ function openStudioModal(title, bodyHtml, footerHtml = "", wide = true) {
 }
 
 function closeStudioModal() {
-  document.body.classList.remove("printing-cert-report");
+  document.body.classList.remove("printing-cert-report", "printing-cert-fail", "printing-landscape-cert");
   document.body.classList.remove("printing-modal");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
@@ -185,24 +185,28 @@ export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", o
       isEditorPreview: showInteractive
     });
     const boxScale = Math.min(1.65, Math.max(0.70, Number(cfg.unifiedBoxScale) || 1.0));
-    const boxMinH = Math.round(112 * boxScale);
-    const stageMinH = Math.max(88, boxMinH + 10);
+    const boxTopPx = 18;
+    const boxMinH = Math.round(114 * boxScale);
+    const stageMinH = Math.max(165, boxTopPx + boxMinH + 18);
     const stampSpec = els.COMPANY_STAMP;
     const drawStampHere = allowStamp &&
       workspace?.useDigitalStampOnPdf !== false &&
       stampSpec &&
       stampSpec.visible &&
       cfg.stampAttachment !== "CERTIFICATE";
+    const stampTopPct = (((Number(stampSpec?.y) || 0.52) * 165) / stageMinH * 100).toFixed(2);
     const stampHtml = drawStampHere
       ? renderStampItemHtml(workspace, stampSpec, {
           interactive: showInteractive,
-          selected: selectedKey === "COMPANY_STAMP"
+          selected: selectedKey === "COMPANY_STAMP",
+          topPct: stampTopPct,
+          baseSizePx: 74
         })
       : "";
     const colsHtml = slots.map((slot) => {
       const sScale = Math.min(2.0, Math.max(0.45, Number(slot.sigScale) || 1.0));
-      const sigH = Math.round(44 * sScale);
-      const sigW = Math.round(108 * sScale);
+      const sigH = Math.round(42 * sScale);
+      const sigW = Math.round(104 * sScale);
       let body = "";
       if (slot.strokeData) {
         body = renderStrokeSvgTransparent(slot.strokeData, sScale);
@@ -223,7 +227,7 @@ export function renderPrintableSealFooterHtml(workspace, scopeKey = "INVOICE", o
     }).join("");
 
     return `
-      <div class="cert-unified-sig-stage" id="${showInteractive ? "sealStudioStage" : ""}" style="min-height:${stageMinH}px;">
+      <div class="cert-unified-sig-stage" id="${showInteractive ? "sealStudioStage" : ""}" style="min-height:${stageMinH}px;padding-top:${boxTopPx}px;">
         ${slots.length ? `<div class="cert-unified-sig-box" style="grid-template-columns:repeat(${slots.length}, minmax(0, 1fr));min-height:${boxMinH}px;">${colsHtml}</div>` : ""}
         ${stampHtml}
       </div>
@@ -1261,7 +1265,7 @@ export function showReportSidebarLogosModal(state, actions, onSaved = null) {
 
 // ==================== UNIVERSAL PRINT A4 DOCUMENT SHELL ====================
 
-function showPrintDocumentModal({ title, scopeKey, renderSheetHtml }, state, actions, backCallback = null) {
+function showPrintDocumentModal({ title, scopeKey, isFailed = false, renderSheetHtml }, state, actions, backCallback = null) {
   const { perm } = state;
   const scopeMeta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === scopeKey);
 
@@ -1285,6 +1289,7 @@ function showPrintDocumentModal({ title, scopeKey, renderSheetHtml }, state, act
       `<button class="btn btn-outline" id="prCloseBtn">بستن</button>`
     );
     document.body.classList.toggle("printing-cert-report", scopeKey === "INSPECTION_REPORT");
+    document.body.classList.toggle("printing-cert-fail", scopeKey === "INSPECTION_REPORT" && Boolean(isFailed));
 
     document.getElementById("prDoPrintBtn").onclick = () => window.print();
     const editBtn = document.getElementById("prEditSealsBtn");
@@ -1307,23 +1312,50 @@ function showPrintDocumentModal({ title, scopeKey, renderSheetHtml }, state, act
   renderModal();
 }
 
+function renderCertHeaderHtml(workspace, reportSubTitle, qrCode, caseItem) {
+  const companyName = escHtml(workspace?.name || "پرهام ایمن پرداز جنوب");
+  const idParts = [
+    workspace?.nid ? `شناسه ملی: ${toPersianDigits(workspace.nid)}` : "",
+    workspace?.reg ? `ثبت: ${toPersianDigits(workspace.reg)}` : "",
+    workspace?.phone ? `تلفن: ${toPersianDigits(workspace.phone)}` : ""
+  ].filter(Boolean).join(" | ");
+  const issuedStr = toPersianDigits(caseItem.issuedDateShamsi || caseItem.dateShamsi || "-");
+  const validStr = toPersianDigits(caseItem.validUntilShamsi || "-");
+  const visitStr = toPersianDigits(caseItem.visitDateShamsi || caseItem.dateShamsi || "-");
+  return `
+    <div class="print-header-band">
+      <div class="cert-header-logo-wrap"><img src="./logo-hse-header.png" alt="لوگوی شرکت" /></div>
+      <div style="flex:1 1 0;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:2.5px;overflow:hidden;">
+        <div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:nowrap;">
+          <div style="font-size:11.2pt;font-weight:800;color:#ffffff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${companyName}</div>
+          ${idParts ? `<div style="font-size:6.9pt;color:rgba(255,255,255,0.88);white-space:nowrap;flex-shrink:0;">${idParts}</div>` : ""}
+        </div>
+        <div style="font-size:8.6pt;font-weight:800;color:#feb603;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escHtml(reportSubTitle)}</div>
+        <div style="font-size:7.1pt;color:#e2e8f0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+          کد رهگیری: <span style="direction:ltr;display:inline-block;">${escHtml(qrCode)}</span> | پرونده: <strong>${escHtml(caseItem.caseNo || "-")}</strong> | بازدید: ${visitStr} | صدور: ${issuedStr} | اعتبار تا: ${validStr}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 function renderA4HeaderHtml(workspace, docTitle, metaRows = [], rightLogoSrc = "") {
   return `
     <div class="print-header-band">
       ${rightLogoSrc ? `<div class="cert-header-logo-wrap"><img src="${escHtml(rightLogoSrc)}" alt="لوگوی شرکت" /></div>` : ""}
-      <div style="flex:1;min-width:0;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-        <div>
-          <div style="font-size:1.08rem;font-weight:800;">${escHtml(workspace?.name || "پرهام ایمن پرداز جنوب")}</div>
-          <div style="font-size:0.78rem;opacity:0.9;">
+      <div style="flex:1 1 0;min-width:0;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:nowrap;">
+        <div style="flex:1 1 auto;min-width:0;">
+          <div style="font-size:1.05rem;font-weight:800;overflow:hidden;text-overflow:ellipsis;">${escHtml(workspace?.name || "پرهام ایمن پرداز جنوب")}</div>
+          <div style="font-size:0.76rem;opacity:0.9;">
             ${workspace?.nid ? `شناسه ملی: ${toPersianDigits(workspace.nid)}` : ""}
             ${workspace?.reg ? ` | ثبت: ${toPersianDigits(workspace.reg)}` : ""}
             ${workspace?.phone ? ` | تلفن: ${toPersianDigits(workspace.phone)}` : ""}
           </div>
-          ${workspace?.addr ? `<div style="font-size:0.75rem;opacity:0.86;">${escHtml(workspace.addr)}</div>` : ""}
+          ${workspace?.addr ? `<div style="font-size:0.73rem;opacity:0.86;">${escHtml(workspace.addr)}</div>` : ""}
         </div>
-        <div style="text-align:left;">
-          <div style="font-size:1.02rem;font-weight:800;color:#feb603;">${escHtml(docTitle)}</div>
-          ${metaRows.map((m) => `<div style="font-size:0.78rem;">${m}</div>`).join("")}
+        <div style="text-align:left;flex-shrink:0;">
+          <div style="font-size:0.98rem;font-weight:800;color:#feb603;">${escHtml(docTitle)}</div>
+          ${metaRows.map((m) => `<div style="font-size:0.76rem;">${m}</div>`).join("")}
         </div>
       </div>
     </div>
@@ -1501,7 +1533,14 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
     return null;
   };
   const photosWithData = (photos || []).filter((ph) => String(ph?.thumbnailBase64 || "").trim());
-  const overallText = String(caseItem.overallResult || "").trim();
+  const rawOverall = String(caseItem.overallResult || "").trim();
+  const overallText = rawOverall === "PASS"
+    ? "تأیید و منطبق با استاندارد"
+    : rawOverall === "FAIL"
+      ? "عدم انطباق / نیازمند اصلاح"
+      : rawOverall === "CONDITIONAL"
+        ? "مشروط به رفع نقص"
+        : rawOverall;
   const isFailedReport = /عدم انطباق|مردود|نامنطبق|fail/i.test(overallText);
   const qrCode = caseItem.trackingCode || caseItem.caseNo;
   const qrPayload = buildCertificateVerifyUrl(qrCode, workspace?.examPortalBaseUrl);
@@ -1511,6 +1550,7 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
     {
       title: `گزارش فنی بازرسی — ${caseItem.caseNo}`,
       scopeKey: "INSPECTION_REPORT",
+      isFailed: isFailedReport,
       renderSheetHtml: () => {
         const currentWs = state.workspace || workspace;
         const sidebarLogos = normalizeReportSidebarLogos(currentWs?.reportSidebarLogos);
@@ -1681,7 +1721,7 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
               const certCfg = resolveSealConfig(currentWs, "INSPECTION_REPORT");
               const stampSpec = certCfg?.elements?.COMPANY_STAMP;
               if (certCfg?.stampAttachment === "CERTIFICATE" && stampSpec?.visible && currentWs?.useDigitalStampOnPdf !== false) {
-                return renderStampItemHtml(currentWs, stampSpec, { baseSizePx: 80 });
+                return renderStampItemHtml(currentWs, stampSpec, { baseSizePx: 74 });
               }
               return "";
             })()}
@@ -1704,10 +1744,7 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
         return `
           <div class="cert-report-shell ${isFailedReport ? "cert-theme-fail" : ""}">
             <div class="cert-fixed-header">
-              ${renderA4HeaderHtml(currentWs, reportSubTitle, [
-                `کد رهگیری: <span style="direction:ltr;display:inline-block;">${escHtml(qrCode)}</span> | صدور: ${toPersianDigits(caseItem.issuedDateShamsi || caseItem.dateShamsi)} | اعتبار تا: ${toPersianDigits(caseItem.validUntilShamsi || "-")}`,
-                `شماره پرونده: <strong>${escHtml(caseItem.caseNo)}</strong> | بازدید: ${toPersianDigits(caseItem.visitDateShamsi || caseItem.dateShamsi)}`
-              ], "./logo-hse-header.png")}
+              ${renderCertHeaderHtml(currentWs, reportSubTitle, qrCode, caseItem)}
             </div>
             <div class="cert-report-body-wrap">
               <aside class="cert-fixed-sidebar" aria-label="کادر لوگوهای شرکت‌ها">
@@ -1726,7 +1763,9 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
                 <tbody>
                   <tr>
                     <td class="cert-print-body-cell">
-                      ${bodyContentHtml}
+                      <div class="cert-print-body-inner">
+                        ${bodyContentHtml}
+                      </div>
                     </td>
                   </tr>
                 </tbody>
@@ -2136,6 +2175,7 @@ export function printTrainingCertificate(course, attendee, state, actions, backC
     `,
     `<button class="btn btn-outline" id="ctPrintClose">بستن</button>`
   );
+  document.body.classList.add("printing-landscape-cert");
   document.getElementById("ctPrintGo").onclick = () => window.print();
   const desBtn = document.getElementById("ctOpenDesigner");
   if (desBtn) desBtn.onclick = () => showCertLayoutDesignerModal(state, actions, course, () => printTrainingCertificate(course, attendee, state, actions, backCb));

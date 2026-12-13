@@ -49,7 +49,7 @@
         { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی فنی سیستم ارتینگ، هم‌بندی و صاعقه‌گیر (IEC 60364 / IEEE 80)" } },
         { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی سیستم‌های اعلام و اطفاء حریق و ایمنی ساختمان (NFPA 72 / 13)" } },
         { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی فنی جرثقیل، لیفتراک، تاورکرین و ادوات باربرداری (تست بار ۱۲۵٪)" } },
-        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی ایمنی آسانسور، بالابر کارگاهی و پله‌برقی (INSO 6303-20 / INSO 13836-1 / 22517)" } },
+        { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی ایمنی آسانسور، بالابر کارگاهی و پله‌برقی (INSO 6303-1 / 6303-20 / INSO 13836-1 / 22517)" } },
         { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی ظروف تحت فشار، دیگ بخار، اتوکلاو و تست ضخامت التراسونیک NDT" } },
         { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "بازرسی ایمنی موتورخانه، چیلر، برج خنک‌کن و قطار گاز" } },
         { "@type": "Offer", "itemOffered": { "@type": "Service", "name": "ایمنی برق صنعتی، ترموگرافی تابلوها و تجهیزات ضدانفجار Ex (IEC 60079)" } },
@@ -239,7 +239,7 @@
           <span class="std-tag">IEC 60364 &amp; IEC 60079 (Ex)</span>
           <span class="std-tag">IEEE 80 / 1100</span>
           <span class="std-tag">ASME Sec I &amp; VIII / API 510</span>
-          <span class="std-tag">INSO 6303-20 / 13836-1 (EN 81 / EN 115)</span>
+          <span class="std-tag">INSO 6303-1 / 6303-20 / 13836-1 (EN 81 / EN 115)</span>
           <span class="std-tag">EN 12811 / EN 795 (Scafftag)</span>
           <span class="std-tag">OSHA 1926 / مبحث ۳ و ۱۳ مقررات ملی</span>
         </div>
@@ -378,7 +378,7 @@
                 </ul>
               </div>
               <div>
-                <div class="service-std">INSO 6303-20 / 6303-2 / 6303-3 • INSO 13836-1 / 22517 • مبحث ۱۵</div>
+                <div class="service-std">INSO 6303-1 (پیوست ث) / 6303-2 / 6303-20 • INSO 13836-1 / 22517 • مبحث ۱۵</div>
                 <a href="#contact" class="btn btn-outline btn-full" style="margin-top:10px;" data-inquiry-svc="بازرسی ایمنی آسانسور و پله‌برقی">استعلام تعرفه و زمان‌بندی بازرسی</a>
               </div>
             </article>
@@ -1676,6 +1676,15 @@
               ? "اصالت صدور تأیید شد اما تاریخ اعتبار به پایان رسیده است"
               : "اصالت گواهینامه در سامانه رسمی شرکت تصدیق و تأیید شد";
 
+          const rawScoreRes = String(c.scoreOrResult || "").trim();
+          const dispScoreRes = rawScoreRes === "PASS"
+            ? "تأیید و منطبق با استاندارد"
+            : rawScoreRes === "FAIL"
+              ? "عدم انطباق / نیازمند اصلاح"
+              : rawScoreRes === "CONDITIONAL"
+                ? "مشروط به رفع نقص"
+                : (rawScoreRes || "-");
+
           return (
             '<div style="border:1px solid var(--border);border-radius:14px;padding:12px;background:#f8fafc;">' +
               '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">' +
@@ -1688,7 +1697,7 @@
                 '<div class="meta-box"><span class="meta-label">' + (isTraining ? "نام فراگیر" : "بهره‌بردار") + '</span><span class="meta-val">' + escHtml(c.holderName || "-") + '</span></div>' +
                 (c.clientName ? '<div class="meta-box"><span class="meta-label">کارفرما</span><span class="meta-val">' + escHtml(c.clientName) + '</span></div>' : '') +
                 '<div class="meta-box"><span class="meta-label">' + (isTraining ? "عنوان دوره" : "نوع ارزیابی") + '</span><span class="meta-val">' + escHtml(c.title || "-") + '</span></div>' +
-                '<div class="meta-box"><span class="meta-label">' + (isTraining ? "نمره نهایی" : "نتیجه") + '</span><span class="meta-val">' + escHtml(toFa(c.scoreOrResult || "-")) + '</span></div>' +
+                '<div class="meta-box"><span class="meta-label">' + (isTraining ? "نمره نهایی" : "نتیجه") + '</span><span class="meta-val">' + escHtml(toFa(dispScoreRes)) + '</span></div>' +
                 (c.durationOrRef ? '<div class="meta-box"><span class="meta-label">مرجع / مدت</span><span class="meta-val">' + escHtml(toFa(c.durationOrRef)) + '</span></div>' : '') +
                 '<div class="meta-box"><span class="meta-label">تاریخ صدور</span><span class="meta-val">' + escHtml(toFa(c.issuedDateShamsi || "-")) + '</span></div>' +
                 '<div class="meta-box"><span class="meta-label">اعتبار تا</span><span class="meta-val">' + escHtml(toFa(c.validUntilShamsi || "-")) + '</span></div>' +

@@ -133,7 +133,7 @@ export function attachThousandSeparatorInputs(root) {
 }
 
 export function openModal(title, bodyHtml, footerHtml = "", wide = false) {
-  document.body.classList.remove("printing-cert-report");
+  document.body.classList.remove("printing-cert-report", "printing-cert-fail", "printing-landscape-cert");
   document.body.classList.add("printing-modal");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");
@@ -147,7 +147,7 @@ export function openModal(title, bodyHtml, footerHtml = "", wide = false) {
 }
 
 export function closeModal() {
-  document.body.classList.remove("printing-cert-report");
+  document.body.classList.remove("printing-cert-report", "printing-cert-fail", "printing-landscape-cert");
   document.body.classList.remove("printing-modal");
   const backdrop = document.getElementById("modalBackdrop");
   const panel = backdrop.querySelector(".modal-panel");

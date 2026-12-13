@@ -1193,7 +1193,13 @@ const actions = {
         title: caseItem.serviceName || "بازرسی و ارزیابی ایمنی",
         issuedDateShamsi: issued,
         validUntilShamsi: validUntil,
-        scoreOrResult: caseItem.overallResult || "PASS",
+        scoreOrResult: caseItem.overallResult === "PASS"
+          ? "تأیید و منطبق با استاندارد"
+          : caseItem.overallResult === "FAIL"
+            ? "عدم انطباق / نیازمند اصلاح"
+            : caseItem.overallResult === "CONDITIONAL"
+              ? "مشروط به رفع نقص"
+              : (caseItem.overallResult || "تأیید و منطبق با استاندارد"),
         durationOrRef: caseItem.caseNo ? `پرونده ${caseItem.caseNo}` : "",
         revoked: false
       });
@@ -2390,7 +2396,7 @@ const actions = {
     if (!eqId) return;
     await updateDoc(doc(db, "workspaces", state.workspace.id, "equipment", eqId), {
       lastInspectionDate: String(lastInspectionDate || todayShamsi()).slice(0, 20),
-      lastInspectionResult: String(lastInspectionResult || "PASS").slice(0, 40),
+      lastInspectionResult: String(lastInspectionResult || "تأیید و منطبق با استاندارد").slice(0, 40),
       updatedAt: serverTimestamp()
     });
   },
@@ -2697,7 +2703,13 @@ const actions = {
           title: c.serviceName || "بازرسی و ارزیابی ایمنی",
           issuedDateShamsi: issued,
           validUntilShamsi: c.validUntilShamsi || addMonthsShamsi(issued, 12),
-          scoreOrResult: c.overallResult || "PASS",
+          scoreOrResult: c.overallResult === "PASS"
+            ? "تأیید و منطبق با استاندارد"
+            : c.overallResult === "FAIL"
+              ? "عدم انطباق / نیازمند اصلاح"
+              : c.overallResult === "CONDITIONAL"
+                ? "مشروط به رفع نقص"
+                : (c.overallResult || "تأیید و منطبق با استاندارد"),
           durationOrRef: c.caseNo ? `پرونده ${c.caseNo}` : "",
           revoked: false
         });

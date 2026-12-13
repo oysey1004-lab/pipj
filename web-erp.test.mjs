@@ -1048,14 +1048,30 @@ test("manual test evaluation, clearing stale FAIL, Blackout alias migration, che
   assert.equal(computeCaseOverallResult([passItem], { C1: "FAIL" }), "عدم انطباق / نیازمند اصلاح");
   assert.equal(computeCaseOverallResult([{ operator: "manual", manualResult: "مردود" }], {}), "عدم انطباق / نیازمند اصلاح");
 
-  // Print stylesheet & studio report isolate modal from page chrome and sync failure/filter logic
+  // Print stylesheet & studio report isolate modal from page chrome, prevent sidebar overlap, and sync failure/filter logic
   const css = fs.readFileSync("./docs/styles-erp.css", "utf8");
   assert.ok(css.includes("body:has(#modalBackdrop.open) > :not(#modalBackdrop)"));
   assert.ok(css.includes("body.printing-modal > :not(#modalBackdrop)"));
   assert.ok(css.includes(".cert-report-shell.cert-theme-fail"));
+  assert.ok(css.includes("body.printing-cert-report .cert-print-layout-table > tbody > tr > td.cert-print-body-cell"));
+  assert.ok(css.includes("padding: 0 27.5mm 0 0 !important"));
+  assert.ok(css.includes("body.printing-cert-report::before"));
+  assert.ok(css.includes("body.printing-cert-report.printing-cert-fail::before"));
+  assert.ok(css.includes("body.printing-landscape-cert"));
 
   const studioJs = fs.readFileSync("./docs/erp-docs-studio.js", "utf8");
   assert.ok(studioJs.includes("hasEnteredTestValue(t)"));
   assert.ok(studioJs.includes("isPrintableChecklistAnswer(v)"));
   assert.ok(studioJs.includes("cert-theme-fail"));
+  assert.ok(studioJs.includes("function renderCertHeaderHtml("));
+  assert.ok(studioJs.includes("printing-cert-fail"));
+  assert.ok(studioJs.includes("baseSizePx: 74"));
+
+  const appJs = fs.readFileSync("./docs/app.js", "utf8");
+  assert.ok(!appJs.includes('scoreOrResult: caseItem.overallResult || "PASS"'));
+  assert.ok(!appJs.includes('lastInspectionResult || "PASS"'));
+
+  const indexHtml = fs.readFileSync("./docs/index.html", "utf8");
+  assert.ok(indexHtml.includes("INSO 6303-1"));
+  assert.ok(indexHtml.includes("dispScoreRes"));
 });
