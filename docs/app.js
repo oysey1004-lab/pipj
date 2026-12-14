@@ -3950,7 +3950,7 @@ function bindMainViewEvents() {
             directorName: document.getElementById("wsDirName")?.value?.trim() || "",
             techDirectorName: document.getElementById("wsTechName")?.value?.trim() || "",
             certIncludeYear: !!document.getElementById("wsCertYear")?.checked,
-            useDigitalStampOnPdf: !!document.getElementById("wsUseDigitalStamp")?.checked
+            useDigitalStampOnPdf: true
           };
           await actions.updateWorkspaceAdmin(wsFields);
           if (syncToPublic && state.perm.isAdmin) {

@@ -381,7 +381,7 @@ class MainAppViewModel(
                 workspace = ws,
                 caseItem = caseItem,
                 client = resolveClientForCase(caseItem),
-                useDigitalStamp = ws.useDigitalStampOnPdf,
+                useDigitalStamp = true,
                 inspectorSigBase64 = resolveExpertSigForCase(caseItem),
                 silentOutputFile = tmpFile
             )
@@ -417,7 +417,7 @@ class MainAppViewModel(
                 caseItem = caseItem,
                 client = resolveClientForCase(caseItem),
                 isProforma = caseItem.stage == 0,
-                useDigitalStamp = ws.useDigitalStampOnPdf,
+                useDigitalStamp = true,
                 inspectorSigBase64 = resolveExpertSigForCase(caseItem),
                 silentOutputFile = tmpFile
             )
@@ -458,7 +458,7 @@ class MainAppViewModel(
                 client = resolveClientForCase(caseItem),
                 equipment = equipmentState.value.items(),
                 photos = photos,
-                useDigitalStamp = ws.useDigitalStampOnPdf,
+                useDigitalStamp = true,
                 inspectorSigBase64 = resolveExpertSigForCase(caseItem),
                 silentOutputFile = tmpFile
             )
@@ -506,7 +506,7 @@ class MainAppViewModel(
                     workspace = ws,
                     course = course,
                     client = matchedClient,
-                    useDigitalStamp = ws.useDigitalStampOnPdf,
+                    useDigitalStamp = true,
                     instructorSigBase64 = instSig,
                     partyInvoice = inv,
                     attendee = matchedAtt,
@@ -560,7 +560,7 @@ class MainAppViewModel(
                     workspace = ws,
                     course = course,
                     attendee = att,
-                    useDigitalStamp = ws.useDigitalStampOnPdf,
+                    useDigitalStamp = true,
                     instructorSigBase64 = instSig,
                     silentOutputFile = tmpCert
                 )
@@ -593,7 +593,7 @@ class MainAppViewModel(
                     workspace = ws,
                     course = course,
                     attendees = allIssued,
-                    useDigitalStamp = ws.useDigitalStampOnPdf,
+                    useDigitalStamp = true,
                     instructorSigBase64 = instSig,
                     silentOutputFile = tmpBatch
                 )
@@ -623,7 +623,7 @@ class MainAppViewModel(
                 context = ctx,
                 workspace = ws,
                 course = course,
-                useDigitalStamp = ws.useDigitalStampOnPdf,
+                useDigitalStamp = true,
                 instructorSigBase64 = instSig,
                 silentOutputFile = tmpRoster
             )
@@ -755,7 +755,7 @@ class MainAppViewModel(
                     workspace = ws,
                     course = course,
                     attendee = attendee,
-                    useDigitalStamp = ws.useDigitalStampOnPdf,
+                    useDigitalStamp = true,
                     instructorSigBase64 = instSig,
                     silentOutputFile = tmpCert
                 )
@@ -5265,7 +5265,7 @@ class MainAppViewModel(
     fun startFullArchiveExport(
         context: Context,
         treeUri: Uri? = null,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         includeTimeSuffix: Boolean = false
     ) {
         if (!isFinanceUser) return
@@ -5410,7 +5410,7 @@ class MainAppViewModel(
 
     fun syncAllToLiveFolderNow(
         context: Context,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf
+        useDigitalStamp: Boolean = true
     ) {
         if (!isFinanceUser) return
         if (_archiveExportState.value is ArchiveExportUiState.Running) return
@@ -5713,7 +5713,7 @@ class MainAppViewModel(
                 contract = contract,
                 statement = statement,
                 client = client,
-                useDigitalStamp = ws.useDigitalStampOnPdf,
+                useDigitalStamp = true,
                 silentOutputFile = tmp
             )
             if (tmp.exists() && tmp.length() > 0L) {
@@ -6288,7 +6288,7 @@ class MainAppViewModel(
         val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
         val tmp = File(tmpDir, "ltr_${letter.letterNo.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
         return try {
-            ErpPdfGenerator.exportOfficialLetterPdf(ctx, ws, letter, ws.useDigitalStampOnPdf, silentOutputFile = tmp)
+            ErpPdfGenerator.exportOfficialLetterPdf(ctx, ws, letter, true, silentOutputFile = tmp)
             if (tmp.exists() && tmp.length() > 0L) {
                 FullArchiveExporter.saveLiveDocumentFile(
                     context = ctx,
@@ -6474,7 +6474,7 @@ class MainAppViewModel(
         val tmpRun = File(tmpDir, "pay_${run.periodLabel.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
         var lastRes: Result<String>? = null
         try {
-            ErpPdfGenerator.exportPayrollRunSummaryPdf(ctx, ws, run, ws.useDigitalStampOnPdf, silentOutputFile = tmpRun)
+            ErpPdfGenerator.exportPayrollRunSummaryPdf(ctx, ws, run, true, silentOutputFile = tmpRun)
             if (tmpRun.exists() && tmpRun.length() > 0L) {
                 lastRes = FullArchiveExporter.saveLiveDocumentFile(
                     context = ctx,
@@ -6491,7 +6491,7 @@ class MainAppViewModel(
         run.slips.forEach { slip ->
             val tmpSlip = File(tmpDir, "slip_${slip.staffId}_${System.currentTimeMillis()}.pdf")
             try {
-                ErpPdfGenerator.exportPayrollSlipPdf(ctx, ws, run, slip, ws.useDigitalStampOnPdf, silentOutputFile = tmpSlip)
+                ErpPdfGenerator.exportPayrollSlipPdf(ctx, ws, run, slip, true, silentOutputFile = tmpSlip)
                 if (tmpSlip.exists() && tmpSlip.length() > 0L) {
                     lastRes = FullArchiveExporter.saveLiveDocumentFile(
                         context = ctx,
@@ -6577,7 +6577,7 @@ class MainAppViewModel(
         val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
         val tmp = File(tmpDir, "mtg_${minutes.minuteNo.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
         return try {
-            ErpPdfGenerator.exportMeetingMinutesPdf(ctx, ws, minutes, ws.useDigitalStampOnPdf, silentOutputFile = tmp)
+            ErpPdfGenerator.exportMeetingMinutesPdf(ctx, ws, minutes, true, silentOutputFile = tmp)
             if (tmp.exists() && tmp.length() > 0L) {
                 FullArchiveExporter.saveLiveDocumentFile(
                     context = ctx,

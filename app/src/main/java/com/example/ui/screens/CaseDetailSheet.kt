@@ -240,7 +240,7 @@ fun CaseDetailSheet(
     var inspectorNote by remember(caseItem.id) { mutableStateOf(caseItem.inspectorNote) }
     var projectAddress by remember(caseItem.id, caseItem.projectAddress) { mutableStateOf(caseItem.projectAddress) }
     var hoursWorkedStr by remember(caseItem.id) { mutableStateOf(if (caseItem.hoursWorked > 0) caseItem.hoursWorked.toString() else "4") }
-    var fieldExpenseStr by remember(caseItem.id) { mutableStateOf(if (caseItem.fieldExpenseAmount > 0) caseItem.fieldExpenseAmount.toLong().toString() else "0") }
+    var fieldExpenseStr by remember(caseItem.id, caseItem.fieldExpenseAmount) { mutableStateOf(if (caseItem.fieldExpenseAmount > 0) caseItem.fieldExpenseAmount.toLong().toString() else "0") }
     var inspectorSig by remember(caseItem.id) { mutableStateOf(caseItem.inspectorSignature) }
     var clientSig by remember(caseItem.id) { mutableStateOf(caseItem.clientSignature) }
     var validUntilShamsi by remember(caseItem.id, caseItem.validUntilShamsi) {
@@ -272,9 +272,6 @@ fun CaseDetailSheet(
     var showAddCaseExpenseDialog by remember { mutableStateOf(false) }
     var deleteCaseExpenseIdx by remember { mutableStateOf<Int?>(null) }
     var showEditCommissionDialog by remember { mutableStateOf(false) }
-    var useDigitalStampOnExport by remember(caseItem.id, workspace.useDigitalStampOnPdf) {
-        mutableStateOf(workspace.useDigitalStampOnPdf)
-    }
     val expertDigitalSig = remember(staff, caseItem.expertId, caseItem.expertUid) {
         staff.firstOrNull {
             (caseItem.expertId.isNotBlank() && it.id == caseItem.expertId) ||
@@ -891,21 +888,6 @@ fun CaseDetailSheet(
                             Card(shape = MaterialTheme.shapes.medium) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("اسناد PDF و کد اصالت QR", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "چاپ مهر و امضای دیجیتال روی خروجی‌های PDF",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Switch(
-                                            checked = useDigitalStampOnExport,
-                                            onCheckedChange = { useDigitalStampOnExport = it }
-                                        )
-                                    }
                                     FlowRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -920,7 +902,7 @@ fun CaseDetailSheet(
                                                         caseItem = caseItem,
                                                         client = client,
                                                         isProforma = caseItem.stage == 0,
-                                                        useDigitalStamp = useDigitalStampOnExport,
+                                                        useDigitalStamp = true,
                                                         inspectorSigBase64 = expertDigitalSig
                                                     )
                                                     viewModel.archiveCaseInvoiceNow(caseItem)
@@ -940,7 +922,7 @@ fun CaseDetailSheet(
                                                         workspace = workspace,
                                                         caseItem = caseItem,
                                                         client = client,
-                                                        useDigitalStamp = useDigitalStampOnExport,
+                                                        useDigitalStamp = true,
                                                         inspectorSigBase64 = expertDigitalSig
                                                     )
                                                     viewModel.archiveCaseContractNow(caseItem)
@@ -970,7 +952,7 @@ fun CaseDetailSheet(
                                                         client = client,
                                                         equipment = equipment,
                                                         photos = photos,
-                                                        useDigitalStamp = useDigitalStampOnExport,
+                                                        useDigitalStamp = true,
                                                         inspectorSigBase64 = expertDigitalSig
                                                     )
                                                     viewModel.archiveCaseReportNow(draftCase)
@@ -2034,23 +2016,26 @@ fun CaseDetailSheet(
                                         reportSealCfg,
                                         workspace.techDirectorSignatureBase64,
                                         workspace.directorSignatureBase64,
-                                        useDigitalStampOnExport,
+                                        caseItem.expertName,
+                                        caseItem.clientName,
                                         inspectorSig,
                                         clientSig,
                                         expertDigitalSig
                                     ) {
                                         reportSealCfg.resolveUnifiedInspectionSlots(
                                             workspace = workspace,
-                                            useDigitalStamp = useDigitalStampOnExport,
+                                            useDigitalStamp = true,
                                             inspectorStrokeData = inspectorSig,
                                             clientStrokeData = clientSig,
                                             expertDigitalSigBase64 = expertDigitalSig,
+                                            sellerSignerNameFallback = caseItem.expertName,
+                                            clientSignerNameFallback = caseItem.clientName,
                                             isEditorPreview = false
                                         )
                                     }
                                     val stampSpec = reportSealCfg.spec(InvoiceSealElementKey.COMPANY_STAMP)
                                     val stampPlaceLabel = when {
-                                        !useDigitalStampOnExport || !stampSpec.visible -> "مهر: غیرفعال"
+                                        !stampSpec.visible -> "مهر: مخفی"
                                         reportSealCfg.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE ->
                                             "مهر: الصاق روی گواهینامه ✓"
                                         else -> "مهر: الصاق روی امضاها ✓"
@@ -2311,7 +2296,7 @@ fun CaseDetailSheet(
                                                         client = client,
                                                         equipment = equipment,
                                                         photos = photos,
-                                                        useDigitalStamp = useDigitalStampOnExport,
+                                                        useDigitalStamp = true,
                                                         inspectorSigBase64 = expertDigitalSig
                                                     )
                                                 }
@@ -2542,6 +2527,8 @@ fun CaseDetailSheet(
             expertDigitalSigBase64 = expertDigitalSig,
             inspectorStrokeData = inspectorSig,
             clientStrokeData = clientSig,
+            sellerSignerNameFallback = caseItem.expertName,
+            clientSignerNameFallback = caseItem.clientName,
             isAdmin = viewModel.isAdmin,
             onDismiss = { showInvoiceLayoutEditor = false },
             onSaveLayout = { json ->

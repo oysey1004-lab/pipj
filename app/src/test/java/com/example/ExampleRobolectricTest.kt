@@ -504,4 +504,38 @@ class ExampleRobolectricTest {
     assertEquals(0f, exportedBox.left, 0.001f)
     assertEquals(InvoiceSealRenderer.FOOTER_W, exportedBox.right, 0.001f)
   }
+
+  @Test
+  fun `dual box vs signature toggles, signerName, and legacy migration survive JSON round-trip`() {
+    val ws = Workspace(
+      name = "پرهام ایمن پرداز جنوب",
+      directorName = "مهندس رضایی",
+      techDirectorName = "مهندس کاظمی",
+      directorSignatureBase64 = "ZmFrZV9kaXI=",
+      techDirectorSignatureBase64 = "ZmFrZV90ZWNo"
+    )
+    val invCfg = InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.INVOICE)
+      .withUpdated(InvoiceSealElementKey.SELLER_BOX) { it.copy(visible = true, showSignature = false) }
+      .withUpdated(InvoiceSealElementKey.CLIENT_BOX) { it.copy(visible = true, showSignature = true, signerName = "نماینده سفارشی") }
+
+    val rtInv = InvoiceSealLayoutConfig.fromJson(invCfg.toJson()).forScope(DocumentSealScope.INVOICE)
+    val slots = rtInv.resolveUnifiedSlots(
+      scope = DocumentSealScope.INVOICE,
+      workspace = ws,
+      clientDigitalSigBase64 = "Y2xpZW50",
+      clientSignerNameFallback = "خریدار الف"
+    )
+    assertEquals(2, slots.size)
+    assertFalse(slots[0].showSignature)
+    assertEquals("", slots[0].imageBase64)
+    assertEquals("مهندس رضایی", slots[0].signerName)
+    assertTrue(slots[1].showSignature)
+    assertEquals("Y2xpZW50", slots[1].imageBase64)
+    assertEquals("نماینده سفارشی", slots[1].signerName)
+
+    val migrated = InvoiceSealLayoutConfig.fromJson(
+      """{"SELLER_BOX":{"x":0.65,"y":0.5,"scale":1.0,"visible":true},"SELLER_SIG_IMG":{"x":0.66,"y":0.54,"scale":1.0,"visible":false}}"""
+    )
+    assertFalse(migrated.spec(InvoiceSealElementKey.SELLER_BOX).showSignature)
+  }
 }

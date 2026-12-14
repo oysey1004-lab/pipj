@@ -1542,6 +1542,82 @@ tr:last-child td {
   padding-top: 4px;
 }
 
+.cert-unified-sig-col-name {
+  width: 100%;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #334155;
+  padding-top: 3px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.cert-studio-footer-frame {
+  position: relative;
+  width: 100%;
+  max-width: 580px;
+  margin: 0 auto 12px;
+  background-color: #ffffff;
+  background-image: radial-gradient(rgba(6, 57, 138, 0.16) 0.9px, transparent 0.9px);
+  background-size: 11px 11px;
+  border: 1.5px dashed #94a3b8;
+  border-radius: 12px;
+  overflow: hidden;
+  user-select: none;
+  touch-action: none;
+  direction: ltr;
+  padding: 0 6px;
+  box-sizing: border-box;
+}
+
+.sig-signer-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sig-dual-toggle-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sig-dual-btn {
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.sig-dual-btn.is-on {
+  border-color: var(--primary);
+  background: rgba(6, 57, 138, 0.1);
+  color: var(--primary);
+}
+
+.sig-dual-btn.is-sig-on {
+  border-color: var(--emerald);
+  background: rgba(22, 163, 74, 0.12);
+  color: #15803d;
+}
+
+.sig-dual-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .cert-studio-composite {
   position: relative;
   width: 100%;

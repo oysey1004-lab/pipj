@@ -11,6 +11,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextDirectionHeuristics
 import android.text.TextPaint
+import com.example.model.DocumentSealScope
 import com.example.model.InvoiceSealElementKey
 import com.example.model.InvoiceSealElementSpec
 import com.example.model.InvoiceSealLayoutConfig
@@ -45,7 +46,7 @@ object InvoiceSealRenderer {
         (UNIFIED_BOX_BOTTOM - UNIFIED_BOX_TOP) * unifiedBoxScale.coerceIn(0.70f, 1.65f)
 
     /**
-     * Computes the unified inspection signature frame rectangle respecting [unifiedBoxScale].
+     * Computes the unified signature frame rectangle respecting [unifiedBoxScale].
      */
     fun unifiedBoxRect(
         originX: Float,
@@ -71,6 +72,14 @@ object InvoiceSealRenderer {
         val boxBottomInStage = STUDIO_CERT_SIG_TOP + UNIFIED_BOX_TOP + unifiedBoxHeight(config.unifiedBoxScale)
         return maxOf(STUDIO_CERT_TOTAL_H, boxBottomInStage + 24f)
     }
+
+    fun studioTotalHeight(scope: DocumentSealScope, config: InvoiceSealLayoutConfig): Float =
+        if (scope == DocumentSealScope.INSPECTION_REPORT) {
+            studioCertTotalHeight(config)
+        } else {
+            val boxBottom = UNIFIED_BOX_TOP + unifiedBoxHeight(config.unifiedBoxScale)
+            maxOf(FOOTER_H, boxBottom + 22f)
+        }
 
     /**
      * Computes a fixed-aspect centered signature box at `[BASE_SIG_W * sigScale] x [BASE_SIG_H * sigScale]`,
@@ -109,6 +118,74 @@ object InvoiceSealRenderer {
     }
 
     /**
+     * Measures vertical bounds for the unified single-box signature strip + optional stamp overlay for any document scope.
+     */
+    fun measureUnifiedDocumentBounds(
+        scope: DocumentSealScope = DocumentSealScope.INSPECTION_REPORT,
+        config: InvoiceSealLayoutConfig,
+        workspace: Workspace,
+        isProforma: Boolean = false,
+        useDigitalStamp: Boolean = true,
+        inspectorStrokeData: String = "",
+        clientStrokeData: String = "",
+        thirdStrokeData: String = "",
+        expertDigitalSigBase64: String = "",
+        clientDigitalSigBase64: String = "",
+        sellerSignerNameFallback: String = "",
+        thirdSignerNameFallback: String = "",
+        directorSignerNameFallback: String = "",
+        clientSignerNameFallback: String = "",
+        sellerTitleOverride: String? = null,
+        clientTitleOverride: String? = null,
+        thirdTitleOverride: String? = null,
+        allowStamp: Boolean = true,
+        allowSellerSig: Boolean = true
+    ): Pair<Float, Float> {
+        val sealsAllowed = useDigitalStamp && (!(scope.showProformaOption && isProforma) || config.showSealsOnProforma)
+        val slots = config.resolveUnifiedSlots(
+            scope = scope,
+            workspace = workspace,
+            isProforma = isProforma,
+            useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = inspectorStrokeData,
+            clientStrokeData = clientStrokeData,
+            thirdStrokeData = thirdStrokeData,
+            expertDigitalSigBase64 = expertDigitalSigBase64,
+            clientDigitalSigBase64 = clientDigitalSigBase64,
+            sellerSignerNameFallback = sellerSignerNameFallback,
+            thirdSignerNameFallback = thirdSignerNameFallback,
+            directorSignerNameFallback = directorSignerNameFallback,
+            clientSignerNameFallback = clientSignerNameFallback,
+            sellerTitleOverride = sellerTitleOverride,
+            clientTitleOverride = clientTitleOverride,
+            thirdTitleOverride = thirdTitleOverride,
+            allowSellerSig = allowSellerSig,
+            isEditorPreview = false
+        )
+        val tops = mutableListOf<Float>()
+        val bottoms = mutableListOf<Float>()
+        if (slots.isNotEmpty()) {
+            tops += UNIFIED_BOX_TOP
+            bottoms += UNIFIED_BOX_TOP + unifiedBoxHeight(config.unifiedBoxScale)
+        }
+        val stampSpec = config.spec(InvoiceSealElementKey.COMPANY_STAMP)
+        val attachToCert = scope == DocumentSealScope.INSPECTION_REPORT &&
+            config.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
+        val drawStampInFooter = sealsAllowed &&
+            allowStamp &&
+            stampSpec.visible &&
+            !attachToCert
+        if (drawStampInFooter) {
+            val cy = stampSpec.y * FOOTER_H
+            val r = 38f * stampSpec.scale
+            tops += cy - r
+            bottoms += cy + r
+        }
+        if (tops.isEmpty() || bottoms.isEmpty()) return 0f to 0f
+        return tops.min() to bottoms.max()
+    }
+
+    /**
      * Measures vertical bounds for the unified single-box signature strip + optional stamp overlay.
      */
     fun measureUnifiedInspectionBounds(
@@ -122,38 +199,20 @@ object InvoiceSealRenderer {
         clientDigitalSigBase64: String = "",
         allowStamp: Boolean = true,
         allowSellerSig: Boolean = true
-    ): Pair<Float, Float> {
-        val slots = config.resolveUnifiedInspectionSlots(
-            workspace = workspace,
-            useDigitalStamp = useDigitalStamp,
-            inspectorStrokeData = inspectorStrokeData,
-            clientStrokeData = clientStrokeData,
-            thirdStrokeData = thirdStrokeData,
-            expertDigitalSigBase64 = expertDigitalSigBase64,
-            clientDigitalSigBase64 = clientDigitalSigBase64,
-            allowSellerSig = allowSellerSig,
-            isEditorPreview = false
-        )
-        val tops = mutableListOf<Float>()
-        val bottoms = mutableListOf<Float>()
-        if (slots.isNotEmpty()) {
-            tops += UNIFIED_BOX_TOP
-            bottoms += UNIFIED_BOX_TOP + unifiedBoxHeight(config.unifiedBoxScale)
-        }
-        val stampSpec = config.spec(InvoiceSealElementKey.COMPANY_STAMP)
-        val drawStampInFooter = useDigitalStamp &&
-            allowStamp &&
-            stampSpec.visible &&
-            config.stampAttachment != InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
-        if (drawStampInFooter) {
-            val cy = stampSpec.y * FOOTER_H
-            val r = 38f * stampSpec.scale
-            tops += cy - r
-            bottoms += cy + r
-        }
-        if (tops.isEmpty() || bottoms.isEmpty()) return 0f to 0f
-        return tops.min() to bottoms.max()
-    }
+    ): Pair<Float, Float> = measureUnifiedDocumentBounds(
+        scope = DocumentSealScope.INSPECTION_REPORT,
+        config = config,
+        workspace = workspace,
+        isProforma = false,
+        useDigitalStamp = useDigitalStamp,
+        inspectorStrokeData = inspectorStrokeData,
+        clientStrokeData = clientStrokeData,
+        thirdStrokeData = thirdStrokeData,
+        expertDigitalSigBase64 = expertDigitalSigBase64,
+        clientDigitalSigBase64 = clientDigitalSigBase64,
+        allowStamp = allowStamp,
+        allowSellerSig = allowSellerSig
+    )
 
     /**
      * Returns (minTop, maxBottom) inside [0f .. FOOTER_H] actually occupied by visible elements
@@ -426,35 +485,55 @@ object InvoiceSealRenderer {
 
     /**
      * Renders ONE unified signature frame divided dynamically into equal RTL columns with dashed vertical lines,
-     * plus movable company stamp when attached to signatures.
+     * showing each role's title, optional digital/drawn signature (or blank manual signing space), signer name,
+     * and movable company stamp overlay across all 9 document scopes.
      */
-    fun drawUnifiedInspectionFooter(
+    fun drawUnifiedDocumentFooter(
         canvas: Canvas,
         tf: Typeface,
         originX: Float,
         originY: Float,
+        scope: DocumentSealScope = DocumentSealScope.INSPECTION_REPORT,
         config: InvoiceSealLayoutConfig,
         workspace: Workspace,
-        useDigitalStamp: Boolean,
+        isProforma: Boolean = false,
+        useDigitalStamp: Boolean = true,
         inspectorStrokeData: String = "",
         clientStrokeData: String = "",
         thirdStrokeData: String = "",
         expertDigitalSigBase64: String = "",
         clientDigitalSigBase64: String = "",
+        sellerSignerNameFallback: String = "",
+        thirdSignerNameFallback: String = "",
+        directorSignerNameFallback: String = "",
+        clientSignerNameFallback: String = "",
+        sellerTitleOverride: String? = null,
+        clientTitleOverride: String? = null,
+        thirdTitleOverride: String? = null,
         allowStamp: Boolean = true,
         allowSellerSig: Boolean = true,
         stampFallbackColor: Int = HSE_NAVY,
         isEditorPreview: Boolean = false,
         highlightStamp: Boolean = false
     ) {
-        val slots = config.resolveUnifiedInspectionSlots(
+        val sealsAllowed = useDigitalStamp && (!(scope.showProformaOption && isProforma) || config.showSealsOnProforma)
+        val slots = config.resolveUnifiedSlots(
+            scope = scope,
             workspace = workspace,
+            isProforma = isProforma,
             useDigitalStamp = useDigitalStamp,
             inspectorStrokeData = inspectorStrokeData,
             clientStrokeData = clientStrokeData,
             thirdStrokeData = thirdStrokeData,
             expertDigitalSigBase64 = expertDigitalSigBase64,
             clientDigitalSigBase64 = clientDigitalSigBase64,
+            sellerSignerNameFallback = sellerSignerNameFallback,
+            thirdSignerNameFallback = thirdSignerNameFallback,
+            directorSignerNameFallback = directorSignerNameFallback,
+            clientSignerNameFallback = clientSignerNameFallback,
+            sellerTitleOverride = sellerTitleOverride,
+            clientTitleOverride = clientTitleOverride,
+            thirdTitleOverride = thirdTitleOverride,
             allowSellerSig = allowSellerSig,
             isEditorPreview = isEditorPreview
         )
@@ -491,10 +570,16 @@ object InvoiceSealRenderer {
             }
 
             val titleSize = if (slots.size >= 4) 7.4f else 8.3f
+            val nameSize = if (slots.size >= 4) 6.9f else 7.5f
             val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(30, 41, 59)
                 textSize = titleSize
                 typeface = Typeface.create(tf, Typeface.BOLD)
+            }
+            val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(51, 65, 85)
+                textSize = nameSize
+                typeface = tf
             }
             val headerLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.rgb(226, 232, 240)
@@ -506,19 +591,36 @@ object InvoiceSealRenderer {
                 val cr = colRects[idx]
                 val labelW = (cr.width() - 14f).toInt().coerceAtLeast(24)
                 val txt = ShamsiCalendar.toPersianDigits(slot.title)
-                val layout = StaticLayout.Builder.obtain(txt, 0, txt.length, titlePaint, labelW)
+                val titleLayout = StaticLayout.Builder.obtain(txt, 0, txt.length, titlePaint, labelW)
                     .setTextDirection(TextDirectionHeuristics.RTL)
                     .setAlignment(Layout.Alignment.ALIGN_CENTER)
                     .build()
                 canvas.save()
                 canvas.translate(cr.left + 7f, cr.top + 6f)
-                layout.draw(canvas)
+                titleLayout.draw(canvas)
                 canvas.restore()
 
-                val sigAreaTop = cr.top + 25f
+                val sigAreaTop = maxOf(cr.top + 24f, cr.top + 6f + titleLayout.height + 5f)
                 canvas.drawLine(cr.left + 12f, sigAreaTop - 3f, cr.right - 12f, sigAreaTop - 3f, headerLinePaint)
 
-                val availBounds = RectF(cr.left + 8f, sigAreaTop, cr.right - 8f, (cr.bottom - 6f).coerceAtLeast(sigAreaTop + 12f))
+                val cleanName = slot.signerName.trim()
+                val sigAreaBottom = if (cleanName.isNotBlank()) {
+                    val namePers = ShamsiCalendar.toPersianDigits(cleanName)
+                    val nameLayout = StaticLayout.Builder.obtain(namePers, 0, namePers.length, namePaint, labelW)
+                        .setTextDirection(TextDirectionHeuristics.RTL)
+                        .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                        .build()
+                    val nameTop = (cr.bottom - 5f - nameLayout.height).coerceAtLeast(sigAreaTop + 10f)
+                    canvas.save()
+                    canvas.translate(cr.left + 7f, nameTop)
+                    nameLayout.draw(canvas)
+                    canvas.restore()
+                    (nameTop - 3f).coerceAtLeast(sigAreaTop + 12f)
+                } else {
+                    (cr.bottom - 6f).coerceAtLeast(sigAreaTop + 12f)
+                }
+
+                val availBounds = RectF(cr.left + 8f, sigAreaTop, cr.right - 8f, sigAreaBottom)
                 val targetSigRect = centeredSigBox(availBounds, sigScale = slot.sigScale)
                 when {
                     slot.strokeData.isNotBlank() -> {
@@ -536,17 +638,19 @@ object InvoiceSealRenderer {
                             targetSigRect.centerX() + phW / 2f,
                             targetSigRect.centerY() + phH / 2f
                         )
-                        drawPlaceholderBox(canvas, tf, phRect, "جایگاه امضا", Color.rgb(100, 116, 139))
+                        drawPlaceholderBox(canvas, tf, phRect, "امضای دیجیتال", Color.rgb(100, 116, 139))
                     }
                 }
             }
         }
 
         val stampSpec = config.spec(InvoiceSealElementKey.COMPANY_STAMP)
-        val drawStampHere = useDigitalStamp &&
+        val attachToCert = scope == DocumentSealScope.INSPECTION_REPORT &&
+            config.stampAttachment == InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
+        val drawStampHere = sealsAllowed &&
             allowStamp &&
             stampSpec.visible &&
-            config.stampAttachment != InvoiceSealLayoutConfig.STAMP_ATTACH_CERTIFICATE
+            !attachToCert
         if (drawStampHere) {
             val cx = originX + stampSpec.x * FOOTER_W
             val cy = originY + stampSpec.y * FOOTER_H
@@ -571,12 +675,13 @@ object InvoiceSealRenderer {
     }
 
     /**
-     * Draws a combined certificate authenticity strip + unified signature footer studio preview
-     * so users can drag the company stamp onto either signatures or the certificate body.
+     * Backward-compatible wrapper rendering the unified inspection report footer.
      */
-    fun drawUnifiedInspectionStudioPreview(
+    fun drawUnifiedInspectionFooter(
         canvas: Canvas,
         tf: Typeface,
+        originX: Float,
+        originY: Float,
         config: InvoiceSealLayoutConfig,
         workspace: Workspace,
         useDigitalStamp: Boolean,
@@ -585,6 +690,57 @@ object InvoiceSealRenderer {
         thirdStrokeData: String = "",
         expertDigitalSigBase64: String = "",
         clientDigitalSigBase64: String = "",
+        allowStamp: Boolean = true,
+        allowSellerSig: Boolean = true,
+        stampFallbackColor: Int = HSE_NAVY,
+        isEditorPreview: Boolean = false,
+        highlightStamp: Boolean = false
+    ) {
+        drawUnifiedDocumentFooter(
+            canvas = canvas,
+            tf = tf,
+            originX = originX,
+            originY = originY,
+            scope = DocumentSealScope.INSPECTION_REPORT,
+            config = config,
+            workspace = workspace,
+            isProforma = false,
+            useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = inspectorStrokeData,
+            clientStrokeData = clientStrokeData,
+            thirdStrokeData = thirdStrokeData,
+            expertDigitalSigBase64 = expertDigitalSigBase64,
+            clientDigitalSigBase64 = clientDigitalSigBase64,
+            allowStamp = allowStamp,
+            allowSellerSig = allowSellerSig,
+            stampFallbackColor = stampFallbackColor,
+            isEditorPreview = isEditorPreview,
+            highlightStamp = highlightStamp
+        )
+    }
+
+    /**
+     * Draws unified studio preview for ANY document scope:
+     * for [DocumentSealScope.INSPECTION_REPORT] shows top QR certificate strip + bottom unified box;
+     * for all other 8 scopes shows the unified signature box with draggable company stamp overlay.
+     */
+    fun drawUnifiedStudioPreview(
+        canvas: Canvas,
+        tf: Typeface,
+        scope: DocumentSealScope = DocumentSealScope.INSPECTION_REPORT,
+        config: InvoiceSealLayoutConfig,
+        workspace: Workspace,
+        isProforma: Boolean = false,
+        useDigitalStamp: Boolean = true,
+        inspectorStrokeData: String = "",
+        clientStrokeData: String = "",
+        thirdStrokeData: String = "",
+        expertDigitalSigBase64: String = "",
+        clientDigitalSigBase64: String = "",
+        sellerSignerNameFallback: String = "",
+        thirdSignerNameFallback: String = "",
+        directorSignerNameFallback: String = "",
+        clientSignerNameFallback: String = "",
         stampFallbackColor: Int = HSE_NAVY
     ) {
         // Subtle dotted sheet backdrop
@@ -592,7 +748,7 @@ object InvoiceSealRenderer {
             color = Color.argb(46, 6, 57, 138)
             style = Paint.Style.FILL
         }
-        val totalH = studioCertTotalHeight(config)
+        val totalH = studioTotalHeight(scope, config)
         var dy = 8f
         while (dy < totalH) {
             var dx = 8f
@@ -603,7 +759,43 @@ object InvoiceSealRenderer {
             dy += 14f
         }
 
-        // Top Certificate / QR verification zone preview
+        if (scope != DocumentSealScope.INSPECTION_REPORT) {
+            val framePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.rgb(203, 213, 225)
+                style = Paint.Style.STROKE
+                strokeWidth = 1f
+                pathEffect = DashPathEffect(floatArrayOf(5f, 4f), 0f)
+            }
+            canvas.drawRect(2f, 2f, FOOTER_W - 2f, totalH - 2f, framePaint)
+            drawUnifiedDocumentFooter(
+                canvas = canvas,
+                tf = tf,
+                originX = 0f,
+                originY = 0f,
+                scope = scope,
+                config = config,
+                workspace = workspace,
+                isProforma = isProforma,
+                useDigitalStamp = useDigitalStamp,
+                inspectorStrokeData = inspectorStrokeData,
+                clientStrokeData = clientStrokeData,
+                thirdStrokeData = thirdStrokeData,
+                expertDigitalSigBase64 = expertDigitalSigBase64,
+                clientDigitalSigBase64 = clientDigitalSigBase64,
+                sellerSignerNameFallback = sellerSignerNameFallback,
+                thirdSignerNameFallback = thirdSignerNameFallback,
+                directorSignerNameFallback = directorSignerNameFallback,
+                clientSignerNameFallback = clientSignerNameFallback,
+                allowStamp = true,
+                allowSellerSig = true,
+                stampFallbackColor = stampFallbackColor,
+                isEditorPreview = true,
+                highlightStamp = true
+            )
+            return
+        }
+
+        // Top Certificate / QR verification zone preview for INSPECTION_REPORT
         val certRect = RectF(4f, STUDIO_CERT_ZONE_TOP, FOOTER_W - 4f, STUDIO_CERT_ZONE_BOTTOM)
         val certBg = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.argb(240, 248, 250, 252)
@@ -673,19 +865,25 @@ object InvoiceSealRenderer {
         canvas.drawLine(8f, STUDIO_CERT_SPLIT_Y, FOOTER_W - 8f, STUDIO_CERT_SPLIT_Y, splitPaint)
 
         // Bottom unified signature footer zone
-        drawUnifiedInspectionFooter(
+        drawUnifiedDocumentFooter(
             canvas = canvas,
             tf = tf,
             originX = 0f,
             originY = STUDIO_CERT_SIG_TOP,
+            scope = DocumentSealScope.INSPECTION_REPORT,
             config = config,
             workspace = workspace,
+            isProforma = false,
             useDigitalStamp = useDigitalStamp,
             inspectorStrokeData = inspectorStrokeData,
             clientStrokeData = clientStrokeData,
             thirdStrokeData = thirdStrokeData,
             expertDigitalSigBase64 = expertDigitalSigBase64,
             clientDigitalSigBase64 = clientDigitalSigBase64,
+            sellerSignerNameFallback = sellerSignerNameFallback,
+            thirdSignerNameFallback = thirdSignerNameFallback,
+            directorSignerNameFallback = directorSignerNameFallback,
+            clientSignerNameFallback = clientSignerNameFallback,
             allowStamp = true,
             allowSellerSig = true,
             stampFallbackColor = stampFallbackColor,
@@ -714,6 +912,39 @@ object InvoiceSealRenderer {
             )
             drawStampSelectionOutline(canvas, cx, cy, radius)
         }
+    }
+
+    /**
+     * Backward-compatible wrapper for inspection report studio preview canvas.
+     */
+    fun drawUnifiedInspectionStudioPreview(
+        canvas: Canvas,
+        tf: Typeface,
+        config: InvoiceSealLayoutConfig,
+        workspace: Workspace,
+        useDigitalStamp: Boolean,
+        inspectorStrokeData: String = "",
+        clientStrokeData: String = "",
+        thirdStrokeData: String = "",
+        expertDigitalSigBase64: String = "",
+        clientDigitalSigBase64: String = "",
+        stampFallbackColor: Int = HSE_NAVY
+    ) {
+        drawUnifiedStudioPreview(
+            canvas = canvas,
+            tf = tf,
+            scope = DocumentSealScope.INSPECTION_REPORT,
+            config = config,
+            workspace = workspace,
+            isProforma = false,
+            useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = inspectorStrokeData,
+            clientStrokeData = clientStrokeData,
+            thirdStrokeData = thirdStrokeData,
+            expertDigitalSigBase64 = expertDigitalSigBase64,
+            clientDigitalSigBase64 = clientDigitalSigBase64,
+            stampFallbackColor = stampFallbackColor
+        )
     }
 
     /**

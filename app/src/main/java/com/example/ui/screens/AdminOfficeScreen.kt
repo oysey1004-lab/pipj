@@ -323,7 +323,7 @@ fun AdminOfficeScreen(
                                                     context = context,
                                                     workspace = workspace,
                                                     letter = letter,
-                                                    useDigitalStamp = workspace.useDigitalStampOnPdf
+                                                    useDigitalStamp = true
                                                 )
                                             }
                                         }) {
@@ -439,7 +439,7 @@ fun AdminOfficeScreen(
                                                     }
                                                     IconButton(onClick = {
                                                         scope.launch(Dispatchers.IO) {
-                                                            ErpPdfGenerator.exportPayrollSlipPdf(context, workspace, run, slip, workspace.useDigitalStampOnPdf)
+                                                            ErpPdfGenerator.exportPayrollSlipPdf(context, workspace, run, slip, true)
                                                         }
                                                     }) {
                                                         Icon(Icons.Default.PictureAsPdf, contentDescription = "فیش حقوقی PDF", tint = MaterialTheme.colorScheme.primary)
@@ -471,7 +471,7 @@ fun AdminOfficeScreen(
                                         }
                                         OutlinedButton(onClick = {
                                             scope.launch(Dispatchers.IO) {
-                                                ErpPdfGenerator.exportPayrollRunSummaryPdf(context, workspace, run, workspace.useDigitalStampOnPdf)
+                                                ErpPdfGenerator.exportPayrollRunSummaryPdf(context, workspace, run, true)
                                             }
                                         }) {
                                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -645,7 +645,7 @@ fun AdminOfficeScreen(
                                             }
                                             Button(onClick = {
                                                 scope.launch(Dispatchers.IO) {
-                                                    ErpPdfGenerator.exportMeetingMinutesPdf(context, workspace, m, workspace.useDigitalStampOnPdf)
+                                                    ErpPdfGenerator.exportMeetingMinutesPdf(context, workspace, m, true)
                                                 }
                                             }) {
                                                 Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))

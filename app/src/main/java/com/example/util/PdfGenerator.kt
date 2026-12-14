@@ -837,12 +837,16 @@ object PdfGenerator {
         workspace: Workspace,
         scope: DocumentSealScope,
         isProforma: Boolean = false,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         inspectorStrokeData: String = "",
         clientStrokeData: String = "",
         thirdStrokeData: String = "",
         expertDigitalSigBase64: String = "",
         clientDigitalSigBase64: String = "",
+        sellerSignerNameFallback: String = "",
+        thirdSignerNameFallback: String = "",
+        directorSignerNameFallback: String = "",
+        clientSignerNameFallback: String = "",
         sellerTitleOverride: String? = null,
         clientTitleOverride: String? = null,
         thirdTitleOverride: String? = null,
@@ -852,31 +856,27 @@ object PdfGenerator {
     ) {
         val sealConfig = InvoiceSealLayoutConfig.fromJson(workspace.invoiceLayoutJson).forScope(scope)
         val effectiveProforma = scope.showProformaOption && isProforma
-        val isUnifiedInspection = scope == DocumentSealScope.INSPECTION_REPORT
-        val (sealTop, sealBottom) = if (isUnifiedInspection) {
-            InvoiceSealRenderer.measureUnifiedInspectionBounds(
-                config = sealConfig,
-                workspace = workspace,
-                useDigitalStamp = useDigitalStamp,
-                inspectorStrokeData = inspectorStrokeData,
-                clientStrokeData = clientStrokeData,
-                thirdStrokeData = thirdStrokeData,
-                expertDigitalSigBase64 = expertDigitalSigBase64,
-                clientDigitalSigBase64 = clientDigitalSigBase64,
-                allowStamp = allowStamp,
-                allowSellerSig = allowSellerSig
-            )
-        } else {
-            InvoiceSealRenderer.measureVisibleVerticalBounds(
-                config = sealConfig,
-                workspace = workspace,
-                isProforma = effectiveProforma,
-                useDigitalStamp = useDigitalStamp,
-                expertDigitalSigBase64 = expertDigitalSigBase64,
-                allowStamp = allowStamp,
-                allowSellerSig = allowSellerSig
-            )
-        }
+        val (sealTop, sealBottom) = InvoiceSealRenderer.measureUnifiedDocumentBounds(
+            scope = scope,
+            config = sealConfig,
+            workspace = workspace,
+            isProforma = effectiveProforma,
+            useDigitalStamp = useDigitalStamp,
+            inspectorStrokeData = inspectorStrokeData,
+            clientStrokeData = clientStrokeData,
+            thirdStrokeData = thirdStrokeData,
+            expertDigitalSigBase64 = expertDigitalSigBase64,
+            clientDigitalSigBase64 = clientDigitalSigBase64,
+            sellerSignerNameFallback = sellerSignerNameFallback,
+            thirdSignerNameFallback = thirdSignerNameFallback,
+            directorSignerNameFallback = directorSignerNameFallback,
+            clientSignerNameFallback = clientSignerNameFallback,
+            sellerTitleOverride = sellerTitleOverride,
+            clientTitleOverride = clientTitleOverride,
+            thirdTitleOverride = thirdTitleOverride,
+            allowStamp = allowStamp,
+            allowSellerSig = allowSellerSig
+        )
         val visibleSealH = (sealBottom - sealTop).coerceAtLeast(0f)
         if (visibleSealH > 0f) {
             val sealScale = (w.contentWidth / InvoiceSealRenderer.FOOTER_W).coerceIn(0.5f, 1f)
@@ -887,50 +887,33 @@ object PdfGenerator {
             if (sealScale < 0.999f) {
                 w.canvas.scale(sealScale, sealScale)
             }
-            if (isUnifiedInspection) {
-                InvoiceSealRenderer.drawUnifiedInspectionFooter(
-                    canvas = w.canvas,
-                    tf = w.tf,
-                    originX = 0f,
-                    originY = 0f,
-                    config = sealConfig,
-                    workspace = workspace,
-                    useDigitalStamp = useDigitalStamp,
-                    inspectorStrokeData = inspectorStrokeData,
-                    clientStrokeData = clientStrokeData,
-                    thirdStrokeData = thirdStrokeData,
-                    expertDigitalSigBase64 = expertDigitalSigBase64,
-                    clientDigitalSigBase64 = clientDigitalSigBase64,
-                    allowStamp = allowStamp,
-                    allowSellerSig = allowSellerSig,
-                    stampFallbackColor = stampFallbackColor,
-                    isEditorPreview = false
-                )
-            } else {
-                InvoiceSealRenderer.drawFooter(
-                    canvas = w.canvas,
-                    tf = w.tf,
-                    originX = 0f,
-                    originY = 0f,
-                    config = sealConfig,
-                    workspace = workspace,
-                    isProforma = effectiveProforma,
-                    useDigitalStamp = useDigitalStamp,
-                    inspectorStrokeData = inspectorStrokeData,
-                    clientStrokeData = clientStrokeData,
-                    thirdStrokeData = thirdStrokeData,
-                    expertDigitalSigBase64 = expertDigitalSigBase64,
-                    clientDigitalSigBase64 = clientDigitalSigBase64,
-                    sellerFallbackTitle = sellerTitleOverride ?: scope.defaultSellerTitle,
-                    clientFallbackTitle = clientTitleOverride ?: scope.defaultClientTitle,
-                    thirdFallbackTitle = thirdTitleOverride ?: scope.defaultThirdTitle,
-                    allowStamp = allowStamp,
-                    allowSellerSig = allowSellerSig,
-                    stampFallbackColor = stampFallbackColor,
-                    selectedKey = null,
-                    isEditorPreview = false
-                )
-            }
+            InvoiceSealRenderer.drawUnifiedDocumentFooter(
+                canvas = w.canvas,
+                tf = w.tf,
+                originX = 0f,
+                originY = 0f,
+                scope = scope,
+                config = sealConfig,
+                workspace = workspace,
+                isProforma = effectiveProforma,
+                useDigitalStamp = useDigitalStamp,
+                inspectorStrokeData = inspectorStrokeData,
+                clientStrokeData = clientStrokeData,
+                thirdStrokeData = thirdStrokeData,
+                expertDigitalSigBase64 = expertDigitalSigBase64,
+                clientDigitalSigBase64 = clientDigitalSigBase64,
+                sellerSignerNameFallback = sellerSignerNameFallback,
+                thirdSignerNameFallback = thirdSignerNameFallback,
+                directorSignerNameFallback = directorSignerNameFallback,
+                clientSignerNameFallback = clientSignerNameFallback,
+                sellerTitleOverride = sellerTitleOverride,
+                clientTitleOverride = clientTitleOverride,
+                thirdTitleOverride = thirdTitleOverride,
+                allowStamp = allowStamp,
+                allowSellerSig = allowSellerSig,
+                stampFallbackColor = stampFallbackColor,
+                isEditorPreview = false
+            )
             w.canvas.restore()
             w.y = footerTop + sealBottom * sealScale + 6f
         }
@@ -944,7 +927,7 @@ object PdfGenerator {
         caseItem: InspectionCase,
         client: Client?,
         isProforma: Boolean,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         inspectorSigBase64: String = "",
         docTitleOverride: String? = null,
         fileNamePrefix: String = "invoice",
@@ -1070,7 +1053,9 @@ object PdfGenerator {
             useDigitalStamp = useDigitalStamp,
             inspectorStrokeData = caseItem.inspectorSignature,
             clientStrokeData = caseItem.clientSignature,
-            expertDigitalSigBase64 = inspectorSigBase64
+            expertDigitalSigBase64 = inspectorSigBase64,
+            sellerSignerNameFallback = workspace.directorName,
+            clientSignerNameFallback = caseItem.clientName.ifBlank { client?.name.orEmpty() }
         )
 
         val fileName = "${fileNamePrefix}_${caseItem.caseNo.replace("/", "-")}.pdf"
@@ -1101,7 +1086,7 @@ object PdfGenerator {
         workspace: Workspace,
         course: TrainingCourse,
         client: Client?,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         instructorSigBase64: String = "",
         partyInvoice: CoursePartyInvoice? = null,
         attendee: CourseAttendee? = null,
@@ -1171,7 +1156,7 @@ object PdfGenerator {
         workspace: Workspace,
         caseItem: InspectionCase,
         client: Client?,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         inspectorSigBase64: String = "",
         silentOutputFile: File? = null
     ): File? {
@@ -1219,7 +1204,9 @@ object PdfGenerator {
             useDigitalStamp = useDigitalStamp,
             inspectorStrokeData = caseItem.inspectorSignature,
             clientStrokeData = caseItem.clientSignature,
-            expertDigitalSigBase64 = inspectorSigBase64
+            expertDigitalSigBase64 = inspectorSigBase64,
+            sellerSignerNameFallback = workspace.directorName,
+            clientSignerNameFallback = caseItem.clientName.ifBlank { client?.name.orEmpty() }
         )
         val fileName = "contract_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
@@ -1250,7 +1237,7 @@ object PdfGenerator {
         client: Client? = null,
         equipment: List<EquipmentItem> = emptyList(),
         photos: List<CasePhoto> = emptyList(),
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         inspectorSigBase64: String = "",
         silentOutputFile: File? = null
     ): File? {
@@ -1551,6 +1538,9 @@ object PdfGenerator {
             inspectorStrokeData = caseItem.inspectorSignature,
             clientStrokeData = caseItem.clientSignature,
             expertDigitalSigBase64 = inspectorSigBase64,
+            sellerSignerNameFallback = caseItem.expertName,
+            thirdSignerNameFallback = workspace.techDirectorName,
+            clientSignerNameFallback = caseItem.clientName.ifBlank { client?.name.orEmpty() },
             allowStamp = !stampedOnCertStrip,
             stampFallbackColor = primaryCol
         )
@@ -1605,7 +1595,7 @@ object PdfGenerator {
         workspace: Workspace,
         course: TrainingCourse,
         attendee: CourseAttendee,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         instructorSigBase64: String = "",
         silentOutputFile: File? = null
     ): File? {
@@ -1657,7 +1647,7 @@ object PdfGenerator {
         workspace: Workspace,
         course: TrainingCourse,
         attendees: List<CourseAttendee>,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         instructorSigBase64: String = "",
         silentOutputFile: File? = null
     ): File? {
@@ -1719,7 +1709,7 @@ object PdfGenerator {
         context: Context,
         workspace: Workspace,
         course: TrainingCourse,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         instructorSigBase64: String = "",
         silentOutputFile: File? = null
     ): File? {
@@ -1794,7 +1784,8 @@ object PdfGenerator {
             useDigitalStamp = useDigitalStamp,
             expertDigitalSigBase64 = instructorSigBase64,
             clientDigitalSigBase64 = instructorSigBase64,
-            clientTitleOverride = "امضاء مدرس دوره (${course.instructorName.ifBlank { "-" }})"
+            sellerSignerNameFallback = workspace.directorName,
+            clientSignerNameFallback = course.instructorName
         )
 
         val fileName = "roster_${course.courseCode.replace("/", "-")}.pdf"

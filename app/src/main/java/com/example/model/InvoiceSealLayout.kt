@@ -8,6 +8,10 @@ enum class DocumentSealScope(
     val defaultSellerTitle: String,
     val defaultClientTitle: String,
     val defaultThirdTitle: String,
+    val primaryRoleLabel: String,
+    val thirdRoleLabel: String,
+    val clientRoleLabel: String,
+    val supportsTechAutoName: Boolean = false,
     val showProformaOption: Boolean = false
 ) {
     INVOICE(
@@ -15,55 +19,91 @@ enum class DocumentSealScope(
         defaultSellerTitle = "مهر و امضاء فروشنده / مجری",
         defaultClientTitle = "تأیید و امضاء خریدار / کارفرما",
         defaultThirdTitle = "تأیید واحد مالی / حسابداری",
+        primaryRoleLabel = "فروشنده / صادرکننده",
+        thirdRoleLabel = "واحد مالی / حسابداری",
+        clientRoleLabel = "خریدار / کارفرما",
+        supportsTechAutoName = false,
         showProformaOption = true
     ),
     SERVICE_CONTRACT(
         labelFa = "قرارداد خدمات",
         defaultSellerTitle = "امضاء و مهر مجری",
         defaultClientTitle = "امضاء و مهر کارفرما",
-        defaultThirdTitle = "تأیید ناظر فنی / مالی"
+        defaultThirdTitle = "تأیید ناظر فنی / مالی",
+        primaryRoleLabel = "مجری / پیمانکار",
+        thirdRoleLabel = "ناظر فنی / مالی",
+        clientRoleLabel = "کارفرما / طرف دوم",
+        supportsTechAutoName = true
     ),
     INSPECTION_REPORT(
         labelFa = "گزارش فنی بازرسی",
         defaultSellerTitle = "امضاء بازرس مسئول",
         defaultClientTitle = "تأیید نماینده کارفرما",
-        defaultThirdTitle = "تأیید مدیر فنی"
+        defaultThirdTitle = "تأیید مدیر فنی",
+        primaryRoleLabel = "بازرس مسئول",
+        thirdRoleLabel = "مدیر فنی",
+        clientRoleLabel = "نماینده کارفرما",
+        supportsTechAutoName = true
     ),
     COURSE_ROSTER(
         labelFa = "صورتجلسه حضور و نمرات",
         defaultSellerTitle = "تأیید واحد آموزش و مدیریت",
         defaultClientTitle = "امضاء مدرس دوره",
-        defaultThirdTitle = "ناظر آزمون"
+        defaultThirdTitle = "ناظر آزمون",
+        primaryRoleLabel = "واحد آموزش و مدیریت",
+        thirdRoleLabel = "ناظر آزمون",
+        clientRoleLabel = "مدرس دوره",
+        supportsTechAutoName = true
     ),
     PROGRESS_STATEMENT(
         labelFa = "صورت‌وضعیت کارکرد پیمان",
         defaultSellerTitle = "مدیرعامل / مجری",
         defaultClientTitle = "تأیید کارفرما / دستگاه نظارت",
-        defaultThirdTitle = "امور مالی / حسابداری"
+        defaultThirdTitle = "امور مالی / حسابداری",
+        primaryRoleLabel = "مجری / پیمانکار",
+        thirdRoleLabel = "امور مالی / حسابداری",
+        clientRoleLabel = "کارفرما / دستگاه نظارت",
+        supportsTechAutoName = false
     ),
     OFFICIAL_LETTER(
         labelFa = "نامه رسمی دبیرخانه",
         defaultSellerTitle = "با تقدیم احترام — مدیرعامل",
         defaultClientTitle = "گیرنده / رونوشت",
-        defaultThirdTitle = "دبیرخانه"
+        defaultThirdTitle = "دبیرخانه",
+        primaryRoleLabel = "امضاکننده نامه / مدیرعامل",
+        thirdRoleLabel = "دبیرخانه",
+        clientRoleLabel = "گیرنده / رونوشت",
+        supportsTechAutoName = false
     ),
     PAYROLL_SLIP(
         labelFa = "فیش حقوقی پرسنل",
         defaultSellerTitle = "تأیید امور مالی / اداری",
         defaultClientTitle = "امضای دریافت‌کننده حقوق",
-        defaultThirdTitle = "مدیرعامل"
+        defaultThirdTitle = "مدیرعامل",
+        primaryRoleLabel = "امور مالی / اداری",
+        thirdRoleLabel = "تأیید ثانویه",
+        clientRoleLabel = "دریافت‌کننده حقوق",
+        supportsTechAutoName = false
     ),
     PAYROLL_SUMMARY(
         labelFa = "لیست ماهانه حقوق",
         defaultSellerTitle = "تأیید نهایی: مدیرعامل",
         defaultClientTitle = "تنظیم و رسیدگی: امور مالی و اداری",
-        defaultThirdTitle = "بازبینی مدیریت"
+        defaultThirdTitle = "بازبینی مدیریت",
+        primaryRoleLabel = "تأیید نهایی (مدیرعامل)",
+        thirdRoleLabel = "بازبینی مدیریت",
+        clientRoleLabel = "تنظیم و رسیدگی (مالی)",
+        supportsTechAutoName = false
     ),
     MEETING_MINUTES(
         labelFa = "صورتجلسه رسمی",
         defaultSellerTitle = "تأیید و ابلاغ: مدیرعامل",
         defaultClientTitle = "دبیر جلسه / نماینده حاضرین",
-        defaultThirdTitle = "مدیر پروژه"
+        defaultThirdTitle = "مدیر پروژه",
+        primaryRoleLabel = "تأیید و ابلاغ (مدیرعامل)",
+        thirdRoleLabel = "مدیر پروژه",
+        clientRoleLabel = "دبیر جلسه / حاضرین",
+        supportsTechAutoName = false
     )
 }
 
@@ -73,11 +113,11 @@ enum class InvoiceSealElementKey(
     val baseHalfW: Float,
     val baseHalfH: Float
 ) {
-    SELLER_BOX("کادر و عنوان اول (صادرکننده / مجری)", supportsCustomText = true, baseHalfW = 0.21f, baseHalfH = 0.28f),
-    CLIENT_BOX("کادر و عنوان دوم (کارفرما / مدرس / دریافت‌کننده)", supportsCustomText = true, baseHalfW = 0.21f, baseHalfH = 0.28f),
-    THIRD_BOX("کادر سوم (امور مالی / نظارت / مدیر فنی)", supportsCustomText = true, baseHalfW = 0.16f, baseHalfH = 0.27f),
+    SELLER_BOX("ستون اول (صادرکننده / بازرس)", supportsCustomText = true, baseHalfW = 0.21f, baseHalfH = 0.28f),
+    CLIENT_BOX("ستون مقابل (کارفرما / مدرس / گیرنده)", supportsCustomText = true, baseHalfW = 0.21f, baseHalfH = 0.28f),
+    THIRD_BOX("ستون میانی (مدیر فنی / امور مالی / ناظر)", supportsCustomText = true, baseHalfW = 0.16f, baseHalfH = 0.27f),
     COMPANY_STAMP("مهر شرکت (مستقل)", supportsCustomText = false, baseHalfW = 0.085f, baseHalfH = 0.25f),
-    SELLER_SIG_IMG("امضای اول / مدیریت (مستقل)", supportsCustomText = false, baseHalfW = 0.115f, baseHalfH = 0.18f),
+    SELLER_SIG_IMG("ستون مستقل مدیرعامل", supportsCustomText = true, baseHalfW = 0.115f, baseHalfH = 0.18f),
     TECH_SIG_IMG("امضای دوم / کارشناس یا مدیر فنی (اختیاری)", supportsCustomText = false, baseHalfW = 0.115f, baseHalfH = 0.18f)
 }
 
@@ -87,23 +127,36 @@ data class InvoiceSealElementSpec(
     val scale: Float = 1f,
     val visible: Boolean = true,
     val customText: String = "",
-    val sigScale: Float = 1f
+    val sigScale: Float = 1f,
+    val showSignature: Boolean = true,
+    val signerName: String = ""
 ) {
     fun clamped(): InvoiceSealElementSpec = copy(
         x = x.coerceIn(0.06f, 0.94f),
         y = y.coerceIn(0.10f, 0.90f),
         scale = scale.coerceIn(0.45f, 2.0f),
-        sigScale = sigScale.coerceIn(0.45f, 2.0f)
+        sigScale = sigScale.coerceIn(0.45f, 2.0f),
+        customText = customText.take(80),
+        signerName = signerName.take(80)
     )
 }
 
 data class UnifiedInspectionSignatureSlot(
-    val key: String, // INSPECTOR | TECH_DIRECTOR | DIRECTOR | CLIENT
+    val key: String, // INSPECTOR | SELLER | TECH_DIRECTOR | DIRECTOR | CLIENT
     val title: String,
+    val signerName: String = "",
+    val showSignature: Boolean = true,
     val strokeData: String = "",
     val imageBase64: String = "",
     val isPreviewPlaceholder: Boolean = false,
     val sigScale: Float = 1f
+)
+
+data class ResolvedSignerNames(
+    val sellerAutoName: String = "",
+    val thirdAutoName: String = "",
+    val directorAutoName: String = "",
+    val clientAutoName: String = ""
 )
 
 data class InvoiceSealLayoutConfig(
@@ -151,18 +204,57 @@ data class InvoiceSealLayoutConfig(
         }
     }
 
-    fun resolveUnifiedInspectionSlots(
+    fun resolveAutoSignerNames(
+        scope: DocumentSealScope,
         workspace: Workspace,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        sellerSignerNameFallback: String = "",
+        thirdSignerNameFallback: String = "",
+        directorSignerNameFallback: String = "",
+        clientSignerNameFallback: String = ""
+    ): ResolvedSignerNames {
+        val sellerAuto = when {
+            scope == DocumentSealScope.INSPECTION_REPORT -> sellerSignerNameFallback.trim()
+            sellerSigSource == "EXPERT" -> sellerSignerNameFallback.trim().ifBlank { workspace.directorName.trim() }
+            sellerSigSource == "TECH_DIRECTOR" -> thirdSignerNameFallback.trim().ifBlank { workspace.techDirectorName.trim() }
+            scope == DocumentSealScope.PAYROLL_SLIP -> sellerSignerNameFallback.trim()
+            else -> sellerSignerNameFallback.trim().ifBlank { workspace.directorName.trim() }
+        }
+        val thirdAuto = if (scope.supportsTechAutoName) {
+            thirdSignerNameFallback.trim().ifBlank { workspace.techDirectorName.trim() }
+        } else {
+            thirdSignerNameFallback.trim()
+        }
+        val directorAuto = directorSignerNameFallback.trim().ifBlank { workspace.directorName.trim() }
+        val clientAuto = clientSignerNameFallback.trim()
+        return ResolvedSignerNames(
+            sellerAutoName = sellerAuto,
+            thirdAutoName = thirdAuto,
+            directorAutoName = directorAuto,
+            clientAutoName = clientAuto
+        )
+    }
+
+    fun resolveUnifiedSlots(
+        scope: DocumentSealScope = DocumentSealScope.INSPECTION_REPORT,
+        workspace: Workspace,
+        isProforma: Boolean = false,
+        useDigitalStamp: Boolean = true,
         inspectorStrokeData: String = "",
         clientStrokeData: String = "",
         thirdStrokeData: String = "",
         expertDigitalSigBase64: String = "",
         clientDigitalSigBase64: String = "",
+        sellerSignerNameFallback: String = "",
+        thirdSignerNameFallback: String = "",
+        directorSignerNameFallback: String = "",
+        clientSignerNameFallback: String = "",
+        sellerTitleOverride: String? = null,
+        clientTitleOverride: String? = null,
+        thirdTitleOverride: String? = null,
         allowSellerSig: Boolean = true,
         isEditorPreview: Boolean = false
     ): List<UnifiedInspectionSignatureSlot> {
-        val sealsAllowed = useDigitalStamp
+        val sealsAllowed = useDigitalStamp && (!(scope.showProformaOption && isProforma) || showSealsOnProforma)
         val slots = mutableListOf<UnifiedInspectionSignatureSlot>()
 
         val sellerBoxSpec = spec(InvoiceSealElementKey.SELLER_BOX)
@@ -170,115 +262,150 @@ data class InvoiceSealLayoutConfig(
         val directorSpec = spec(InvoiceSealElementKey.SELLER_SIG_IMG)
         val clientBoxSpec = spec(InvoiceSealElementKey.CLIENT_BOX)
 
-        val inspectorDigital = if (sealsAllowed && allowSellerSig) expertDigitalSigBase64 else ""
-        val hasInspector = inspectorStrokeData.isNotBlank() || inspectorDigital.isNotBlank()
-        if (sellerBoxSpec.visible && hasInspector) {
+        val autoNames = resolveAutoSignerNames(
+            scope = scope,
+            workspace = workspace,
+            sellerSignerNameFallback = sellerSignerNameFallback,
+            thirdSignerNameFallback = thirdSignerNameFallback,
+            directorSignerNameFallback = directorSignerNameFallback,
+            clientSignerNameFallback = clientSignerNameFallback
+        )
+
+        // 1. Primary Issuer / Inspector / Seller column
+        if (sellerBoxSpec.visible) {
+            val sigAllowed = sealsAllowed && allowSellerSig && sellerBoxSpec.showSignature
+            var stroke = ""
+            var img = ""
+            if (sigAllowed) {
+                if (scope == DocumentSealScope.INSPECTION_REPORT) {
+                    stroke = inspectorStrokeData
+                    img = if (stroke.isBlank()) expertDigitalSigBase64 else ""
+                } else {
+                    when (sellerSigSource) {
+                        "EXPERT" -> {
+                            stroke = inspectorStrokeData
+                            img = if (stroke.isBlank()) expertDigitalSigBase64 else ""
+                        }
+                        "TECH_DIRECTOR" -> {
+                            img = workspace.techDirectorSignatureBase64
+                        }
+                        "DIRECTOR" -> {
+                            img = workspace.directorSignatureBase64
+                        }
+                        else -> { // AUTO
+                            img = workspace.directorSignatureBase64
+                            if (img.isBlank()) {
+                                stroke = inspectorStrokeData
+                                if (stroke.isBlank()) img = expertDigitalSigBase64
+                            }
+                        }
+                    }
+                }
+            }
+            val effectiveName = sellerBoxSpec.signerName.trim().ifBlank { autoNames.sellerAutoName }
             slots += UnifiedInspectionSignatureSlot(
-                key = "INSPECTOR",
-                title = sellerBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultSellerTitle },
-                strokeData = inspectorStrokeData,
-                imageBase64 = if (inspectorStrokeData.isBlank()) inspectorDigital else "",
+                key = if (scope == DocumentSealScope.INSPECTION_REPORT) "INSPECTOR" else "SELLER",
+                title = sellerBoxSpec.customText.ifBlank { sellerTitleOverride ?: scope.defaultSellerTitle },
+                signerName = effectiveName,
+                showSignature = sellerBoxSpec.showSignature,
+                strokeData = stroke,
+                imageBase64 = img,
+                isPreviewPlaceholder = isEditorPreview && sellerBoxSpec.showSignature && stroke.isBlank() && img.isBlank(),
                 sigScale = sellerBoxSpec.sigScale
             )
         }
 
-        val techDigital = if (sealsAllowed && allowSellerSig) workspace.techDirectorSignatureBase64 else ""
-        val hasTech = thirdStrokeData.isNotBlank() || techDigital.isNotBlank()
-        if (thirdBoxSpec.visible && hasTech) {
+        // 2. Third / Technical Director / Finance / Audit column
+        if (thirdBoxSpec.visible) {
+            val sigAllowed = sealsAllowed && allowSellerSig && thirdBoxSpec.showSignature
+            val stroke = if (sigAllowed) thirdStrokeData else ""
+            val img = if (sigAllowed && stroke.isBlank() && scope.supportsTechAutoName) {
+                workspace.techDirectorSignatureBase64
+            } else {
+                ""
+            }
+            val effectiveName = thirdBoxSpec.signerName.trim().ifBlank { autoNames.thirdAutoName }
             slots += UnifiedInspectionSignatureSlot(
                 key = "TECH_DIRECTOR",
-                title = thirdBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultThirdTitle },
-                strokeData = thirdStrokeData,
-                imageBase64 = if (thirdStrokeData.isBlank()) techDigital else "",
+                title = thirdBoxSpec.customText.ifBlank { thirdTitleOverride ?: scope.defaultThirdTitle },
+                signerName = effectiveName,
+                showSignature = thirdBoxSpec.showSignature,
+                strokeData = stroke,
+                imageBase64 = img,
+                isPreviewPlaceholder = isEditorPreview && thirdBoxSpec.showSignature && stroke.isBlank() && img.isBlank(),
                 sigScale = thirdBoxSpec.sigScale
             )
         }
 
-        val directorDigital = if (sealsAllowed && allowSellerSig) workspace.directorSignatureBase64 else ""
-        val directorEnabled = includeDirectorSig || sellerSigSource == "DIRECTOR" || sellerSigSource == "AUTO"
-        if (directorEnabled && directorDigital.isNotBlank()) {
+        // 3. Dedicated Managing Director column (when enabled via includeDirectorSig)
+        if (includeDirectorSig) {
+            val sigAllowed = sealsAllowed && allowSellerSig && directorSpec.showSignature
+            val img = if (sigAllowed) workspace.directorSignatureBase64 else ""
+            val effectiveName = directorSpec.signerName.trim().ifBlank { autoNames.directorAutoName }
+            val dirScale = if (kotlin.math.abs(directorSpec.sigScale - 1.0f) > 0.002f) {
+                directorSpec.sigScale
+            } else {
+                directorSpec.scale
+            }
             slots += UnifiedInspectionSignatureSlot(
                 key = "DIRECTOR",
                 title = directorSpec.customText.ifBlank { "تأیید مدیرعامل" },
-                imageBase64 = directorDigital,
-                sigScale = directorSpec.scale
+                signerName = effectiveName,
+                showSignature = directorSpec.showSignature,
+                strokeData = "",
+                imageBase64 = img,
+                isPreviewPlaceholder = isEditorPreview && directorSpec.showSignature && img.isBlank(),
+                sigScale = dirScale
             )
         }
 
-        val clientDigital = if (sealsAllowed) clientDigitalSigBase64 else ""
-        val hasClient = clientStrokeData.isNotBlank() || clientDigital.isNotBlank()
-        if (clientBoxSpec.visible && (hasClient || alwaysShowClientSlot)) {
+        // 4. Client / Counterparty / Instructor / Recipient column
+        if (clientBoxSpec.visible) {
+            val sigAllowed = sealsAllowed && clientBoxSpec.showSignature
+            val stroke = if (sigAllowed) clientStrokeData else ""
+            val img = if (sigAllowed && stroke.isBlank()) clientDigitalSigBase64 else ""
+            val effectiveName = clientBoxSpec.signerName.trim().ifBlank { autoNames.clientAutoName }
             slots += UnifiedInspectionSignatureSlot(
                 key = "CLIENT",
-                title = clientBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultClientTitle },
-                strokeData = clientStrokeData,
-                imageBase64 = if (clientStrokeData.isBlank()) clientDigital else "",
+                title = clientBoxSpec.customText.ifBlank { clientTitleOverride ?: scope.defaultClientTitle },
+                signerName = effectiveName,
+                showSignature = clientBoxSpec.showSignature,
+                strokeData = stroke,
+                imageBase64 = img,
+                isPreviewPlaceholder = isEditorPreview && clientBoxSpec.showSignature && stroke.isBlank() && img.isBlank(),
                 sigScale = clientBoxSpec.sigScale
             )
         }
 
-        if (slots.isEmpty()) {
-            if (sealsAllowed && allowSellerSig && workspace.directorSignatureBase64.isNotBlank() &&
-                (includeDirectorSig || sellerSigSource == "DIRECTOR" || sellerSigSource == "AUTO" || !sellerBoxSpec.visible)
-            ) {
-                slots += UnifiedInspectionSignatureSlot(
-                    key = "DIRECTOR",
-                    title = directorSpec.customText.ifBlank { "تأیید مدیرعامل" },
-                    imageBase64 = workspace.directorSignatureBase64,
-                    sigScale = directorSpec.scale
-                )
-            } else if (isEditorPreview) {
-                if (sellerBoxSpec.visible) {
-                    slots += UnifiedInspectionSignatureSlot(
-                        key = "INSPECTOR",
-                        title = sellerBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultSellerTitle },
-                        isPreviewPlaceholder = true,
-                        sigScale = sellerBoxSpec.sigScale
-                    )
-                }
-                if (thirdBoxSpec.visible && workspace.techDirectorSignatureBase64.isNotBlank()) {
-                    slots += UnifiedInspectionSignatureSlot(
-                        key = "TECH_DIRECTOR",
-                        title = thirdBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultThirdTitle },
-                        imageBase64 = if (sealsAllowed && allowSellerSig) workspace.techDirectorSignatureBase64 else "",
-                        isPreviewPlaceholder = !sealsAllowed,
-                        sigScale = thirdBoxSpec.sigScale
-                    )
-                }
-                if (clientBoxSpec.visible) {
-                    slots += UnifiedInspectionSignatureSlot(
-                        key = "CLIENT",
-                        title = clientBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultClientTitle },
-                        isPreviewPlaceholder = true,
-                        sigScale = clientBoxSpec.sigScale
-                    )
-                }
-                if (slots.isEmpty()) {
-                    slots += UnifiedInspectionSignatureSlot(
-                        key = "INSPECTOR",
-                        title = sellerBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultSellerTitle },
-                        isPreviewPlaceholder = true,
-                        sigScale = sellerBoxSpec.sigScale
-                    )
-                }
-            } else if (sellerBoxSpec.visible || thirdBoxSpec.visible || clientBoxSpec.visible) {
-                slots += UnifiedInspectionSignatureSlot(
-                    key = "INSPECTOR",
-                    title = sellerBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultSellerTitle },
-                    sigScale = sellerBoxSpec.sigScale
-                )
-            }
-        } else if (isEditorPreview && slots.size == 1 && clientBoxSpec.visible && slots[0].key != "CLIENT") {
-            // In designer preview, show a second sample slot when only 1 signature is active so dashed splitting is visible
-            slots += UnifiedInspectionSignatureSlot(
-                key = "CLIENT",
-                title = clientBoxSpec.customText.ifBlank { DocumentSealScope.INSPECTION_REPORT.defaultClientTitle },
-                isPreviewPlaceholder = true,
-                sigScale = clientBoxSpec.sigScale
-            )
-        }
         return slots
     }
+
+    fun resolveUnifiedInspectionSlots(
+        workspace: Workspace,
+        useDigitalStamp: Boolean = true,
+        inspectorStrokeData: String = "",
+        clientStrokeData: String = "",
+        thirdStrokeData: String = "",
+        expertDigitalSigBase64: String = "",
+        clientDigitalSigBase64: String = "",
+        sellerSignerNameFallback: String = "",
+        clientSignerNameFallback: String = "",
+        allowSellerSig: Boolean = true,
+        isEditorPreview: Boolean = false
+    ): List<UnifiedInspectionSignatureSlot> = resolveUnifiedSlots(
+        scope = DocumentSealScope.INSPECTION_REPORT,
+        workspace = workspace,
+        useDigitalStamp = useDigitalStamp,
+        inspectorStrokeData = inspectorStrokeData,
+        clientStrokeData = clientStrokeData,
+        thirdStrokeData = thirdStrokeData,
+        expertDigitalSigBase64 = expertDigitalSigBase64,
+        clientDigitalSigBase64 = clientDigitalSigBase64,
+        sellerSignerNameFallback = sellerSignerNameFallback,
+        clientSignerNameFallback = clientSignerNameFallback,
+        allowSellerSig = allowSellerSig,
+        isEditorPreview = isEditorPreview
+    )
 
     fun toJson(): String {
         val root = writeScopeJson(this)
@@ -330,7 +457,9 @@ data class InvoiceSealLayoutConfig(
                 eObj.put("y", round3(spec.y))
                 eObj.put("scale", round3(spec.scale))
                 eObj.put("visible", spec.visible)
+                eObj.put("showSignature", spec.showSignature)
                 if (spec.customText.isNotBlank()) eObj.put("text", spec.customText)
+                if (spec.signerName.isNotBlank()) eObj.put("signerName", spec.signerName)
                 if (kotlin.math.abs(spec.sigScale - 1.0f) > 0.002f) {
                     eObj.put("sigScale", round3(spec.sigScale))
                 }
@@ -339,7 +468,11 @@ data class InvoiceSealLayoutConfig(
             return obj
         }
 
-        private fun parseSingleScope(root: JSONObject, base: InvoiceSealLayoutConfig): InvoiceSealLayoutConfig {
+        private fun parseSingleScope(
+            root: JSONObject,
+            base: InvoiceSealLayoutConfig,
+            scope: DocumentSealScope = DocumentSealScope.INVOICE
+        ): InvoiceSealLayoutConfig {
             val merged = base.elements.toMutableMap()
             InvoiceSealElementKey.entries.forEach { key ->
                 if (root.has(key.name)) {
@@ -352,10 +485,24 @@ data class InvoiceSealLayoutConfig(
                             scale = obj.optDouble("scale", d.scale.toDouble()).toFloat(),
                             visible = obj.optBoolean("visible", d.visible),
                             customText = obj.optString("text", d.customText),
-                            sigScale = obj.optDouble("sigScale", d.sigScale.toDouble()).toFloat()
+                            sigScale = obj.optDouble("sigScale", d.sigScale.toDouble()).toFloat(),
+                            showSignature = obj.optBoolean("showSignature", d.showSignature),
+                            signerName = obj.optString("signerName", d.signerName)
                         ).clamped()
                     }
                 }
+            }
+            // Legacy migration: if non-inspection scope saved SELLER_SIG_IMG.visible=false without explicit SELLER_BOX.showSignature, preserve signature visibility
+            val sellerBoxObj = root.optJSONObject(InvoiceSealElementKey.SELLER_BOX.name)
+            val sellerSigObj = root.optJSONObject(InvoiceSealElementKey.SELLER_SIG_IMG.name)
+            if (scope != DocumentSealScope.INSPECTION_REPORT &&
+                sellerBoxObj != null && !sellerBoxObj.has("showSignature") &&
+                sellerSigObj != null && sellerSigObj.has("visible")
+            ) {
+                val curSeller = merged[InvoiceSealElementKey.SELLER_BOX] ?: base.spec(InvoiceSealElementKey.SELLER_BOX)
+                merged[InvoiceSealElementKey.SELLER_BOX] = curSeller.copy(
+                    showSignature = sellerSigObj.optBoolean("visible", curSeller.showSignature)
+                )
             }
             return InvoiceSealLayoutConfig(
                 elements = merged,
@@ -377,33 +524,38 @@ data class InvoiceSealLayoutConfig(
                     y = 0.50f,
                     scale = 1.0f,
                     visible = true,
-                    customText = "مهر و امضاء فروشنده / مجری"
+                    customText = DocumentSealScope.INVOICE.defaultSellerTitle,
+                    showSignature = true
                 ),
                 InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(
                     x = 0.19f,
                     y = 0.50f,
                     scale = 1.0f,
                     visible = true,
-                    customText = "تأیید و امضاء خریدار / کارفرما"
+                    customText = DocumentSealScope.INVOICE.defaultClientTitle,
+                    showSignature = true
                 ),
                 InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(
                     x = 0.50f,
                     y = 0.50f,
                     scale = 1.0f,
                     visible = false,
-                    customText = "تأیید واحد مالی / حسابداری"
+                    customText = DocumentSealScope.INVOICE.defaultThirdTitle,
+                    showSignature = true
                 ),
                 InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(
                     x = 0.84f,
-                    y = 0.50f,
-                    scale = 1.0f,
+                    y = 0.52f,
+                    scale = 0.95f,
                     visible = true
                 ),
                 InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(
                     x = 0.66f,
                     y = 0.54f,
                     scale = 1.0f,
-                    visible = true
+                    visible = false,
+                    customText = "تأیید مدیرعامل",
+                    showSignature = true
                 ),
                 InvoiceSealElementKey.TECH_SIG_IMG to InvoiceSealElementSpec(
                     x = 0.48f,
@@ -413,7 +565,8 @@ data class InvoiceSealLayoutConfig(
                 )
             ),
             showSealsOnProforma = true,
-            sellerSigSource = "AUTO"
+            sellerSigSource = "AUTO",
+            includeDirectorSig = false
         )
 
         fun defaultForScope(scope: DocumentSealScope): InvoiceSealLayoutConfig = when (scope) {
@@ -421,24 +574,25 @@ data class InvoiceSealLayoutConfig(
 
             DocumentSealScope.SERVICE_CONTRACT -> InvoiceSealLayoutConfig(
                 elements = mapOf(
-                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.68f, 0.50f, 1.0f, true, scope.defaultSellerTitle),
-                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.20f, 0.50f, 1.0f, true, scope.defaultClientTitle),
-                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.50f, 0.50f, 1.0f, false, scope.defaultThirdTitle),
-                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.86f, 0.50f, 1.0f, true),
-                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.68f, 0.55f, 1.0f, true),
+                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.68f, 0.50f, 1.0f, true, scope.defaultSellerTitle, showSignature = true),
+                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.20f, 0.50f, 1.0f, true, scope.defaultClientTitle, showSignature = true),
+                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.50f, 0.50f, 1.0f, false, scope.defaultThirdTitle, showSignature = true),
+                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.84f, 0.52f, 0.95f, true),
+                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.68f, 0.55f, 1.0f, false, "تأیید مدیرعامل", showSignature = true),
                     InvoiceSealElementKey.TECH_SIG_IMG to InvoiceSealElementSpec(0.49f, 0.55f, 0.90f, false)
                 ),
                 showSealsOnProforma = true,
-                sellerSigSource = "DIRECTOR"
+                sellerSigSource = "DIRECTOR",
+                includeDirectorSig = false
             )
 
             DocumentSealScope.INSPECTION_REPORT -> InvoiceSealLayoutConfig(
                 elements = mapOf(
-                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.66f, 0.50f, 1.0f, true, scope.defaultSellerTitle),
-                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.20f, 0.50f, 1.0f, true, scope.defaultClientTitle),
-                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.49f, 0.50f, 0.95f, true, scope.defaultThirdTitle),
+                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.66f, 0.50f, 1.0f, true, scope.defaultSellerTitle, showSignature = true),
+                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.20f, 0.50f, 1.0f, true, scope.defaultClientTitle, showSignature = true),
+                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.49f, 0.50f, 0.95f, true, scope.defaultThirdTitle, showSignature = true),
                     InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.84f, 0.52f, 0.95f, true),
-                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.66f, 0.56f, 0.95f, false, "تأیید مدیرعامل"),
+                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.66f, 0.56f, 0.95f, false, "تأیید مدیرعامل", showSignature = true),
                     InvoiceSealElementKey.TECH_SIG_IMG to InvoiceSealElementSpec(0.49f, 0.56f, 0.85f, true)
                 ),
                 showSealsOnProforma = true,
@@ -450,80 +604,86 @@ data class InvoiceSealLayoutConfig(
 
             DocumentSealScope.COURSE_ROSTER -> InvoiceSealLayoutConfig(
                 elements = mapOf(
-                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.68f, 0.50f, 1.0f, true, scope.defaultSellerTitle),
-                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.20f, 0.50f, 1.0f, true, scope.defaultClientTitle),
-                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.48f, 0.50f, 0.95f, false, scope.defaultThirdTitle),
-                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.86f, 0.50f, 0.95f, true),
-                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.68f, 0.56f, 0.95f, true),
+                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.68f, 0.50f, 1.0f, true, scope.defaultSellerTitle, showSignature = true),
+                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.20f, 0.50f, 1.0f, true, scope.defaultClientTitle, showSignature = true),
+                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.48f, 0.50f, 0.95f, false, scope.defaultThirdTitle, showSignature = true),
+                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.84f, 0.52f, 0.95f, true),
+                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.68f, 0.56f, 0.95f, false, "تأیید مدیرعامل", showSignature = true),
                     InvoiceSealElementKey.TECH_SIG_IMG to InvoiceSealElementSpec(0.48f, 0.56f, 0.85f, false)
                 ),
                 showSealsOnProforma = true,
-                sellerSigSource = "DIRECTOR"
+                sellerSigSource = "DIRECTOR",
+                includeDirectorSig = false
             )
 
             DocumentSealScope.PROGRESS_STATEMENT -> InvoiceSealLayoutConfig(
                 elements = mapOf(
-                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.80f, 0.50f, 1.0f, true, scope.defaultSellerTitle),
-                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.49f, 0.50f, 1.0f, true, scope.defaultThirdTitle),
-                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.18f, 0.50f, 1.0f, true, scope.defaultClientTitle),
-                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.89f, 0.50f, 0.95f, true),
-                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.79f, 0.56f, 0.90f, true),
+                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.80f, 0.50f, 1.0f, true, scope.defaultSellerTitle, showSignature = true),
+                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.49f, 0.50f, 1.0f, true, scope.defaultThirdTitle, showSignature = true),
+                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.18f, 0.50f, 1.0f, true, scope.defaultClientTitle, showSignature = true),
+                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.84f, 0.52f, 0.95f, true),
+                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.79f, 0.56f, 0.90f, false, "تأیید مدیرعامل", showSignature = true),
                     InvoiceSealElementKey.TECH_SIG_IMG to InvoiceSealElementSpec(0.49f, 0.56f, 0.85f, false)
                 ),
                 showSealsOnProforma = true,
-                sellerSigSource = "DIRECTOR"
+                sellerSigSource = "DIRECTOR",
+                includeDirectorSig = false
             )
 
             DocumentSealScope.OFFICIAL_LETTER -> InvoiceSealLayoutConfig(
                 elements = mapOf(
-                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.24f, 0.50f, 1.0f, true, scope.defaultSellerTitle),
-                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.72f, 0.50f, 1.0f, false, scope.defaultClientTitle),
-                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.50f, 0.50f, 0.95f, false, scope.defaultThirdTitle),
-                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.45f, 0.50f, 1.0f, true),
-                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.24f, 0.56f, 1.0f, true),
+                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.24f, 0.50f, 1.0f, true, scope.defaultSellerTitle, showSignature = true),
+                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.72f, 0.50f, 1.0f, false, scope.defaultClientTitle, showSignature = true),
+                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.50f, 0.50f, 0.95f, false, scope.defaultThirdTitle, showSignature = true),
+                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.50f, 0.52f, 0.95f, true),
+                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.24f, 0.56f, 1.0f, false, "تأیید مدیرعامل", showSignature = true),
                     InvoiceSealElementKey.TECH_SIG_IMG to InvoiceSealElementSpec(0.56f, 0.56f, 0.85f, false)
                 ),
                 showSealsOnProforma = true,
-                sellerSigSource = "DIRECTOR"
+                sellerSigSource = "DIRECTOR",
+                includeDirectorSig = false
             )
 
             DocumentSealScope.PAYROLL_SLIP -> InvoiceSealLayoutConfig(
                 elements = mapOf(
-                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.74f, 0.50f, 0.95f, false, scope.defaultSellerTitle),
-                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.22f, 0.50f, 0.95f, false, scope.defaultClientTitle),
-                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.50f, 0.50f, 0.95f, false, scope.defaultThirdTitle),
-                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.16f, 0.50f, 0.92f, true),
-                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.74f, 0.56f, 0.90f, false),
+                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.74f, 0.50f, 0.95f, true, scope.defaultSellerTitle, showSignature = true),
+                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.22f, 0.50f, 0.95f, true, scope.defaultClientTitle, showSignature = false),
+                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.50f, 0.50f, 0.95f, false, scope.defaultThirdTitle, showSignature = true),
+                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.84f, 0.52f, 0.92f, true),
+                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.74f, 0.56f, 0.90f, false, "تأیید مدیرعامل", showSignature = true),
                     InvoiceSealElementKey.TECH_SIG_IMG to InvoiceSealElementSpec(0.50f, 0.56f, 0.85f, false)
                 ),
                 showSealsOnProforma = true,
-                sellerSigSource = "DIRECTOR"
+                sellerSigSource = "DIRECTOR",
+                includeDirectorSig = false
             )
 
             DocumentSealScope.PAYROLL_SUMMARY -> InvoiceSealLayoutConfig(
                 elements = mapOf(
-                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.72f, 0.50f, 1.0f, true, scope.defaultSellerTitle),
-                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.24f, 0.50f, 1.0f, true, scope.defaultClientTitle),
-                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.49f, 0.50f, 0.95f, false, scope.defaultThirdTitle),
-                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.86f, 0.50f, 0.95f, true),
-                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.72f, 0.56f, 0.95f, true),
+                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.72f, 0.50f, 1.0f, true, scope.defaultSellerTitle, showSignature = true),
+                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.24f, 0.50f, 1.0f, true, scope.defaultClientTitle, showSignature = true),
+                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.49f, 0.50f, 0.95f, false, scope.defaultThirdTitle, showSignature = true),
+                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.84f, 0.52f, 0.95f, true),
+                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.72f, 0.56f, 0.95f, false, "تأیید مدیرعامل", showSignature = true),
                     InvoiceSealElementKey.TECH_SIG_IMG to InvoiceSealElementSpec(0.49f, 0.56f, 0.85f, false)
                 ),
                 showSealsOnProforma = true,
-                sellerSigSource = "DIRECTOR"
+                sellerSigSource = "DIRECTOR",
+                includeDirectorSig = false
             )
 
             DocumentSealScope.MEETING_MINUTES -> InvoiceSealLayoutConfig(
                 elements = mapOf(
-                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.24f, 0.50f, 1.0f, true, scope.defaultSellerTitle),
-                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.72f, 0.50f, 1.0f, false, scope.defaultClientTitle),
-                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.50f, 0.50f, 0.95f, false, scope.defaultThirdTitle),
-                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.86f, 0.50f, 0.95f, true),
-                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.24f, 0.56f, 0.95f, true),
+                    InvoiceSealElementKey.SELLER_BOX to InvoiceSealElementSpec(0.24f, 0.50f, 1.0f, true, scope.defaultSellerTitle, showSignature = true),
+                    InvoiceSealElementKey.CLIENT_BOX to InvoiceSealElementSpec(0.72f, 0.50f, 1.0f, true, scope.defaultClientTitle, showSignature = true),
+                    InvoiceSealElementKey.THIRD_BOX to InvoiceSealElementSpec(0.50f, 0.50f, 0.95f, false, scope.defaultThirdTitle, showSignature = true),
+                    InvoiceSealElementKey.COMPANY_STAMP to InvoiceSealElementSpec(0.84f, 0.52f, 0.95f, true),
+                    InvoiceSealElementKey.SELLER_SIG_IMG to InvoiceSealElementSpec(0.24f, 0.56f, 0.95f, false, "تأیید مدیرعامل", showSignature = true),
                     InvoiceSealElementKey.TECH_SIG_IMG to InvoiceSealElementSpec(0.55f, 0.56f, 0.85f, false)
                 ),
                 showSealsOnProforma = true,
-                sellerSigSource = "DIRECTOR"
+                sellerSigSource = "DIRECTOR",
+                includeDirectorSig = false
             )
         }
 
@@ -532,7 +692,7 @@ data class InvoiceSealLayoutConfig(
             if (json.isNullOrBlank()) return base
             return try {
                 val root = JSONObject(json)
-                val invoiceCfg = parseSingleScope(root, base)
+                val invoiceCfg = parseSingleScope(root, base, DocumentSealScope.INVOICE)
                 val docMap = mutableMapOf<DocumentSealScope, InvoiceSealLayoutConfig>()
                 val docsObj = root.optJSONObject("docLayouts")
                 if (docsObj != null) {
@@ -540,7 +700,7 @@ data class InvoiceSealLayoutConfig(
                         if (scope != DocumentSealScope.INVOICE && docsObj.has(scope.name)) {
                             val subObj = docsObj.optJSONObject(scope.name)
                             if (subObj != null) {
-                                docMap[scope] = parseSingleScope(subObj, defaultForScope(scope))
+                                docMap[scope] = parseSingleScope(subObj, defaultForScope(scope), scope)
                             }
                         }
                     }

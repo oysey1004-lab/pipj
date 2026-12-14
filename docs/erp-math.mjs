@@ -1504,24 +1504,24 @@ export function nextJournalEntryNo(existingJournals) {
 // ==================== MULTI-DOCUMENT SEAL & CERTIFICATE LAYOUTS ====================
 
 export const DOCUMENT_SEAL_SCOPES = [
-  { key: "INVOICE", labelFa: "پیش‌فاکتور / فاکتور", defaultSellerTitle: "مهر و امضاء فروشنده / مجری", defaultClientTitle: "تأیید و امضاء خریدار / کارفرما", defaultThirdTitle: "تأیید واحد مالی / حسابداری", showProformaOption: true },
-  { key: "SERVICE_CONTRACT", labelFa: "قرارداد خدمات", defaultSellerTitle: "امضاء و مهر مجری", defaultClientTitle: "امضاء و مهر کارفرما", defaultThirdTitle: "تأیید ناظر فنی / مالی", showProformaOption: false },
-  { key: "INSPECTION_REPORT", labelFa: "گزارش فنی بازرسی", defaultSellerTitle: "امضاء بازرس مسئول", defaultClientTitle: "تأیید نماینده کارفرما", defaultThirdTitle: "تأیید مدیر فنی", showProformaOption: false },
-  { key: "COURSE_ROSTER", labelFa: "صورتجلسه حضور و نمرات", defaultSellerTitle: "تأیید واحد آموزش و مدیریت", defaultClientTitle: "امضاء مدرس دوره", defaultThirdTitle: "ناظر آزمون", showProformaOption: false },
-  { key: "PROGRESS_STATEMENT", labelFa: "صورت‌وضعیت کارکرد پیمان", defaultSellerTitle: "مدیرعامل / مجری", defaultClientTitle: "تأیید کارفرما / دستگاه نظارت", defaultThirdTitle: "امور مالی / حسابداری", showProformaOption: false },
-  { key: "OFFICIAL_LETTER", labelFa: "نامه رسمی دبیرخانه", defaultSellerTitle: "با تقدیم احترام — مدیرعامل", defaultClientTitle: "گیرنده / رونوشت", defaultThirdTitle: "دبیرخانه", showProformaOption: false },
-  { key: "PAYROLL_SLIP", labelFa: "فیش حقوقی پرسنل", defaultSellerTitle: "تأیید امور مالی / اداری", defaultClientTitle: "امضای دریافت‌کننده حقوق", defaultThirdTitle: "مدیرعامل", showProformaOption: false },
-  { key: "PAYROLL_SUMMARY", labelFa: "لیست ماهانه حقوق", defaultSellerTitle: "تأیید نهایی: مدیرعامل", defaultClientTitle: "تنظیم و رسیدگی: امور مالی و اداری", defaultThirdTitle: "بازبینی مدیریت", showProformaOption: false },
-  { key: "MEETING_MINUTES", labelFa: "صورتجلسه رسمی", defaultSellerTitle: "تأیید و ابلاغ: مدیرعامل", defaultClientTitle: "دبیر جلسه / نماینده حاضرین", defaultThirdTitle: "مدیر پروژه", showProformaOption: false }
+  { key: "INVOICE", labelFa: "پیش‌فاکتور / فاکتور", defaultSellerTitle: "مهر و امضاء فروشنده / مجری", defaultClientTitle: "تأیید و امضاء خریدار / کارفرما", defaultThirdTitle: "تأیید واحد مالی / حسابداری", primaryRoleLabel: "فروشنده / صادرکننده", thirdRoleLabel: "واحد مالی / حسابداری", clientRoleLabel: "خریدار / کارفرما", supportsTechAutoName: false, showProformaOption: true },
+  { key: "SERVICE_CONTRACT", labelFa: "قرارداد خدمات", defaultSellerTitle: "امضاء و مهر مجری", defaultClientTitle: "امضاء و مهر کارفرما", defaultThirdTitle: "تأیید ناظر فنی / مالی", primaryRoleLabel: "مجری / پیمانکار", thirdRoleLabel: "ناظر فنی / مالی", clientRoleLabel: "کارفرما / طرف دوم", supportsTechAutoName: true, showProformaOption: false },
+  { key: "INSPECTION_REPORT", labelFa: "گزارش فنی بازرسی", defaultSellerTitle: "امضاء بازرس مسئول", defaultClientTitle: "تأیید نماینده کارفرما", defaultThirdTitle: "تأیید مدیر فنی", primaryRoleLabel: "بازرس مسئول", thirdRoleLabel: "مدیر فنی", clientRoleLabel: "نماینده کارفرما", supportsTechAutoName: true, showProformaOption: false },
+  { key: "COURSE_ROSTER", labelFa: "صورتجلسه حضور و نمرات", defaultSellerTitle: "تأیید واحد آموزش و مدیریت", defaultClientTitle: "امضاء مدرس دوره", defaultThirdTitle: "ناظر آزمون", primaryRoleLabel: "واحد آموزش و مدیریت", thirdRoleLabel: "ناظر آزمون", clientRoleLabel: "مدرس دوره", supportsTechAutoName: true, showProformaOption: false },
+  { key: "PROGRESS_STATEMENT", labelFa: "صورت‌وضعیت کارکرد پیمان", defaultSellerTitle: "مدیرعامل / مجری", defaultClientTitle: "تأیید کارفرما / دستگاه نظارت", defaultThirdTitle: "امور مالی / حسابداری", primaryRoleLabel: "مجری / پیمانکار", thirdRoleLabel: "امور مالی / حسابداری", clientRoleLabel: "کارفرما / دستگاه نظارت", supportsTechAutoName: false, showProformaOption: false },
+  { key: "OFFICIAL_LETTER", labelFa: "نامه رسمی دبیرخانه", defaultSellerTitle: "با تقدیم احترام — مدیرعامل", defaultClientTitle: "گیرنده / رونوشت", defaultThirdTitle: "دبیرخانه", primaryRoleLabel: "امضاکننده نامه / مدیرعامل", thirdRoleLabel: "دبیرخانه", clientRoleLabel: "گیرنده / رونوشت", supportsTechAutoName: false, showProformaOption: false },
+  { key: "PAYROLL_SLIP", labelFa: "فیش حقوقی پرسنل", defaultSellerTitle: "تأیید امور مالی / اداری", defaultClientTitle: "امضای دریافت‌کننده حقوق", defaultThirdTitle: "مدیرعامل", primaryRoleLabel: "امور مالی / اداری", thirdRoleLabel: "تأیید ثانویه", clientRoleLabel: "دریافت‌کننده حقوق", supportsTechAutoName: false, showProformaOption: false },
+  { key: "PAYROLL_SUMMARY", labelFa: "لیست ماهانه حقوق", defaultSellerTitle: "تأیید نهایی: مدیرعامل", defaultClientTitle: "تنظیم و رسیدگی: امور مالی و اداری", defaultThirdTitle: "بازبینی مدیریت", primaryRoleLabel: "تأیید نهایی (مدیرعامل)", thirdRoleLabel: "بازبینی مدیریت", clientRoleLabel: "تنظیم و رسیدگی (مالی)", supportsTechAutoName: false, showProformaOption: false },
+  { key: "MEETING_MINUTES", labelFa: "صورتجلسه رسمی", defaultSellerTitle: "تأیید و ابلاغ: مدیرعامل", defaultClientTitle: "دبیر جلسه / نماینده حاضرین", defaultThirdTitle: "مدیر پروژه", primaryRoleLabel: "تأیید و ابلاغ (مدیرعامل)", thirdRoleLabel: "مدیر پروژه", clientRoleLabel: "دبیر جلسه / حاضرین", supportsTechAutoName: false, showProformaOption: false }
 ];
 
 export const SEAL_ELEMENT_KEYS = [
-  { key: "SELLER_BOX", labelFa: "کادر اول (صادرکننده / مجری)", supportsCustomText: true, baseHalfW: 0.21, baseHalfH: 0.28 },
-  { key: "CLIENT_BOX", labelFa: "کادر دوم (کارفرما / مدرس / دریافت‌کننده)", supportsCustomText: true, baseHalfW: 0.21, baseHalfH: 0.28 },
-  { key: "THIRD_BOX", labelFa: "کادر سوم (امور مالی / نظارت / فنی)", supportsCustomText: true, baseHalfW: 0.16, baseHalfH: 0.27 },
+  { key: "SELLER_BOX", labelFa: "ستون اول (صادرکننده / بازرس)", supportsCustomText: true, baseHalfW: 0.21, baseHalfH: 0.28 },
+  { key: "CLIENT_BOX", labelFa: "ستون مقابل (کارفرما / مدرس / گیرنده)", supportsCustomText: true, baseHalfW: 0.21, baseHalfH: 0.28 },
+  { key: "THIRD_BOX", labelFa: "ستون میانی (مدیر فنی / امور مالی / ناظر)", supportsCustomText: true, baseHalfW: 0.16, baseHalfH: 0.27 },
   { key: "COMPANY_STAMP", labelFa: "مهر شرکت (مستقل)", supportsCustomText: false, baseHalfW: 0.085, baseHalfH: 0.25 },
-  { key: "SELLER_SIG_IMG", labelFa: "امضای اول / مدیریت", supportsCustomText: false, baseHalfW: 0.115, baseHalfH: 0.18 },
-  { key: "TECH_SIG_IMG", labelFa: "امضای دوم / کارشناس یا مدیر فنی", supportsCustomText: false, baseHalfW: 0.115, baseHalfH: 0.18 }
+  { key: "SELLER_SIG_IMG", labelFa: "ستون مستقل مدیرعامل", supportsCustomText: true, baseHalfW: 0.115, baseHalfH: 0.18 },
+  { key: "TECH_SIG_IMG", labelFa: "امضای دوم / کارشناس یا مدیر فنی (اختیاری)", supportsCustomText: false, baseHalfW: 0.115, baseHalfH: 0.18 }
 ];
 
 function clampSealSpec(spec) {
@@ -1531,35 +1531,54 @@ function clampSealSpec(spec) {
     scale: Math.min(2.0, Math.max(0.45, Number(spec.scale) || 1.0)),
     sigScale: Math.min(2.0, Math.max(0.45, Number(spec.sigScale) || 1.0)),
     visible: spec.visible !== false,
-    customText: String(spec.customText ?? spec.text ?? "").slice(0, 80)
+    showSignature: spec.showSignature !== undefined ? !!spec.showSignature : true,
+    customText: String(spec.customText ?? spec.text ?? "").slice(0, 80),
+    signerName: String(spec.signerName ?? "").slice(0, 80)
   };
 }
 
 export function defaultSealConfigForScope(scopeKey = "INVOICE") {
   const meta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === scopeKey) || DOCUMENT_SEAL_SCOPES[0];
-  const mk = (x, y, scale, visible, customText = "", sigScale = 1.0) => ({ x, y, scale, sigScale, visible, customText });
+  const mk = (x, y, scale, visible, customText = "", sigScale = 1.0, showSignature = true, signerName = "") => ({
+    x,
+    y,
+    scale,
+    sigScale,
+    visible,
+    showSignature,
+    customText,
+    signerName
+  });
   const map = {
     INVOICE: {
       showSealsOnProforma: true,
       sellerSigSource: "AUTO",
+      stampAttachment: "SIGNATURES",
+      alwaysShowClientSlot: false,
+      includeDirectorSig: false,
+      unifiedBoxScale: 1.0,
       elements: {
-        SELLER_BOX: mk(0.65, 0.50, 1.0, true, meta.defaultSellerTitle),
-        CLIENT_BOX: mk(0.19, 0.50, 1.0, true, meta.defaultClientTitle),
-        THIRD_BOX: mk(0.50, 0.50, 1.0, false, meta.defaultThirdTitle),
-        COMPANY_STAMP: mk(0.84, 0.50, 1.0, true),
-        SELLER_SIG_IMG: mk(0.66, 0.54, 1.0, true),
+        SELLER_BOX: mk(0.65, 0.50, 1.0, true, meta.defaultSellerTitle, 1.0, true),
+        CLIENT_BOX: mk(0.19, 0.50, 1.0, true, meta.defaultClientTitle, 1.0, true),
+        THIRD_BOX: mk(0.50, 0.50, 1.0, false, meta.defaultThirdTitle, 1.0, true),
+        COMPANY_STAMP: mk(0.84, 0.52, 0.95, true),
+        SELLER_SIG_IMG: mk(0.66, 0.54, 1.0, false, "تأیید مدیرعامل", 1.0, true),
         TECH_SIG_IMG: mk(0.48, 0.54, 0.90, false)
       }
     },
     SERVICE_CONTRACT: {
       showSealsOnProforma: true,
       sellerSigSource: "DIRECTOR",
+      stampAttachment: "SIGNATURES",
+      alwaysShowClientSlot: false,
+      includeDirectorSig: false,
+      unifiedBoxScale: 1.0,
       elements: {
-        SELLER_BOX: mk(0.68, 0.50, 1.0, true, meta.defaultSellerTitle),
-        CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle),
-        THIRD_BOX: mk(0.50, 0.50, 1.0, false, meta.defaultThirdTitle),
-        COMPANY_STAMP: mk(0.86, 0.50, 1.0, true),
-        SELLER_SIG_IMG: mk(0.68, 0.55, 1.0, true),
+        SELLER_BOX: mk(0.68, 0.50, 1.0, true, meta.defaultSellerTitle, 1.0, true),
+        CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle, 1.0, true),
+        THIRD_BOX: mk(0.50, 0.50, 1.0, false, meta.defaultThirdTitle, 1.0, true),
+        COMPANY_STAMP: mk(0.84, 0.52, 0.95, true),
+        SELLER_SIG_IMG: mk(0.68, 0.55, 1.0, false, "تأیید مدیرعامل", 1.0, true),
         TECH_SIG_IMG: mk(0.49, 0.55, 0.90, false)
       }
     },
@@ -1571,83 +1590,107 @@ export function defaultSealConfigForScope(scopeKey = "INVOICE") {
       includeDirectorSig: false,
       unifiedBoxScale: 1.0,
       elements: {
-        SELLER_BOX: mk(0.66, 0.50, 1.0, true, meta.defaultSellerTitle),
-        CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle),
-        THIRD_BOX: mk(0.49, 0.50, 0.95, true, meta.defaultThirdTitle),
+        SELLER_BOX: mk(0.66, 0.50, 1.0, true, meta.defaultSellerTitle, 1.0, true),
+        CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle, 1.0, true),
+        THIRD_BOX: mk(0.49, 0.50, 0.95, true, meta.defaultThirdTitle, 1.0, true),
         COMPANY_STAMP: mk(0.84, 0.52, 0.95, true),
-        SELLER_SIG_IMG: mk(0.66, 0.56, 0.95, false, "تأیید مدیرعامل"),
+        SELLER_SIG_IMG: mk(0.66, 0.56, 0.95, false, "تأیید مدیرعامل", 1.0, true),
         TECH_SIG_IMG: mk(0.49, 0.56, 0.85, true)
       }
     },
     COURSE_ROSTER: {
       showSealsOnProforma: true,
       sellerSigSource: "DIRECTOR",
+      stampAttachment: "SIGNATURES",
+      alwaysShowClientSlot: false,
+      includeDirectorSig: false,
+      unifiedBoxScale: 1.0,
       elements: {
-        SELLER_BOX: mk(0.68, 0.50, 1.0, true, meta.defaultSellerTitle),
-        CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle),
-        THIRD_BOX: mk(0.48, 0.50, 0.95, false, meta.defaultThirdTitle),
-        COMPANY_STAMP: mk(0.86, 0.50, 0.95, true),
-        SELLER_SIG_IMG: mk(0.68, 0.56, 0.95, true),
+        SELLER_BOX: mk(0.68, 0.50, 1.0, true, meta.defaultSellerTitle, 1.0, true),
+        CLIENT_BOX: mk(0.20, 0.50, 1.0, true, meta.defaultClientTitle, 1.0, true),
+        THIRD_BOX: mk(0.48, 0.50, 0.95, false, meta.defaultThirdTitle, 1.0, true),
+        COMPANY_STAMP: mk(0.84, 0.52, 0.95, true),
+        SELLER_SIG_IMG: mk(0.68, 0.56, 0.95, false, "تأیید مدیرعامل", 1.0, true),
         TECH_SIG_IMG: mk(0.48, 0.56, 0.85, false)
       }
     },
     PROGRESS_STATEMENT: {
       showSealsOnProforma: true,
       sellerSigSource: "DIRECTOR",
+      stampAttachment: "SIGNATURES",
+      alwaysShowClientSlot: false,
+      includeDirectorSig: false,
+      unifiedBoxScale: 1.0,
       elements: {
-        SELLER_BOX: mk(0.80, 0.50, 1.0, true, meta.defaultSellerTitle),
-        THIRD_BOX: mk(0.49, 0.50, 1.0, true, meta.defaultThirdTitle),
-        CLIENT_BOX: mk(0.18, 0.50, 1.0, true, meta.defaultClientTitle),
-        COMPANY_STAMP: mk(0.89, 0.50, 0.95, true),
-        SELLER_SIG_IMG: mk(0.79, 0.56, 0.90, true),
+        SELLER_BOX: mk(0.80, 0.50, 1.0, true, meta.defaultSellerTitle, 1.0, true),
+        THIRD_BOX: mk(0.49, 0.50, 1.0, true, meta.defaultThirdTitle, 1.0, true),
+        CLIENT_BOX: mk(0.18, 0.50, 1.0, true, meta.defaultClientTitle, 1.0, true),
+        COMPANY_STAMP: mk(0.84, 0.52, 0.95, true),
+        SELLER_SIG_IMG: mk(0.79, 0.56, 0.90, false, "تأیید مدیرعامل", 1.0, true),
         TECH_SIG_IMG: mk(0.49, 0.56, 0.85, false)
       }
     },
     OFFICIAL_LETTER: {
       showSealsOnProforma: true,
       sellerSigSource: "DIRECTOR",
+      stampAttachment: "SIGNATURES",
+      alwaysShowClientSlot: false,
+      includeDirectorSig: false,
+      unifiedBoxScale: 1.0,
       elements: {
-        SELLER_BOX: mk(0.24, 0.50, 1.0, true, meta.defaultSellerTitle),
-        CLIENT_BOX: mk(0.72, 0.50, 1.0, false, meta.defaultClientTitle),
-        THIRD_BOX: mk(0.50, 0.50, 0.95, false, meta.defaultThirdTitle),
-        COMPANY_STAMP: mk(0.45, 0.50, 1.0, true),
-        SELLER_SIG_IMG: mk(0.24, 0.56, 1.0, true),
+        SELLER_BOX: mk(0.24, 0.50, 1.0, true, meta.defaultSellerTitle, 1.0, true),
+        CLIENT_BOX: mk(0.72, 0.50, 1.0, false, meta.defaultClientTitle, 1.0, true),
+        THIRD_BOX: mk(0.50, 0.50, 0.95, false, meta.defaultThirdTitle, 1.0, true),
+        COMPANY_STAMP: mk(0.50, 0.52, 0.95, true),
+        SELLER_SIG_IMG: mk(0.24, 0.56, 1.0, false, "تأیید مدیرعامل", 1.0, true),
         TECH_SIG_IMG: mk(0.56, 0.56, 0.85, false)
       }
     },
     PAYROLL_SLIP: {
       showSealsOnProforma: true,
       sellerSigSource: "DIRECTOR",
+      stampAttachment: "SIGNATURES",
+      alwaysShowClientSlot: false,
+      includeDirectorSig: false,
+      unifiedBoxScale: 1.0,
       elements: {
-        SELLER_BOX: mk(0.74, 0.50, 0.95, false, meta.defaultSellerTitle),
-        CLIENT_BOX: mk(0.22, 0.50, 0.95, false, meta.defaultClientTitle),
-        THIRD_BOX: mk(0.50, 0.50, 0.95, false, meta.defaultThirdTitle),
-        COMPANY_STAMP: mk(0.16, 0.50, 0.92, true),
-        SELLER_SIG_IMG: mk(0.74, 0.56, 0.90, false),
+        SELLER_BOX: mk(0.74, 0.50, 0.95, true, meta.defaultSellerTitle, 1.0, true),
+        CLIENT_BOX: mk(0.22, 0.50, 0.95, true, meta.defaultClientTitle, 1.0, false),
+        THIRD_BOX: mk(0.50, 0.50, 0.95, false, meta.defaultThirdTitle, 1.0, true),
+        COMPANY_STAMP: mk(0.84, 0.52, 0.92, true),
+        SELLER_SIG_IMG: mk(0.74, 0.56, 0.90, false, "تأیید مدیرعامل", 1.0, true),
         TECH_SIG_IMG: mk(0.50, 0.56, 0.85, false)
       }
     },
     PAYROLL_SUMMARY: {
       showSealsOnProforma: true,
       sellerSigSource: "DIRECTOR",
+      stampAttachment: "SIGNATURES",
+      alwaysShowClientSlot: false,
+      includeDirectorSig: false,
+      unifiedBoxScale: 1.0,
       elements: {
-        SELLER_BOX: mk(0.72, 0.50, 1.0, true, meta.defaultSellerTitle),
-        CLIENT_BOX: mk(0.24, 0.50, 1.0, true, meta.defaultClientTitle),
-        THIRD_BOX: mk(0.49, 0.50, 0.95, false, meta.defaultThirdTitle),
-        COMPANY_STAMP: mk(0.86, 0.50, 0.95, true),
-        SELLER_SIG_IMG: mk(0.72, 0.56, 0.95, true),
+        SELLER_BOX: mk(0.72, 0.50, 1.0, true, meta.defaultSellerTitle, 1.0, true),
+        CLIENT_BOX: mk(0.24, 0.50, 1.0, true, meta.defaultClientTitle, 1.0, true),
+        THIRD_BOX: mk(0.49, 0.50, 0.95, false, meta.defaultThirdTitle, 1.0, true),
+        COMPANY_STAMP: mk(0.84, 0.52, 0.95, true),
+        SELLER_SIG_IMG: mk(0.72, 0.56, 0.95, false, "تأیید مدیرعامل", 1.0, true),
         TECH_SIG_IMG: mk(0.49, 0.56, 0.85, false)
       }
     },
     MEETING_MINUTES: {
       showSealsOnProforma: true,
       sellerSigSource: "DIRECTOR",
+      stampAttachment: "SIGNATURES",
+      alwaysShowClientSlot: false,
+      includeDirectorSig: false,
+      unifiedBoxScale: 1.0,
       elements: {
-        SELLER_BOX: mk(0.24, 0.50, 1.0, true, meta.defaultSellerTitle),
-        CLIENT_BOX: mk(0.72, 0.50, 1.0, false, meta.defaultClientTitle),
-        THIRD_BOX: mk(0.50, 0.50, 0.95, false, meta.defaultThirdTitle),
-        COMPANY_STAMP: mk(0.86, 0.50, 0.95, true),
-        SELLER_SIG_IMG: mk(0.24, 0.56, 0.95, true),
+        SELLER_BOX: mk(0.24, 0.50, 1.0, true, meta.defaultSellerTitle, 1.0, true),
+        CLIENT_BOX: mk(0.72, 0.50, 1.0, true, meta.defaultClientTitle, 1.0, true),
+        THIRD_BOX: mk(0.50, 0.50, 0.95, false, meta.defaultThirdTitle, 1.0, true),
+        COMPANY_STAMP: mk(0.84, 0.52, 0.95, true),
+        SELLER_SIG_IMG: mk(0.24, 0.56, 0.95, false, "تأیید مدیرعامل", 1.0, true),
         TECH_SIG_IMG: mk(0.55, 0.56, 0.85, false)
       }
     }
@@ -1659,7 +1702,7 @@ function normalizeStampAttachment(raw) {
   return raw === "CERTIFICATE" ? "CERTIFICATE" : "SIGNATURES";
 }
 
-function mergeSingleScopeObj(rawObj, fallback) {
+function mergeSingleScopeObj(rawObj, fallback, scopeKey = "INVOICE") {
   if (!rawObj || typeof rawObj !== "object") return { ...fallback };
   const elements = {};
   for (const kMeta of SEAL_ELEMENT_KEYS) {
@@ -1672,9 +1715,21 @@ function mergeSingleScopeObj(rawObj, fallback) {
           scale: r.scale ?? def.scale,
           sigScale: r.sigScale ?? def.sigScale ?? 1.0,
           visible: r.visible !== undefined ? !!r.visible : def.visible,
-          text: r.text !== undefined ? r.text : (r.customText !== undefined ? r.customText : def.customText)
+          showSignature: r.showSignature !== undefined ? !!r.showSignature : (def.showSignature !== false),
+          text: r.text !== undefined ? r.text : (r.customText !== undefined ? r.customText : def.customText),
+          signerName: r.signerName !== undefined ? r.signerName : (def.signerName ?? "")
         })
       : { ...def };
+  }
+  // Legacy migration: preserve SELLER_SIG_IMG.visible=false on non-inspection docs as SELLER_BOX.showSignature
+  const rawSeller = rawObj.SELLER_BOX;
+  const rawSellerSig = rawObj.SELLER_SIG_IMG;
+  if (
+    scopeKey !== "INSPECTION_REPORT" &&
+    rawSeller && typeof rawSeller === "object" && rawSeller.showSignature === undefined &&
+    rawSellerSig && typeof rawSellerSig === "object" && rawSellerSig.visible !== undefined
+  ) {
+    elements.SELLER_BOX = { ...elements.SELLER_BOX, showSignature: !!rawSellerSig.visible };
   }
   const rawBoxScale = Number(rawObj.unifiedBoxScale ?? fallback.unifiedBoxScale ?? 1.0) || 1.0;
   return {
@@ -1688,159 +1743,168 @@ function mergeSingleScopeObj(rawObj, fallback) {
   };
 }
 
-export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
-  const safeCfg = cfg || defaultSealConfigForScope("INSPECTION_REPORT");
+export function resolveAutoSignerNames(scopeKey = "INSPECTION_REPORT", cfg = null, workspace = {}, opts = {}) {
+  const scopeMeta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === scopeKey) || DOCUMENT_SEAL_SCOPES[0];
+  const sellerSigSource = cfg?.sellerSigSource || "AUTO";
+  const dirWs = String(workspace?.directorName || "").trim();
+  const techWs = String(workspace?.techDirectorName || "").trim();
+  const sellerFb = String(opts.sellerSignerName ?? opts.sellerSignerNameFallback ?? "").trim();
+  const thirdFb = String(opts.thirdSignerName ?? opts.thirdSignerNameFallback ?? "").trim();
+  const directorFb = String(opts.directorSignerName ?? opts.directorSignerNameFallback ?? "").trim();
+  const clientFb = String(opts.clientSignerName ?? opts.clientSignerNameFallback ?? "").trim();
+
+  let sellerAutoName = "";
+  if (scopeKey === "INSPECTION_REPORT") {
+    sellerAutoName = sellerFb;
+  } else if (sellerSigSource === "EXPERT") {
+    sellerAutoName = sellerFb || dirWs;
+  } else if (sellerSigSource === "TECH_DIRECTOR") {
+    sellerAutoName = thirdFb || techWs;
+  } else if (scopeKey === "PAYROLL_SLIP") {
+    sellerAutoName = sellerFb;
+  } else {
+    sellerAutoName = sellerFb || dirWs;
+  }
+
+  const thirdAutoName = scopeMeta.supportsTechAutoName ? (thirdFb || techWs) : thirdFb;
+  const directorAutoName = directorFb || dirWs;
+  const clientAutoName = clientFb;
+  return { sellerAutoName, thirdAutoName, directorAutoName, clientAutoName };
+}
+
+export function resolveUnifiedSlots(scopeKey = "INSPECTION_REPORT", cfg = null, workspace = {}, opts = {}) {
+  const scopeMeta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === scopeKey) || DOCUMENT_SEAL_SCOPES[0];
+  const safeCfg = cfg || defaultSealConfigForScope(scopeMeta.key);
   const els = safeCfg.elements || {};
-  const useDigitalStamp = opts.useDigitalStamp !== undefined
-    ? !!opts.useDigitalStamp
-    : (workspace?.useDigitalStampOnPdf !== false);
+  const useDigitalStamp = opts.useDigitalStamp !== undefined ? !!opts.useDigitalStamp : true;
+  const isProforma = !!opts.isProforma;
+  const sealsAllowed = useDigitalStamp && (!(scopeMeta.showProformaOption && isProforma) || safeCfg.showSealsOnProforma !== false);
   const allowSellerSig = opts.allowSellerSig !== false;
   const isEditorPreview = !!opts.isEditorPreview;
+
   const inspectorStrokeData = String(opts.expertSigStroke ?? opts.inspectorStrokeData ?? "").trim();
   const clientStrokeData = String(opts.clientSigStroke ?? opts.clientStrokeData ?? "").trim();
   const thirdStrokeData = String(opts.thirdStrokeData ?? "").trim();
   const expertDigitalSigBase64 = String(opts.expertDigitalSigBase64 ?? "").trim();
   const clientDigitalSigBase64 = String(opts.clientDigitalSigBase64 ?? "").trim();
-  const scopeMeta = DOCUMENT_SEAL_SCOPES.find((s) => s.key === "INSPECTION_REPORT") || DOCUMENT_SEAL_SCOPES[2];
 
-  const sellerBoxSpec = els.SELLER_BOX || { visible: true, customText: scopeMeta.defaultSellerTitle, sigScale: 1.0 };
-  const thirdBoxSpec = els.THIRD_BOX || { visible: true, customText: scopeMeta.defaultThirdTitle, sigScale: 1.0 };
-  const directorSpec = els.SELLER_SIG_IMG || { visible: false, customText: "تأیید مدیرعامل", scale: 0.95 };
-  const clientBoxSpec = els.CLIENT_BOX || { visible: true, customText: scopeMeta.defaultClientTitle, sigScale: 1.0 };
+  const sellerBoxSpec = els.SELLER_BOX || { visible: true, showSignature: true, customText: scopeMeta.defaultSellerTitle, signerName: "", sigScale: 1.0 };
+  const thirdBoxSpec = els.THIRD_BOX || { visible: false, showSignature: true, customText: scopeMeta.defaultThirdTitle, signerName: "", sigScale: 1.0 };
+  const directorSpec = els.SELLER_SIG_IMG || { visible: false, showSignature: true, customText: "تأیید مدیرعامل", signerName: "", scale: 1.0, sigScale: 1.0 };
+  const clientBoxSpec = els.CLIENT_BOX || { visible: true, showSignature: true, customText: scopeMeta.defaultClientTitle, signerName: "", sigScale: 1.0 };
 
   const clampSigS = (v) => Math.min(2.0, Math.max(0.45, Number(v) || 1.0));
-  const inspSigScale = clampSigS(sellerBoxSpec.sigScale);
-  const techSigScale = clampSigS(thirdBoxSpec.sigScale);
-  const dirSigScale = clampSigS(directorSpec.scale);
-  const cliSigScale = clampSigS(clientBoxSpec.sigScale);
-
+  const autoNames = resolveAutoSignerNames(scopeMeta.key, safeCfg, workspace, opts);
   const slots = [];
 
-  const inspectorDigital = useDigitalStamp && allowSellerSig ? expertDigitalSigBase64 : "";
-  const hasInspector = !!inspectorStrokeData || !!inspectorDigital;
-  if (sellerBoxSpec.visible !== false && hasInspector) {
+  // 1. Primary Issuer / Inspector / Seller column
+  if (sellerBoxSpec.visible !== false) {
+    const showSig = sellerBoxSpec.showSignature !== false;
+    const sigAllowed = sealsAllowed && allowSellerSig && showSig;
+    let stroke = "";
+    let img = "";
+    if (sigAllowed) {
+      if (scopeMeta.key === "INSPECTION_REPORT") {
+        stroke = inspectorStrokeData;
+        img = stroke ? "" : expertDigitalSigBase64;
+      } else {
+        const src = safeCfg.sellerSigSource || "AUTO";
+        if (src === "EXPERT") {
+          stroke = inspectorStrokeData;
+          img = stroke ? "" : expertDigitalSigBase64;
+        } else if (src === "TECH_DIRECTOR") {
+          img = String(workspace?.techDirectorSignatureBase64 || "").trim();
+        } else if (src === "DIRECTOR") {
+          img = String(workspace?.directorSignatureBase64 || "").trim();
+        } else {
+          img = String(workspace?.directorSignatureBase64 || "").trim();
+          if (!img) {
+            stroke = inspectorStrokeData;
+            if (!stroke) img = expertDigitalSigBase64;
+          }
+        }
+      }
+    }
+    const effectiveName = String(sellerBoxSpec.signerName || "").trim() || autoNames.sellerAutoName;
     slots.push({
-      key: "INSPECTOR",
-      title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
-      strokeData: inspectorStrokeData,
-      imageBase64: inspectorStrokeData ? "" : inspectorDigital,
-      isPreviewPlaceholder: false,
-      sigScale: inspSigScale
+      key: scopeMeta.key === "INSPECTION_REPORT" ? "INSPECTOR" : "SELLER",
+      title: sellerBoxSpec.customText || opts.sellerTitleOverride || scopeMeta.defaultSellerTitle,
+      signerName: effectiveName,
+      showSignature: showSig,
+      strokeData: stroke,
+      imageBase64: img,
+      isPreviewPlaceholder: isEditorPreview && showSig && !stroke && !img,
+      sigScale: clampSigS(sellerBoxSpec.sigScale)
     });
   }
 
-  const techDigital = useDigitalStamp && allowSellerSig ? String(workspace?.techDirectorSignatureBase64 || "").trim() : "";
-  const hasTech = !!thirdStrokeData || !!techDigital;
-  if (thirdBoxSpec.visible !== false && hasTech) {
+  // 2. Third / Technical Director / Finance / Audit column
+  if (thirdBoxSpec.visible !== false) {
+    const showSig = thirdBoxSpec.showSignature !== false;
+    const sigAllowed = sealsAllowed && allowSellerSig && showSig;
+    const stroke = sigAllowed ? thirdStrokeData : "";
+    const img = (sigAllowed && !stroke && scopeMeta.supportsTechAutoName)
+      ? String(workspace?.techDirectorSignatureBase64 || "").trim()
+      : "";
+    const effectiveName = String(thirdBoxSpec.signerName || "").trim() || autoNames.thirdAutoName;
     slots.push({
       key: "TECH_DIRECTOR",
-      title: thirdBoxSpec.customText || scopeMeta.defaultThirdTitle,
-      strokeData: thirdStrokeData,
-      imageBase64: thirdStrokeData ? "" : techDigital,
-      isPreviewPlaceholder: false,
-      sigScale: techSigScale
+      title: thirdBoxSpec.customText || opts.thirdTitleOverride || scopeMeta.defaultThirdTitle,
+      signerName: effectiveName,
+      showSignature: showSig,
+      strokeData: stroke,
+      imageBase64: img,
+      isPreviewPlaceholder: isEditorPreview && showSig && !stroke && !img,
+      sigScale: clampSigS(thirdBoxSpec.sigScale)
     });
   }
 
-  const directorDigital = useDigitalStamp && allowSellerSig ? String(workspace?.directorSignatureBase64 || "").trim() : "";
-  const directorEnabled = !!safeCfg.includeDirectorSig || safeCfg.sellerSigSource === "DIRECTOR" || safeCfg.sellerSigSource === "AUTO";
-  if (directorEnabled && directorDigital) {
+  // 3. Independent Managing Director column
+  if (safeCfg.includeDirectorSig) {
+    const showSig = directorSpec.showSignature !== false;
+    const sigAllowed = sealsAllowed && allowSellerSig && showSig;
+    const img = sigAllowed ? String(workspace?.directorSignatureBase64 || "").trim() : "";
+    const effectiveName = String(directorSpec.signerName || "").trim() || autoNames.directorAutoName;
+    const rawSigScale = Number(directorSpec.sigScale);
+    const dirSigScale = Number.isFinite(rawSigScale) && Math.abs(rawSigScale - 1.0) > 0.002
+      ? clampSigS(rawSigScale)
+      : clampSigS(directorSpec.scale);
     slots.push({
       key: "DIRECTOR",
       title: directorSpec.customText || "تأیید مدیرعامل",
+      signerName: effectiveName,
+      showSignature: showSig,
       strokeData: "",
-      imageBase64: directorDigital,
-      isPreviewPlaceholder: false,
+      imageBase64: img,
+      isPreviewPlaceholder: isEditorPreview && showSig && !img,
       sigScale: dirSigScale
     });
   }
 
-  const clientDigital = useDigitalStamp ? clientDigitalSigBase64 : "";
-  const hasClient = !!clientStrokeData || !!clientDigital;
-  if (clientBoxSpec.visible !== false && (hasClient || !!safeCfg.alwaysShowClientSlot)) {
+  // 4. Client / Counterparty / Instructor / Recipient column
+  if (clientBoxSpec.visible !== false) {
+    const showSig = clientBoxSpec.showSignature !== false;
+    const sigAllowed = sealsAllowed && showSig;
+    const stroke = sigAllowed ? clientStrokeData : "";
+    const img = (sigAllowed && !stroke) ? clientDigitalSigBase64 : "";
+    const effectiveName = String(clientBoxSpec.signerName || "").trim() || autoNames.clientAutoName;
     slots.push({
       key: "CLIENT",
-      title: clientBoxSpec.customText || scopeMeta.defaultClientTitle,
-      strokeData: clientStrokeData,
-      imageBase64: clientStrokeData ? "" : clientDigital,
-      isPreviewPlaceholder: false,
-      sigScale: cliSigScale
+      title: clientBoxSpec.customText || opts.clientTitleOverride || scopeMeta.defaultClientTitle,
+      signerName: effectiveName,
+      showSignature: showSig,
+      strokeData: stroke,
+      imageBase64: img,
+      isPreviewPlaceholder: isEditorPreview && showSig && !stroke && !img,
+      sigScale: clampSigS(clientBoxSpec.sigScale)
     });
   }
 
-  if (slots.length === 0) {
-    const wsDir = useDigitalStamp && allowSellerSig ? String(workspace?.directorSignatureBase64 || "").trim() : "";
-    if (wsDir && (directorEnabled || sellerBoxSpec.visible === false)) {
-      slots.push({
-        key: "DIRECTOR",
-        title: directorSpec.customText || "تأیید مدیرعامل",
-        strokeData: "",
-        imageBase64: wsDir,
-        isPreviewPlaceholder: false,
-        sigScale: dirSigScale
-      });
-    } else if (isEditorPreview) {
-      if (sellerBoxSpec.visible !== false) {
-        slots.push({
-          key: "INSPECTOR",
-          title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
-          strokeData: "",
-          imageBase64: "",
-          isPreviewPlaceholder: true,
-          sigScale: inspSigScale
-        });
-      }
-      if (thirdBoxSpec.visible !== false && String(workspace?.techDirectorSignatureBase64 || "").trim()) {
-        slots.push({
-          key: "TECH_DIRECTOR",
-          title: thirdBoxSpec.customText || scopeMeta.defaultThirdTitle,
-          strokeData: "",
-          imageBase64: useDigitalStamp && allowSellerSig ? String(workspace.techDirectorSignatureBase64).trim() : "",
-          isPreviewPlaceholder: !useDigitalStamp,
-          sigScale: techSigScale
-        });
-      }
-      if (clientBoxSpec.visible !== false) {
-        slots.push({
-          key: "CLIENT",
-          title: clientBoxSpec.customText || scopeMeta.defaultClientTitle,
-          strokeData: "",
-          imageBase64: "",
-          isPreviewPlaceholder: true,
-          sigScale: cliSigScale
-        });
-      }
-      if (slots.length === 0) {
-        slots.push({
-          key: "INSPECTOR",
-          title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
-          strokeData: "",
-          imageBase64: "",
-          isPreviewPlaceholder: true,
-          sigScale: inspSigScale
-        });
-      }
-    } else if (sellerBoxSpec.visible !== false || thirdBoxSpec.visible !== false || clientBoxSpec.visible !== false) {
-      slots.push({
-        key: "INSPECTOR",
-        title: sellerBoxSpec.customText || scopeMeta.defaultSellerTitle,
-        strokeData: "",
-        imageBase64: "",
-        isPreviewPlaceholder: false,
-        sigScale: inspSigScale
-      });
-    }
-  } else if (isEditorPreview && slots.length === 1 && clientBoxSpec.visible !== false && slots[0].key !== "CLIENT") {
-    slots.push({
-      key: "CLIENT",
-      title: clientBoxSpec.customText || scopeMeta.defaultClientTitle,
-      strokeData: "",
-      imageBase64: "",
-      isPreviewPlaceholder: true,
-      sigScale: cliSigScale
-    });
-  }
   return slots;
+}
+
+export function resolveUnifiedInspectionSlots(cfg, workspace = {}, opts = {}) {
+  return resolveUnifiedSlots("INSPECTION_REPORT", cfg, workspace, opts);
 }
 
 export function parseSealLayouts(jsonStr) {
@@ -1853,11 +1917,11 @@ export function parseSealLayouts(jsonStr) {
   } catch (_) {
     parsed = null;
   }
-  result.INVOICE = mergeSingleScopeObj(parsed, defaultSealConfigForScope("INVOICE"));
+  result.INVOICE = mergeSingleScopeObj(parsed, defaultSealConfigForScope("INVOICE"), "INVOICE");
   const docLayouts = parsed?.docLayouts && typeof parsed.docLayouts === "object" ? parsed.docLayouts : {};
   for (const s of DOCUMENT_SEAL_SCOPES) {
     if (s.key === "INVOICE") continue;
-    result[s.key] = mergeSingleScopeObj(docLayouts[s.key], defaultSealConfigForScope(s.key));
+    result[s.key] = mergeSingleScopeObj(docLayouts[s.key], defaultSealConfigForScope(s.key), s.key);
   }
   return result;
 }
@@ -1888,8 +1952,15 @@ function scopeCfgToJsonObj(cfg) {
   }
   for (const kMeta of SEAL_ELEMENT_KEYS) {
     const s = clampSealSpec(cfg.elements?.[kMeta.key] || {});
-    const obj = { x: round3(s.x), y: round3(s.y), scale: round3(s.scale), visible: s.visible };
+    const obj = {
+      x: round3(s.x),
+      y: round3(s.y),
+      scale: round3(s.scale),
+      visible: s.visible,
+      showSignature: s.showSignature !== false
+    };
     if (s.customText) obj.text = s.customText;
+    if (s.signerName) obj.signerName = s.signerName;
     if (Math.abs(s.sigScale - 1.0) > 0.002) obj.sigScale = round3(s.sigScale);
     out[kMeta.key] = obj;
   }

@@ -75,9 +75,11 @@ import {
   parseSealLayouts,
   permissionsForUid,
   remainingAnnualLeaveDays,
+  resolveAutoSignerNames,
   resolveSealConfig,
   resolveSingleActiveWorkspace,
   resolveUnifiedInspectionSlots,
+  resolveUnifiedSlots,
   rolesForUid,
   serializeSealLayouts,
   suggestNextEquipmentIdentifier,
@@ -893,41 +895,65 @@ test("inspection report header-matched logo list normalization, reordering, and 
 test("unified inspection report signature slots resolve dynamically (1..4) and serialize stampAttachment", () => {
   const def = defaultSealConfigForScope("INSPECTION_REPORT");
   assert.equal(def.stampAttachment, "SIGNATURES");
-  assert.equal(def.alwaysShowClientSlot, false);
   assert.equal(def.includeDirectorSig, false);
+  assert.equal(def.elements.SELLER_BOX.visible, true);
+  assert.equal(def.elements.THIRD_BOX.visible, true);
+  assert.equal(def.elements.CLIENT_BOX.visible, true);
 
   const ws = {
     name: "پرهام ایمن پرداز جنوب",
+    techDirectorName: "مهندس فنی نمونه",
+    directorName: "مدیرعامل نمونه",
     techDirectorSignatureBase64: "dGVjaA==",
     directorSignatureBase64: "ZGly"
   };
 
-  // Fallback with 0 entered strokes on a workspace without tech/director -> 1 inspector slot
-  const minSlots = resolveUnifiedInspectionSlots(def, { name: "تست" }, { isEditorPreview: false });
-  assert.deepEqual(minSlots.map((s) => s.key), ["INSPECTOR"]);
-
-  // Preview mode shows 2 placeholder columns so dashed divider is previewed
-  const previewSlots = resolveUnifiedInspectionSlots(def, { name: "تست" }, { isEditorPreview: true });
-  assert.deepEqual(previewSlots.map((s) => s.key), ["INSPECTOR", "CLIENT"]);
-
-  // Inspector + Tech + Client = 3 slots
-  const threeSlots = resolveUnifiedInspectionSlots(def, ws, {
-    expertSigStroke: "0.1,0.2;0.6,0.7",
-    clientSigStroke: "0.2,0.3;0.7,0.8",
+  // Default INSPECTION_REPORT keeps 3 compartments (Inspector, Tech Director, Client) so manual wet-ink boxes appear even without strokes
+  const defaultSlots = resolveUnifiedInspectionSlots(def, ws, {
+    sellerSignerNameFallback: "بازرس الف",
+    clientSignerNameFallback: "کارفرمای ب",
     isEditorPreview: false
   });
-  assert.deepEqual(threeSlots.map((s) => s.key), ["INSPECTOR", "TECH_DIRECTOR", "CLIENT"]);
+  assert.deepEqual(defaultSlots.map((s) => s.key), ["INSPECTOR", "TECH_DIRECTOR", "CLIENT"]);
+  assert.equal(defaultSlots[0].signerName, "بازرس الف");
+  assert.equal(defaultSlots[1].signerName, "مهندس فنی نمونه");
+  assert.equal(defaultSlots[2].signerName, "کارفرمای ب");
 
-  // Adding includeDirectorSig expands to 4 slots
-  const fourCfg = { ...def, includeDirectorSig: true };
+  // Hiding THIRD_BOX & CLIENT_BOX narrows to 1 inspector slot
+  const minCfg = {
+    ...def,
+    elements: {
+      ...def.elements,
+      THIRD_BOX: { ...def.elements.THIRD_BOX, visible: false },
+      CLIENT_BOX: { ...def.elements.CLIENT_BOX, visible: false }
+    }
+  };
+  const minSlots = resolveUnifiedInspectionSlots(minCfg, { name: "تست" }, { isEditorPreview: false });
+  assert.deepEqual(minSlots.map((s) => s.key), ["INSPECTOR"]);
+
+  // Adding includeDirectorSig expands to 4 slots; turning off showSignature preserves compartment but omits image/stroke
+  const fourCfg = {
+    ...def,
+    includeDirectorSig: true,
+    elements: {
+      ...def.elements,
+      THIRD_BOX: { ...def.elements.THIRD_BOX, showSignature: false, signerName: "مسئول فنی اختصاصی" }
+    }
+  };
   const fourSlots = resolveUnifiedInspectionSlots(fourCfg, ws, {
     expertSigStroke: "0.1,0.2;0.6,0.7",
     clientSigStroke: "0.2,0.3;0.7,0.8",
     isEditorPreview: false
   });
   assert.deepEqual(fourSlots.map((s) => s.key), ["INSPECTOR", "TECH_DIRECTOR", "DIRECTOR", "CLIENT"]);
+  assert.equal(fourSlots[0].strokeData, "0.1,0.2;0.6,0.7");
+  assert.equal(fourSlots[1].showSignature, false);
+  assert.equal(fourSlots[1].imageBase64, "");
+  assert.equal(fourSlots[1].signerName, "مسئول فنی اختصاصی");
+  assert.equal(fourSlots[2].imageBase64, "ZGly");
+  assert.equal(fourSlots[3].strokeData, "0.2,0.3;0.7,0.8");
 
-  // JSON round-trip preserves CERTIFICATE attachment, alwaysShowClientSlot, includeDirectorSig, and stamp coordinates
+  // JSON round-trip preserves CERTIFICATE attachment, showSignature, signerName, includeDirectorSig, and stamp coordinates
   const layouts = parseSealLayouts("");
   layouts.INSPECTION_REPORT = {
     ...fourCfg,
@@ -944,6 +970,8 @@ test("unified inspection report signature slots resolve dynamically (1..4) and s
   assert.equal(rt.stampAttachment, "CERTIFICATE");
   assert.equal(rt.alwaysShowClientSlot, true);
   assert.equal(rt.includeDirectorSig, true);
+  assert.equal(rt.elements.THIRD_BOX.showSignature, false);
+  assert.equal(rt.elements.THIRD_BOX.signerName, "مسئول فنی اختصاصی");
   assert.ok(Math.abs(rt.elements.COMPANY_STAMP.x - 0.28) < 0.002);
   assert.ok(Math.abs(rt.elements.COMPANY_STAMP.y - 0.44) < 0.002);
 });
@@ -1130,3 +1158,67 @@ test("InspectionCase itemized project expenses and unrestricted commission editi
   assert.ok(modalsJs.includes('id="cfAddExpBtn"'));
   assert.ok(modalsJs.includes("data-del-caseexp"));
 });
+
+test("All 9 document scopes use unified frame, per-signer dual toggles, editable auto names, and remove global PDF stamp switch", () => {
+  const ws = {
+    name: "پرهام ایمن پرداز جنوب",
+    directorName: "مهندس رضایی",
+    techDirectorName: "مهندس کاظمی",
+    directorSignatureBase64: "ZGly",
+    techDirectorSignatureBase64: "dGVjaA=="
+  };
+
+  // Every one of the 9 scopes produces unified signature slots
+  for (const scopeDef of DOCUMENT_SEAL_SCOPES) {
+    const cfg = defaultSealConfigForScope(scopeDef.key);
+    const slots = resolveUnifiedSlots(scopeDef.key, cfg, ws, {
+      sellerSignerNameFallback: scopeDef.key === "INSPECTION_REPORT" ? "مهندس احمدی" : "",
+      clientSignerNameFallback: "کارفرمای نمونه"
+    });
+    assert.ok(slots.length >= 1, `expected >= 1 unified slot for ${scopeDef.key}`);
+  }
+
+  // Dual toggle test: frame visible=true & showSignature=false keeps slot + auto/custom signerName for wet ink without drawing digital sig
+  const invCfg = defaultSealConfigForScope("INVOICE");
+  invCfg.elements.SELLER_BOX.visible = true;
+  invCfg.elements.SELLER_BOX.showSignature = false;
+  invCfg.elements.CLIENT_BOX.visible = true;
+  invCfg.elements.CLIENT_BOX.showSignature = true;
+  invCfg.elements.CLIENT_BOX.signerName = "نماینده سفارشی";
+
+  const autoNames = resolveAutoSignerNames("INVOICE", invCfg, ws, { clientSignerNameFallback: "خریدار الف" });
+  assert.equal(autoNames.sellerAutoName, "مهندس رضایی");
+  assert.equal(autoNames.clientAutoName, "خریدار الف");
+
+  const dualSlots = resolveUnifiedSlots("INVOICE", invCfg, ws, {
+    clientDigitalSigBase64: "Y2xpZW50",
+    clientSignerNameFallback: "خریدار الف"
+  });
+  assert.equal(dualSlots.length, 2);
+  assert.equal(dualSlots[0].showSignature, false);
+  assert.equal(dualSlots[0].imageBase64, "");
+  assert.equal(dualSlots[0].signerName, "مهندس رضایی");
+  assert.equal(dualSlots[1].showSignature, true);
+  assert.equal(dualSlots[1].imageBase64, "Y2xpZW50");
+  assert.equal(dualSlots[1].signerName, "نماینده سفارشی");
+
+  // Legacy migration: SELLER_SIG_IMG.visible=false maps to SELLER_BOX.showSignature=false
+  const migrated = parseSealLayouts(JSON.stringify({
+    SELLER_BOX: { x: 0.65, y: 0.5, scale: 1, visible: true },
+    SELLER_SIG_IMG: { x: 0.66, y: 0.54, scale: 1, visible: false }
+  }));
+  assert.equal(migrated.INVOICE.elements.SELLER_BOX.showSignature, false);
+
+  // Global digital stamp toggle removed from Web settings & PDF studio uses unified frame everywhere
+  const viewsJs = fs.readFileSync("./docs/erp-views.js", "utf8");
+  assert.equal(viewsJs.includes("wsUseDigitalStamp"), false);
+  const appJs = fs.readFileSync("./docs/app.js", "utf8");
+  assert.equal(appJs.includes("wsUseDigitalStamp"), false);
+  const studioJs = fs.readFileSync("./docs/erp-docs-studio.js", "utf8");
+  assert.ok(studioJs.includes("cert-unified-sig-box"));
+  assert.ok(studioJs.includes("data-toggle-box"));
+  assert.ok(studioJs.includes("data-toggle-sig"));
+  assert.ok(studioJs.includes("data-slot-name"));
+  assert.equal(studioJs.includes("renderPartyBoxHtml"), false);
+});
+

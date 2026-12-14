@@ -638,9 +638,6 @@ private fun CourseDetailDialog(
     var deleteDraftTarget by remember { mutableStateOf<CoursePartyInvoice?>(null) }
     var showLinkContractDialog by remember { mutableStateOf(false) }
     var showConvertToContractDialog by remember { mutableStateOf(false) }
-    var useDigitalStampOnExport by remember(course.id, workspace.useDigitalStampOnPdf) {
-        mutableStateOf(workspace.useDigitalStampOnPdf)
-    }
 
     val instructorSigBase64 = remember(staff, course.instructorId, course.instructorUid, course.instructorSignatureBase64) {
         course.instructorSignatureBase64.ifBlank {
@@ -804,22 +801,6 @@ private fun CourseDetailDialog(
                                         Text("اکسل نفرات شرکت")
                                     }
                                 }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        "چاپ مهر شرکت و امضای دیجیتال مدرس/مدیریت روی خروجی PDF",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Switch(
-                                        checked = useDigitalStampOnExport,
-                                        onCheckedChange = { useDigitalStampOnExport = it }
-                                    )
-                                }
-
                                 val issuedCount = course.attendees.count { it.certNo.isNotBlank() }
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -846,7 +827,7 @@ private fun CourseDetailDialog(
                                                     workspace = workspace,
                                                     course = course,
                                                     attendees = course.attendees,
-                                                    useDigitalStamp = useDigitalStampOnExport,
+                                                    useDigitalStamp = true,
                                                     instructorSigBase64 = instructorSigBase64
                                                 )
                                                 viewModel.archiveCourseBatchCertsNow(course)
@@ -870,7 +851,7 @@ private fun CourseDetailDialog(
                                                 context = context,
                                                 workspace = workspace,
                                                 course = course,
-                                                useDigitalStamp = useDigitalStampOnExport,
+                                                useDigitalStamp = true,
                                                 instructorSigBase64 = instructorSigBase64
                                             )
                                             viewModel.archiveCourseRosterNow(course)
@@ -1067,7 +1048,7 @@ private fun CourseDetailDialog(
                                         workspace = workspace,
                                         course = course,
                                         client = linkedClient,
-                                        useDigitalStamp = useDigitalStampOnExport,
+                                        useDigitalStamp = true,
                                         instructorSigBase64 = instructorSigBase64,
                                         partyInvoice = inv,
                                         attendee = linkedAttendee
@@ -1294,7 +1275,7 @@ private fun CourseDetailDialog(
                                                         workspace = workspace,
                                                         course = course,
                                                         attendee = att,
-                                                        useDigitalStamp = useDigitalStampOnExport,
+                                                        useDigitalStamp = true,
                                                         instructorSigBase64 = instructorSigBase64
                                                     )
                                                     viewModel.archiveCourseCertNow(course, att)
@@ -1918,7 +1899,7 @@ private fun CourseDetailDialog(
         CertificateLayoutEditorDialog(
             workspace = workspace,
             course = course,
-            useDigitalStamp = useDigitalStampOnExport,
+            useDigitalStamp = true,
             instructorSigBase64 = instructorSigBase64,
             isAdmin = viewModel.isAdmin,
             onDismiss = { showLayoutEditor = false },
@@ -1941,6 +1922,7 @@ private fun CourseDetailDialog(
             initialScope = sealEditorInitialScope,
             isProforma = course.allInvoices().none { it.invoiceStage >= 1 },
             expertDigitalSigBase64 = instructorSigBase64,
+            clientSignerNameFallback = course.instructorName,
             isAdmin = viewModel.isAdmin,
             onDismiss = { showInvoiceLayoutEditor = false },
             onSaveLayout = { json ->

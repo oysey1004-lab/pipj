@@ -2449,7 +2449,6 @@ private fun CompanySettingsTab(
     var techDirectorName by remember(workspace.id, workspace.techDirectorName) { mutableStateOf(workspace.techDirectorName) }
     var techDirectorSignatureBase64 by remember(workspace.id, workspace.techDirectorSignatureBase64) { mutableStateOf(workspace.techDirectorSignatureBase64) }
     var stampImageBase64 by remember(workspace.id, workspace.stampImageBase64) { mutableStateOf(workspace.stampImageBase64) }
-    var useDigitalStampOnPdf by remember(workspace.id, workspace.useDigitalStampOnPdf) { mutableStateOf(workspace.useDigitalStampOnPdf) }
     var examPortalBaseUrl by remember(workspace.id, workspace.examPortalBaseUrl) { mutableStateOf(workspace.effectiveExamPortalBaseUrl()) }
     var autoRemoveWhiteBg by remember { mutableStateOf(true) }
     var isProcessingSeal by remember { mutableStateOf(false) }
@@ -2571,9 +2570,6 @@ private fun CompanySettingsTab(
 
     val archiveState by viewModel.archiveExportState.collectAsStateWithLifecycle()
     val liveArchiveStatus by viewModel.liveArchiveStatus.collectAsStateWithLifecycle()
-    var archiveUseDigitalStamp by remember(workspace.id, workspace.useDigitalStampOnPdf) {
-        mutableStateOf(workspace.useDigitalStampOnPdf)
-    }
     var archiveIncludeTimeSuffix by remember { mutableStateOf(false) }
     val pinnedLiveLabel by FullArchiveExporter.pinnedTreeLabelFlow.collectAsStateWithLifecycle()
     val activeMotherFolder by FullArchiveExporter.activeMotherFolderFlow.collectAsStateWithLifecycle()
@@ -2595,7 +2591,7 @@ private fun CompanySettingsTab(
                     onShowMessage("پوشه ذخیره خودکار روی «$label» تأیید شد؛ همگام‌سازی فوری مدارک در این پوشه آغاز گردید...")
                     viewModel.syncAllToLiveFolderNow(
                         context = context,
-                        useDigitalStamp = archiveUseDigitalStamp
+                        useDigitalStamp = true
                     )
                 }.onFailure { err ->
                     onShowMessage(err.message ?: "پوشه انتخاب‌شده قابل نوشتن نیست. لطفاً داخل حافظه داخلی یا Documents یک پوشه جدید بسازید.")
@@ -2610,7 +2606,7 @@ private fun CompanySettingsTab(
             viewModel.startFullArchiveExport(
                 context = context,
                 treeUri = treeUri,
-                useDigitalStamp = archiveUseDigitalStamp,
+                useDigitalStamp = true,
                 includeTimeSuffix = archiveIncludeTimeSuffix
             )
         }
@@ -2850,19 +2846,7 @@ private fun CompanySettingsTab(
                 OutlinedTextField(value = terms, onValueChange = { terms = it }, enabled = viewModel.isAdmin, label = { Text("شرایط و توضیحات انتهای گواهینامه و پیش‌فاکتور") }, modifier = Modifier.fillMaxWidth())
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                Text("مهر و امضای دیجیتال روی خروجی‌های PDF", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("درج خودکار مهر و امضای دیجیتال روی PDFها", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = useDigitalStampOnPdf,
-                        enabled = viewModel.isAdmin,
-                        onCheckedChange = { useDigitalStampOnPdf = it }
-                    )
-                }
+                Text("فایل‌های مهر و امضای دیجیتال شرکت", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 if (viewModel.isAdmin) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -3004,7 +2988,7 @@ private fun CompanySettingsTab(
                                     "techDirectorName" to techDirectorName.trim(),
                                     "techDirectorSignatureBase64" to techDirectorSignatureBase64,
                                     "stampImageBase64" to stampImageBase64,
-                                    "useDigitalStampOnPdf" to useDigitalStampOnPdf,
+                                    "useDigitalStampOnPdf" to true,
                                     "examPortalBaseUrl" to examPortalBaseUrl.trim().ifBlank { Workspace.DEFAULT_EXAM_PORTAL_URL }
                                 )
                             )
@@ -3288,7 +3272,7 @@ private fun CompanySettingsTab(
                             onClick = {
                                 viewModel.syncAllToLiveFolderNow(
                                     context = context,
-                                    useDigitalStamp = archiveUseDigitalStamp
+                                    useDigitalStamp = true
                                 )
                             },
                             enabled = archiveState !is MainAppViewModel.ArchiveExportUiState.Running,
@@ -3301,14 +3285,6 @@ private fun CompanySettingsTab(
                             Text("همگام‌سازی فوری کل مدارک در پوشه خودکار")
                         }
                     }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("درج مهر و امضای دیجیتال در PDFهای بایگانی", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    Switch(checked = archiveUseDigitalStamp, onCheckedChange = { archiveUseDigitalStamp = it })
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3328,7 +3304,7 @@ private fun CompanySettingsTab(
                             viewModel.startFullArchiveExport(
                                 context = context,
                                 treeUri = null,
-                                useDigitalStamp = archiveUseDigitalStamp,
+                                useDigitalStamp = true,
                                 includeTimeSuffix = archiveIncludeTimeSuffix
                             )
                         },

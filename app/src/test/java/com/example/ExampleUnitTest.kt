@@ -1787,19 +1787,21 @@ class ExampleUnitTest {
     assertFalse(cfg.includeDirectorSig)
 
     val emptyWs = Workspace(name = "پرهام ایمن پرداز جنوب")
-    // Fallback when 0 signatures entered in non-preview mode -> 1 inspector column
-    val zeroSlots = cfg.resolveUnifiedInspectionSlots(workspace = emptyWs, isEditorPreview = false)
-    assertEquals(1, zeroSlots.size)
-    assertEquals("INSPECTOR", zeroSlots[0].key)
+    // Default inspection config enables Inspector + Tech Director + Client unified compartments
+    val defaultSlots = cfg.resolveUnifiedInspectionSlots(workspace = emptyWs, isEditorPreview = false)
+    assertEquals(listOf("INSPECTOR", "TECH_DIRECTOR", "CLIENT"), defaultSlots.map { it.key })
 
-    // In editor preview with 0 signatures -> 2 placeholder columns so dashed split is previewable
-    val previewSlots = cfg.resolveUnifiedInspectionSlots(workspace = emptyWs, isEditorPreview = true)
-    assertEquals(2, previewSlots.size)
-    assertEquals(listOf("INSPECTOR", "CLIENT"), previewSlots.map { it.key })
+    // Hiding THIRD_BOX & CLIENT_BOX frames narrows down to 1 slot (Inspector only)
+    val oneSlotCfg = cfg
+      .withUpdated(InvoiceSealElementKey.THIRD_BOX) { it.copy(visible = false) }
+      .withUpdated(InvoiceSealElementKey.CLIENT_BOX) { it.copy(visible = false) }
+    val oneSlots = oneSlotCfg.resolveUnifiedInspectionSlots(workspace = emptyWs, isEditorPreview = false)
+    assertEquals(listOf("INSPECTOR"), oneSlots.map { it.key })
 
-    // Inspector + Tech Director -> 2 slots
+    // Inspector + Tech Director (client frame hidden) -> 2 slots
     val techWs = emptyWs.copy(techDirectorSignatureBase64 = "ZmFrZV90ZWNo", directorSignatureBase64 = "ZmFrZV9kaXI=")
-    val twoSlots = cfg.resolveUnifiedInspectionSlots(
+    val twoSlotCfg = cfg.withUpdated(InvoiceSealElementKey.CLIENT_BOX) { it.copy(visible = false) }
+    val twoSlots = twoSlotCfg.resolveUnifiedInspectionSlots(
       workspace = techWs,
       useDigitalStamp = true,
       inspectorStrokeData = "0.1,0.2;0.5,0.6",
@@ -1817,7 +1819,7 @@ class ExampleUnitTest {
     )
     assertEquals(listOf("INSPECTOR", "TECH_DIRECTOR", "CLIENT"), threeSlots.map { it.key })
 
-    // Enabling includeDirectorSig + client -> 4 slots
+    // Enabling includeDirectorSig -> 4 slots
     val fourCfg = cfg.copy(includeDirectorSig = true)
     val fourSlots = fourCfg.resolveUnifiedInspectionSlots(
       workspace = techWs,
@@ -1827,15 +1829,6 @@ class ExampleUnitTest {
       isEditorPreview = false
     )
     assertEquals(listOf("INSPECTOR", "TECH_DIRECTOR", "DIRECTOR", "CLIENT"), fourSlots.map { it.key })
-
-    // alwaysShowClientSlot adds client column even before client signs
-    val alwaysClientCfg = cfg.copy(alwaysShowClientSlot = true)
-    val forcedClientSlots = alwaysClientCfg.resolveUnifiedInspectionSlots(
-      workspace = emptyWs,
-      inspectorStrokeData = "0.1,0.2;0.5,0.6",
-      isEditorPreview = false
-    )
-    assertEquals(listOf("INSPECTOR", "CLIENT"), forcedClientSlots.map { it.key })
 
     // Bounds check: CERTIFICATE attachment excludes footer stamp overhang
     val certAttachedCfg = cfg.copy(
@@ -2000,5 +1993,55 @@ class ExampleUnitTest {
     )
     assertEquals(10_000_000.0, pnl.totalCosts, 0.01)
     assertEquals(30_000_000.0, pnl.netProfit, 0.01)
+  }
+
+  @Test
+  fun `all 9 scopes support unified frame, dual box vs signature toggles, editable auto names, and legacy migration`() {
+    val ws = Workspace(
+      name = "پرهام ایمن پرداز جنوب",
+      directorName = "مهندس رضایی",
+      techDirectorName = "مهندس کاظمی",
+      directorSignatureBase64 = "ZmFrZV9kaXI=",
+      techDirectorSignatureBase64 = "ZmFrZV90ZWNo"
+    )
+
+    // All 9 DocumentSealScope defaults resolve unified signature slots cleanly
+    DocumentSealScope.entries.forEach { scope ->
+      val cfg = InvoiceSealLayoutConfig.defaultForScope(scope)
+      val slots = cfg.resolveUnifiedSlots(
+        scope = scope,
+        workspace = ws,
+        sellerSignerNameFallback = if (scope == DocumentSealScope.INSPECTION_REPORT) "مهندس احمدی" else "",
+        clientSignerNameFallback = "کارفرمای نمونه"
+      )
+      assertTrue("Scope ${scope.name} should have at least 1 active unified column", slots.isNotEmpty())
+    }
+
+    // Dual toggle: visible = true & showSignature = false renders clean compartment + name with blank signature space for manual wet-ink signing
+    val invCfg = InvoiceSealLayoutConfig.defaultForScope(DocumentSealScope.INVOICE)
+      .withUpdated(InvoiceSealElementKey.SELLER_BOX) { it.copy(visible = true, showSignature = false) }
+      .withUpdated(InvoiceSealElementKey.CLIENT_BOX) { it.copy(visible = true, showSignature = true, signerName = "نماینده سفارشی") }
+
+    val autoNames = invCfg.resolveAutoSignerNames(
+      scope = DocumentSealScope.INVOICE,
+      workspace = ws,
+      clientSignerNameFallback = "خریدار الف"
+    )
+    assertEquals("مهندس رضایی", autoNames.sellerAutoName)
+    assertEquals("خریدار الف", autoNames.clientAutoName)
+
+    val slots = invCfg.resolveUnifiedSlots(
+      scope = DocumentSealScope.INVOICE,
+      workspace = ws,
+      clientDigitalSigBase64 = "Y2xpZW50",
+      clientSignerNameFallback = "خریدار الف"
+    )
+    assertEquals(2, slots.size)
+    assertFalse(slots[0].showSignature)
+    assertEquals("", slots[0].imageBase64)
+    assertEquals("مهندس رضایی", slots[0].signerName)
+    assertTrue(slots[1].showSignature)
+    assertEquals("Y2xpZW50", slots[1].imageBase64)
+    assertEquals("نماینده سفارشی", slots[1].signerName)
   }
 }

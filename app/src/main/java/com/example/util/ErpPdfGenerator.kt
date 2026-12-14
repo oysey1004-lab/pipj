@@ -40,7 +40,7 @@ object ErpPdfGenerator {
         contract: ContractProject,
         statement: ProgressStatement,
         client: Client?,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         silentOutputFile: File? = null
     ): File? {
         val tf = PdfGenerator.loadTypeface(context)
@@ -188,7 +188,8 @@ object ErpPdfGenerator {
             workspace = workspace,
             scope = DocumentSealScope.PROGRESS_STATEMENT,
             useDigitalStamp = useDigitalStamp,
-            sellerTitleOverride = "مدیرعامل / مجری: ${workspace.directorName}".trimEnd(':', ' ')
+            sellerSignerNameFallback = contract.managerName.ifBlank { workspace.directorName },
+            clientSignerNameFallback = client?.name?.ifBlank { contract.clientName } ?: contract.clientName
         )
 
         val safeCode = statement.statementCode.replace("/", "-")
@@ -216,7 +217,7 @@ object ErpPdfGenerator {
         context: Context,
         workspace: Workspace,
         letter: OfficeLetter,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         silentOutputFile: File? = null
     ): File? {
         val tf = PdfGenerator.loadTypeface(context)
@@ -267,7 +268,8 @@ object ErpPdfGenerator {
             workspace = workspace,
             scope = DocumentSealScope.OFFICIAL_LETTER,
             useDigitalStamp = useDigitalStamp,
-            sellerTitleOverride = "با تقدیم احترام — ${workspace.directorName.ifBlank { "مدیرعامل" }}",
+            sellerSignerNameFallback = workspace.directorName,
+            clientSignerNameFallback = letter.partyName,
             allowStamp = letter.includeStamp,
             allowSellerSig = letter.includeCeoSignature,
             stampFallbackColor = Color.rgb(6, 57, 138)
@@ -295,7 +297,7 @@ object ErpPdfGenerator {
         workspace: Workspace,
         run: PayrollRun,
         slip: PayrollSlip,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         silentOutputFile: File? = null
     ): File? {
         val tf = PdfGenerator.loadTypeface(context)
@@ -379,7 +381,8 @@ object ErpPdfGenerator {
             w = w,
             workspace = workspace,
             scope = DocumentSealScope.PAYROLL_SLIP,
-            useDigitalStamp = useDigitalStamp
+            useDigitalStamp = useDigitalStamp,
+            clientSignerNameFallback = slip.staffName
         )
 
         val outFile = w.finishAndSave(context, "payslip_${run.periodLabel.replace("/", "-")}_${slip.staffId}.pdf", silentOutputFile)
@@ -400,7 +403,7 @@ object ErpPdfGenerator {
         context: Context,
         workspace: Workspace,
         run: PayrollRun,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         silentOutputFile: File? = null
     ): File? {
         val tf = PdfGenerator.loadTypeface(context)
@@ -458,7 +461,7 @@ object ErpPdfGenerator {
             workspace = workspace,
             scope = DocumentSealScope.PAYROLL_SUMMARY,
             useDigitalStamp = useDigitalStamp,
-            sellerTitleOverride = "تأیید نهایی: ${workspace.directorName.ifBlank { "مدیرعامل" }}"
+            sellerSignerNameFallback = workspace.directorName
         )
 
         val outFile = w.finishAndSave(context, "payroll_${run.periodLabel.replace("/", "-")}.pdf", silentOutputFile)
@@ -481,7 +484,7 @@ object ErpPdfGenerator {
         context: Context,
         workspace: Workspace,
         minutes: MeetingMinutes,
-        useDigitalStamp: Boolean = workspace.useDigitalStampOnPdf,
+        useDigitalStamp: Boolean = true,
         silentOutputFile: File? = null
     ): File? {
         val tf = PdfGenerator.loadTypeface(context)
@@ -546,7 +549,7 @@ object ErpPdfGenerator {
             workspace = workspace,
             scope = DocumentSealScope.MEETING_MINUTES,
             useDigitalStamp = useDigitalStamp,
-            sellerTitleOverride = "تأیید و ابلاغ: ${workspace.directorName.ifBlank { "مدیرعامل" }}",
+            sellerSignerNameFallback = workspace.directorName,
             stampFallbackColor = Color.rgb(30, 41, 59)
         )
 

@@ -649,7 +649,7 @@ fun ContractDetailSheet(
                                                     contract = contract,
                                                     statement = st,
                                                     client = matchedClient,
-                                                    useDigitalStamp = workspace.useDigitalStampOnPdf
+                                                    useDigitalStamp = true
                                                 )
                                             }
                                         }) {
@@ -1156,6 +1156,8 @@ fun ContractDetailSheet(
         InvoiceLayoutEditorDialog(
             workspace = workspace,
             initialScope = DocumentSealScope.PROGRESS_STATEMENT,
+            sellerSignerNameFallback = contract.managerName,
+            clientSignerNameFallback = contract.clientName,
             isAdmin = viewModel.isAdmin,
             onDismiss = { showSealLayoutEditor = false },
             onSaveLayout = { json ->

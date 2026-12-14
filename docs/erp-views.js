@@ -1243,7 +1243,6 @@ export function renderManageView(state) {
           </div>
           <div class="chips-row" style="margin-top:6px;">
             <label class="chip"><input type="checkbox" id="wsCertYear" ${workspace.certIncludeYear !== false ? "checked" : ""} /> درج سال شمسی در کد گواهینامه</label>
-            <label class="chip"><input type="checkbox" id="wsUseDigitalStamp" ${workspace.useDigitalStampOnPdf !== false ? "checked" : ""} /> درج تصویر مهر و امضای دیجیتال در PDF</label>
             <label class="chip"><input type="checkbox" id="wsSyncPublicSite" checked /> همگام‌سازی خودکار تلفن، ایمیل، وب‌سایت، کدپستی و نشانی در وب‌سایت عمومی</label>
           </div>
           <div class="grid-3" style="margin-top:10px;">

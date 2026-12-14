@@ -610,6 +610,72 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     clientSignature: draftClientSig
   });
 
+  const openEditCommissionDialog = () => {
+    const wsObj = state.workspace || workspace || {};
+    const matchedExp = (staff || []).find(
+      (s) => (caseItem.expertId && s.id === caseItem.expertId) || (caseItem.expertUid && s.uid === caseItem.expertUid)
+    );
+    const autoSuggested = computeCommission(
+      matchedExp,
+      caseItem.netAmount,
+      effectiveCaseFieldExpenses(caseItem),
+      parseNum(draftHours, caseItem.hoursWorked || 4),
+      0,
+      wsObj?.defaultCommPercent
+    );
+    openModal(
+      `ویرایش کارمزد کارشناس (${caseItem.caseNo})`,
+      `
+        <div class="muted" style="margin-bottom:8px;">
+          کارشناس: <strong>${escHtml(caseItem.expertName || "تعیین‌نشده")}</strong><br/>
+          خالص فروش: ${formatRial(caseItem.netAmount)} • هزینه‌های پروژه: ${formatRial(effectiveCaseFieldExpenses(caseItem))}
+        </div>
+        <div class="field">
+          <label>مبلغ کارمزد کارشناس (ریال)</label>
+          <input class="input input-ltr num-sep" id="cfCommInput" value="${escHtml(Math.round(Number(caseItem.commissionAmount) || 0))}" />
+        </div>
+        <button type="button" class="btn btn-outline btn-sm" id="cfCommAutoBtn">محاسبه خودکار طبق تعرفه (${formatRial(autoSuggested)})</button>
+        <div class="alert alert-blue" style="margin-top:10px;margin-bottom:0;font-size:0.8rem;">
+          ویرایش کارمزد تا آخرین مرحله (حتی پس از صدور گواهینامه نهایی) فعال است و در صورت وجود سند قبلی، تعدیل حسابداری خودکار ثبت می‌شود.
+        </div>
+      `,
+      `<button type="button" class="btn btn-outline" id="cfCommCancel">انصراف</button><button type="button" class="btn btn-primary" id="cfCommSave">ذخیره کارمزد</button>`
+    );
+    document.getElementById("cfCommCancel").onclick = renderModal;
+    document.getElementById("cfCommAutoBtn").onclick = () => {
+      const inp = document.getElementById("cfCommInput");
+      if (inp) inp.value = formatGroupedNumericInput(String(Math.round(autoSuggested)));
+    };
+    document.getElementById("cfCommSave").onclick = async () => {
+      const nextVal = Math.max(0, parseNum(document.getElementById("cfCommInput").value, 0));
+      await actions.updateCaseCommission(caseItem, nextVal);
+      renderModal();
+    };
+  };
+
+  const openAddCaseExpenseDialog = () => {
+    openModal(
+      `ثبت هزینه پروژه (${caseItem.caseNo})`,
+      `
+        <div class="field"><label>شرح هزینه *</label><input class="input" id="cfExpTitle" placeholder="ایاب و ذهاب، ابزار مصرفی، اسکان..." /></div>
+        <div class="grid-2">
+          <div class="field"><label>مبلغ (ریال) *</label><input class="input input-ltr num-sep" id="cfExpAmt" value="0" /></div>
+          <div class="field"><label>تاریخ (شمسی)</label><input class="input input-ltr" id="cfExpDate" value="${escHtml(todayShamsi())}" /></div>
+        </div>
+      `,
+      `<button type="button" class="btn btn-outline" id="cfExpCancel">انصراف</button><button type="button" class="btn btn-primary" id="cfExpSave">ثبت و صدور سند</button>`
+    );
+    document.getElementById("cfExpCancel").onclick = renderModal;
+    document.getElementById("cfExpSave").onclick = async () => {
+      const title = document.getElementById("cfExpTitle").value.trim();
+      const amount = Math.max(0, parseNum(document.getElementById("cfExpAmt").value, 0));
+      const expDate = document.getElementById("cfExpDate").value.trim() || todayShamsi();
+      if (!title || amount <= 0) return actions.toast("شرح و مبلغ معتبر وارد کنید.");
+      await actions.addCaseExpense(caseItem, title, amount, expDate);
+      renderModal();
+    };
+  };
+
   const renderModal = () => {
     const st = CASE_STAGES.find((s) => s.step === Number(caseItem.stage)) || CASE_STAGES[0];
     const total = (Number(caseItem.netAmount) || 0) + (Number(caseItem.vatAmount) || 0);
@@ -651,15 +717,16 @@ export async function showCaseDetailModal(caseItem, state, actions) {
     const expertDigitalSig = matchedExpert?.signatureImageBase64 || "";
     const reportSealCfg = resolveSealConfig(ws, "INSPECTION_REPORT");
     const stampSpec = reportSealCfg?.elements?.COMPANY_STAMP || { visible: true };
-    const useDigitalStamp = ws?.useDigitalStampOnPdf !== false;
-    const stampPlaceLabel = (!useDigitalStamp || !stampSpec.visible)
+    const stampPlaceLabel = !stampSpec.visible
       ? "مهر: غیرفعال"
       : (reportSealCfg.stampAttachment === "CERTIFICATE" ? "مهر: الصاق روی گواهینامه ✓" : "مهر: الصاق روی امضاها ✓");
     const computeLiveSlotCount = (inspStroke, cliStroke) => resolveUnifiedInspectionSlots(reportSealCfg, ws, {
-      useDigitalStamp,
+      useDigitalStamp: true,
       expertSigStroke: inspStroke,
       clientSigStroke: cliStroke,
       expertDigitalSigBase64: expertDigitalSig,
+      sellerSignerName: caseItem.expertName || "",
+      clientSignerName: caseItem.clientName || "",
       isEditorPreview: false
     }).length;
     const activeSlotCount = computeLiveSlotCount(draftInspSig, draftClientSig);
@@ -752,6 +819,19 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         </div>
         <div class="field"><label>ساعت کار میدانی</label><input class="input input-ltr" id="cfHours" value="${escHtml(draftHours)}" ${roAttr} /></div>
       </div>
+
+      ${canFin ? `
+        <div class="card" style="background:var(--surface-alt);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:0.84rem;">
+            <span>هزینه‌های پروژه (${toPersianDigits((caseItem.caseExpenses || []).length)} مورد): <strong>${formatRial(effectiveCaseFieldExpenses(caseItem))}</strong></span>
+            <span>کارمزد کارشناس: <strong style="color:var(--amber);">${formatRial(Number(caseItem.commissionAmount) || 0)}</strong></span>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="cfFieldAddExpBtn">+ ثبت هزینه پروژه</button>
+            <button type="button" class="btn btn-outline btn-sm" id="cfFieldEditCommBtn">ویرایش کارمزد</button>
+          </div>
+        </div>
+      ` : ""}
 
       ${labInstruments.length ? `
         <div class="card" style="background:var(--surface-alt);">
@@ -1649,6 +1729,15 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         };
       });
 
+      const fieldAddExpBtn = document.getElementById("cfFieldAddExpBtn");
+      if (fieldAddExpBtn) {
+        fieldAddExpBtn.onclick = () => { captureFieldDraft(); openAddCaseExpenseDialog(); };
+      }
+      const fieldEditCommBtn = document.getElementById("cfFieldEditCommBtn");
+      if (fieldEditCommBtn) {
+        fieldEditCommBtn.onclick = () => { captureFieldDraft(); openEditCommissionDialog(); };
+      }
+
       document.getElementById("cfPrintFieldRepBtn").onclick = () => {
         captureFieldDraft();
         printCaseInspectionReport(buildLiveDraftCase(), photos, state, actions, () => renderModal());
@@ -1660,7 +1749,9 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           showSealLayoutStudioModal(state, actions, "INSPECTION_REPORT", () => renderModal(), {
             expertSigStroke: draftInspSig,
             clientSigStroke: draftClientSig,
-            expertDigitalSigBase64: expertDigitalSig
+            expertDigitalSigBase64: expertDigitalSig,
+            sellerSignerName: caseItem.expertName || "",
+            clientSignerName: caseItem.clientName || ""
           });
         };
       }
@@ -1793,10 +1884,19 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       if (quickNcBtn2) quickNcBtn2.onclick = () => showCreateNcModal(state, actions, caseItem);
       document.getElementById("cfPrintInvBtn").onclick = () => printCaseInvoice(caseItem, state, actions, renderModal);
       const sealInvBtn = document.getElementById("cfSealInvBtn");
-      if (sealInvBtn) sealInvBtn.onclick = () => showSealLayoutStudioModal(state, actions, "INVOICE", renderModal);
+      if (sealInvBtn) sealInvBtn.onclick = () => showSealLayoutStudioModal(state, actions, "INVOICE", renderModal, {
+        expertSigStroke: caseItem.inspectorSignature || "",
+        clientSigStroke: caseItem.clientSignature || "",
+        sellerSignerName: state.workspace?.directorName || "",
+        clientSignerName: caseItem.clientName || ""
+      });
       document.getElementById("cfPrintCtrBtn").onclick = () => printCaseContract(caseItem, state, actions, renderModal);
       const sealCtrBtn = document.getElementById("cfSealCtrBtn");
-      if (sealCtrBtn) sealCtrBtn.onclick = () => showSealLayoutStudioModal(state, actions, "SERVICE_CONTRACT", renderModal);
+      if (sealCtrBtn) sealCtrBtn.onclick = () => showSealLayoutStudioModal(state, actions, "SERVICE_CONTRACT", renderModal, {
+        clientSigStroke: caseItem.clientSignature || "",
+        sellerSignerName: state.workspace?.directorName || "",
+        clientSignerName: caseItem.clientName || ""
+      });
       document.getElementById("cfPrintBtn").onclick = () => printCaseInspectionReport(buildLiveDraftCase(), photos, state, actions, renderModal);
       const sealRepBtn = document.getElementById("cfSealRepBtn");
       if (sealRepBtn) {
@@ -1807,7 +1907,9 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           showSealLayoutStudioModal(state, actions, "INSPECTION_REPORT", renderModal, {
             expertSigStroke: caseItem.inspectorSignature || "",
             clientSigStroke: caseItem.clientSignature || "",
-            expertDigitalSigBase64: matchedExp?.signatureImageBase64 || ""
+            expertDigitalSigBase64: matchedExp?.signatureImageBase64 || "",
+            sellerSignerName: caseItem.expertName || "",
+            clientSignerName: caseItem.clientName || ""
           });
         };
       }
@@ -1825,73 +1927,12 @@ export async function showCaseDetailModal(caseItem, state, actions) {
 
       const editCommBtn = document.getElementById("cfEditCommBtn");
       if (editCommBtn) {
-        editCommBtn.onclick = () => {
-          const matchedExp = (staff || []).find(
-            (s) => (caseItem.expertId && s.id === caseItem.expertId) || (caseItem.expertUid && s.uid === caseItem.expertUid)
-          );
-          const autoSuggested = computeCommission(
-            matchedExp,
-            caseItem.netAmount,
-            effectiveCaseFieldExpenses(caseItem),
-            caseItem.hoursWorked || 4,
-            0,
-            ws?.defaultCommPercent
-          );
-          openModal(
-            `ویرایش کارمزد کارشناس (${caseItem.caseNo})`,
-            `
-              <div class="muted" style="margin-bottom:8px;">
-                کارشناس: <strong>${escHtml(caseItem.expertName || "تعیین‌نشده")}</strong><br/>
-                خالص فروش: ${formatRial(caseItem.netAmount)} • هزینه‌های پروژه: ${formatRial(effectiveCaseFieldExpenses(caseItem))}
-              </div>
-              <div class="field">
-                <label>مبلغ کارمزد کارشناس (ریال)</label>
-                <input class="input input-ltr num-sep" id="cfCommInput" value="${escHtml(Math.round(Number(caseItem.commissionAmount) || 0))}" />
-              </div>
-              <button type="button" class="btn btn-outline btn-sm" id="cfCommAutoBtn">محاسبه خودکار طبق تعرفه (${formatRial(autoSuggested)})</button>
-              <div class="alert alert-blue" style="margin-top:10px;margin-bottom:0;font-size:0.8rem;">
-                ویرایش کارمزد تا آخرین مرحله (حتی پس از صدور گواهینامه نهایی) فعال است و در صورت وجود سند قبلی، تعدیل حسابداری خودکار ثبت می‌شود.
-              </div>
-            `,
-            `<button type="button" class="btn btn-outline" id="cfCommCancel">انصراف</button><button type="button" class="btn btn-primary" id="cfCommSave">ذخیره کارمزد</button>`
-          );
-          document.getElementById("cfCommCancel").onclick = renderModal;
-          document.getElementById("cfCommAutoBtn").onclick = () => {
-            const inp = document.getElementById("cfCommInput");
-            if (inp) inp.value = formatGroupedNumericInput(String(Math.round(autoSuggested)));
-          };
-          document.getElementById("cfCommSave").onclick = async () => {
-            const nextVal = Math.max(0, parseNum(document.getElementById("cfCommInput").value, 0));
-            await actions.updateCaseCommission(caseItem, nextVal);
-            renderModal();
-          };
-        };
+        editCommBtn.onclick = openEditCommissionDialog;
       }
 
       const addExpBtn = document.getElementById("cfAddExpBtn");
       if (addExpBtn) {
-        addExpBtn.onclick = () => {
-          openModal(
-            `ثبت هزینه پروژه (${caseItem.caseNo})`,
-            `
-              <div class="field"><label>شرح هزینه *</label><input class="input" id="cfExpTitle" placeholder="ایاب و ذهاب، ابزار مصرفی، اسکان..." /></div>
-              <div class="grid-2">
-                <div class="field"><label>مبلغ (ریال) *</label><input class="input input-ltr num-sep" id="cfExpAmt" value="0" /></div>
-                <div class="field"><label>تاریخ (شمسی)</label><input class="input input-ltr" id="cfExpDate" value="${escHtml(todayShamsi())}" /></div>
-              </div>
-            `,
-            `<button type="button" class="btn btn-outline" id="cfExpCancel">انصراف</button><button type="button" class="btn btn-primary" id="cfExpSave">ثبت و صدور سند</button>`
-          );
-          document.getElementById("cfExpCancel").onclick = renderModal;
-          document.getElementById("cfExpSave").onclick = async () => {
-            const title = document.getElementById("cfExpTitle").value.trim();
-            const amount = Math.max(0, parseNum(document.getElementById("cfExpAmt").value, 0));
-            const expDate = document.getElementById("cfExpDate").value.trim() || todayShamsi();
-            if (!title || amount <= 0) return actions.toast("شرح و مبلغ معتبر وارد کنید.");
-            await actions.addCaseExpense(caseItem, title, amount, expDate);
-            renderModal();
-          };
-        };
+        addExpBtn.onclick = openAddCaseExpenseDialog;
       }
 
       document.querySelectorAll("[data-del-caseexp]").forEach((b) => {
@@ -2404,7 +2445,10 @@ export async function showContractDetailModal(contract, state, actions) {
     if (ctEditBtn) ctEditBtn.onclick = () => showEditContractModal(contract, state, actions, renderModal);
     document.getElementById("ctPrintContractBtn").onclick = () => printContractProject(contract, state, actions, renderModal);
     const sealStmtBtn = document.getElementById("ctSealStmtBtn");
-    if (sealStmtBtn) sealStmtBtn.onclick = () => showSealLayoutStudioModal(state, actions, "PROGRESS_STATEMENT", renderModal);
+    if (sealStmtBtn) sealStmtBtn.onclick = () => showSealLayoutStudioModal(state, actions, "PROGRESS_STATEMENT", renderModal, {
+      sellerSignerName: contract.managerName || state.workspace?.directorName || "",
+      clientSignerName: contract.clientName || ""
+    });
 
     document.querySelectorAll("[data-ct-tab]").forEach((btn) => {
       btn.onclick = () => { activeTab = btn.dataset.ctTab; renderModal(); };
@@ -3125,7 +3169,11 @@ export function showCourseDetailModal(course, state, actions) {
     });
     document.getElementById("crsPrintRosterBtn").onclick = () => printCourseRoster(course, state, actions, renderModal);
     const sealRosterBtn = document.getElementById("crsSealRosterBtn");
-    if (sealRosterBtn) sealRosterBtn.onclick = () => showSealLayoutStudioModal(state, actions, "COURSE_ROSTER", renderModal);
+    if (sealRosterBtn) sealRosterBtn.onclick = () => showSealLayoutStudioModal(state, actions, "COURSE_ROSTER", renderModal, {
+      clientDigitalSigBase64: course.instructorSignatureBase64 || "",
+      sellerSignerName: state.workspace?.directorName || "",
+      clientSignerName: course.instructorName || ""
+    });
 
     if (!canManage || activeTab === "ATT") {
       const addAttBtn = document.getElementById("addAttBtn");
@@ -3652,7 +3700,10 @@ export function showEditLetterModal(letter, state, actions) {
       includeCeoSignature: document.getElementById("elSig").checked
     });
     const sealBtn = document.getElementById("elSealBtn");
-    if (sealBtn) sealBtn.onclick = () => showSealLayoutStudioModal(state, actions, "OFFICIAL_LETTER", renderLt);
+    if (sealBtn) sealBtn.onclick = () => showSealLayoutStudioModal(state, actions, "OFFICIAL_LETTER", renderLt, {
+      sellerSignerName: state.workspace?.directorName || "",
+      clientSignerName: letter.partyName || ""
+    });
     document.getElementById("elPrintBtn").onclick = () => {
       Object.assign(letter, collectUpd());
       printOfficialLetter(letter, state, actions, renderLt);
@@ -3812,7 +3863,9 @@ export function showEditMeetingModal(minute, state, actions) {
       resolutions
     });
     const sealBtn = document.getElementById("emSealBtn");
-    if (sealBtn) sealBtn.onclick = () => showSealLayoutStudioModal(state, actions, "MEETING_MINUTES", renderMtg);
+    if (sealBtn) sealBtn.onclick = () => showSealLayoutStudioModal(state, actions, "MEETING_MINUTES", renderMtg, {
+      sellerSignerName: state.workspace?.directorName || ""
+    });
     document.getElementById("emPrintBtn").onclick = () => {
       Object.assign(minute, collectMtg());
       printMeetingMinutes(minute, state, actions, renderMtg);
@@ -3880,7 +3933,9 @@ export function showPayrollRunModal(run, state, actions) {
 
     document.getElementById("prMClose").onclick = closeModal;
     const sealSumBtn = document.getElementById("prMSealSum");
-    if (sealSumBtn) sealSumBtn.onclick = () => showSealLayoutStudioModal(state, actions, "PAYROLL_SUMMARY", renderRun);
+    if (sealSumBtn) sealSumBtn.onclick = () => showSealLayoutStudioModal(state, actions, "PAYROLL_SUMMARY", renderRun, {
+      sellerSignerName: state.workspace?.directorName || ""
+    });
     document.getElementById("prMPrintSum").onclick = () => printPayrollRunSummary(run, state, actions, renderRun);
 
     const finBtn = document.getElementById("prMFinalize");
