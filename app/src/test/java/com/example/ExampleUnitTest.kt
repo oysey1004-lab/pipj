@@ -3,6 +3,7 @@ package com.example
 import com.example.data.AccountingRepository
 import com.example.data.DefaultTemplates
 import com.example.data.WorkspaceRepository
+import com.example.model.CaseExpense
 import com.example.model.CasePhoto
 import com.example.model.CertElementKey
 import com.example.model.CertificateLayoutConfig
@@ -1950,5 +1951,54 @@ class ExampleUnitTest {
     assertEquals("منطبق", InspectionReportFilter.normalizeChecklistAnswer("PASS"))
     assertEquals("نامنطبق", InspectionReportFilter.normalizeChecklistAnswer("FAIL"))
     assertEquals("عدم شمول", InspectionReportFilter.normalizeChecklistAnswer("NA"))
+  }
+
+  @Test
+  fun `inspection case itemized expenses feed effective totals and contract pnl`() {
+    val legacyOnlyCase = InspectionCase(
+      id = "c_leg",
+      commissionAmount = 4_000_000.0,
+      fieldExpenseAmount = 1_200_000.0,
+      caseExpenses = emptyList()
+    )
+    assertEquals(1_200_000.0, legacyOnlyCase.effectiveFieldExpenses(), 0.01)
+    assertEquals(5_200_000.0, legacyOnlyCase.totalProjectCosts(), 0.01)
+
+    val itemizedCase = InspectionCase(
+      id = "c_item",
+      contractId = "ct_1",
+      caseNo = "P-1404-20",
+      commissionAmount = 8_500_000.0,
+      fieldExpenseAmount = 500_000.0,
+      caseExpenses = listOf(
+        CaseExpense(id = "e1", title = "ایاب و ذهاب", amount = 900_000.0, dateShamsi = "1404/10/01"),
+        CaseExpense(id = "e2", title = "تجهیزات مصرفی", amount = 600_000.0, dateShamsi = "1404/10/02")
+      )
+    )
+    assertEquals(1_500_000.0, itemizedCase.effectiveFieldExpenses(), 0.01)
+    assertEquals(10_000_000.0, itemizedCase.totalProjectCosts(), 0.01)
+
+    val contract = ContractProject(id = "ct_1", initialAmount = 50_000_000.0)
+    val pnl = computeContractPnl(
+      contract = contract,
+      statements = listOf(
+        ProgressStatement(
+          id = "st_1",
+          contractId = "ct_1",
+          status = StatementStatus.APPROVED.name,
+          grossAmount = 40_000_000.0,
+          netPayable = 40_000_000.0,
+          paidAmount = 40_000_000.0
+        )
+      ),
+      subcontractStatements = emptyList(),
+      purchases = emptyList(),
+      payrollRuns = emptyList(),
+      journals = emptyList(),
+      linkedCases = listOf(itemizedCase),
+      linkedCourses = emptyList()
+    )
+    assertEquals(10_000_000.0, pnl.totalCosts, 0.01)
+    assertEquals(30_000_000.0, pnl.netProfit, 0.01)
   }
 }

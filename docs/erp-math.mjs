@@ -1253,6 +1253,13 @@ export function buildSubcontractPaymentJournalLines(subStmt, amount) {
   ];
 }
 
+export function effectiveCaseFieldExpenses(c) {
+  if (Array.isArray(c?.caseExpenses) && c.caseExpenses.length > 0) {
+    return c.caseExpenses.reduce((s, e) => s + Math.max(0, Number(e?.amount) || 0), 0);
+  }
+  return Math.max(0, Number(c?.fieldExpenseAmount) || 0);
+}
+
 export function computeContractPnl(contract, statements = [], subStmts = [], purchases = [], payrollRuns = [], journals = [], linkedCases = [], linkedCourses = []) {
   const approved = statements.filter((s) => s.status === "APPROVED");
   const cumulativeApprovedGross = approved.reduce((s, x) => s + Math.max(0, (Number(x.grossAmount) || 0) + (Number(x.adjustmentAmount) || 0)), 0);
@@ -1280,7 +1287,7 @@ export function computeContractPnl(contract, statements = [], subStmts = [], pur
 
   const contractCases = linkedCases.filter((c) => c.contractId === contract.id);
   const contractCourses = linkedCourses.filter((c) => c.contractId === contract.id);
-  const linkedCasesCosts = contractCases.reduce((s, c) => s + Math.max(0, Number(c.commissionAmount) || 0) + Math.max(0, Number(c.fieldExpenseAmount) || 0), 0);
+  const linkedCasesCosts = contractCases.reduce((s, c) => s + Math.max(0, Number(c.commissionAmount) || 0) + effectiveCaseFieldExpenses(c), 0);
   const linkedCoursesCosts = contractCourses.reduce(
     (s, c) => s + Math.max(0, (Number(c.instructorFee) || 0) + (c.courseExpenses || []).reduce((es, e) => es + (Number(e.amount) || 0), 0)),
     0

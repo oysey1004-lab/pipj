@@ -235,6 +235,7 @@
         "validUntilShamsi": { "type": "string" },
         "commissionAmount": { "type": "number" },
         "fieldExpenseAmount": { "type": "number" },
+        "caseExpenses": { "type": "array" },
         "hoursWorked": { "type": "number" },
         "inspectorSignature": { "type": "string" },
         "clientSignature": { "type": "string" },

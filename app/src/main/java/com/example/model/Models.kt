@@ -804,6 +804,22 @@ data class CourseExpense(
 
 @Keep
 @IgnoreExtraProperties
+data class CaseExpense(
+    val id: String = "",
+    val title: String = "",
+    val amount: Double = 0.0,
+    val dateShamsi: String = ""
+) {
+    fun toMap(): Map<String, Any> = mapOf(
+        "id" to id,
+        "title" to title,
+        "amount" to amount,
+        "dateShamsi" to dateShamsi
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
 data class JournalLine(
     val accountCode: String = "",
     val debit: Double = 0.0,
@@ -1193,6 +1209,7 @@ data class InspectionCase(
     val validUntilShamsi: String = "",
     val commissionAmount: Double = 0.0,
     val fieldExpenseAmount: Double = 0.0,
+    val caseExpenses: List<CaseExpense> = emptyList(),
     val hoursWorked: Double = 0.0,
     val inspectorSignature: String = "",
     val clientSignature: String = "",
@@ -1207,6 +1224,11 @@ data class InspectionCase(
     fun balanceDue(): Double = (totalAmount() - paidAmount).coerceAtLeast(0.0)
     fun costCenterEnum(): CostCenter = safeEnumOf(costCenter, CostCenter.INSPECTION)
     fun isContractMode(): Boolean = contractId.isNotBlank()
+    fun effectiveFieldExpenses(): Double =
+        if (caseExpenses.isNotEmpty()) caseExpenses.sumOf { it.amount.coerceAtLeast(0.0) }
+        else fieldExpenseAmount.coerceAtLeast(0.0)
+    fun totalProjectCosts(): Double =
+        commissionAmount.coerceAtLeast(0.0) + effectiveFieldExpenses()
 }
 
 @Keep

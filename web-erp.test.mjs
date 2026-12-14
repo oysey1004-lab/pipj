@@ -36,6 +36,7 @@ import {
   distinctTestIdentifiers,
   distributeAmountExact,
   duplicateTestResultRow,
+  effectiveCaseFieldExpenses,
   effectiveContractTotal,
   estimatePublicSiteBytes,
   evaluateTestItem,
@@ -1075,4 +1076,57 @@ test("manual test evaluation, clearing stale FAIL, Blackout alias migration, che
   const indexHtml = fs.readFileSync("./docs/index.html", "utf8");
   assert.ok(indexHtml.includes("INSO 6303-1"));
   assert.ok(indexHtml.includes("dispScoreRes"));
+});
+
+test("InspectionCase itemized project expenses and unrestricted commission editing parity", () => {
+  // effectiveCaseFieldExpenses prioritizes itemized caseExpenses when non-empty, else falls back to flat fieldExpenseAmount
+  assert.equal(effectiveCaseFieldExpenses({ fieldExpenseAmount: 1200000 }), 1200000);
+  assert.equal(
+    effectiveCaseFieldExpenses({
+      fieldExpenseAmount: 500000,
+      caseExpenses: [
+        { id: "e1", title: "ایاب و ذهاب", amount: 800000, dateShamsi: "1404/10/01" },
+        { id: "e2", title: "تجهیزات مصرفی", amount: 450000, dateShamsi: "1404/10/02" }
+      ]
+    }),
+    1250000
+  );
+
+  // Linked case expenses & edited commission feed into Contract P&L
+  const pnl = computeContractPnl(
+    { id: "ct1", initialAmount: 100000000, boqItems: [], addenda: [] },
+    [{ status: "APPROVED", grossAmount: 50000000, vatAmount: 0, netPayable: 50000000, paidAmount: 50000000 }],
+    [],
+    [],
+    [],
+    [],
+    [
+      {
+        id: "c1",
+        contractId: "ct1",
+        caseNo: "P-1404-10",
+        commissionAmount: 9000000,
+        fieldExpenseAmount: 1250000,
+        caseExpenses: [
+          { id: "e1", title: "ایاب و ذهاب", amount: 800000 },
+          { id: "e2", title: "ابزار", amount: 450000 }
+        ]
+      }
+    ],
+    []
+  );
+  assert.equal(pnl.totalCosts, 10250000);
+  assert.equal(pnl.netProfit, 39750000);
+
+  // Web app actions & modals support caseExpenses and editing commission up to stage 4
+  const appJs = fs.readFileSync("./docs/app.js", "utf8");
+  assert.ok(appJs.includes('"caseExpenses"'));
+  assert.ok(appJs.includes("async addCaseExpense("));
+  assert.ok(appJs.includes("async removeCaseExpense("));
+  assert.ok(appJs.includes("async updateCaseCommission("));
+
+  const modalsJs = fs.readFileSync("./docs/erp-modals.js", "utf8");
+  assert.ok(modalsJs.includes('id="cfEditCommBtn"'));
+  assert.ok(modalsJs.includes('id="cfAddExpBtn"'));
+  assert.ok(modalsJs.includes("data-del-caseexp"));
 });

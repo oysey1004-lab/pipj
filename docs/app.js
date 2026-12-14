@@ -28,6 +28,7 @@ import {
   computeTrialBalance,
   currentShamsiYear,
   defaultPublicSiteData,
+  effectiveCaseFieldExpenses,
   escHtml,
   estimatePublicSiteBytes,
   evaluateTestItem,
@@ -596,9 +597,9 @@ const CASE_FINANCE_ONLY_KEYS = [
   "costCenter", "stage", "dateShamsi", "timeStr", "pfUntilShamsi",
   "invoiceDateShamsi", "invoiceDueShamsi", "poNumber", "paymentTerms", "financialNote",
   "description", "lineItems", "discount", "subTotal", "netAmount", "vatAmount",
-  "paidAmount", "payments", "expertId", "expertUid", "expertName", "projectAddress", "kind",
+  "paidAmount", "payments", "expertId", "expertUid", "expertName", "visitDateShamsi", "projectAddress", "kind",
   "trackingCode", "issuedDateShamsi", "validUntilShamsi", "commissionAmount",
-  "fieldExpenseAmount", "contractId", "contractCode", "contractTitle", "renewed"
+  "fieldExpenseAmount", "caseExpenses", "contractId", "contractCode", "contractTitle", "renewed"
 ];
 
 const CASE_INSPECTOR_UPDATABLE_KEYS = [
@@ -1005,6 +1006,177 @@ const actions = {
     toast("اطلاعات پرونده به‌روزرسانی شد.");
   },
 
+  async addCaseExpense(caseItem, title, amount, dateShamsi = "") {
+    const perm = state.perm;
+    if (!perm.canEditCaseFinance) {
+      throw new Error("ثبت هزینه پروژه نیازمند دسترسی امور مالی پرونده‌ها است.");
+    }
+    const cleanTitle = String(title || "").trim().slice(0, 200);
+    const cleanAmt = Math.max(0, Number(amount) || 0);
+    if (!cleanTitle || cleanAmt <= 0) {
+      throw new Error("شرح و مبلغ معتبر برای هزینه پروژه وارد کنید.");
+    }
+    const expDate = String(dateShamsi || "").trim() || todayShamsi();
+    if (perm.canAccessAccounting) ensurePeriodUnlocked(expDate);
+    const ws = state.workspace;
+    const liveCase = (state.cases || []).find((c) => c.id === caseItem.id) || caseItem;
+    const existingList = Array.isArray(liveCase.caseExpenses) ? [...liveCase.caseExpenses] : [];
+    const baseList = existingList.length === 0 && (Number(liveCase.fieldExpenseAmount) || 0) > 0
+      ? [{
+          id: "cexp_legacy",
+          title: "هزینه میدانی ثبت‌شده قبلی",
+          amount: Number(liveCase.fieldExpenseAmount),
+          dateShamsi: liveCase.visitDateShamsi || expDate
+        }]
+      : existingList;
+    const nextEx = [
+      ...baseList,
+      { id: newDocId("cexp"), title: cleanTitle, amount: cleanAmt, dateShamsi: expDate }
+    ].slice(0, 100);
+    const nextTotal = nextEx.reduce((s, e) => s + Math.max(0, Number(e.amount) || 0), 0);
+    await updateDoc(doc(db, "workspaces", ws.id, "cases", liveCase.id), {
+      caseExpenses: nextEx,
+      fieldExpenseAmount: nextTotal,
+      updatedAt: serverTimestamp()
+    });
+    if (perm.canAccessAccounting) {
+      const matchedCt = (state.contracts || []).find((ct) => ct.id === liveCase.contractId);
+      await actions.postJournalEntry({
+        dateShamsi: expDate,
+        memo: `هزینه پروژه پرونده ${liveCase.caseNo}: ${cleanTitle}`,
+        costCenter: liveCase.contractId ? (matchedCt?.costCenter || liveCase.costCenter || "INSPECTION") : (liveCase.costCenter || "INSPECTION"),
+        lines: [
+          { accountCode: "5300", debit: cleanAmt, credit: 0, description: cleanTitle },
+          { accountCode: "1100", debit: 0, credit: cleanAmt, description: `پرداخت از بانک/صندوق (${liveCase.caseNo})` }
+        ],
+        refNo: liveCase.caseNo,
+        contractId: liveCase.contractId || "",
+        contractCode: liveCase.contractCode || ""
+      });
+    }
+    caseItem.caseExpenses = nextEx;
+    caseItem.fieldExpenseAmount = nextTotal;
+    toast("هزینه پروژه در پرونده ثبت شد.");
+    return nextEx;
+  },
+
+  async removeCaseExpense(caseItem, index) {
+    const perm = state.perm;
+    if (!perm.canEditCaseFinance) {
+      throw new Error("حذف هزینه پروژه نیازمند دسترسی امور مالی پرونده‌ها است.");
+    }
+    const ws = state.workspace;
+    const liveCase = (state.cases || []).find((c) => c.id === caseItem.id) || caseItem;
+    const existingList = Array.isArray(liveCase.caseExpenses) ? [...liveCase.caseExpenses] : [];
+    const target = existingList[index];
+    if (!target) return existingList;
+    const targetAmt = Math.max(0, Number(target.amount) || 0);
+    const today = todayShamsi();
+    if (perm.canAccessAccounting && targetAmt > 0) ensurePeriodUnlocked(today);
+    const nextEx = existingList.filter((_, i) => i !== index);
+    const nextTotal = nextEx.reduce((s, e) => s + Math.max(0, Number(e.amount) || 0), 0);
+    await updateDoc(doc(db, "workspaces", ws.id, "cases", liveCase.id), {
+      caseExpenses: nextEx,
+      fieldExpenseAmount: nextTotal,
+      updatedAt: serverTimestamp()
+    });
+    if (perm.canAccessAccounting && targetAmt > 0) {
+      const matchedCt = (state.contracts || []).find((ct) => ct.id === liveCase.contractId);
+      await actions.postJournalEntry({
+        dateShamsi: today,
+        memo: `برگشت/حذف هزینه پروژه پرونده ${liveCase.caseNo}: ${target.title}`,
+        costCenter: liveCase.contractId ? (matchedCt?.costCenter || liveCase.costCenter || "INSPECTION") : (liveCase.costCenter || "INSPECTION"),
+        lines: [
+          { accountCode: "1100", debit: targetAmt, credit: 0, description: `برگشت هزینه ${liveCase.caseNo}` },
+          { accountCode: "5300", debit: 0, credit: targetAmt, description: target.title || "هزینه پروژه" }
+        ],
+        refNo: liveCase.caseNo,
+        contractId: liveCase.contractId || "",
+        contractCode: liveCase.contractCode || ""
+      });
+    }
+    caseItem.caseExpenses = nextEx;
+    caseItem.fieldExpenseAmount = nextTotal;
+    toast("هزینه پروژه حذف شد.");
+    return nextEx;
+  },
+
+  async updateCaseCommission(caseItem, newCommission) {
+    const perm = state.perm;
+    if (!perm.canEditCaseFinance) {
+      throw new Error("ویرایش کارمزد کارشناس نیازمند دسترسی امور مالی پرونده‌ها است.");
+    }
+    const cleanComm = Math.max(0, Number(newCommission) || 0);
+    const ws = state.workspace;
+    const liveCase = (state.cases || []).find((c) => c.id === caseItem.id) || caseItem;
+    const oldComm = Math.max(0, Number(liveCase.commissionAmount) || 0);
+    const today = todayShamsi();
+    const hasAccrual = (state.journals || []).some(
+      (j) => !j.voided && j.refNo === liveCase.caseNo && (j.lines || []).some((l) => l.accountCode === "2100" || l.accountCode === "5100")
+    );
+    if (perm.canAccessAccounting && (hasAccrual || Number(liveCase.stage) >= 4)) {
+      ensurePeriodUnlocked(today);
+    }
+    await updateDoc(doc(db, "workspaces", ws.id, "cases", liveCase.id), {
+      commissionAmount: cleanComm,
+      updatedAt: serverTimestamp()
+    });
+    if (perm.canAccessAccounting) {
+      const matchedCt = (state.contracts || []).find((ct) => ct.id === liveCase.contractId);
+      const cc = liveCase.contractId ? (matchedCt?.costCenter || liveCase.costCenter || "INSPECTION") : (liveCase.costCenter || "INSPECTION");
+      if (!hasAccrual && Number(liveCase.stage) >= 4 && cleanComm > 0) {
+        await actions.postJournalEntry({
+          dateShamsi: today,
+          memo: `شناسایی کارمزد کارشناس (${liveCase.expertName || ""}) بابت ${liveCase.caseNo}`,
+          costCenter: cc,
+          lines: [
+            { accountCode: "5100", debit: cleanComm, credit: 0, description: "هزینه کارمزد" },
+            { accountCode: "2100", debit: 0, credit: cleanComm, description: liveCase.expertName || "کارشناس" }
+          ],
+          refNo: liveCase.caseNo,
+          staffId: liveCase.expertId || "",
+          contractId: liveCase.contractId || "",
+          contractCode: liveCase.contractCode || ""
+        });
+      } else if (hasAccrual) {
+        const delta = cleanComm - oldComm;
+        if (delta > 0.5) {
+          await actions.postJournalEntry({
+            dateShamsi: today,
+            memo: `تعدیل افزایشی کارمزد کارشناس (${liveCase.expertName || ""}) بابت ${liveCase.caseNo}`,
+            costCenter: cc,
+            lines: [
+              { accountCode: "5100", debit: delta, credit: 0, description: "تعدیل هزینه کارمزد" },
+              { accountCode: "2100", debit: 0, credit: delta, description: liveCase.expertName || "کارشناس" }
+            ],
+            refNo: liveCase.caseNo,
+            staffId: liveCase.expertId || "",
+            contractId: liveCase.contractId || "",
+            contractCode: liveCase.contractCode || ""
+          });
+        } else if (delta < -0.5) {
+          const absDelta = -delta;
+          await actions.postJournalEntry({
+            dateShamsi: today,
+            memo: `تعدیل کاهشی کارمزد کارشناس (${liveCase.expertName || ""}) بابت ${liveCase.caseNo}`,
+            costCenter: cc,
+            lines: [
+              { accountCode: "2100", debit: absDelta, credit: 0, description: liveCase.expertName || "کارشناس" },
+              { accountCode: "5100", debit: 0, credit: absDelta, description: "تعدیل هزینه کارمزد" }
+            ],
+            refNo: liveCase.caseNo,
+            staffId: liveCase.expertId || "",
+            contractId: liveCase.contractId || "",
+            contractCode: liveCase.contractCode || ""
+          });
+        }
+      }
+    }
+    caseItem.commissionAmount = cleanComm;
+    toast("کارمزد کارشناس ذخیره و به‌روزرسانی شد.");
+    return cleanComm;
+  },
+
   async deleteCase(caseId) {
     await deleteDoc(doc(db, "workspaces", state.workspace.id, "cases", caseId));
     toast("پرونده حذف شد.");
@@ -1045,7 +1217,7 @@ const actions = {
   },
 
   // ---- Accounting Journals ----
-  async postJournalEntry({ dateShamsi, memo, costCenter, lines, refNo = "", contractId = "", contractCode = "" }) {
+  async postJournalEntry({ dateShamsi, memo, costCenter, lines, refNo = "", staffId = "", contractId = "", contractCode = "" }) {
     const d = dateShamsi || todayShamsi();
     ensurePeriodUnlocked(d);
     if (!isJournalBalanced(lines)) throw new Error("سند حسابداری تراز نیست.");
@@ -1062,7 +1234,7 @@ const actions = {
       memo: String(memo || "سند حسابداری").slice(0, 400),
       refNo: String(refNo || "").slice(0, 80),
       costCenter: ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"].includes(costCenter) ? costCenter : "GENERAL",
-      staffId: "",
+      staffId: String(staffId || "").slice(0, 128),
       supplierId: "",
       lines: lines.slice(0, 50),
       voided: false,
@@ -1205,7 +1377,9 @@ const actions = {
       });
 
       const exp = state.staff.find((s) => s.id === caseItem.expertId);
-      const comm = computeCommission(exp, caseItem.netAmount, caseItem.fieldExpenseAmount || 0, caseItem.hoursWorked || 4, 0, ws.defaultCommPercent);
+      const fieldExp = effectiveCaseFieldExpenses(caseItem);
+      const autoComm = computeCommission(exp, caseItem.netAmount, fieldExp, caseItem.hoursWorked || 4, 0, ws.defaultCommPercent);
+      const comm = (Number(caseItem.commissionAmount) || 0) > 0 ? Number(caseItem.commissionAmount) : autoComm;
       await updateDoc(doc(db, "workspaces", ws.id, "cases", caseItem.id), {
         stage: 4,
         trackingCode: code,
@@ -1214,6 +1388,24 @@ const actions = {
         commissionAmount: comm,
         updatedAt: serverTimestamp()
       });
+      const hasAccrual = (state.journals || []).some(
+        (j) => !j.voided && j.refNo === caseItem.caseNo && (j.lines || []).some((l) => l.accountCode === "2100" || l.accountCode === "5100")
+      );
+      if (state.perm.canAccessAccounting && comm > 0 && !hasAccrual) {
+        await actions.postJournalEntry({
+          dateShamsi: todayShamsi(),
+          memo: `شناسایی کارمزد کارشناس (${caseItem.expertName || ""}) بابت ${caseItem.caseNo}`,
+          costCenter: caseItem.costCenter || "INSPECTION",
+          lines: [
+            { accountCode: "5100", debit: comm, credit: 0, description: "هزینه کارمزد" },
+            { accountCode: "2100", debit: 0, credit: comm, description: caseItem.expertName || "کارشناس" }
+          ],
+          refNo: caseItem.caseNo,
+          staffId: caseItem.expertId || "",
+          contractId: caseItem.contractId || "",
+          contractCode: caseItem.contractCode || ""
+        }).catch(() => {});
+      }
       if (!caseItem.trackingCode) {
         const nextSeq = Math.floor(seq) + 1;
         await updateDoc(doc(db, "workspaces", ws.id), {

@@ -615,7 +615,7 @@ fun computeContractPnl(
 
     val contractCases = linkedCases.filter { it.contractId == contract.id }
     val contractCourses = linkedCourses.filter { it.contractId == contract.id }
-    val casesCosts = contractCases.sumOf { it.commissionAmount.coerceAtLeast(0.0) + it.fieldExpenseAmount.coerceAtLeast(0.0) }
+    val casesCosts = contractCases.sumOf { it.commissionAmount.coerceAtLeast(0.0) + it.effectiveFieldExpenses() }
     val coursesCosts = contractCourses.sumOf { it.totalExpenses().coerceAtLeast(0.0) }
     val linkedOpRefs = buildSet {
         contractCases.forEach { if (it.caseNo.isNotBlank()) add(it.caseNo) }

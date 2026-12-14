@@ -45,6 +45,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddAPhoto
+import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.Close
@@ -268,6 +269,9 @@ fun CaseDetailSheet(
     var showDeleteCaseConfirm by remember { mutableStateOf(false) }
     var showLinkContractDialog by remember { mutableStateOf(false) }
     var showConvertToContractDialog by remember { mutableStateOf(false) }
+    var showAddCaseExpenseDialog by remember { mutableStateOf(false) }
+    var deleteCaseExpenseIdx by remember { mutableStateOf<Int?>(null) }
+    var showEditCommissionDialog by remember { mutableStateOf(false) }
     var useDigitalStampOnExport by remember(caseItem.id, workspace.useDigitalStampOnPdf) {
         mutableStateOf(workspace.useDigitalStampOnPdf)
     }
@@ -483,10 +487,10 @@ fun CaseDetailSheet(
                                                 Text("تأیید و صدور فاکتور")
                                             }
                                         }
-                                        if (caseItem.stage <= 2 || (viewModel.canManageCaseFinance && caseItem.stage <= 3)) {
+                                        if (caseItem.stage <= 2 || viewModel.canManageCaseFinance) {
                                             OutlinedButton(
                                                 onClick = { showDispatchDialog = true },
-                                                modifier = Modifier.weight(1f).widthIn(min = 135.dp)
+                                                modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("dispatch_or_change_expert_button")
                                             ) {
                                                 Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
@@ -673,8 +677,42 @@ fun CaseDetailSheet(
                                             invoiceDueShamsi = caseItem.invoiceDueShamsi,
                                             financialNote = caseItem.financialNote
                                         )
-                                        if (caseItem.commissionAmount > 0) {
-                                            Text("کارمزد کارشناس محاسبه‌شده: ${ShamsiCalendar.formatRial(caseItem.commissionAmount)}", color = AmberSecondary)
+                                        Surface(
+                                            shape = MaterialTheme.shapes.small,
+                                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        "کارمزد کارشناس (${caseItem.expertName.ifBlank { "تعیین‌نشده" }})",
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                    Text(
+                                                        ShamsiCalendar.formatRial(caseItem.commissionAmount),
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = AmberSecondary
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = { showEditCommissionDialog = true },
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("edit_case_commission_button")
+                                                ) {
+                                                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text("ویرایش کارمزد")
+                                                }
+                                            }
                                         }
                                         if (caseItem.stage >= 1) {
                                             Button(
@@ -742,10 +780,112 @@ fun CaseDetailSheet(
                                             Text("حذف پیش‌نویس پرونده")
                                         }
                                     }
+                                    }
+                                }
+                            }
+
+                            item {
+                                val totalCaseExpenses = caseItem.effectiveFieldExpenses()
+                                val netCaseProfit = caseItem.netAmount - caseItem.commissionAmount - totalCaseExpenses
+                                Card(shape = MaterialTheme.shapes.medium) {
+                                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(Icons.Default.AttachMoney, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                                                Text(
+                                                    ShamsiCalendar.toPersianDigits("هزینه‌های اجرایی پروژه (${caseItem.caseExpenses.size} مورد)"),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            OutlinedButton(
+                                                onClick = { showAddCaseExpenseDialog = true },
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .testTag("add_case_expense_button")
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("افزودن هزینه")
+                                            }
+                                        }
+                                        if (caseItem.caseExpenses.isNotEmpty()) {
+                                            caseItem.caseExpenses.forEachIndexed { idx, expItem ->
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f)) {
+                                                        Text(expItem.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                                        Text(
+                                                            ShamsiCalendar.toPersianDigits(expItem.dateShamsi.ifBlank { "-" }),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            ShamsiCalendar.formatRial(expItem.amount),
+                                                            style = MaterialTheme.typography.labelLarge,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = MaterialTheme.colorScheme.primary
+                                                        )
+                                                        IconButton(
+                                                            onClick = { deleteCaseExpenseIdx = idx },
+                                                            modifier = Modifier.testTag("delete_case_expense_$idx")
+                                                        ) {
+                                                            Icon(Icons.Default.Delete, contentDescription = "حذف هزینه", tint = FailCrimson)
+                                                        }
+                                                    }
+                                                }
+                                                if (idx < caseItem.caseExpenses.lastIndex) {
+                                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                                }
+                                            }
+                                        } else if (caseItem.fieldExpenseAmount > 0.0) {
+                                            Text(
+                                                "هزینه میدانی ثبت‌شده فعلی: ${ShamsiCalendar.formatRial(caseItem.fieldExpenseAmount)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else {
+                                            Text(
+                                                "هنوز هزینه‌ای برای این پروژه ثبت نشده است. از دکمه «افزودن هزینه» برای ثبت هزینه‌های ایاب و ذهاب، ابزار مصرفی یا سایر هزینه‌ها استفاده کنید.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        HorizontalDivider()
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("جمع هزینه‌های پروژه:", style = MaterialTheme.typography.labelLarge)
+                                            Text(
+                                                ShamsiCalendar.formatRial(totalCaseExpenses),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text("سود خالص پرونده (پس از کارمزد و هزینه):", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            Text(
+                                                ShamsiCalendar.formatRial(netCaseProfit),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (netCaseProfit >= 0) PassEmerald else FailCrimson
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
-                    }
 
                         item {
                             Card(shape = MaterialTheme.shapes.medium) {
@@ -1827,7 +1967,7 @@ fun CaseDetailSheet(
                                         minLines = 2,
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         OutlinedTextField(
                                             value = hoursWorkedStr,
                                             onValueChange = { if (canEditField) hoursWorkedStr = it },
@@ -1836,7 +1976,22 @@ fun CaseDetailSheet(
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                             modifier = Modifier.weight(1f)
                                         )
-                                        if (canEditField && viewModel.canManageCaseFinance) {
+                                        if (viewModel.canManageCaseFinance && caseItem.caseExpenses.isNotEmpty()) {
+                                            OutlinedButton(
+                                                onClick = { showAddCaseExpenseDialog = true },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 52.dp)
+                                                    .testTag("field_tab_add_case_expense_button")
+                                            ) {
+                                                Icon(Icons.Default.AttachMoney, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    ShamsiCalendar.toPersianDigits("هزینه‌ها: ${ShamsiCalendar.formatRial(caseItem.effectiveFieldExpenses())}"),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        } else if (canEditField && viewModel.canManageCaseFinance) {
                                             OutlinedTextField(
                                                 value = fieldExpenseStr,
                                                 onValueChange = { fieldExpenseStr = ShamsiCalendar.stripNumericSeparators(it) },
@@ -1845,6 +2000,30 @@ fun CaseDetailSheet(
                                                 visualTransformation = ThousandSeparatorVisualTransformation(),
                                                 modifier = Modifier.weight(1f)
                                             )
+                                        }
+                                    }
+                                    if (viewModel.canManageCaseFinance) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            OutlinedButton(
+                                                onClick = { showAddCaseExpenseDialog = true },
+                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("ثبت هزینه پروژه")
+                                            }
+                                            OutlinedButton(
+                                                onClick = { showEditCommissionDialog = true },
+                                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("field_tab_edit_commission_button")
+                                            ) {
+                                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("کارمزد: ${ShamsiCalendar.formatRial(caseItem.commissionAmount)}", maxLines = 1)
+                                            }
                                         }
                                     }
                                     val reportSealCfg = remember(workspace.invoiceLayoutJson) {
@@ -2381,6 +2560,149 @@ fun CaseDetailSheet(
             onSave = { logos ->
                 viewModel.saveReportSidebarLogos(logos)
                 showReportLogosDialog = false
+            }
+        )
+    }
+
+    if (showAddCaseExpenseDialog && viewModel.canManageCaseFinance) {
+        var expTitle by remember { mutableStateOf("") }
+        var expAmt by remember { mutableStateOf("") }
+        var expDate by remember { mutableStateOf(viewModel.effectiveDateShamsi()) }
+        AlertDialog(
+            onDismissRequest = { showAddCaseExpenseDialog = false },
+            title = { Text("ثبت هزینه پروژه (${caseItem.caseNo})") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = expTitle,
+                        onValueChange = { expTitle = it },
+                        label = { Text("شرح هزینه (ایاب و ذهاب / ابزار / اسکان...)") },
+                        modifier = Modifier.fillMaxWidth().testTag("case_expense_title_input")
+                    )
+                    OutlinedTextField(
+                        value = expAmt,
+                        onValueChange = { expAmt = ShamsiCalendar.stripNumericSeparators(it) },
+                        label = { Text("مبلغ (ریال)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("case_expense_amount_input")
+                    )
+                    ShamsiDateField(
+                        value = expDate,
+                        label = "تاریخ هزینه (شمسی)",
+                        onDateSelected = { expDate = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = expTitle.isNotBlank() && ShamsiCalendar.parseAmount(expAmt) > 0,
+                    onClick = {
+                        viewModel.addCaseExpense(caseItem, expTitle.trim(), ShamsiCalendar.parseAmount(expAmt), expDate)
+                        showAddCaseExpenseDialog = false
+                    },
+                    modifier = Modifier.testTag("save_case_expense_button")
+                ) { Text("ثبت و صدور سند") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showAddCaseExpenseDialog = false }) { Text("انصراف") }
+            }
+        )
+    }
+
+    deleteCaseExpenseIdx?.let { idx ->
+        val targetExp = caseItem.caseExpenses.getOrNull(idx)
+        AlertDialog(
+            onDismissRequest = { deleteCaseExpenseIdx = null },
+            title = { Text("حذف هزینه پروژه") },
+            text = {
+                Text(
+                    if (targetExp != null) {
+                        "آیا هزینه «${targetExp.title}» به مبلغ ${ShamsiCalendar.formatRial(targetExp.amount)} حذف و در صورت دسترسی حسابداری سند برگشتی ثبت شود؟"
+                    } else "آیا از حذف این هزینه مطمئن هستید؟"
+                )
+            },
+            confirmButton = {
+                Button(
+                    colors = ButtonDefaults.buttonColors(containerColor = FailCrimson),
+                    onClick = {
+                        viewModel.removeCaseExpense(caseItem, idx)
+                        deleteCaseExpenseIdx = null
+                    }
+                ) { Text("حذف هزینه") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteCaseExpenseIdx = null }) { Text("انصراف") }
+            }
+        )
+    }
+
+    if (showEditCommissionDialog && viewModel.canManageCaseFinance) {
+        val matchedExpert = staff.firstOrNull {
+            (caseItem.expertId.isNotBlank() && it.id == caseItem.expertId) ||
+                (caseItem.expertUid.isNotBlank() && it.uid == caseItem.expertUid)
+        }
+        val autoSuggested = DefaultTemplates.computeCommission(
+            staff = matchedExpert,
+            netAmount = caseItem.netAmount,
+            fieldExpenses = caseItem.effectiveFieldExpenses(),
+            hoursWorked = ShamsiCalendar.parseDoubleOrNull(hoursWorkedStr) ?: caseItem.hoursWorked,
+            defaultCommPercent = workspace.defaultCommPercent
+        )
+        var commStr by remember(caseItem.id, caseItem.commissionAmount) {
+            mutableStateOf(if (caseItem.commissionAmount > 0) caseItem.commissionAmount.toLong().toString() else "0")
+        }
+        AlertDialog(
+            onDismissRequest = { showEditCommissionDialog = false },
+            title = { Text("ویرایش کارمزد کارشناس") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "کارشناس: ${caseItem.expertName.ifBlank { "تعیین‌نشده" }}\nمبلغ خالص فروش: ${ShamsiCalendar.formatRial(caseItem.netAmount)}\nهزینه‌های پروژه: ${ShamsiCalendar.formatRial(caseItem.effectiveFieldExpenses())}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = commStr,
+                        onValueChange = { commStr = ShamsiCalendar.stripNumericSeparators(it) },
+                        label = { Text("مبلغ کارمزد کارشناس (ریال)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth().testTag("case_commission_amount_input")
+                    )
+                    OutlinedButton(
+                        onClick = { commStr = autoSuggested.toLong().toString() },
+                        modifier = Modifier.fillMaxWidth().testTag("recompute_case_commission_button")
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("محاسبه خودکار طبق تعرفه (${ShamsiCalendar.formatRial(autoSuggested)})")
+                    }
+                    Text(
+                        "امکان ویرایش کارمزد در تمام مراحل (حتی پس از صدور گواهینامه نهایی) فعال است و در صورت وجود سند قبلی، تعدیل حسابداری به صورت خودکار ثبت می‌شود.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.updateCaseCommission(caseItem, ShamsiCalendar.parseAmount(commStr))
+                        showEditCommissionDialog = false
+                    },
+                    modifier = Modifier.testTag("save_case_commission_button")
+                ) { Text("ذخیره کارمزد") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { showEditCommissionDialog = false }) { Text("انصراف") }
             }
         )
     }

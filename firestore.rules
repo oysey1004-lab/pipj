@@ -297,7 +297,7 @@ service cloud.firestore {
               'equipTypeFilter', 'equipmentId', 'specs', 'instrumentIds', 'testResults',
               'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
               'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
-              'fieldExpenseAmount', 'hoursWorked', 'inspectorSignature', 'clientSignature',
+              'fieldExpenseAmount', 'caseExpenses', 'hoursWorked', 'inspectorSignature', 'clientSignature',
               'contractId', 'contractCode', 'contractTitle',
               'renewed', 'updatedAt'
             ])) ||
@@ -307,9 +307,9 @@ service cloud.firestore {
               'costCenter', 'stage', 'dateShamsi', 'timeStr', 'pfUntilShamsi',
               'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote', 'description', 'lineItems', 'discount',
               'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'expertId',
-              'expertUid', 'expertName', 'projectAddress', 'kind',
+              'expertUid', 'expertName', 'visitDateShamsi', 'projectAddress', 'kind',
               'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
-              'fieldExpenseAmount', 'contractId', 'contractCode', 'contractTitle',
+              'fieldExpenseAmount', 'caseExpenses', 'contractId', 'contractCode', 'contractTitle',
               'renewed', 'updatedAt'
             ])) ||
           (canFld &&
@@ -483,6 +483,8 @@ service cloud.firestore {
         (!('vatAmount' in d) || (d.vatAmount is number && d.vatAmount >= 0)) &&
         (!('paidAmount' in d) || (d.paidAmount is number && d.paidAmount >= 0)) &&
         (!('commissionAmount' in d) || (d.commissionAmount is number && d.commissionAmount >= 0)) &&
+        (!('fieldExpenseAmount' in d) || (d.fieldExpenseAmount is number && d.fieldExpenseAmount >= 0)) &&
+        (!('caseExpenses' in d) || (d.caseExpenses is list && d.caseExpenses.size() <= 100)) &&
         (!('poNumber' in d) || (d.poNumber is string && d.poNumber.size() <= 120)) &&
         (!('paymentTerms' in d) || (d.paymentTerms is string && d.paymentTerms.size() <= 300)) &&
         (!('financialNote' in d) || (d.financialNote is string && d.financialNote.size() <= 1000)) &&
@@ -1362,7 +1364,7 @@ service cloud.firestore {
             'equipTypeFilter', 'equipmentId', 'specs', 'instrumentIds', 'testResults',
             'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
             'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
-            'fieldExpenseAmount', 'hoursWorked', 'inspectorSignature', 'clientSignature',
+            'fieldExpenseAmount', 'caseExpenses', 'hoursWorked', 'inspectorSignature', 'clientSignature',
             'contractId', 'contractCode', 'contractTitle',
             'renewed', 'createdAt', 'updatedAt'
           ]) &&

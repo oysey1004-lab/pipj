@@ -8,6 +8,7 @@ import {
   buildCertificateVerifyUrl,
   canonicalTestLabel,
   computeCaseOverallResult,
+  computeCommission,
   computeContractPnl,
   computeInvoiceTotals,
   computePayrollSlip,
@@ -16,6 +17,7 @@ import {
   distinctTestIdentifiers,
   distributeAmountExact,
   duplicateTestResultRow,
+  effectiveCaseFieldExpenses,
   effectiveContractTotal,
   escHtml,
   evaluateTestItem,
@@ -1108,6 +1110,57 @@ export async function showCaseDetailModal(caseItem, state, actions) {
 
         ${caseItem.trackingCode ? `<div class="alert alert-emerald" style="margin-top:10px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;"><span>کد رهگیری گواهینامه آنلاین: <strong style="direction:ltr;">${escHtml(caseItem.trackingCode)}</strong> • اعتبار تا ${toPersianDigits(caseItem.validUntilShamsi || "-")}</span><button type="button" class="btn btn-outline btn-sm" id="cfCopyVerifyLinkBtn">کپی لینک استعلام QR</button></div>` : ""}
       </div>
+
+      ${(() => {
+        const caseExps = Array.isArray(caseItem.caseExpenses) ? caseItem.caseExpenses : [];
+        const totalCaseExp = effectiveCaseFieldExpenses(caseItem);
+        const curComm = Math.max(0, Number(caseItem.commissionAmount) || 0);
+        const netProfit = (Number(caseItem.netAmount) || 0) - curComm - totalCaseExp;
+        return `
+          <div class="card">
+            <div class="section-header" style="margin-bottom:8px;">
+              <div>
+                <strong>کارمزد کارشناس و هزینه‌های اجرایی پروژه</strong>
+                <div class="muted" style="font-size:0.76rem;">کارمزد در تمام مراحل (حتی پس از صدور گواهینامه نهایی) قابل ویرایش است</div>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-outline btn-sm" id="cfEditCommBtn">ویرایش کارمزد</button>
+                <button type="button" class="btn btn-primary btn-sm" id="cfAddExpBtn">+ افزودن هزینه پروژه</button>
+              </div>
+            </div>
+
+            <div class="list-row" style="background:var(--surface-alt);border-radius:8px;padding:10px 12px;margin-bottom:10px;">
+              <div>
+                <div class="muted" style="font-size:0.78rem;">کارمزد کارشناس (${escHtml(caseItem.expertName || "تعیین‌نشده")})</div>
+                <strong style="color:var(--amber);font-size:0.96rem;">${formatRial(curComm)}</strong>
+              </div>
+              <div style="text-align:left;">
+                <div class="muted" style="font-size:0.78rem;">جمع هزینه‌های پروژه (${toPersianDigits(caseExps.length)} مورد)</div>
+                <strong>${formatRial(totalCaseExp)}</strong>
+              </div>
+            </div>
+
+            ${caseExps.length
+              ? caseExps.map((ex, idx) => `
+                <div class="list-row" style="border-bottom:1px dashed var(--border);padding:6px 0;">
+                  <span>${escHtml(ex.title)} <span class="muted">(${toPersianDigits(ex.dateShamsi || "")})</span></span>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <strong>${formatRial(ex.amount)}</strong>
+                    <button type="button" class="btn btn-outline btn-sm" data-del-caseexp="${idx}" style="color:var(--crimson);">✕</button>
+                  </div>
+                </div>
+              `).join("")
+              : (Number(caseItem.fieldExpenseAmount) || 0) > 0
+                ? `<div class="muted" style="padding:4px 0;">هزینه میدانی ثبت‌شده فعلی: <strong>${formatRial(caseItem.fieldExpenseAmount)}</strong></div>`
+                : `<div class="muted" style="padding:4px 0;">هزینه‌ای برای این پروژه ثبت نشده است.</div>`}
+
+            <div class="list-row" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
+              <span class="muted">سود خالص پرونده (پس از کارمزد و هزینه‌ها):</span>
+              <strong style="color:${netProfit >= 0 ? "var(--emerald)" : "var(--crimson)"};">${formatRial(netProfit)}</strong>
+            </div>
+          </div>
+        `;
+      })()}
     `;
 
     openModal(
@@ -1769,6 +1822,87 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           closeModal();
         };
       }
+
+      const editCommBtn = document.getElementById("cfEditCommBtn");
+      if (editCommBtn) {
+        editCommBtn.onclick = () => {
+          const matchedExp = (staff || []).find(
+            (s) => (caseItem.expertId && s.id === caseItem.expertId) || (caseItem.expertUid && s.uid === caseItem.expertUid)
+          );
+          const autoSuggested = computeCommission(
+            matchedExp,
+            caseItem.netAmount,
+            effectiveCaseFieldExpenses(caseItem),
+            caseItem.hoursWorked || 4,
+            0,
+            ws?.defaultCommPercent
+          );
+          openModal(
+            `ویرایش کارمزد کارشناس (${caseItem.caseNo})`,
+            `
+              <div class="muted" style="margin-bottom:8px;">
+                کارشناس: <strong>${escHtml(caseItem.expertName || "تعیین‌نشده")}</strong><br/>
+                خالص فروش: ${formatRial(caseItem.netAmount)} • هزینه‌های پروژه: ${formatRial(effectiveCaseFieldExpenses(caseItem))}
+              </div>
+              <div class="field">
+                <label>مبلغ کارمزد کارشناس (ریال)</label>
+                <input class="input input-ltr num-sep" id="cfCommInput" value="${escHtml(Math.round(Number(caseItem.commissionAmount) || 0))}" />
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" id="cfCommAutoBtn">محاسبه خودکار طبق تعرفه (${formatRial(autoSuggested)})</button>
+              <div class="alert alert-blue" style="margin-top:10px;margin-bottom:0;font-size:0.8rem;">
+                ویرایش کارمزد تا آخرین مرحله (حتی پس از صدور گواهینامه نهایی) فعال است و در صورت وجود سند قبلی، تعدیل حسابداری خودکار ثبت می‌شود.
+              </div>
+            `,
+            `<button type="button" class="btn btn-outline" id="cfCommCancel">انصراف</button><button type="button" class="btn btn-primary" id="cfCommSave">ذخیره کارمزد</button>`
+          );
+          document.getElementById("cfCommCancel").onclick = renderModal;
+          document.getElementById("cfCommAutoBtn").onclick = () => {
+            const inp = document.getElementById("cfCommInput");
+            if (inp) inp.value = formatGroupedNumericInput(String(Math.round(autoSuggested)));
+          };
+          document.getElementById("cfCommSave").onclick = async () => {
+            const nextVal = Math.max(0, parseNum(document.getElementById("cfCommInput").value, 0));
+            await actions.updateCaseCommission(caseItem, nextVal);
+            renderModal();
+          };
+        };
+      }
+
+      const addExpBtn = document.getElementById("cfAddExpBtn");
+      if (addExpBtn) {
+        addExpBtn.onclick = () => {
+          openModal(
+            `ثبت هزینه پروژه (${caseItem.caseNo})`,
+            `
+              <div class="field"><label>شرح هزینه *</label><input class="input" id="cfExpTitle" placeholder="ایاب و ذهاب، ابزار مصرفی، اسکان..." /></div>
+              <div class="grid-2">
+                <div class="field"><label>مبلغ (ریال) *</label><input class="input input-ltr num-sep" id="cfExpAmt" value="0" /></div>
+                <div class="field"><label>تاریخ (شمسی)</label><input class="input input-ltr" id="cfExpDate" value="${escHtml(todayShamsi())}" /></div>
+              </div>
+            `,
+            `<button type="button" class="btn btn-outline" id="cfExpCancel">انصراف</button><button type="button" class="btn btn-primary" id="cfExpSave">ثبت و صدور سند</button>`
+          );
+          document.getElementById("cfExpCancel").onclick = renderModal;
+          document.getElementById("cfExpSave").onclick = async () => {
+            const title = document.getElementById("cfExpTitle").value.trim();
+            const amount = Math.max(0, parseNum(document.getElementById("cfExpAmt").value, 0));
+            const expDate = document.getElementById("cfExpDate").value.trim() || todayShamsi();
+            if (!title || amount <= 0) return actions.toast("شرح و مبلغ معتبر وارد کنید.");
+            await actions.addCaseExpense(caseItem, title, amount, expDate);
+            renderModal();
+          };
+        };
+      }
+
+      document.querySelectorAll("[data-del-caseexp]").forEach((b) => {
+        b.onclick = async () => {
+          const idx = Number(b.dataset.delCaseexp);
+          const target = (caseItem.caseExpenses || [])[idx];
+          if (target && !confirm(`حذف هزینه «${target.title}» (${formatRial(target.amount)})؟`)) return;
+          await actions.removeCaseExpense(caseItem, idx);
+          renderModal();
+        };
+      });
     }
   };
 

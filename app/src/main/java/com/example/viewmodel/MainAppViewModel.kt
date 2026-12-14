@@ -11,6 +11,7 @@ import com.example.data.ContractingRepository
 import com.example.data.DefaultTemplates
 import com.example.data.OperationsRepository
 import com.example.data.WorkspaceRepository
+import com.example.model.CaseExpense
 import com.example.model.CasePhoto
 import com.example.model.ChequeDirection
 import com.example.model.ChequeItem
@@ -1663,8 +1664,239 @@ class MainAppViewModel(
                 fields["expertName"] = expert.name
             }
             val res = opsRepo.updateCaseFields(wsId, caseItem.id, fields)
-            res.onSuccess { _toastMessage.value = "پرونده به مرحله اعزام و بازدید میدانی منتقل شد." }
+            res.onSuccess {
+                _toastMessage.value = if (caseItem.stage >= 3) {
+                    "کارشناس مسئول پرونده به‌روزرسانی شد."
+                } else {
+                    "پرونده به مرحله اعزام و بازدید میدانی منتقل شد."
+                }
+            }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun addCaseExpense(caseItem: InspectionCase, title: String, amount: Double, dateShamsi: String = "") {
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "ثبت هزینه پروژه نیازمند دسترسی امور مالی پرونده‌ها است."
+            return
+        }
+        val cleanTitle = title.trim().take(200)
+        if (cleanTitle.isBlank() || amount <= 0.0) {
+            _toastMessage.value = "شرح و مبلغ معتبر برای هزینه پروژه وارد کنید."
+            return
+        }
+        val expDate = dateShamsi.trim().ifBlank { effectiveDateShamsi() }
+        if (canAccessAccounting && workspace.lockDateShamsi.isNotBlank() && expDate <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است و ثبت هزینه مجاز نیست."
+            return
+        }
+        val liveCase = casesState.value.items().firstOrNull { it.id == caseItem.id } ?: caseItem
+        viewModelScope.launch {
+            val baseList = if (liveCase.caseExpenses.isEmpty() && liveCase.fieldExpenseAmount > 0.0) {
+                listOf(
+                    CaseExpense(
+                        id = "cexp_legacy",
+                        title = "هزینه میدانی ثبت‌شده قبلی",
+                        amount = liveCase.fieldExpenseAmount,
+                        dateShamsi = liveCase.visitDateShamsi.ifBlank { expDate }
+                    )
+                )
+            } else {
+                liveCase.caseExpenses
+            }
+            val newExpenses = baseList + CaseExpense(
+                id = "cexp_${System.currentTimeMillis()}",
+                title = cleanTitle,
+                amount = amount,
+                dateShamsi = expDate
+            )
+            val newTotal = newExpenses.sumOf { it.amount.coerceAtLeast(0.0) }
+            val res = opsRepo.updateCaseFields(
+                wsId,
+                liveCase.id,
+                mapOf(
+                    "caseExpenses" to newExpenses.map { it.toMap() },
+                    "fieldExpenseAmount" to newTotal
+                )
+            )
+            if (res.isSuccess) {
+                if (canAccessAccounting) {
+                    val resolvedCostCenter = if (liveCase.contractId.isNotBlank()) {
+                        contractsState.value.items().firstOrNull { it.id == liveCase.contractId }?.costCenterEnum()
+                            ?: liveCase.costCenterEnum()
+                    } else liveCase.costCenterEnum()
+                    acctRepo.postJournalEntry(
+                        wsId = wsId,
+                        financeUids = workspace.financeUids(),
+                        lockDateShamsi = workspace.lockDateShamsi,
+                        entryNo = nextJournalNo(),
+                        dateShamsi = expDate,
+                        memo = "هزینه پروژه پرونده ${liveCase.caseNo}: $cleanTitle",
+                        costCenter = resolvedCostCenter,
+                        lines = listOf(
+                            JournalLine("5300", amount, 0.0, cleanTitle),
+                            JournalLine("1100", 0.0, amount, "پرداخت از بانک/صندوق (${liveCase.caseNo})")
+                        ),
+                        refNo = liveCase.caseNo,
+                        contractId = liveCase.contractId,
+                        contractCode = liveCase.contractCode
+                    )
+                }
+                _toastMessage.value = "هزینه پروژه در پرونده و دفتر کل ثبت شد."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun removeCaseExpense(caseItem: InspectionCase, index: Int) {
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "حذف هزینه پروژه نیازمند دسترسی امور مالی پرونده‌ها است."
+            return
+        }
+        val liveCase = casesState.value.items().firstOrNull { it.id == caseItem.id } ?: caseItem
+        val target = liveCase.caseExpenses.getOrNull(index) ?: return
+        val today = effectiveDateShamsi()
+        if (canAccessAccounting && target.amount > 0.0 &&
+            workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi
+        ) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است و ثبت سند برگشتی مجاز نیست."
+            return
+        }
+        viewModelScope.launch {
+            val newExpenses = liveCase.caseExpenses.filterIndexed { idx, _ -> idx != index }
+            val newTotal = newExpenses.sumOf { it.amount.coerceAtLeast(0.0) }
+            val res = opsRepo.updateCaseFields(
+                wsId,
+                liveCase.id,
+                mapOf(
+                    "caseExpenses" to newExpenses.map { it.toMap() },
+                    "fieldExpenseAmount" to newTotal
+                )
+            )
+            if (res.isSuccess) {
+                if (canAccessAccounting && target.amount > 0.0) {
+                    val resolvedCostCenter = if (liveCase.contractId.isNotBlank()) {
+                        contractsState.value.items().firstOrNull { it.id == liveCase.contractId }?.costCenterEnum()
+                            ?: liveCase.costCenterEnum()
+                    } else liveCase.costCenterEnum()
+                    acctRepo.postJournalEntry(
+                        wsId = wsId,
+                        financeUids = workspace.financeUids(),
+                        lockDateShamsi = workspace.lockDateShamsi,
+                        entryNo = nextJournalNo(),
+                        dateShamsi = today,
+                        memo = "برگشت/حذف هزینه پروژه پرونده ${liveCase.caseNo}: ${target.title}",
+                        costCenter = resolvedCostCenter,
+                        lines = listOf(
+                            JournalLine("1100", target.amount, 0.0, "برگشت هزینه ${liveCase.caseNo}"),
+                            JournalLine("5300", 0.0, target.amount, target.title)
+                        ),
+                        refNo = liveCase.caseNo,
+                        contractId = liveCase.contractId,
+                        contractCode = liveCase.contractCode
+                    )
+                }
+                _toastMessage.value = "هزینه پروژه حذف و سند برگشتی ثبت شد."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
+        }
+    }
+
+    fun updateCaseCommission(caseItem: InspectionCase, newCommission: Double) {
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "ویرایش کارمزد کارشناس نیازمند دسترسی امور مالی پرونده‌ها است."
+            return
+        }
+        val cleanComm = newCommission.coerceAtLeast(0.0)
+        val liveCase = casesState.value.items().firstOrNull { it.id == caseItem.id } ?: caseItem
+        val today = effectiveDateShamsi()
+        val hasAccrual = journalsState.value.items().any {
+            !it.voided && it.refNo == liveCase.caseNo && it.lines.any { l -> l.accountCode == "2100" || l.accountCode == "5100" }
+        }
+        if (canAccessAccounting && (hasAccrual || liveCase.stage >= 4) &&
+            workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi
+        ) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است و ثبت تعدیل کارمزد مجاز نیست."
+            return
+        }
+        viewModelScope.launch {
+            val res = opsRepo.updateCaseFields(
+                wsId,
+                liveCase.id,
+                mapOf("commissionAmount" to cleanComm)
+            )
+            if (res.isSuccess) {
+                if (canAccessAccounting) {
+                    val resolvedCostCenter = if (liveCase.contractId.isNotBlank()) {
+                        contractsState.value.items().firstOrNull { it.id == liveCase.contractId }?.costCenterEnum()
+                            ?: liveCase.costCenterEnum()
+                    } else liveCase.costCenterEnum()
+                    if (!hasAccrual && liveCase.stage >= 4 && cleanComm > 0.0) {
+                        acctRepo.postJournalEntry(
+                            wsId = wsId,
+                            financeUids = workspace.financeUids(),
+                            lockDateShamsi = workspace.lockDateShamsi,
+                            entryNo = nextJournalNo(),
+                            dateShamsi = today,
+                            memo = "شناسایی کارمزد کارشناس (${liveCase.expertName}) بابت ${liveCase.caseNo}",
+                            costCenter = resolvedCostCenter,
+                            lines = listOf(
+                                JournalLine("5100", cleanComm, 0.0, "هزینه کارمزد"),
+                                JournalLine("2100", 0.0, cleanComm, liveCase.expertName.ifBlank { "کارشناس" })
+                            ),
+                            refNo = liveCase.caseNo,
+                            staffId = liveCase.expertId,
+                            contractId = liveCase.contractId,
+                            contractCode = liveCase.contractCode
+                        )
+                    } else if (hasAccrual) {
+                        val delta = cleanComm - liveCase.commissionAmount
+                        if (delta > 0.5) {
+                            acctRepo.postJournalEntry(
+                                wsId = wsId,
+                                financeUids = workspace.financeUids(),
+                                lockDateShamsi = workspace.lockDateShamsi,
+                                entryNo = nextJournalNo(),
+                                dateShamsi = today,
+                                memo = "تعدیل افزایشی کارمزد کارشناس (${liveCase.expertName}) بابت ${liveCase.caseNo}",
+                                costCenter = resolvedCostCenter,
+                                lines = listOf(
+                                    JournalLine("5100", delta, 0.0, "تعدیل هزینه کارمزد"),
+                                    JournalLine("2100", 0.0, delta, liveCase.expertName.ifBlank { "کارشناس" })
+                                ),
+                                refNo = liveCase.caseNo,
+                                staffId = liveCase.expertId,
+                                contractId = liveCase.contractId,
+                                contractCode = liveCase.contractCode
+                            )
+                        } else if (delta < -0.5) {
+                            val absDelta = -delta
+                            acctRepo.postJournalEntry(
+                                wsId = wsId,
+                                financeUids = workspace.financeUids(),
+                                lockDateShamsi = workspace.lockDateShamsi,
+                                entryNo = nextJournalNo(),
+                                dateShamsi = today,
+                                memo = "تعدیل کاهشی کارمزد کارشناس (${liveCase.expertName}) بابت ${liveCase.caseNo}",
+                                costCenter = resolvedCostCenter,
+                                lines = listOf(
+                                    JournalLine("2100", absDelta, 0.0, liveCase.expertName.ifBlank { "کارشناس" }),
+                                    JournalLine("5100", 0.0, absDelta, "تعدیل هزینه کارمزد")
+                                ),
+                                refNo = liveCase.caseNo,
+                                staffId = liveCase.expertId,
+                                contractId = liveCase.contractId,
+                                contractCode = liveCase.contractCode
+                            )
+                        }
+                    }
+                }
+                _toastMessage.value = "کارمزد کارشناس ذخیره و به‌روزرسانی شد."
+            } else {
+                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+            }
         }
     }
 
@@ -1730,7 +1962,11 @@ class MainAppViewModel(
             } else {
                 caseItem.projectAddress
             }
-            val effectiveFieldExpense = if (canManageCaseFinance) fieldExpense else caseItem.fieldExpenseAmount
+            val effectiveFieldExpense = when {
+                caseItem.caseExpenses.isNotEmpty() -> caseItem.effectiveFieldExpenses()
+                canManageCaseFinance -> fieldExpense
+                else -> caseItem.fieldExpenseAmount
+            }
 
             if (canIssueCert) {
                 targetStage = 4
@@ -1761,13 +1997,17 @@ class MainAppViewModel(
             )
 
             val expert = staffState.value.items().firstOrNull { it.id == caseItem.expertId }
-            val comm = DefaultTemplates.computeCommission(
-                staff = expert,
-                netAmount = caseItem.netAmount,
-                fieldExpenses = effectiveFieldExpense,
-                hoursWorked = hoursWorked,
-                defaultCommPercent = workspace.defaultCommPercent
-            )
+            val comm = if (caseItem.commissionAmount > 0.0) {
+                caseItem.commissionAmount
+            } else {
+                DefaultTemplates.computeCommission(
+                    staff = expert,
+                    netAmount = caseItem.netAmount,
+                    fieldExpenses = effectiveFieldExpense,
+                    hoursWorked = hoursWorked,
+                    defaultCommPercent = workspace.defaultCommPercent
+                )
+            }
             if (canManageCaseFinance) {
                 updates["fieldExpenseAmount"] = effectiveFieldExpense
                 updates["trackingCode"] = trackingCode
@@ -1910,7 +2150,11 @@ class MainAppViewModel(
                 }
 
                 // Post commission accrual when certificate issued & accounting access
-                if (canIssueCert && canAccessAccounting && comm > 0 && caseItem.commissionAmount == 0.0) {
+                val hasCommissionAccrual = journalsState.value.items().any {
+                    !it.voided && it.refNo == caseItem.caseNo &&
+                        it.lines.any { l -> l.accountCode == "2100" || l.accountCode == "5100" }
+                }
+                if (canIssueCert && canAccessAccounting && comm > 0 && !hasCommissionAccrual) {
                     acctRepo.postJournalEntry(
                         wsId = wsId,
                         financeUids = workspace.financeUids(),
@@ -1968,6 +2212,7 @@ class MainAppViewModel(
                         inspectorNote = inspectorNote,
                         overallResult = resultStr,
                         hoursWorked = hoursWorked,
+                        commissionAmount = comm,
                         fieldExpenseAmount = effectiveFieldExpense,
                         inspectorSignature = inspectorSig,
                         clientSignature = clientSig,

@@ -518,6 +518,8 @@ class OperationsRepository(
                 "specs" to c.specs,
                 "testResults" to c.testResults.take(200).map { it.toMap() },
                 "renewed" to false,
+                "fieldExpenseAmount" to safeNonNegative(c.effectiveFieldExpenses()),
+                "caseExpenses" to c.caseExpenses.take(100).map { it.toMap() },
                 "contractId" to c.contractId.trim().take(128),
                 "contractCode" to c.contractCode.trim().take(60),
                 "contractTitle" to c.contractTitle.trim().take(240),
@@ -557,8 +559,9 @@ class OperationsRepository(
             (clean["testResults"] as? List<*>)?.let { clean["testResults"] = it.take(200) }
             (clean["lineItems"] as? List<*>)?.let { clean["lineItems"] = it.take(100) }
             (clean["payments"] as? List<*>)?.let { clean["payments"] = it.take(100) }
+            (clean["caseExpenses"] as? List<*>)?.let { clean["caseExpenses"] = it.take(100) }
             (clean["stage"] as? Int)?.let { clean["stage"] = it.coerceIn(0, 4) }
-            listOf("discount", "subTotal", "netAmount", "vatAmount", "paidAmount", "commissionAmount").forEach { numKey ->
+            listOf("discount", "subTotal", "netAmount", "vatAmount", "paidAmount", "commissionAmount", "fieldExpenseAmount").forEach { numKey ->
                 (clean[numKey] as? Double)?.let { clean[numKey] = safeNonNegative(it) }
             }
             clean["updatedAt"] = FieldValue.serverTimestamp()

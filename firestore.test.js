@@ -355,7 +355,7 @@ test("4. InspectionCase field execution vs finance isolation and CasePhoto + NC"
     })
   );
 
-  // Inspector CANNOT alter financials, stage=4 certificate fields, projectAddress, or fieldExpenseAmount
+  // Inspector CANNOT alter financials, stage=4 certificate fields, projectAddress, fieldExpenseAmount, or caseExpenses
   await assertFails(
     inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
       paidAmount: 55000000,
@@ -374,17 +374,28 @@ test("4. InspectionCase field execution vs finance isolation and CasePhoto + NC"
     inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
       projectAddress: "نشانی تغییریافته توسط بازرس",
       fieldExpenseAmount: 500000,
+      caseExpenses: [{ id: "cexp_1", title: "هزینه غیرمجاز", amount: 500000, dateShamsi: "1404/09/03" }],
       updatedAt: pastTs(900),
     })
   );
 
-  // Accountant CAN record payment, commission, projectAddress, and issue stage 4 certificate
+  // Accountant CAN record payment, commission, projectExpenses, projectAddress, issue stage 4 cert, and edit commission at stage 4
   await assertSucceeds(
     acctDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
+      stage: 4,
+      trackingCode: "PIP-1404-0001",
       paidAmount: 55000000,
       commissionAmount: 12500000,
+      fieldExpenseAmount: 1800000,
+      caseExpenses: [{ id: "cexp_1", title: "ایاب و ذهاب پروژه", amount: 1800000, dateShamsi: "1404/09/03" }],
       projectAddress: "بندر ماهشهر، سایت ۳، واحد الفین",
       updatedAt: pastTs(800),
+    })
+  );
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_1").update({
+      commissionAmount: 15000000,
+      updatedAt: pastTs(700),
     })
   );
 
