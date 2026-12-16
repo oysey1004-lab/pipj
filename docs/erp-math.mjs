@@ -1247,12 +1247,16 @@ export function buildStatementApprovalJournalLines(st) {
   const nonArDebits = perfRet + insRet + prepay + taxAndPenalty;
   const adjustedAr = netAr + nonArDebits !== totalCredits ? Math.max(0, totalCredits - nonArDebits) : netAr;
 
+  const clientTaf = st.clientId
+    ? { tafziliId: st.clientId, tafziliType: "CLIENT", tafziliName: st.clientName || "" }
+    : {};
+
   const lines = [];
-  if (adjustedAr > 0) lines.push({ accountCode: "1200", debit: adjustedAr, credit: 0, description: `مطالبات صورت‌وضعیت ${st.statementCode} (${st.clientName})` });
-  if (perfRet > 0) lines.push({ accountCode: "1250", debit: perfRet, credit: 0, description: `سپرده حسن انجام کار نزد کارفرما - ${st.contractCode}` });
-  if (insRet > 0) lines.push({ accountCode: "1260", debit: insRet, credit: 0, description: `سپرده بیمه ماده ۳۸ نزد کارفرما - ${st.contractCode}` });
-  if (prepay > 0) lines.push({ accountCode: "2260", debit: prepay, credit: 0, description: `استرداد پیش‌پرداخت صورت‌وضعیت ${st.statementCode}` });
-  if (taxWithheld > 0) lines.push({ accountCode: "1450", debit: taxWithheld, credit: 0, description: `پیش‌پرداخت مالیات تکلیفی مکسوره صورت‌وضعیت ${st.statementCode}` });
+  if (adjustedAr > 0) lines.push({ accountCode: "1200", debit: adjustedAr, credit: 0, description: `مطالبات صورت‌وضعیت ${st.statementCode} (${st.clientName})`, ...clientTaf });
+  if (perfRet > 0) lines.push({ accountCode: "1250", debit: perfRet, credit: 0, description: `سپرده حسن انجام کار نزد کارفرما - ${st.contractCode}`, ...clientTaf });
+  if (insRet > 0) lines.push({ accountCode: "1260", debit: insRet, credit: 0, description: `سپرده بیمه ماده ۳۸ نزد کارفرما - ${st.contractCode}`, ...clientTaf });
+  if (prepay > 0) lines.push({ accountCode: "2260", debit: prepay, credit: 0, description: `استرداد پیش‌پرداخت صورت‌وضعیت ${st.statementCode}`, ...clientTaf });
+  if (taxWithheld > 0) lines.push({ accountCode: "1450", debit: taxWithheld, credit: 0, description: `پیش‌پرداخت مالیات تکلیفی مکسوره صورت‌وضعیت ${st.statementCode}`, ...clientTaf });
   if (penalty > 0) lines.push({ accountCode: "5350", debit: penalty, credit: 0, description: `جرائم و کسورات غیرقابل‌استرداد صورت‌وضعیت ${st.statementCode}` });
   if (baseRev > 0) lines.push({ accountCode: "4300", debit: 0, credit: baseRev, description: `درآمد پیمان ${st.contractCode} - ${st.statementCode}` });
   if (vat > 0) lines.push({ accountCode: "2300", debit: 0, credit: vat, description: `ارزش افزوده صورت‌وضعیت ${st.statementCode}` });
@@ -1266,9 +1270,12 @@ export function buildRetentionReleaseJournalLines(st, isInsuranceRetention, amou
   const label = isInsuranceRetention
     ? `آزادسازی سپرده بیمه ماده ۳۸${clearanceNo ? ` (مفاصاحساب ${clearanceNo})` : ""}`
     : "آزادسازی سپرده حسن انجام کار";
+  const clientTaf = st.clientId
+    ? { tafziliId: st.clientId, tafziliType: "CLIENT", tafziliName: st.clientName || "" }
+    : {};
   return [
     { accountCode: "1100", debit: amt, credit: 0, description: `${label} - ${st.contractCode || ""}` },
-    { accountCode, debit: 0, credit: amt, description: `${label} (${st.statementCode || ""})` }
+    { accountCode, debit: 0, credit: amt, description: `${label} (${st.statementCode || ""})`, ...clientTaf }
   ];
 }
 
@@ -1276,19 +1283,25 @@ export function buildSubcontractStatementJournalLines(subStmt) {
   const gross = Math.max(0, Number(subStmt.grossAmount) || 0);
   const withheld = Math.max(0, (Number(subStmt.retentionAmount) || 0) + (Number(subStmt.otherDeductions) || 0));
   const net = Math.max(0, gross - withheld);
+  const supTaf = subStmt.supplierId
+    ? { tafziliId: subStmt.supplierId, tafziliType: "SUPPLIER", tafziliName: subStmt.supplierName || "" }
+    : {};
   const lines = [
-    { accountCode: "5150", debit: gross, credit: 0, description: `کارکرد پیمانکار جزء ${subStmt.supplierName || ""} (${subStmt.contractCode || ""})` }
+    { accountCode: "5150", debit: gross, credit: 0, description: `کارکرد پیمانکار جزء ${subStmt.supplierName || ""} (${subStmt.contractCode || ""})`, ...supTaf }
   ];
-  if (net > 0) lines.push({ accountCode: "2250", debit: 0, credit: net, description: `بدهی خالص به پیمانکار جزء ${subStmt.supplierName || ""}` });
-  if (withheld > 0) lines.push({ accountCode: "2400", debit: 0, credit: withheld, description: `کسورات / سپرده پیمانکار جزء ${subStmt.supplierName || ""}` });
+  if (net > 0) lines.push({ accountCode: "2250", debit: 0, credit: net, description: `بدهی خالص به پیمانکار جزء ${subStmt.supplierName || ""}`, ...supTaf });
+  if (withheld > 0) lines.push({ accountCode: "2400", debit: 0, credit: withheld, description: `کسورات / سپرده پیمانکار جزء ${subStmt.supplierName || ""}`, ...supTaf });
   return lines;
 }
 
 export function buildSubcontractPaymentJournalLines(subStmt, amount) {
   const amt = Math.max(0, Number(amount) || 0);
   if (amt <= 0) return [];
+  const supTaf = subStmt.supplierId
+    ? { tafziliId: subStmt.supplierId, tafziliType: "SUPPLIER", tafziliName: subStmt.supplierName || "" }
+    : {};
   return [
-    { accountCode: "2250", debit: amt, credit: 0, description: `پرداخت به پیمانکار جزء ${subStmt.supplierName || ""} (${subStmt.contractCode || ""})` },
+    { accountCode: "2250", debit: amt, credit: 0, description: `پرداخت به پیمانکار جزء ${subStmt.supplierName || ""} (${subStmt.contractCode || ""})`, ...supTaf },
     { accountCode: "1100", debit: 0, credit: amt, description: `پرداخت بانکی صورت‌وضعیت پیمانکار جزء #${subStmt.statementNo || 1}` }
   ];
 }
@@ -3206,3 +3219,263 @@ export function formatInspectionReportFooter(workspace = {}) {
   if (web) parts.push(`وب‌سایت: ${web}`);
   return parts.length ? parts.join("  •  ") : "گزارش فنی و گواهینامه ایمنی";
 }
+
+// ==================== FLOATING SUB-LEDGER (تفصیلی شناور) ====================
+
+export const TAFZILI_PARTY_TYPES = [
+  { key: "PARTNER", labelFa: "شریک / سهامدار" },
+  { key: "CLIENT", labelFa: "کارفرما / مشتری" },
+  { key: "SUPPLIER", labelFa: "تأمین‌کننده / پیمانکار جزء" },
+  { key: "STAFF", labelFa: "پرسنل / کارشناس" },
+  { key: "OTHER", labelFa: "سایر اشخاص" }
+];
+
+export const TAFZILI_SUGGESTED_ACCOUNTS = new Set([
+  "1200", "1220", "1250", "1260", "1300",
+  "1500", "1600",
+  "2100", "2120", "2200", "2250", "2260", "2500",
+  "3100", "3200"
+]);
+
+export function isTafziliSuggestedAccount(accountCode) {
+  return TAFZILI_SUGGESTED_ACCOUNTS.has(String(accountCode || "").trim());
+}
+
+export function tafziliTypeLabelFa(type) {
+  const found = TAFZILI_PARTY_TYPES.find((t) => t.key === String(type || "").toUpperCase());
+  return found ? found.labelFa : "سایر اشخاص";
+}
+
+export function collectUnifiedTafziliOptions({
+  tafziliParties = [],
+  clients = [],
+  suppliers = [],
+  staff = [],
+  includeInactive = false
+} = {}) {
+  const seenIds = new Set();
+  const result = [];
+
+  (tafziliParties || []).forEach((p) => {
+    if (!p || !p.id) return;
+    if (!includeInactive && p.active === false) return;
+    if (seenIds.has(p.id)) return;
+    seenIds.add(p.id);
+    result.push({
+      id: p.id,
+      type: p.partyType || "OTHER",
+      name: p.name || "",
+      code: p.code || "",
+      nid: p.nid || p.eco || "",
+      source: "TAFZILI"
+    });
+  });
+
+  (clients || []).forEach((c) => {
+    if (!c || !c.id || seenIds.has(c.id)) return;
+    seenIds.add(c.id);
+    result.push({
+      id: c.id,
+      type: "CLIENT",
+      name: c.name || "",
+      code: "",
+      nid: c.nid || c.eco || "",
+      source: "CLIENT"
+    });
+  });
+
+  (suppliers || []).forEach((s) => {
+    if (!s || !s.id || seenIds.has(s.id)) return;
+    seenIds.add(s.id);
+    result.push({
+      id: s.id,
+      type: "SUPPLIER",
+      name: s.name || "",
+      code: "",
+      nid: s.nid || s.eco || "",
+      source: "SUPPLIER"
+    });
+  });
+
+  (staff || []).forEach((st) => {
+    if (!st || !st.id) return;
+    if (!includeInactive && st.active === false) return;
+    if (seenIds.has(st.id)) return;
+    seenIds.add(st.id);
+    result.push({
+      id: st.id,
+      type: "STAFF",
+      name: st.name || "",
+      code: st.personnelCode || "",
+      nid: st.nid || "",
+      source: "STAFF"
+    });
+  });
+
+  return result.sort((a, b) => {
+    const tc = String(a.type).localeCompare(String(b.type));
+    return tc !== 0 ? tc : String(a.name).localeCompare(String(b.name), "fa");
+  });
+}
+
+export function computeTafziliLedgers({
+  journals = [],
+  options = [],
+  partyTypeFilter = "",
+  accountCodeFilter = ""
+} = {}) {
+  const optionById = new Map((options || []).map((o) => [o.id, o]));
+  const map = new Map();
+  const cleanAcctFilter = String(accountCodeFilter || "").trim();
+
+  (journals || []).filter((j) => j && !j.voided).forEach((j) => {
+    (j.lines || []).forEach((l) => {
+      const tid = String(l?.tafziliId || "").trim();
+      if (!tid) return;
+      if (cleanAcctFilter && String(l.accountCode || "").trim() !== cleanAcctFilter) return;
+
+      const opt = optionById.get(tid);
+      const resolvedType = String(l.tafziliType || "").trim() || opt?.type || "OTHER";
+      const resolvedName = String(l.tafziliName || "").trim() || opt?.name || tid;
+
+      let acc = map.get(tid);
+      if (!acc) {
+        acc = { type: resolvedType, name: resolvedName, debit: 0, credit: 0, count: 0, accounts: new Set() };
+        map.set(tid, acc);
+      }
+      if (!acc.name && resolvedName) acc.name = resolvedName;
+      if (!acc.type && resolvedType) acc.type = resolvedType;
+      acc.debit += Math.max(0, Number(l.debit) || 0);
+      acc.credit += Math.max(0, Number(l.credit) || 0);
+      acc.count += 1;
+      if (l.accountCode) acc.accounts.add(String(l.accountCode).trim());
+    });
+  });
+
+  const cleanType = String(partyTypeFilter || "").trim().toUpperCase();
+  const rows = [];
+  for (const [tid, acc] of map.entries()) {
+    const opt = optionById.get(tid);
+    const netBalance = acc.debit - acc.credit;
+    const balanceStatusFa = Math.abs(netBalance) < 1 ? "تسویه" : netBalance > 0 ? "بدهکار" : "بستانکار";
+    const row = {
+      tafziliId: tid,
+      tafziliType: acc.type,
+      tafziliName: acc.name,
+      code: opt?.code || "",
+      nid: opt?.nid || "",
+      accountCodes: Array.from(acc.accounts).sort(),
+      totalDebit: acc.debit,
+      totalCredit: acc.credit,
+      netBalance,
+      balanceStatusFa,
+      movementCount: acc.count
+    };
+    if (!cleanType || String(row.tafziliType).toUpperCase() === cleanType) {
+      rows.push(row);
+    }
+  }
+  return rows.sort((a, b) => Math.abs(b.netBalance) - Math.abs(a.netBalance));
+}
+
+export function computeTafziliStatement({
+  journals = [],
+  tafziliId,
+  accountCodeFilter = "",
+  fromDateShamsi = "",
+  toDateShamsi = ""
+} = {}) {
+  const cleanId = String(tafziliId || "").trim();
+  if (!cleanId) return [];
+  const cleanAcct = String(accountCodeFilter || "").trim();
+  const cleanFrom = toLatinDigits(String(fromDateShamsi || "")).trim();
+  const cleanTo = toLatinDigits(String(toDateShamsi || "")).trim();
+
+  const ordered = (journals || [])
+    .filter((j) => j && !j.voided)
+    .sort((a, b) => {
+      const da = toLatinDigits(String(a.dateShamsi || "")).trim();
+      const db = toLatinDigits(String(b.dateShamsi || "")).trim();
+      const dc = da.localeCompare(db);
+      return dc !== 0 ? dc : (Number(a.entryNo) || 0) - (Number(b.entryNo) || 0);
+    });
+
+  let running = 0;
+  const rows = [];
+  for (const j of ordered) {
+    const jd = toLatinDigits(String(j.dateShamsi || "")).trim();
+    if (cleanFrom && jd < cleanFrom) continue;
+    if (cleanTo && jd > cleanTo) continue;
+
+    for (const l of j.lines || []) {
+      if (String(l?.tafziliId || "").trim() !== cleanId) continue;
+      if (cleanAcct && String(l.accountCode || "").trim() !== cleanAcct) continue;
+      const d = Math.max(0, Number(l.debit) || 0);
+      const c = Math.max(0, Number(l.credit) || 0);
+      running += (d - c);
+      rows.push({
+        entryNo: Number(j.entryNo) || 0,
+        dateShamsi: j.dateShamsi || "",
+        memo: j.memo || "",
+        refNo: j.refNo || "",
+        accountCode: l.accountCode || "",
+        accountName: resolveAccountName(l.accountCode),
+        lineDescription: l.description || "",
+        debit: d,
+        credit: c,
+        runningBalance: running
+      });
+    }
+  }
+  return rows;
+}
+
+export function buildOpeningBalanceJournalLines(items = []) {
+  const valid = (items || []).filter(
+    (it) => it && String(it.tafziliId || "").trim() && String(it.accountCode || "").trim() && Number(it.amount) > 0
+  );
+  if (valid.length === 0) return [];
+
+  const lines = [];
+  let totalDebit = 0;
+  let totalCredit = 0;
+
+  for (const item of valid) {
+    const amt = Math.max(0, Number(item.amount) || 0);
+    const sideLabel = item.isDebit ? "بدهکار" : "بستانکار";
+    const desc = String(item.description || "").trim() || `مانده افتتاحیه ${sideLabel}: ${item.tafziliName || ""}`;
+    const line = {
+      accountCode: String(item.accountCode).trim(),
+      debit: item.isDebit ? amt : 0,
+      credit: item.isDebit ? 0 : amt,
+      description: desc,
+      tafziliId: String(item.tafziliId).trim(),
+      tafziliType: String(item.tafziliType || "OTHER").trim(),
+      tafziliName: String(item.tafziliName || "").trim()
+    };
+    if (item.isDebit) totalDebit += amt;
+    else totalCredit += amt;
+    lines.push(line);
+  }
+
+  const diff = totalDebit - totalCredit;
+  if (diff > 0.5) {
+    lines.push({
+      accountCode: "3400",
+      debit: 0,
+      credit: diff,
+      description: "طرف حساب مانده افتتاحیه اشخاص (۳۴۰۰)"
+    });
+  } else if (diff < -0.5) {
+    lines.push({
+      accountCode: "3400",
+      debit: -diff,
+      credit: 0,
+      description: "طرف حساب مانده افتتاحیه اشخاص (۳۴۰۰)"
+    });
+  } else if (lines.length === 1) {
+    return [];
+  }
+  return lines;
+}
+

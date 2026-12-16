@@ -14,6 +14,7 @@ import {
   addMonthsShamsi,
   buildPayrollDisbursementJournalLines,
   buildPayrollJournalLines,
+  buildOpeningBalanceJournalLines,
   buildRetentionReleaseJournalLines,
   buildStatementApprovalJournalLines,
   buildSubcontractPaymentJournalLines,
@@ -75,6 +76,7 @@ import {
   closeModal,
   openModal,
   showBankAccountModal,
+  showBatchOpeningBalanceModal,
   showCaseDetailModal,
   showContractDetailModal,
   showCourseDetailModal,
@@ -109,6 +111,8 @@ import {
   showPublicServiceModal,
   showSetLockDateModal,
   showStaffLoanModal,
+  showTafziliPartyModal,
+  showTafziliStatementModal,
   showVerifyCertificateModal
 } from "./erp-modals.js";
 
@@ -189,6 +193,7 @@ const state = {
   bankAccounts: [],
   staffLoans: [],
   fixedAssets: [],
+  tafziliParties: [],
   invites: [],
   publicSite: null,
   contractSubCache: {},
@@ -204,7 +209,9 @@ const state = {
     accSubTab: "JOURNALS",
     accSearch: "",
     accCcFilter: "ALL",
-    subLedgerFilter: "ALL",
+    subLedgerFilter: "FLOATING",
+    tafziliTypeFilter: "",
+    tafziliAcctFilter: "",
     taxSubTab: "MOADIAN",
     taxYear: currentShamsiYear(),
     taxQuarter: 0,
@@ -583,6 +590,7 @@ function subscribeWorkspaceData() {
     listenFinanceCol("purchases", "purchases");
     listenFinanceCol("bankAccounts", "bankAccounts");
     listenFinanceCol("fixedAssets", "fixedAssets");
+    listenFinanceCol("tafziliParties", "tafziliParties");
   } else {
     state.journals = [];
     state.cheques = [];
@@ -590,6 +598,7 @@ function subscribeWorkspaceData() {
     state.purchases = [];
     state.bankAccounts = [];
     state.fixedAssets = [];
+    state.tafziliParties = [];
   }
 
   if (perm.canManagePayroll) {
@@ -786,7 +795,8 @@ const actions = {
       purchases: state.purchases,
       bankAccounts: state.bankAccounts,
       staffLoans: state.staffLoans,
-      fixedAssets: state.fixedAssets
+      fixedAssets: state.fixedAssets,
+      tafziliParties: state.tafziliParties
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -1182,14 +1192,17 @@ const actions = {
     if (perm.canAccessAccounting) {
       const matchedCt = (state.contracts || []).find((ct) => ct.id === liveCase.contractId);
       const cc = liveCase.contractId ? (matchedCt?.costCenter || liveCase.costCenter || "INSPECTION") : (liveCase.costCenter || "INSPECTION");
+      const staffTaf = liveCase.expertId
+        ? { tafziliId: liveCase.expertId, tafziliType: "STAFF", tafziliName: liveCase.expertName || "" }
+        : {};
       if (!hasAccrual && Number(liveCase.stage) >= 4 && cleanComm > 0) {
         await actions.postJournalEntry({
           dateShamsi: today,
           memo: `شناسایی کارمزد کارشناس (${liveCase.expertName || ""}) بابت ${liveCase.caseNo}`,
           costCenter: cc,
           lines: [
-            { accountCode: "5100", debit: cleanComm, credit: 0, description: "هزینه کارمزد" },
-            { accountCode: "2100", debit: 0, credit: cleanComm, description: liveCase.expertName || "کارشناس" }
+            { accountCode: "5100", debit: cleanComm, credit: 0, description: "هزینه کارمزد", ...staffTaf },
+            { accountCode: "2100", debit: 0, credit: cleanComm, description: liveCase.expertName || "کارشناس", ...staffTaf }
           ],
           refNo: liveCase.caseNo,
           staffId: liveCase.expertId || "",
@@ -1204,8 +1217,8 @@ const actions = {
             memo: `تعدیل افزایشی کارمزد کارشناس (${liveCase.expertName || ""}) بابت ${liveCase.caseNo}`,
             costCenter: cc,
             lines: [
-              { accountCode: "5100", debit: delta, credit: 0, description: "تعدیل هزینه کارمزد" },
-              { accountCode: "2100", debit: 0, credit: delta, description: liveCase.expertName || "کارشناس" }
+              { accountCode: "5100", debit: delta, credit: 0, description: "تعدیل هزینه کارمزد", ...staffTaf },
+              { accountCode: "2100", debit: 0, credit: delta, description: liveCase.expertName || "کارشناس", ...staffTaf }
             ],
             refNo: liveCase.caseNo,
             staffId: liveCase.expertId || "",
@@ -1219,8 +1232,8 @@ const actions = {
             memo: `تعدیل کاهشی کارمزد کارشناس (${liveCase.expertName || ""}) بابت ${liveCase.caseNo}`,
             costCenter: cc,
             lines: [
-              { accountCode: "2100", debit: absDelta, credit: 0, description: liveCase.expertName || "کارشناس" },
-              { accountCode: "5100", debit: 0, credit: absDelta, description: "تعدیل هزینه کارمزد" }
+              { accountCode: "2100", debit: absDelta, credit: 0, description: liveCase.expertName || "کارشناس", ...staffTaf },
+              { accountCode: "5100", debit: 0, credit: absDelta, description: "تعدیل هزینه کارمزد", ...staffTaf }
             ],
             refNo: liveCase.caseNo,
             staffId: liveCase.expertId || "",
@@ -1294,7 +1307,20 @@ const actions = {
       costCenter: ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"].includes(costCenter) ? costCenter : "GENERAL",
       staffId: String(staffId || "").slice(0, 128),
       supplierId: "",
-      lines: lines.slice(0, 50),
+      lines: lines.slice(0, 50).map((l) => {
+        const cleanLine = {
+          accountCode: String(l.accountCode || "").slice(0, 20),
+          debit: Math.max(0, Number(l.debit) || 0),
+          credit: Math.max(0, Number(l.credit) || 0),
+          description: String(l.description || "").slice(0, 300)
+        };
+        if (l.tafziliId && String(l.tafziliId).trim()) {
+          cleanLine.tafziliId = String(l.tafziliId).trim().slice(0, 128);
+          if (l.tafziliType) cleanLine.tafziliType = String(l.tafziliType).trim().slice(0, 32);
+          if (l.tafziliName) cleanLine.tafziliName = String(l.tafziliName).trim().slice(0, 200);
+        }
+        return cleanLine;
+      }),
       voided: false,
       closingEntry: false,
       createdAt: serverTimestamp(),
@@ -1306,6 +1332,71 @@ const actions = {
     await setDoc(doc(db, "workspaces", ws.id, "journalEntries", id), payload);
     toast(`سند حسابداری #${toPersianDigits(entryNo)} ثبت شد.`);
     return id;
+  },
+
+  async saveTafziliParty(party) {
+    try {
+      const ws = state.workspace;
+      const isEdit = !!(party && party.id);
+      const id = isEdit ? party.id : newDocId("taf");
+      const name = String(party?.name || "").trim().slice(0, 200);
+      if (!name) return toast("نام شخص تفصیلی الزامی است.");
+      const allowedTypes = ["PARTNER", "CLIENT", "SUPPLIER", "STAFF", "OTHER"];
+      const partyType = allowedTypes.includes(party?.partyType) ? party.partyType : "OTHER";
+      const payload = {
+        workspaceId: ws.id,
+        financeUids: financeUidsOf(ws),
+        createdByUid: state.uid,
+        partyType,
+        code: String(party?.code || "").trim().slice(0, 40),
+        name,
+        personType: party?.personType === "LEGAL" ? "LEGAL" : "NATURAL",
+        nid: toLatinDigits(String(party?.nid || "")).trim().slice(0, 40),
+        eco: toLatinDigits(String(party?.eco || "")).trim().slice(0, 40),
+        phone: toLatinDigits(String(party?.phone || "")).trim().slice(0, 60),
+        bankAccount: String(party?.bankAccount || "").trim().slice(0, 80),
+        note: String(party?.note || "").trim().slice(0, 400),
+        active: party?.active !== false,
+        updatedAt: serverTimestamp()
+      };
+      if (isEdit) {
+        await updateDoc(doc(db, "workspaces", ws.id, "tafziliParties", id), payload);
+      } else {
+        await setDoc(doc(db, "workspaces", ws.id, "tafziliParties", id), {
+          ...payload,
+          createdAt: serverTimestamp()
+        });
+      }
+      toast(`طرف حساب تفصیلی «${name}» ذخیره شد ✓`);
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async deleteTafziliParty(partyId) {
+    try {
+      await deleteDoc(doc(db, "workspaces", state.workspace.id, "tafziliParties", partyId));
+      toast("طرف حساب تفصیلی حذف شد.");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async postTafziliOpeningBalances(dateShamsi, memo, items) {
+    try {
+      const lines = buildOpeningBalanceJournalLines(items);
+      if (lines.length < 2) return toast("حداقل یک ردیف معتبر وارد کنید.");
+      await actions.postJournalEntry({
+        dateShamsi: dateShamsi || todayShamsi(),
+        memo: String(memo || "سند مانده افتتاحیه اشخاص و تفصیلی شناور").trim(),
+        costCenter: "GENERAL",
+        lines,
+        refNo: "OPEN-TAF"
+      });
+      toast("سند مانده افتتاحیه اشخاص (در مقابل حساب ۳۴۰۰) ثبت شد ✓");
+    } catch (e) {
+      toast(e.message);
+    }
   },
 
   async saveFiscalConfig(cfg) {
@@ -1529,9 +1620,12 @@ const actions = {
       const net = Math.max(0, Number(caseItem.netAmount) || 0);
       const vat = Math.max(0, Number(caseItem.vatAmount) || 0);
       const total = net + vat;
+      const cliTaf = caseItem.clientId
+        ? { tafziliId: caseItem.clientId, tafziliType: "CLIENT", tafziliName: caseItem.clientName || "" }
+        : {};
       if (total > 0 && !caseItem.contractId) {
         const lines = [
-          { accountCode: "1200", debit: total, credit: 0, description: `مطالبات پرونده ${caseItem.caseNo} (${caseItem.clientName})` }
+          { accountCode: "1200", debit: total, credit: 0, description: `مطالبات پرونده ${caseItem.caseNo} (${caseItem.clientName})`, ...cliTaf }
         ];
         if (net > 0) lines.push({ accountCode: "4100", debit: 0, credit: net, description: `درآمد خدمات بازرسی ${caseItem.caseNo}` });
         if (vat > 0) lines.push({ accountCode: "2300", debit: 0, credit: vat, description: `ارزش افزوده پرونده ${caseItem.caseNo}` });
@@ -1560,13 +1654,16 @@ const actions = {
     try {
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
+      const cliTaf = caseItem.clientId
+        ? { tafziliId: caseItem.clientId, tafziliType: "CLIENT", tafziliName: caseItem.clientName || "" }
+        : {};
       await actions.postJournalEntry({
         dateShamsi: today,
         memo: `دریافت وجه پرونده ${caseItem.caseNo} (${method})`,
         costCenter: caseItem.costCenter || "INSPECTION",
         lines: [
           { accountCode: "1100", debit: amount, credit: 0, description: `واریز به بانک بابت ${caseItem.caseNo}` },
-          { accountCode: "1200", debit: 0, credit: amount, description: `تسویه بدهی ${caseItem.clientName}` }
+          { accountCode: "1200", debit: 0, credit: amount, description: `تسویه بدهی ${caseItem.clientName}`, ...cliTaf }
         ],
         refNo: caseItem.caseNo,
         contractId: caseItem.contractId || "",
@@ -1665,13 +1762,16 @@ const actions = {
         (j) => !j.voided && j.refNo === caseItem.caseNo && (j.lines || []).some((l) => l.accountCode === "2100" || l.accountCode === "5100")
       );
       if (state.perm.canAccessAccounting && comm > 0 && !hasAccrual) {
+        const staffTaf = caseItem.expertId
+          ? { tafziliId: caseItem.expertId, tafziliType: "STAFF", tafziliName: caseItem.expertName || "" }
+          : {};
         await actions.postJournalEntry({
           dateShamsi: todayShamsi(),
           memo: `شناسایی کارمزد کارشناس (${caseItem.expertName || ""}) بابت ${caseItem.caseNo}`,
           costCenter: caseItem.costCenter || "INSPECTION",
           lines: [
-            { accountCode: "5100", debit: comm, credit: 0, description: "هزینه کارمزد" },
-            { accountCode: "2100", debit: 0, credit: comm, description: caseItem.expertName || "کارشناس" }
+            { accountCode: "5100", debit: comm, credit: 0, description: "هزینه کارمزد", ...staffTaf },
+            { accountCode: "2100", debit: 0, credit: comm, description: caseItem.expertName || "کارشناس", ...staffTaf }
           ],
           refNo: caseItem.caseNo,
           staffId: caseItem.expertId || "",
@@ -2533,12 +2633,20 @@ const actions = {
     try {
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
-      const revLines = (je.lines || []).map((l) => ({
-        accountCode: l.accountCode,
-        debit: Number(l.credit) || 0,
-        credit: Number(l.debit) || 0,
-        description: `برگشت سند #${je.entryNo}`
-      }));
+      const revLines = (je.lines || []).map((l) => {
+        const rev = {
+          accountCode: l.accountCode,
+          debit: Number(l.credit) || 0,
+          credit: Number(l.debit) || 0,
+          description: `برگشت سند #${je.entryNo}`
+        };
+        if (l.tafziliId) {
+          rev.tafziliId = l.tafziliId;
+          if (l.tafziliType) rev.tafziliType = l.tafziliType;
+          if (l.tafziliName) rev.tafziliName = l.tafziliName;
+        }
+        return rev;
+      });
       await actions.postJournalEntry({
         dateShamsi: today,
         memo: `سند اصلاحی/برگشت بابت سند #${je.entryNo}: ${je.memo}`,
@@ -2700,22 +2808,26 @@ const actions = {
       const netPayable = Math.max(0, amount + vatAmount - withholdingTaxAmount);
       const payNow = !!p.payImmediately;
       const bankCode = (payNow && p.bankAccountCode) ? p.bankAccountCode : "1100";
+      const supTaf = p.supplierId
+        ? { tafziliId: p.supplierId, tafziliType: "SUPPLIER", tafziliName: p.supplierName || "" }
+        : {};
       const lines = [];
       if (vatAmount > 0 && vatCreditEligible) {
-        lines.push({ accountCode: p.accountCode || "5300", debit: amount, credit: 0, description: `خرید / هزینه ${p.invoiceNo || p.supplierName}` });
-        lines.push({ accountCode: "1400", debit: vatAmount, credit: 0, description: `مالیات ارزش افزوده خرید (${p.supplierName})` });
+        lines.push({ accountCode: p.accountCode || "5300", debit: amount, credit: 0, description: `خرید / هزینه ${p.invoiceNo || p.supplierName}`, ...supTaf });
+        lines.push({ accountCode: "1400", debit: vatAmount, credit: 0, description: `مالیات ارزش افزوده خرید (${p.supplierName})`, ...supTaf });
       } else {
-        lines.push({ accountCode: p.accountCode || "5300", debit: amount + vatAmount, credit: 0, description: `خرید / هزینه ${p.invoiceNo || p.supplierName}` });
+        lines.push({ accountCode: p.accountCode || "5300", debit: amount + vatAmount, credit: 0, description: `خرید / هزینه ${p.invoiceNo || p.supplierName}`, ...supTaf });
       }
       if (withholdingTaxAmount > 0) {
-        lines.push({ accountCode: "2320", debit: 0, credit: withholdingTaxAmount, description: `مالیات تکلیفی ماده ۱۰۴ (${p.supplierName})` });
+        lines.push({ accountCode: "2320", debit: 0, credit: withholdingTaxAmount, description: `مالیات تکلیفی ماده ۱۰۴ (${p.supplierName})`, ...supTaf });
       }
       if (netPayable > 0) {
         lines.push({
           accountCode: payNow ? bankCode : "2200",
           debit: 0,
           credit: netPayable,
-          description: payNow ? `پرداخت نقدی فاکتور خرید ${p.supplierName}` : `بدهی به ${p.supplierName}`
+          description: payNow ? `پرداخت نقدی فاکتور خرید ${p.supplierName}` : `بدهی به ${p.supplierName}`,
+          ...(payNow ? {} : supTaf)
         });
       }
       await actions.postJournalEntry({
@@ -2767,13 +2879,16 @@ const actions = {
       const tot = Math.max(0, (Number(p.amount) || 0) + (Number(p.vatAmount) || 0) - (Number(p.withholdingTaxAmount) || 0));
       const payAmt = Math.max(0, Number(due) || tot - (Number(p.paidAmount) || 0));
       const bankCode = (state.bankAccounts || []).find((b) => b.id === p.bankAccountId)?.accountCode || "1100";
+      const supTaf = p.supplierId
+        ? { tafziliId: p.supplierId, tafziliType: "SUPPLIER", tafziliName: p.supplierName || "" }
+        : {};
       if (payAmt > 0) {
         await actions.postJournalEntry({
           dateShamsi: today,
           memo: `تسویه فاکتور خرید ${p.invoiceNo || ""} - ${p.supplierName}`,
           costCenter: p.costCenter || "GENERAL",
           lines: [
-            { accountCode: "2200", debit: payAmt, credit: 0, description: `تسویه حساب ${p.supplierName}` },
+            { accountCode: "2200", debit: payAmt, credit: 0, description: `تسویه حساب ${p.supplierName}`, ...supTaf },
             { accountCode: bankCode, debit: 0, credit: payAmt, description: `پرداخت از بانک بابت خرید ${p.invoiceNo || ""}` }
           ],
           refNo: `PUR-PAY-${p.invoiceNo || purId}`,
@@ -2800,21 +2915,24 @@ const actions = {
       const id = newDocId("pt");
       const amount = Math.max(0, Number(tx.amount) || 0);
       const approved = !!state.perm.isFinance;
+      const staffTaf = tx.staffId
+        ? { tafziliId: tx.staffId, tafziliType: "STAFF", tafziliName: tx.staffName || "" }
+        : {};
       if (approved && amount > 0) {
         ensurePeriodUnlocked(d);
         const lines = tx.txType === "ADVANCE"
           ? [
-              { accountCode: "1500", debit: amount, credit: 0, description: `شارژ تنخواه ${tx.staffName}` },
+              { accountCode: "1500", debit: amount, credit: 0, description: `شارژ تنخواه ${tx.staffName}`, ...staffTaf },
               { accountCode: "1100", debit: 0, credit: amount, description: `پرداخت از بانک به تنخواه ${tx.staffName}` }
             ]
           : tx.txType === "SETTLEMENT"
             ? [
                 { accountCode: "1100", debit: amount, credit: 0, description: `بازگشت تنخواه ${tx.staffName}` },
-                { accountCode: "1500", debit: 0, credit: amount, description: `تسویه تنخواه ${tx.staffName}` }
+                { accountCode: "1500", debit: 0, credit: amount, description: `تسویه تنخواه ${tx.staffName}`, ...staffTaf }
               ]
             : [
                 { accountCode: "5500", debit: amount, credit: 0, description: tx.description || `هزینه تنخواه ${tx.staffName}` },
-                { accountCode: "1500", debit: 0, credit: amount, description: `کسر از تنخواه ${tx.staffName}` }
+                { accountCode: "1500", debit: 0, credit: amount, description: `کسر از تنخواه ${tx.staffName}`, ...staffTaf }
               ];
         await actions.postJournalEntry({
           dateShamsi: d,
@@ -2850,20 +2968,23 @@ const actions = {
       const d = tx.dateShamsi || todayShamsi();
       ensurePeriodUnlocked(d);
       const amount = Math.max(0, Number(tx.amount) || 0);
+      const staffTaf = tx.staffId
+        ? { tafziliId: tx.staffId, tafziliType: "STAFF", tafziliName: tx.staffName || "" }
+        : {};
       if (amount > 0) {
         const lines = tx.txType === "ADVANCE"
           ? [
-              { accountCode: "1500", debit: amount, credit: 0, description: `شارژ تنخواه ${tx.staffName}` },
+              { accountCode: "1500", debit: amount, credit: 0, description: `شارژ تنخواه ${tx.staffName}`, ...staffTaf },
               { accountCode: "1100", debit: 0, credit: amount, description: `پرداخت از بانک به ${tx.staffName}` }
             ]
           : tx.txType === "SETTLEMENT"
             ? [
                 { accountCode: "1100", debit: amount, credit: 0, description: `بازگشت تنخواه ${tx.staffName}` },
-                { accountCode: "1500", debit: 0, credit: amount, description: `تسویه تنخواه ${tx.staffName}` }
+                { accountCode: "1500", debit: 0, credit: amount, description: `تسویه تنخواه ${tx.staffName}`, ...staffTaf }
               ]
             : [
                 { accountCode: "5500", debit: amount, credit: 0, description: tx.description || `هزینه تنخواه ${tx.staffName}` },
-                { accountCode: "1500", debit: 0, credit: amount, description: `کسر از تنخواه ${tx.staffName}` }
+                { accountCode: "1500", debit: 0, credit: amount, description: `کسر از تنخواه ${tx.staffName}`, ...staffTaf }
               ];
         await actions.postJournalEntry({
           dateShamsi: d,
@@ -4236,6 +4357,8 @@ function bindMainViewEvents() {
         case "new-task": return showCreateTaskModal(state, actions);
         case "new-payroll": return actions.createDraftPayrollRun();
         case "new-journal": return showCreateJournalModal(state, actions);
+        case "new-tafzili-party": return showTafziliPartyModal(null, state, actions);
+        case "new-tafzili-opening": return showBatchOpeningBalanceModal(state, actions);
         case "new-cheque": return showCreateChequeModal(state, actions);
         case "new-supplier": return showCreateSupplierModal(state, actions);
         case "new-purchase": return showCreatePurchaseModal(state, actions);
@@ -4970,6 +5093,42 @@ function bindMainViewEvents() {
     b.onclick = () => {
       const sp = (state.suppliers || []).find((x) => x.id === b.dataset.editSupplier);
       if (sp) showEditSupplierModal(sp, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-tafzili-type]").forEach((b) => {
+    b.onclick = () => {
+      state.ui.tafziliTypeFilter = b.dataset.tafziliType || "";
+      renderApp();
+    };
+  });
+  const subLedgerAcctFilter = document.getElementById("subLedgerAcctFilter");
+  if (subLedgerAcctFilter) {
+    subLedgerAcctFilter.onchange = () => {
+      state.ui.tafziliAcctFilter = subLedgerAcctFilter.value || "";
+      renderApp();
+    };
+  }
+  document.querySelectorAll("[data-open-tafzili-stmt]").forEach((b) => {
+    b.onclick = () => {
+      showTafziliStatementModal({
+        tafziliId: b.dataset.openTafziliStmt,
+        tafziliName: b.dataset.tafziliName || "",
+        tafziliType: b.dataset.tafziliType || "OTHER",
+        accountFilter: state.ui.tafziliAcctFilter || ""
+      }, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-edit-tafzili]").forEach((b) => {
+    b.onclick = () => {
+      const tp = (state.tafziliParties || []).find((x) => x.id === b.dataset.editTafzili);
+      if (tp) showTafziliPartyModal(tp, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-delete-tafzili]").forEach((b) => {
+    b.onclick = () => {
+      if (confirm("آیا این شخص تفصیلی حذف شود؟ اسناد حسابداری قبلی در دفتر روزنامه حفظ خواهند شد.")) {
+        actions.deleteTafziliParty(b.dataset.deleteTafzili);
+      }
     };
   });
   const taxReconcileBank = document.getElementById("taxReconcileBank");

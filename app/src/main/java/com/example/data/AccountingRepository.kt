@@ -9,6 +9,8 @@ import com.example.model.JournalEntry
 import com.example.model.JournalLine
 import com.example.model.PurchaseInvoice
 import com.example.model.Supplier
+import com.example.model.TafziliParty
+import com.example.model.TafziliPartyType
 import com.example.util.CloudSyncHelper
 import com.example.util.CloudSyncTracker
 import com.example.util.OperationType
@@ -146,6 +148,9 @@ class AccountingRepository(
     fun observeFixedAssets(wsId: String, uid: String): Flow<List<FixedAsset>> =
         observeFinanceCollection(wsId, "fixedAssets", uid)
 
+    fun observeTafziliParties(wsId: String, uid: String): Flow<List<TafziliParty>> =
+        observeFinanceCollection(wsId, "tafziliParties", uid)
+
     private fun newDocId(prefix: String): String =
         "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(12)}"
 
@@ -233,7 +238,10 @@ class AccountingRepository(
                     accountCode = l.accountCode,
                     debit = l.credit,
                     credit = l.debit,
-                    description = "برگشت سند #${original.entryNo}"
+                    description = "برگشت سند #${original.entryNo}",
+                    tafziliId = l.tafziliId,
+                    tafziliType = l.tafziliType,
+                    tafziliName = l.tafziliName
                 )
             }
             val revRes = postJournalEntry(
@@ -596,6 +604,80 @@ class AccountingRepository(
         return try {
             requireUserId()
             awaitWrite(wsRef(wsId).collection("fixedAssets").document(assetId).delete())
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveTafziliParty(wsId: String, financeUids: List<String>, party: TafziliParty): Result<String> {
+        val isCreate = party.id.isBlank()
+        val id = party.id.ifBlank { newDocId("taf") }
+        val path = "workspaces/$wsId/tafziliParties/$id"
+        return try {
+            val uid = requireUserId()
+            require(party.name.isNotBlank()) { "نام طرف حساب تفصیلی الزامی است." }
+            val safePartyType = com.example.model.safeEnumOf(party.partyType, TafziliPartyType.OTHER).name
+            val safePersonType = if (party.personType.equals("LEGAL", ignoreCase = true)) "LEGAL" else "NATURAL"
+            val ref = wsRef(wsId).collection("tafziliParties").document(id)
+            if (isCreate) {
+                awaitWrite(
+                    ref.set(
+                        mapOf(
+                            "workspaceId" to wsId,
+                            "financeUids" to financeUids.ifEmpty { listOf(uid) }.distinct().take(50),
+                            "createdByUid" to uid,
+                            "partyType" to safePartyType,
+                            "code" to party.code.trim().take(60),
+                            "name" to party.name.trim().take(200),
+                            "personType" to safePersonType,
+                            "nid" to party.nid.trim().take(40),
+                            "eco" to party.eco.trim().take(40),
+                            "phone" to party.phone.trim().take(60),
+                            "bankAccount" to party.bankAccount.trim().take(120),
+                            "note" to party.note.trim().take(500),
+                            "active" to party.active,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            } else {
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "partyType" to safePartyType,
+                            "code" to party.code.trim().take(60),
+                            "name" to party.name.trim().take(200),
+                            "personType" to safePersonType,
+                            "nid" to party.nid.trim().take(40),
+                            "eco" to party.eco.trim().take(40),
+                            "phone" to party.phone.trim().take(60),
+                            "bankAccount" to party.bankAccount.trim().take(120),
+                            "note" to party.note.trim().take(500),
+                            "active" to party.active,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            }
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteTafziliParty(wsId: String, partyId: String): Result<Unit> {
+        val path = "workspaces/$wsId/tafziliParties/$partyId"
+        return try {
+            requireUserId()
+            awaitWrite(wsRef(wsId).collection("tafziliParties").document(partyId).delete())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

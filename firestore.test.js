@@ -2344,7 +2344,81 @@ test("18. Tax compliance, Moadian, SSO, BankAccounts, StaffLoans, and FixedAsset
       updatedAt: ts,
     })
   );
+
+  // Floating Sub-Ledger (tafziliParties) + JournalEntry per-line tafzili metadata
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("tafziliParties").doc("taf_1").set({
+      workspaceId: WS_ID,
+      financeUids,
+      createdByUid: ACCOUNTANT_UID,
+      partyType: "PARTNER",
+      code: "P-101",
+      name: "مهندس تقی‌زاده",
+      personType: "NATURAL",
+      nid: "1750011223",
+      phone: "09161112233",
+      note: "شریک اجرایی",
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("tafziliParties").doc("taf_1").update({
+      phone: "09169998877",
+      updatedAt: pastTs(50),
+    })
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("tafziliParties").doc("taf_1").get()
+  );
+  await assertFails(
+    outsiderDb.collection("workspaces").doc(WS_ID).collection("tafziliParties").doc("taf_2").set({
+      workspaceId: WS_ID,
+      financeUids: [OUTSIDER_UID],
+      createdByUid: OUTSIDER_UID,
+      partyType: "OTHER",
+      name: "هکر",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("journalEntries").doc("je_taf_1").set({
+      workspaceId: WS_ID,
+      financeUids,
+      createdByUid: ACCOUNTANT_UID,
+      entryNo: 99,
+      dateShamsi: "1405/01/05",
+      memo: "سند آزمایشی تفصیلی شناور",
+      costCenter: "GENERAL",
+      lines: [
+        {
+          accountCode: "1200",
+          debit: 50000000,
+          credit: 0,
+          description: "بدهکار مهندس احمدی",
+          tafziliId: "cli_1",
+          tafziliType: "CLIENT",
+          tafziliName: "مهندس احمدی",
+        },
+        {
+          accountCode: "2200",
+          debit: 0,
+          credit: 50000000,
+          description: "بستانکار مهندس تقی‌زاده",
+          tafziliId: "taf_1",
+          tafziliType: "PARTNER",
+          tafziliName: "مهندس تقی‌زاده",
+        },
+      ],
+      voided: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
 });
+
 
 
 

@@ -76,11 +76,15 @@ import com.example.model.StatementStatus
 import com.example.model.SubcontractAgreement
 import com.example.model.SubcontractStatement
 import com.example.model.Supplier
+import com.example.model.TafziliOpeningBalanceItem
+import com.example.model.TafziliParty
+import com.example.model.TafziliPartyType
 import com.example.model.TestResultItem
 import com.example.model.TrainingCourse
 import com.example.model.UserRole
 import com.example.model.Workspace
 import com.example.model.buildDepreciationJournalLines
+import com.example.model.buildOpeningBalanceJournalLines
 import com.example.model.buildMoadianInvoiceRows
 import com.example.model.buildPayrollDisbursementJournalLines
 import com.example.model.buildPayrollJournalLines
@@ -1030,6 +1034,10 @@ class MainAppViewModel(
         if (canAccessAccounting) acctRepo.observeFixedAssets(wsId, currentUserId).asSafeState("fixedAssets")
         else flowOf<List<FixedAsset>>(emptyList()).asSafeState("fixedAssets-disabled")
 
+    val tafziliPartiesState: StateFlow<UiState<List<TafziliParty>>> =
+        if (canAccessAccounting) acctRepo.observeTafziliParties(wsId, currentUserId).asSafeState("tafziliParties")
+        else flowOf<List<TafziliParty>>(emptyList()).asSafeState("tafziliParties-disabled")
+
     // ==================== CONTRACTING & ADMIN OFFICE STREAMS ====================
 
     val contractsState: StateFlow<UiState<List<ContractProject>>> =
@@ -1458,8 +1466,9 @@ class MainAppViewModel(
             if (res.isSuccess) {
                 if (liveCase.totalAmount() > 0.0) {
                     val revAcc = if (liveCase.costCenterEnum() == CostCenter.TRAINING) "4200" else "4100"
+                    val cliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
                     val lines = mutableListOf(
-                        JournalLine("1200", liveCase.totalAmount(), 0.0, "بدهکار کارفرما: ${liveCase.clientName}")
+                        JournalLine("1200", liveCase.totalAmount(), 0.0, "بدهکار کارفرما: ${liveCase.clientName}", tafziliId = liveCase.clientId, tafziliType = cliType, tafziliName = liveCase.clientName)
                     )
                     if (liveCase.netAmount > 0.0) {
                         lines += JournalLine(revAcc, 0.0, liveCase.netAmount, "درآمد ${liveCase.serviceName}")
@@ -1533,7 +1542,15 @@ class MainAppViewModel(
                     costCenter = liveCase.costCenterEnum(),
                     lines = listOf(
                         JournalLine("1100", amount, 0.0, method),
-                        JournalLine("1200", 0.0, amount, liveCase.clientName)
+                        JournalLine(
+                            "1200",
+                            0.0,
+                            amount,
+                            liveCase.clientName,
+                            tafziliId = liveCase.clientId,
+                            tafziliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else "",
+                            tafziliName = liveCase.clientName
+                        )
                     ),
                     refNo = refNo.ifBlank { liveCase.caseNo },
                     contractId = liveCase.contractId,
@@ -1581,7 +1598,15 @@ class MainAppViewModel(
                     memo = "ابطال دریافت وجه پرونده ${liveCase.caseNo} (${target.method})",
                     costCenter = liveCase.costCenterEnum(),
                     lines = listOf(
-                        JournalLine("1200", target.amount, 0.0, "برگشت بدهی ${liveCase.clientName}"),
+                        JournalLine(
+                            "1200",
+                            target.amount,
+                            0.0,
+                            "برگشت بدهی ${liveCase.clientName}",
+                            tafziliId = liveCase.clientId,
+                            tafziliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else "",
+                            tafziliName = liveCase.clientName
+                        ),
                         JournalLine("1100", 0.0, target.amount, "برگشت از بانک/صندوق")
                     ),
                     refNo = target.refNo.ifBlank { liveCase.caseNo },
@@ -1633,7 +1658,15 @@ class MainAppViewModel(
                     if (liveCase.vatAmount > 0.0) {
                         lines += JournalLine("2300", liveCase.vatAmount, 0.0, "برگشت مالیات ارزش افزوده")
                     }
-                    lines += JournalLine("1200", 0.0, liveCase.totalAmount(), "برگشت بدهی کارفرما ${liveCase.clientName}")
+                    lines += JournalLine(
+                        "1200",
+                        0.0,
+                        liveCase.totalAmount(),
+                        "برگشت بدهی کارفرما ${liveCase.clientName}",
+                        tafziliId = liveCase.clientId,
+                        tafziliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else "",
+                        tafziliName = liveCase.clientName
+                    )
                     if (lines.size >= 2) {
                         acctRepo.postJournalEntry(
                             wsId = wsId,
@@ -1863,6 +1896,8 @@ class MainAppViewModel(
                         contractsState.value.items().firstOrNull { it.id == liveCase.contractId }?.costCenterEnum()
                             ?: liveCase.costCenterEnum()
                     } else liveCase.costCenterEnum()
+                    val stType = if (liveCase.expertId.isNotBlank()) TafziliPartyType.STAFF.name else ""
+                    val stName = liveCase.expertName.ifBlank { "کارشناس" }
                     if (!hasAccrual && liveCase.stage >= 4 && cleanComm > 0.0) {
                         acctRepo.postJournalEntry(
                             wsId = wsId,
@@ -1874,7 +1909,7 @@ class MainAppViewModel(
                             costCenter = resolvedCostCenter,
                             lines = listOf(
                                 JournalLine("5100", cleanComm, 0.0, "هزینه کارمزد"),
-                                JournalLine("2100", 0.0, cleanComm, liveCase.expertName.ifBlank { "کارشناس" })
+                                JournalLine("2100", 0.0, cleanComm, stName, tafziliId = liveCase.expertId, tafziliType = stType, tafziliName = stName)
                             ),
                             refNo = liveCase.caseNo,
                             staffId = liveCase.expertId,
@@ -1894,7 +1929,7 @@ class MainAppViewModel(
                                 costCenter = resolvedCostCenter,
                                 lines = listOf(
                                     JournalLine("5100", delta, 0.0, "تعدیل هزینه کارمزد"),
-                                    JournalLine("2100", 0.0, delta, liveCase.expertName.ifBlank { "کارشناس" })
+                                    JournalLine("2100", 0.0, delta, stName, tafziliId = liveCase.expertId, tafziliType = stType, tafziliName = stName)
                                 ),
                                 refNo = liveCase.caseNo,
                                 staffId = liveCase.expertId,
@@ -1912,7 +1947,7 @@ class MainAppViewModel(
                                 memo = "تعدیل کاهشی کارمزد کارشناس (${liveCase.expertName}) بابت ${liveCase.caseNo}",
                                 costCenter = resolvedCostCenter,
                                 lines = listOf(
-                                    JournalLine("2100", absDelta, 0.0, liveCase.expertName.ifBlank { "کارشناس" }),
+                                    JournalLine("2100", absDelta, 0.0, stName, tafziliId = liveCase.expertId, tafziliType = stType, tafziliName = stName),
                                     JournalLine("5100", 0.0, absDelta, "تعدیل هزینه کارمزد")
                                 ),
                                 refNo = liveCase.caseNo,
@@ -2195,7 +2230,15 @@ class MainAppViewModel(
                         costCenter = caseItem.costCenterEnum(),
                         lines = listOf(
                             JournalLine("5100", comm, 0.0, "هزینه کارمزد"),
-                            JournalLine("2100", 0.0, comm, caseItem.expertName.ifBlank { "کارشناس" })
+                            JournalLine(
+                                "2100",
+                                0.0,
+                                comm,
+                                caseItem.expertName.ifBlank { "کارشناس" },
+                                tafziliId = caseItem.expertId,
+                                tafziliType = if (caseItem.expertId.isNotBlank()) TafziliPartyType.STAFF.name else "",
+                                tafziliName = caseItem.expertName.ifBlank { "کارشناس" }
+                            )
                         ),
                         refNo = caseItem.caseNo,
                         staffId = caseItem.expertId,
@@ -4044,8 +4087,10 @@ class MainAppViewModel(
                 buildCourseInvoicesSummaryUpdate(list, liveCourse)
             )
             if (res.isSuccess) {
+                val tId = inv.clientId.ifBlank { inv.attendeeId }
+                val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
                 val lines = mutableListOf(
-                    JournalLine("1200", inv.totalAmount(), 0.0, "بدهکار: $party")
+                    JournalLine("1200", inv.totalAmount(), 0.0, "بدهکار: $party", tafziliId = tId, tafziliType = tType, tafziliName = party)
                 )
                 if (inv.netAmount > 0.0) {
                     lines += JournalLine("4200", 0.0, inv.netAmount, "درآمد آموزش ${liveCourse.title} ($party)")
@@ -4116,8 +4161,10 @@ class MainAppViewModel(
                 var entrySeq = nextJournalNo()
                 for (inv in confirmedOnes) {
                     val party = inv.partyName.ifBlank { liveCourse.title }
+                    val tId = inv.clientId.ifBlank { inv.attendeeId }
+                    val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
                     val lines = mutableListOf(
-                        JournalLine("1200", inv.totalAmount(), 0.0, "بدهکار: $party")
+                        JournalLine("1200", inv.totalAmount(), 0.0, "بدهکار: $party", tafziliId = tId, tafziliType = tType, tafziliName = party)
                     )
                     if (inv.netAmount > 0.0) {
                         lines += JournalLine("4200", 0.0, inv.netAmount, "درآمد آموزش ${liveCourse.title} ($party)")
@@ -4202,20 +4249,22 @@ class MainAppViewModel(
 
             val res = opsRepo.updateCourseFields(wsId, liveCourse.id, updatePayload)
             if (res.isSuccess) {
-                acctRepo.postJournalEntry(
-                    wsId = wsId,
-                    financeUids = workspace.financeUids(),
-                    lockDateShamsi = workspace.lockDateShamsi,
-                    entryNo = nextJournalNo(),
-                    dateShamsi = today,
-                    memo = "دریافت وجه فاکتور دوره $invNo — $party ($method)",
-                    costCenter = CostCenter.TRAINING,
-                    lines = listOf(
-                        JournalLine("1100", amount, 0.0, method),
-                        JournalLine("1200", 0.0, amount, party)
-                    ),
-                    refNo = refNo.ifBlank { invNo }
-                )
+                    val tId = inv.clientId.ifBlank { inv.attendeeId }
+                    val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
+                    acctRepo.postJournalEntry(
+                        wsId = wsId,
+                        financeUids = workspace.financeUids(),
+                        lockDateShamsi = workspace.lockDateShamsi,
+                        entryNo = nextJournalNo(),
+                        dateShamsi = today,
+                        memo = "دریافت وجه فاکتور دوره $invNo — $party ($method)",
+                        costCenter = CostCenter.TRAINING,
+                        lines = listOf(
+                            JournalLine("1100", amount, 0.0, method),
+                            JournalLine("1200", 0.0, amount, party, tafziliId = tId, tafziliType = tType, tafziliName = party)
+                        ),
+                        refNo = refNo.ifBlank { invNo }
+                    )
                 val updatedCourse = liveCourse.copy(courseInvoices = list)
                 launchLiveArchive { ctx -> archiveCourseInvoices(ctx, updatedCourse, listOf(updatedInv)) }
                 _toastMessage.value = "دریافت ${ShamsiCalendar.formatRial(amount)} برای «$party» ثبت شد."
@@ -4263,6 +4312,8 @@ class MainAppViewModel(
                 updatePayload
             )
             if (res.isSuccess) {
+                val tId = inv.clientId.ifBlank { inv.attendeeId }
+                val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
                 acctRepo.postJournalEntry(
                     wsId = wsId,
                     financeUids = workspace.financeUids(),
@@ -4272,7 +4323,7 @@ class MainAppViewModel(
                     memo = "ابطال دریافت وجه فاکتور $invNo — $party (${target.method})",
                     costCenter = CostCenter.TRAINING,
                     lines = listOf(
-                        JournalLine("1200", target.amount, 0.0, "برگشت بدهی $party"),
+                        JournalLine("1200", target.amount, 0.0, "برگشت بدهی $party", tafziliId = tId, tafziliType = tType, tafziliName = party),
                         JournalLine("1100", 0.0, target.amount, "برگشت از بانک/صندوق")
                     ),
                     refNo = target.refNo.ifBlank { invNo }
@@ -4326,7 +4377,9 @@ class MainAppViewModel(
                     if (inv.vatAmount > 0.0) {
                         lines += JournalLine("2300", inv.vatAmount, 0.0, "برگشت مالیات ارزش افزوده آموزش")
                     }
-                    lines += JournalLine("1200", 0.0, inv.totalAmount(), "برگشت بدهی $party")
+                    val tId = inv.clientId.ifBlank { inv.attendeeId }
+                    val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
+                    lines += JournalLine("1200", 0.0, inv.totalAmount(), "برگشت بدهی $party", tafziliId = tId, tafziliType = tType, tafziliName = party)
                     if (lines.size >= 2) {
                         acctRepo.postJournalEntry(
                             wsId = wsId,
@@ -4641,12 +4694,12 @@ class MainAppViewModel(
             if (res.isSuccess && autoApproved && canAccessAccounting) {
                 val lines = when (txType) {
                     PettyCashType.ADVANCE -> listOf(
-                        JournalLine("1500", amount, 0.0, "تنخواه ${staff.name}"),
+                        JournalLine("1500", amount, 0.0, "تنخواه ${staff.name}", tafziliId = staff.id, tafziliType = TafziliPartyType.STAFF.name, tafziliName = staff.name),
                         JournalLine("1100", 0.0, amount, "پرداخت از بانک")
                     )
                     PettyCashType.SETTLEMENT -> listOf(
                         JournalLine("1100", amount, 0.0, "عودت تنخواه ${staff.name}"),
-                        JournalLine("1500", 0.0, amount, "تسویه تنخواه")
+                        JournalLine("1500", 0.0, amount, "تسویه تنخواه", tafziliId = staff.id, tafziliType = TafziliPartyType.STAFF.name, tafziliName = staff.name)
                     )
                     PettyCashType.EXPENSE -> emptyList()
                 }
@@ -4678,7 +4731,7 @@ class MainAppViewModel(
                     CostCenter.INSPECTION,
                     listOf(
                         JournalLine("5500", tx.amount, 0.0, tx.description),
-                        JournalLine("1500", 0.0, tx.amount, "کسر از تنخواه ${tx.staffName}")
+                        JournalLine("1500", 0.0, tx.amount, "کسر از تنخواه ${tx.staffName}", tafziliId = tx.staffId, tafziliType = if (tx.staffId.isNotBlank()) TafziliPartyType.STAFF.name else "", tafziliName = tx.staffName)
                     ),
                     staffId = tx.staffId
                 )
@@ -4728,6 +4781,104 @@ class MainAppViewModel(
                 contractCode = contractCode
             )
             res.onSuccess { _toastMessage.value = "سند حسابداری در دفتر روزنامه ثبت شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun postMultiLineJournal(
+        memo: String,
+        costCenter: CostCenter,
+        lines: List<JournalLine>,
+        dateShamsi: String,
+        contractId: String = "",
+        contractCode: String = "",
+        refNo: String = ""
+    ) {
+        if (!canAccessAccounting) {
+            _toastMessage.value = "ثبت سند دستی فقط برای حسابداری و مدیر مجاز است."
+            return
+        }
+        val cleanLines = lines.filter { it.accountCode.isNotBlank() && (it.debit > 0.0 || it.credit > 0.0) }
+        val totalD = cleanLines.sumOf { it.debit }
+        val totalC = cleanLines.sumOf { it.credit }
+        if (memo.isBlank() || cleanLines.size < 2 || totalD <= 0.0 || kotlin.math.abs(totalD - totalC) >= 1.0) {
+            _toastMessage.value = "شرح سند، حداقل ۲ ردیف معتبر و تراز بودن جمع بدهکار و بستانکار الزامی است."
+            return
+        }
+        viewModelScope.launch {
+            val res = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = dateShamsi,
+                memo = memo.trim(),
+                costCenter = costCenter,
+                lines = cleanLines,
+                refNo = refNo,
+                contractId = contractId,
+                contractCode = contractCode
+            )
+            res.onSuccess { _toastMessage.value = "سند حسابداری با تفصیلی شناور در دفتر روزنامه ثبت شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun saveTafziliParty(party: TafziliParty) {
+        if (!canAccessAccounting) {
+            _toastMessage.value = "مدیریت اشخاص تفصیلی فقط برای حسابداری و مدیر مجاز است."
+            return
+        }
+        if (party.name.isBlank()) {
+            _toastMessage.value = "نام شخص / طرف حساب الزامی است."
+            return
+        }
+        viewModelScope.launch {
+            val res = acctRepo.saveTafziliParty(wsId, workspace.financeUids(), party)
+            res.onSuccess { _toastMessage.value = "طرف حساب تفصیلی «${party.name.trim()}» ذخیره شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteTafziliParty(partyId: String) {
+        if (!isAdmin) {
+            _toastMessage.value = "حذف دائم طرف حساب تفصیلی فقط توسط مدیر مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val res = acctRepo.deleteTafziliParty(wsId, partyId)
+            res.onSuccess { _toastMessage.value = "طرف حساب تفصیلی حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun postTafziliOpeningBalances(
+        dateShamsi: String,
+        memo: String,
+        items: List<TafziliOpeningBalanceItem>
+    ) {
+        if (!canAccessAccounting) {
+            _toastMessage.value = "ثبت مانده افتتاحیه فقط برای حسابداری و مدیر مجاز است."
+            return
+        }
+        val lines = buildOpeningBalanceJournalLines(items)
+        if (lines.size < 2) {
+            _toastMessage.value = "حداقل یک ردیف معتبر با شخص، حساب و مبلغ بزرگ‌تر از صفر وارد کنید."
+            return
+        }
+        viewModelScope.launch {
+            val res = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = dateShamsi.ifBlank { effectiveDateShamsi() },
+                memo = memo.trim().ifBlank { "سند مانده افتتاحیه اشخاص و تفصیلی شناور" },
+                costCenter = CostCenter.GENERAL,
+                lines = lines,
+                refNo = "OPEN-TAF"
+            )
+            res.onSuccess { _toastMessage.value = "سند مانده افتتاحیه اشخاص (در مقابل حساب ۳۴۰۰) با موفقیت ثبت شد." }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -4920,13 +5071,22 @@ class MainAppViewModel(
             )
             if (res.isSuccess) {
                 val baseDebit = amount + (if (canClaimVat) 0.0 else vatAmount)
+                val supType = if (supplier.id.isNotBlank()) TafziliPartyType.SUPPLIER.name else ""
                 val lines = mutableListOf(
-                    JournalLine(accountCode, baseDebit, 0.0, "فاکتور خرید $invoiceNo".trim()),
-                    JournalLine(effBankCode, 0.0, netPayable, supplier.name)
+                    JournalLine(accountCode, baseDebit, 0.0, "فاکتور خرید $invoiceNo".trim(), tafziliId = supplier.id, tafziliType = supType, tafziliName = supplier.name),
+                    JournalLine(
+                        effBankCode,
+                        0.0,
+                        netPayable,
+                        supplier.name,
+                        tafziliId = if (!paidNow) supplier.id else "",
+                        tafziliType = if (!paidNow) supType else "",
+                        tafziliName = if (!paidNow) supplier.name else ""
+                    )
                 )
                 if (canClaimVat) lines += JournalLine("1400", vatAmount, 0.0, "مالیات ارزش افزوده خرید")
                 if (withholdingTaxAmount > 0.0) {
-                    lines += JournalLine("2320", 0.0, withholdingTaxAmount, "مالیات تکلیفی ماده ۱۰۴ (${supplier.name})")
+                    lines += JournalLine("2320", 0.0, withholdingTaxAmount, "مالیات تکلیفی ماده ۱۰۴ (${supplier.name})", tafziliId = supplier.id, tafziliType = supType, tafziliName = supplier.name)
                 }
                 acctRepo.postJournalEntry(
                     wsId = wsId,
@@ -5059,13 +5219,22 @@ class MainAppViewModel(
             } else "2200"
             val hadVatCredit = p.officialInvoice && p.vatCreditEligible && p.vatAmount > 0.0
             val baseCredit = p.amount + (if (hadVatCredit) 0.0 else p.vatAmount)
+            val supType = if (p.supplierId.isNotBlank()) TafziliPartyType.SUPPLIER.name else ""
             val revLines = mutableListOf(
-                JournalLine(bankCode, total, 0.0, "برگشت فاکتور خرید ${p.invoiceNo}".trim()),
-                JournalLine(p.accountCode, 0.0, baseCredit, p.supplierName)
+                JournalLine(
+                    bankCode,
+                    total,
+                    0.0,
+                    "برگشت فاکتور خرید ${p.invoiceNo}".trim(),
+                    tafziliId = if (!paidNow) p.supplierId else "",
+                    tafziliType = if (!paidNow) supType else "",
+                    tafziliName = if (!paidNow) p.supplierName else ""
+                ),
+                JournalLine(p.accountCode, 0.0, baseCredit, p.supplierName, tafziliId = p.supplierId, tafziliType = supType, tafziliName = p.supplierName)
             )
             if (hadVatCredit) revLines += JournalLine("1400", 0.0, p.vatAmount, "برگشت مالیات ورودی خرید")
             if (p.withholdingTaxAmount > 0.0) {
-                revLines += JournalLine("2320", p.withholdingTaxAmount, 0.0, "برگشت مالیات تکلیفی ماده ۱۰۴")
+                revLines += JournalLine("2320", p.withholdingTaxAmount, 0.0, "برگشت مالیات تکلیفی ماده ۱۰۴", tafziliId = p.supplierId, tafziliType = supType, tafziliName = p.supplierName)
             }
             val jRes = acctRepo.postJournalEntry(
                 wsId = wsId,
@@ -5104,17 +5273,18 @@ class MainAppViewModel(
                 _toastMessage.value = "برگشت تنخواه تأییدشده فقط توسط مدیر مجاز است."
                 return@launch
             }
+            val stType = if (tx.staffId.isNotBlank()) TafziliPartyType.STAFF.name else ""
             val revLines = when (tx.typeEnum()) {
                 PettyCashType.ADVANCE -> listOf(
                     JournalLine("1100", tx.amount, 0.0, "برگشت تنخواه ${tx.staffName}"),
-                    JournalLine("1500", 0.0, tx.amount, tx.description)
+                    JournalLine("1500", 0.0, tx.amount, tx.description, tafziliId = tx.staffId, tafziliType = stType, tafziliName = tx.staffName)
                 )
                 PettyCashType.SETTLEMENT -> listOf(
-                    JournalLine("1500", tx.amount, 0.0, "اصلاح تسویه ${tx.staffName}"),
+                    JournalLine("1500", tx.amount, 0.0, "اصلاح تسویه ${tx.staffName}", tafziliId = tx.staffId, tafziliType = stType, tafziliName = tx.staffName),
                     JournalLine("1100", 0.0, tx.amount, tx.description)
                 )
                 PettyCashType.EXPENSE -> listOf(
-                    JournalLine("1500", tx.amount, 0.0, "برگشت هزینه تنخواه ${tx.staffName}"),
+                    JournalLine("1500", tx.amount, 0.0, "برگشت هزینه تنخواه ${tx.staffName}", tafziliId = tx.staffId, tafziliType = stType, tafziliName = tx.staffName),
                     JournalLine("5500", 0.0, tx.amount, tx.description)
                 )
             }
@@ -5250,6 +5420,7 @@ class MainAppViewModel(
                 acctRepo.clearFinanceCollection(wsId, "suppliers"),
                 acctRepo.clearFinanceCollection(wsId, "bankAccounts"),
                 acctRepo.clearFinanceCollection(wsId, "fixedAssets"),
+                acctRepo.clearFinanceCollection(wsId, "tafziliParties"),
                 opsRepo.clearSubcollection(wsId, "pettyCash"),
                 workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to ""))
             )
@@ -5282,6 +5453,7 @@ class MainAppViewModel(
                 acctRepo.clearFinanceCollection(wsId, "suppliers"),
                 acctRepo.clearFinanceCollection(wsId, "bankAccounts"),
                 acctRepo.clearFinanceCollection(wsId, "fixedAssets"),
+                acctRepo.clearFinanceCollection(wsId, "tafziliParties"),
                 workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to "", "certNextSeq" to 1001)),
                 workspaceRepo.restoreDefaultSettings(wsId),
                 workspaceRepo.restoreDefaultServices(workspace)

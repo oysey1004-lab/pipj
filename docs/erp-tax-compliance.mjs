@@ -169,8 +169,11 @@ export function buildStaffLoanGrantJournalLines(loan, bankAccountCode = "1101") 
   const amt = Math.max(0, Number(loan?.principalAmount) || 0);
   if (amt <= 0) return [];
   const bankCode = String(bankAccountCode || "").trim() || "1101";
+  const staffTaf = loan?.staffId
+    ? { tafziliId: loan.staffId, tafziliType: "STAFF", tafziliName: loan.staffName || "" }
+    : {};
   return [
-    { accountCode: "1600", debit: amt, credit: 0, description: `پرداخت وام پرسنلی به ${loan.staffName || ""}` },
+    { accountCode: "1600", debit: amt, credit: 0, description: `پرداخت وام پرسنلی به ${loan.staffName || ""}`, ...staffTaf },
     { accountCode: bankCode, debit: 0, credit: amt, description: `واریز وام پرسنلی ${loan.staffName || ""}` }
   ];
 }
@@ -1587,3 +1590,40 @@ export function downloadMoadianExcelXml(rows = [], filename = "moadian.xls") {
   }, 500);
   return true;
 }
+
+export function buildTafziliStatementCsvString(partyName, partyTypeLabel, rows = []) {
+  const headers = [
+    "نام طرف حساب (تفصیلی)",
+    "گروه شخص",
+    "شماره سند",
+    "تاریخ (شمسی)",
+    "کد حساب",
+    "نام حساب",
+    "شرح سند / ردیف",
+    "شماره مرجع",
+    "بدهکار (ریال)",
+    "بستانکار (ریال)",
+    "مانده در گردش (ریال)",
+    "تشخیص مانده"
+  ];
+  const data = (rows || []).map((r) => {
+    const desc = [r.memo, r.lineDescription].filter(Boolean).filter((v, i, arr) => arr.indexOf(v) === i).join(" — ");
+    const balStatus = Math.abs(r.runningBalance) < 1 ? "تسویه" : r.runningBalance > 0 ? "بدهکار" : "بستانکار";
+    return [
+      partyName || "",
+      partyTypeLabel || "",
+      String(r.entryNo || 0),
+      r.dateShamsi || "",
+      r.accountCode || "",
+      r.accountName || "",
+      desc,
+      r.refNo || "",
+      Math.round(Number(r.debit) || 0),
+      Math.round(Number(r.credit) || 0),
+      Math.round(Math.abs(Number(r.runningBalance) || 0)),
+      balStatus
+    ];
+  });
+  return toUtf8BomCsv(headers, data);
+}
+

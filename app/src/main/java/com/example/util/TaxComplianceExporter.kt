@@ -14,6 +14,7 @@ import com.example.model.Quarterly169Summary
 import com.example.model.SalaryTaxMonthlyRow
 import com.example.model.SsoMonthlyRow
 import com.example.model.StaffMember
+import com.example.model.TafziliStatementRow
 import com.example.model.Workspace
 import com.example.model.buildSalaryTaxMonthlyRows
 import com.example.model.buildSsoMonthlyRows
@@ -400,6 +401,50 @@ object TaxComplianceExporter {
         return toUtf8BomCsv(headers, rows)
     }
 
+    fun buildTafziliStatementCsvString(
+        partyName: String,
+        partyTypeLabel: String,
+        rows: List<TafziliStatementRow>
+    ): String {
+        val headers = listOf(
+            "نام طرف حساب (تفصیلی)",
+            "گروه شخص",
+            "شماره سند",
+            "تاریخ (شمسی)",
+            "کد حساب",
+            "نام حساب",
+            "شرح سند / ردیف",
+            "شماره مرجع",
+            "بدهکار (ریال)",
+            "بستانکار (ریال)",
+            "مانده در گردش (ریال)",
+            "تشخیص مانده"
+        )
+        val data = rows.map { r ->
+            val desc = listOf(r.memo, r.lineDescription).filter { it.isNotBlank() }.distinct().joinToString(" — ")
+            val balStatus = when {
+                kotlin.math.abs(r.runningBalance) < 1.0 -> "تسویه"
+                r.runningBalance > 0.0 -> "بدهکار"
+                else -> "بستانکار"
+            }
+            listOf(
+                partyName,
+                partyTypeLabel,
+                r.entryNo.toString(),
+                r.dateShamsi,
+                r.accountCode,
+                r.accountName,
+                desc,
+                r.refNo,
+                fmtAmt(r.debit),
+                fmtAmt(r.credit),
+                fmtAmt(kotlin.math.abs(r.runningBalance)),
+                balStatus
+            )
+        }
+        return toUtf8BomCsv(headers, data)
+    }
+
     // ==================== ANDROID ARCHIVE + SHARE EXPORTERS ====================
 
     private fun saveCsvAndShare(
@@ -620,6 +665,25 @@ object TaxComplianceExporter {
             organizedFileName = "کاربرگ_اظهارنامه_عملکرد_${summary.fiscalYear}.csv",
             csvContent = buildAnnualTaxDossierCsvString(summary),
             chooserTitle = "خروجی کاربرگ اظهارنامه عملکرد (۲۵٪)"
+        )
+    }
+
+    fun exportTafziliStatementCsv(
+        context: Context,
+        workspaceName: String,
+        partyName: String,
+        partyTypeLabel: String,
+        rows: List<TafziliStatementRow>
+    ) {
+        val safeParty = FullArchiveExporter.sanitizeSegment(partyName, "tafzili")
+        saveCsvAndShare(
+            context = context,
+            workspaceName = workspaceName,
+            subFolderName = "دفتر_تفصیلی_شناور",
+            fileName = "tafzili_${safeParty}.csv",
+            organizedFileName = "گردش_حساب_${safeParty}.csv",
+            csvContent = buildTafziliStatementCsvString(partyName, partyTypeLabel, rows),
+            chooserTitle = "خروجی گردش حساب تفصیلی $partyName"
         )
     }
 }

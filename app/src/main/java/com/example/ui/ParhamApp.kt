@@ -447,6 +447,7 @@ private fun MainWorkspaceShell(
     val staffLoansState by mainViewModel.staffLoansState.collectAsStateWithLifecycle()
     val bankAccountsState by mainViewModel.bankAccountsState.collectAsStateWithLifecycle()
     val fixedAssetsState by mainViewModel.fixedAssetsState.collectAsStateWithLifecycle()
+    val tafziliPartiesState by mainViewModel.tafziliPartiesState.collectAsStateWithLifecycle()
     val meetingMinutesState by mainViewModel.meetingMinutesState.collectAsStateWithLifecycle()
     val officeTasksState by mainViewModel.officeTasksState.collectAsStateWithLifecycle()
     val toastMessage by mainViewModel.toastMessage.collectAsStateWithLifecycle()
@@ -479,6 +480,7 @@ private fun MainWorkspaceShell(
     val staffLoans = (staffLoansState as? UiState.Success)?.data ?: emptyList()
     val bankAccounts = (bankAccountsState as? UiState.Success)?.data ?: emptyList()
     val fixedAssets = (fixedAssetsState as? UiState.Success)?.data ?: emptyList()
+    val tafziliParties = (tafziliPartiesState as? UiState.Success)?.data ?: emptyList()
     val meetingMinutes = (meetingMinutesState as? UiState.Success)?.data ?: emptyList()
     val officeTasks = (officeTasksState as? UiState.Success)?.data ?: emptyList()
 
@@ -941,7 +943,8 @@ private fun MainWorkspaceShell(
                                 payrollRuns = payrollRuns,
                                 bankAccounts = bankAccounts,
                                 fixedAssets = fixedAssets,
-                                staffLoans = staffLoans
+                                staffLoans = staffLoans,
+                                tafziliParties = tafziliParties
                             )
                             selectedNavTab == 4 && mainViewModel.canAccessManageScreen -> ManageScreen(
                                 viewModel = mainViewModel,

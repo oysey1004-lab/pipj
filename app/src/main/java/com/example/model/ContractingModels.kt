@@ -509,23 +509,26 @@ fun buildStatementApprovalJournalLines(statement: ProgressStatement): List<Journ
     } else netAr
 
     val lines = mutableListOf<JournalLine>()
+    val cId = statement.clientId
+    val cType = if (cId.isNotBlank()) "CLIENT" else ""
+    val cName = statement.clientName
     if (adjustedAr > 0.0) {
-        lines += JournalLine("1200", debit = adjustedAr, description = "مطالبات صورت‌وضعیت ${statement.statementCode} (${statement.clientName})")
+        lines += JournalLine("1200", debit = adjustedAr, description = "مطالبات صورت‌وضعیت ${statement.statementCode} (${statement.clientName})", tafziliId = cId, tafziliType = cType, tafziliName = cName)
     }
     if (perfRet > 0.0) {
-        lines += JournalLine("1250", debit = perfRet, description = "سپرده حسن انجام کار نزد کارفرما - ${statement.contractCode}")
+        lines += JournalLine("1250", debit = perfRet, description = "سپرده حسن انجام کار نزد کارفرما - ${statement.contractCode}", tafziliId = cId, tafziliType = cType, tafziliName = cName)
     }
     if (insRet > 0.0) {
-        lines += JournalLine("1260", debit = insRet, description = "سپرده بیمه ماده ۳۸ نزد کارفرما - ${statement.contractCode}")
+        lines += JournalLine("1260", debit = insRet, description = "سپرده بیمه ماده ۳۸ نزد کارفرما - ${statement.contractCode}", tafziliId = cId, tafziliType = cType, tafziliName = cName)
     }
     if (prepay > 0.0) {
-        lines += JournalLine("2260", debit = prepay, description = "استرداد پیش‌پرداخت صورت‌وضعیت ${statement.statementCode}")
+        lines += JournalLine("2260", debit = prepay, description = "استرداد پیش‌پرداخت صورت‌وضعیت ${statement.statementCode}", tafziliId = cId, tafziliType = cType, tafziliName = cName)
     }
     if (taxWithheld > 0.0) {
-        lines += JournalLine("1450", debit = taxWithheld, description = "پیش‌پرداخت مالیات تکلیفی مکسوره صورت‌وضعیت ${statement.statementCode}")
+        lines += JournalLine("1450", debit = taxWithheld, description = "پیش‌پرداخت مالیات تکلیفی مکسوره صورت‌وضعیت ${statement.statementCode}", tafziliId = cId, tafziliType = cType, tafziliName = cName)
     }
     if (penalty > 0.0) {
-        lines += JournalLine("5350", debit = penalty, description = "جرائم و کسورات غیرقابل‌استرداد صورت‌وضعیت ${statement.statementCode}")
+        lines += JournalLine("5350", debit = penalty, description = "جرائم و کسورات غیرقابل‌استرداد صورت‌وضعیت ${statement.statementCode}", tafziliId = cId, tafziliType = cType, tafziliName = cName)
     }
     if (baseRevenue > 0.0) {
         lines += JournalLine("4300", credit = baseRevenue, description = "درآمد پیمان ${statement.contractCode} - ${statement.statementCode}")
@@ -542,7 +545,14 @@ fun buildStatementPaymentJournalLines(
     method: String
 ): List<JournalLine> = listOf(
     JournalLine("1100", debit = amount, description = "دریافت وجه صورت‌وضعیت ${statement.statementCode} ($method)"),
-    JournalLine("1200", credit = amount, description = "تسویه حساب دریافتنی ${statement.clientName} - ${statement.contractCode}")
+    JournalLine(
+        "1200",
+        credit = amount,
+        description = "تسویه حساب دریافتنی ${statement.clientName} - ${statement.contractCode}",
+        tafziliId = statement.clientId,
+        tafziliType = if (statement.clientId.isNotBlank()) "CLIENT" else "",
+        tafziliName = statement.clientName
+    )
 )
 
 fun buildPrepaymentReceiptJournalLines(
@@ -550,7 +560,14 @@ fun buildPrepaymentReceiptJournalLines(
     amount: Double
 ): List<JournalLine> = listOf(
     JournalLine("1100", debit = amount, description = "دریافت پیش‌پرداخت پیمان ${contract.contractCode}"),
-    JournalLine("2260", credit = amount, description = "پیش‌دریافت پیمان از ${contract.clientName}")
+    JournalLine(
+        "2260",
+        credit = amount,
+        description = "پیش‌دریافت پیمان از ${contract.clientName}",
+        tafziliId = contract.clientId,
+        tafziliType = if (contract.clientId.isNotBlank()) "CLIENT" else "",
+        tafziliName = contract.clientName
+    )
 )
 
 fun buildRetentionReleaseJournalLines(
@@ -567,7 +584,14 @@ fun buildRetentionReleaseJournalLines(
     }
     return listOf(
         JournalLine("1100", debit = amount, description = "$label - ${statement.contractCode}"),
-        JournalLine(accountCode, credit = amount, description = "$label (${statement.statementCode})")
+        JournalLine(
+            accountCode,
+            credit = amount,
+            description = "$label (${statement.statementCode})",
+            tafziliId = statement.clientId,
+            tafziliType = if (statement.clientId.isNotBlank()) "CLIENT" else "",
+            tafziliName = statement.clientName
+        )
     )
 }
 
@@ -575,20 +599,30 @@ fun buildSubcontractStatementJournalLines(subStmt: SubcontractStatement): List<J
     val gross = subStmt.grossAmount.coerceAtLeast(0.0)
     val withheld = (subStmt.retentionAmount + subStmt.otherDeductions).coerceAtLeast(0.0)
     val net = (gross - withheld).coerceAtLeast(0.0)
+    val sId = subStmt.supplierId
+    val sType = if (sId.isNotBlank()) "SUPPLIER" else ""
+    val sName = subStmt.supplierName
     val lines = mutableListOf(
-        JournalLine("5150", debit = gross, description = "کارکرد پیمانکار جزء ${subStmt.supplierName} (${subStmt.contractCode})")
+        JournalLine("5150", debit = gross, description = "کارکرد پیمانکار جزء ${subStmt.supplierName} (${subStmt.contractCode})", tafziliId = sId, tafziliType = sType, tafziliName = sName)
     )
     if (net > 0.0) {
-        lines += JournalLine("2250", credit = net, description = "بدهی خالص به پیمانکار جزء ${subStmt.supplierName}")
+        lines += JournalLine("2250", credit = net, description = "بدهی خالص به پیمانکار جزء ${subStmt.supplierName}", tafziliId = sId, tafziliType = sType, tafziliName = sName)
     }
     if (withheld > 0.0) {
-        lines += JournalLine("2400", credit = withheld, description = "کسورات / سپرده پیمانکار جزء ${subStmt.supplierName}")
+        lines += JournalLine("2400", credit = withheld, description = "کسورات / سپرده پیمانکار جزء ${subStmt.supplierName}", tafziliId = sId, tafziliType = sType, tafziliName = sName)
     }
     return lines
 }
 
 fun buildSubcontractPaymentJournalLines(subStmt: SubcontractStatement, amount: Double): List<JournalLine> = listOf(
-    JournalLine("2250", debit = amount, description = "پرداخت به پیمانکار جزء ${subStmt.supplierName} (${subStmt.contractCode})"),
+    JournalLine(
+        "2250",
+        debit = amount,
+        description = "پرداخت به پیمانکار جزء ${subStmt.supplierName} (${subStmt.contractCode})",
+        tafziliId = subStmt.supplierId,
+        tafziliType = if (subStmt.supplierId.isNotBlank()) "SUPPLIER" else "",
+        tafziliName = subStmt.supplierName
+    ),
     JournalLine("1100", credit = amount, description = "پرداخت بانکی صورت‌وضعیت پیمانکار جزء #${subStmt.statementNo}")
 )
 

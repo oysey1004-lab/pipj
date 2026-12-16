@@ -19,15 +19,20 @@ import com.example.model.StaffLoan
 import com.example.model.StaffMember
 import com.example.model.StatementStatus
 import com.example.model.Supplier
+import com.example.model.TafziliOpeningBalanceItem
+import com.example.model.TafziliParty
+import com.example.model.TafziliPartyType
 import com.example.model.Workspace
 import com.example.model.buildDepreciationJournalLines
 import com.example.model.buildMoadianInvoiceRows
+import com.example.model.buildOpeningBalanceJournalLines
 import com.example.model.buildPayrollDisbursementJournalLines
 import com.example.model.buildPayrollJournalLines
 import com.example.model.buildQuarterly169Summary
 import com.example.model.buildSalaryTaxMonthlyRows
 import com.example.model.buildSsoMonthlyRows
 import com.example.model.buildStaffLoanGrantJournalLines
+import com.example.model.collectUnifiedTafziliOptions
 import com.example.model.computeAnnualTaxDossier
 import com.example.model.computeAssetAnnualDepreciation
 import com.example.model.computeEidiAmount
@@ -36,6 +41,8 @@ import com.example.model.computeMultiColumnTrialBalance
 import com.example.model.computePartySubLedgers
 import com.example.model.computePayrollSlip
 import com.example.model.computeSanavatAmount
+import com.example.model.computeTafziliLedgers
+import com.example.model.computeTafziliStatement
 import com.example.model.matchBankStatementRows
 import com.example.model.parseBankStatementCsv
 import com.example.model.validateTaxCompliance
@@ -338,5 +345,119 @@ class TaxComplianceAndPayrollTest {
 
         val issues = validateTaxCompliance(clients, suppliers, cases, purchases, staff, listOf(run), journals, mRows)
         assertTrue(issues.any { it.severity == "ERROR" && it.module == "ارزش افزوده خرید" })
+    }
+
+    @Test
+    fun `floating sub-ledger coa preservation, unified options, statement running balance, 3400 opening balance, and csv`() {
+        // Ensure COA was not altered with 2150 and existing 3400 is present
+        assertFalse(DefaultTemplates.chartOfAccounts.any { it.code == "2150" })
+        assertTrue(DefaultTemplates.chartOfAccounts.any { it.code == "3400" })
+
+        val tafziliParties = listOf(
+            TafziliParty(id = "tp_ahmadi", partyType = TafziliPartyType.PARTNER.name, name = "مهندس احمدی", code = "T-101", nid = "0011223344", active = true),
+            TafziliParty(id = "tp_taghizadeh", partyType = TafziliPartyType.SUPPLIER.name, name = "مهندس تقی زاده", code = "T-102", active = true),
+            TafziliParty(id = "tp_inactive", partyType = TafziliPartyType.OTHER.name, name = "شخص غیرفعال", active = false)
+        )
+        val clients = listOf(
+            Client(id = "tp_ahmadi", name = "مهندس احمدی تکراری"),
+            Client(id = "cli_foolad", name = "فولاد خوزستان", nid = "10420111222")
+        )
+        val suppliers = listOf(Supplier(id = "sup_pipe", name = "لوله و اتصالات جنوب"))
+        val staff = listOf(
+            StaffMember(id = "st_active", name = "سارا محمدی", personnelCode = "201", active = true),
+            StaffMember(id = "st_inactive", name = "همکار بازنشسته", active = false)
+        )
+
+        val options = collectUnifiedTafziliOptions(tafziliParties, clients, suppliers, staff)
+        assertFalse(options.any { it.id == "tp_inactive" })
+        assertFalse(options.any { it.id == "st_inactive" })
+        assertEquals(1, options.count { it.id == "tp_ahmadi" })
+        assertEquals(TafziliPartyType.PARTNER.name, options.first { it.id == "tp_ahmadi" }.type)
+        assertTrue(options.any { it.id == "cli_foolad" && it.type == TafziliPartyType.CLIENT.name })
+        assertTrue(options.any { it.id == "sup_pipe" && it.type == TafziliPartyType.SUPPLIER.name })
+        assertTrue(options.any { it.id == "st_active" && it.type == TafziliPartyType.STAFF.name })
+
+        // Opening balances auto-balanced against 3400
+        val singleOpen = buildOpeningBalanceJournalLines(
+            listOf(
+                TafziliOpeningBalanceItem("tp_ahmadi", "PARTNER", "مهندس احمدی", "1200", isDebit = true, amount = 50_000_000.0)
+            )
+        )
+        assertBalanced(singleOpen)
+        assertEquals("3400", singleOpen[1].accountCode)
+        assertEquals(50_000_000.0, singleOpen[1].credit, 0.5)
+
+        val multiOpen = buildOpeningBalanceJournalLines(
+            listOf(
+                TafziliOpeningBalanceItem("tp_ahmadi", "PARTNER", "مهندس احمدی", "1200", isDebit = true, amount = 50_000_000.0),
+                TafziliOpeningBalanceItem("tp_taghizadeh", "SUPPLIER", "مهندس تقی زاده", "2200", isDebit = false, amount = 30_000_000.0)
+            )
+        )
+        assertBalanced(multiOpen)
+        val offset = multiOpen.first { it.accountCode == "3400" }
+        assertEquals(20_000_000.0, offset.credit, 0.5)
+
+        val journals = listOf(
+            JournalEntry(
+                id = "j_open",
+                entryNo = 1,
+                dateShamsi = "1405/01/01",
+                memo = "سند افتتاحیه اشخاص",
+                refNo = "OPEN-1405",
+                voided = false,
+                lines = multiOpen
+            ),
+            JournalEntry(
+                id = "j_pay_ahmadi",
+                entryNo = 2,
+                dateShamsi = "1405/02/10",
+                memo = "وصول بخشی از بدهی مهندس احمدی",
+                refNo = "REC-12",
+                voided = false,
+                lines = listOf(
+                    JournalLine("1101", debit = 15_000_000.0),
+                    JournalLine("1200", credit = 15_000_000.0, tafziliId = "tp_ahmadi", tafziliType = "PARTNER", tafziliName = "مهندس احمدی")
+                )
+            ),
+            JournalEntry(
+                id = "j_voided",
+                entryNo = 3,
+                dateShamsi = "1405/02/15",
+                memo = "سند باطل‌شده",
+                voided = true,
+                lines = listOf(
+                    JournalLine("1200", debit = 99_999_999.0, tafziliId = "tp_ahmadi", tafziliType = "PARTNER", tafziliName = "مهندس احمدی"),
+                    JournalLine("4100", credit = 99_999_999.0)
+                )
+            )
+        )
+
+        val ledgers = computeTafziliLedgers(journals, options)
+        val ahmadi = ledgers.first { it.tafziliId == "tp_ahmadi" }
+        val taghi = ledgers.first { it.tafziliId == "tp_taghizadeh" }
+        assertEquals(35_000_000.0, ahmadi.netBalance, 0.5)
+        assertEquals("بدهکار", ahmadi.balanceStatusFa)
+        assertEquals(2, ahmadi.movementCount)
+        assertEquals(-30_000_000.0, taghi.netBalance, 0.5)
+        assertEquals("بستانکار", taghi.balanceStatusFa)
+
+        assertEquals(1, computeTafziliLedgers(journals, options, partyTypeFilter = "PARTNER").size)
+        assertEquals(1, computeTafziliLedgers(journals, options, accountCodeFilter = "2200").size)
+
+        val stmtAhmadi = computeTafziliStatement(journals, "tp_ahmadi")
+        assertEquals(2, stmtAhmadi.size)
+        assertEquals(50_000_000.0, stmtAhmadi[0].runningBalance, 0.5)
+        assertEquals(35_000_000.0, stmtAhmadi[1].runningBalance, 0.5)
+
+        val stmtFiltered = computeTafziliStatement(journals, "tp_ahmadi", fromDateShamsi = "1405/02/01", toDateShamsi = "1405/02/28")
+        assertEquals(1, stmtFiltered.size)
+        assertEquals(2, stmtFiltered[0].entryNo)
+
+        val csv = TaxComplianceExporter.buildTafziliStatementCsvString("مهندس احمدی", "شریک / سهامدار", stmtAhmadi)
+        assertTrue(csv.startsWith("\uFEFF"))
+        assertTrue(csv.contains("مهندس احمدی"))
+        assertTrue(csv.contains("50000000"))
+        assertTrue(csv.contains("35000000"))
+        assertTrue(csv.contains("بدهکار"))
     }
 }

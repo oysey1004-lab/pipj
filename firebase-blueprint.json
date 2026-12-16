@@ -948,6 +948,29 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["workspaceId", "financeUids", "createdByUid", "name", "purchaseCost", "usefulLifeYears", "depreciationMethod", "costCenter", "createdAt", "updatedAt"]
+    },
+    "TafziliParty": {
+      "title": "TafziliParty",
+      "description": "Floating sub-ledger (Tafzili) party such as partner, shareholder, contractor, client, supplier, or staff",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "financeUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "partyType": { "type": "string", "enum": ["PARTNER", "CLIENT", "SUPPLIER", "STAFF", "OTHER"] },
+        "code": { "type": "string" },
+        "name": { "type": "string" },
+        "personType": { "type": "string", "enum": ["LEGAL", "NATURAL"] },
+        "nid": { "type": "string" },
+        "eco": { "type": "string" },
+        "phone": { "type": "string" },
+        "bankAccount": { "type": "string" },
+        "note": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "financeUids", "createdByUid", "partyType", "name", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1086,6 +1109,10 @@
     "/workspaces/{workspaceId}/fixedAssets/{assetId}": {
       "schema": { "$ref": "#/entities/FixedAsset" },
       "description": "Fixed assets and depreciation ledger"
+    },
+    "/workspaces/{workspaceId}/tafziliParties/{partyId}": {
+      "schema": { "$ref": "#/entities/TafziliParty" },
+      "description": "Floating sub-ledger (Tafzili) parties attached per journal line"
     }
   }
 }

@@ -828,14 +828,23 @@ data class JournalLine(
     val accountCode: String = "",
     val debit: Double = 0.0,
     val credit: Double = 0.0,
-    val description: String = ""
+    val description: String = "",
+    val tafziliId: String = "",
+    val tafziliType: String = "",
+    val tafziliName: String = ""
 ) {
-    fun toMap(): Map<String, Any> = mapOf(
-        "accountCode" to accountCode,
-        "debit" to debit,
-        "credit" to credit,
-        "description" to description
-    )
+    fun toMap(): Map<String, Any> {
+        val m = mutableMapOf<String, Any>(
+            "accountCode" to accountCode,
+            "debit" to debit,
+            "credit" to credit,
+            "description" to description
+        )
+        if (tafziliId.isNotBlank()) m["tafziliId"] = tafziliId.take(128)
+        if (tafziliType.isNotBlank()) m["tafziliType"] = tafziliType.take(40)
+        if (tafziliName.isNotBlank()) m["tafziliName"] = tafziliName.take(200)
+        return m
+    }
 }
 
 @Keep
@@ -1693,6 +1702,37 @@ data class Supplier(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+enum class TafziliPartyType(val labelFa: String) {
+    PARTNER("شریک / سهامدار"),
+    CLIENT("کارفرما / مشتری"),
+    SUPPLIER("تأمین‌کننده / پیمانکار جزء"),
+    STAFF("پرسنل / کارشناس"),
+    OTHER("سایر اشخاص")
+}
+
+@Keep
+@IgnoreExtraProperties
+data class TafziliParty(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val financeUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val partyType: String = TafziliPartyType.PARTNER.name,
+    val code: String = "",
+    val name: String = "",
+    val personType: String = "NATURAL", // LEGAL | NATURAL
+    val nid: String = "",
+    val eco: String = "",
+    val phone: String = "",
+    val bankAccount: String = "",
+    val note: String = "",
+    val active: Boolean = true,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun partyTypeEnum(): TafziliPartyType = safeEnumOf(partyType, TafziliPartyType.OTHER)
+}
 
 @Keep
 @IgnoreExtraProperties

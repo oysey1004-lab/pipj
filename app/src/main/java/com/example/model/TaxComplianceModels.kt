@@ -269,7 +269,14 @@ fun buildStaffLoanGrantJournalLines(loan: StaffLoan, bankAccountCode: String = "
     val amt = loan.principalAmount.coerceAtLeast(0.0)
     if (amt <= 0.0) return emptyList()
     return listOf(
-        JournalLine("1600", debit = amt, description = "پرداخت وام پرسنلی به ${loan.staffName}"),
+        JournalLine(
+            accountCode = "1600",
+            debit = amt,
+            description = "پرداخت وام پرسنلی به ${loan.staffName}",
+            tafziliId = loan.staffId,
+            tafziliType = if (loan.staffId.isNotBlank()) "STAFF" else "",
+            tafziliName = loan.staffName
+        ),
         JournalLine(bankAccountCode.ifBlank { "1101" }, credit = amt, description = "واریز وام پرسنلی ${loan.staffName}")
     )
 }

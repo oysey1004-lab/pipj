@@ -21,6 +21,10 @@ import {
   resolveAccountName,
   roleMeta,
   rolesLabelFa,
+  TAFZILI_PARTY_TYPES,
+  collectUnifiedTafziliOptions,
+  computeTafziliLedgers,
+  tafziliTypeLabelFa,
   toPersianDigits
 } from "./erp-math.mjs";
 import { mergeWithInspectionDefaults } from "./erp-templates.mjs";
@@ -892,12 +896,13 @@ export function renderAccountingView(state) {
               </div>
               <div class="table-wrap" style="margin-top:6px;">
                 <table>
-                  <thead><tr><th>کد حساب</th><th>عنوان</th><th>شرح</th><th>بدهکار</th><th>بستانکار</th></tr></thead>
+                  <thead><tr><th>کد حساب</th><th>عنوان</th><th>تفصیلی شناور</th><th>شرح</th><th>بدهکار</th><th>بستانکار</th></tr></thead>
                   <tbody>
                     ${(j.lines || []).map((l) => `
                       <tr>
                         <td>${toPersianDigits(l.accountCode)}</td>
                         <td>${escHtml(resolveAccountName(l.accountCode))}</td>
+                        <td>${l.tafziliName ? `<span class="badge badge-blue">${escHtml(l.tafziliName)}</span>` : `<span class="muted">-</span>`}</td>
                         <td>${escHtml(l.description || "")}</td>
                         <td>${l.debit ? formatPlainNumber(l.debit) : "-"}</td>
                         <td>${l.credit ? formatPlainNumber(l.credit) : "-"}</td>
@@ -978,7 +983,23 @@ export function renderAccountingView(state) {
     ` : ""}
 
     ${subTab === "SUB_LEDGERS" ? (() => {
-      const subFilter = ui.subLedgerFilter || "ALL";
+      const subFilter = ui.subLedgerFilter || "FLOATING";
+      const tafTypeFilter = ui.tafziliTypeFilter || "";
+      const tafAcctFilter = ui.tafziliAcctFilter || "";
+      const tafziliParties = state.tafziliParties || [];
+      const unifiedOpts = collectUnifiedTafziliOptions({
+        tafziliParties,
+        clients: state.clients,
+        suppliers,
+        staff,
+        includeInactive: false
+      });
+      const tafLedgers = computeTafziliLedgers({
+        journals,
+        options: unifiedOpts,
+        partyTypeFilter: tafTypeFilter,
+        accountCodeFilter: tafAcctFilter
+      });
       const allStatements = Object.values(state.contractSubCache || {}).flatMap((x) => x.statements || []);
       const allSubStmts = Object.values(state.contractSubCache || {}).flatMap((x) => x.subcontractStatements || []);
       const ledgers = computePartySubLedgers({
@@ -998,36 +1019,109 @@ export function renderAccountingView(state) {
       const shown = subFilter === "ALL" ? ledgers : ledgers.filter((r) => r.partyType === subFilter);
       return `
         <div class="card">
-          <div class="section-header" style="margin-bottom:8px;">
+          <div class="section-header" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
             <div>
-              <strong>کارتکس و مانده حساب تفصیلی اشخاص (${toPersianDigits(shown.length)})</strong>
-              <div class="muted">کارفرمایان، تأمین‌کنندگان، پیمانکاران جزء، وام و تنخواه پرسنل</div>
+              <strong>کارتکس اشخاص و دفتر تفصیلی شناور</strong>
+              <div class="muted">دفتر مستقل شرکا، کارفرمایان، تأمین‌کنندگان، پرسنل و گزارش گردش حساب هر شخص</div>
             </div>
             <div class="chips-row" style="margin:0;">
-              <button class="chip ${subFilter === "ALL" ? "active" : ""}" data-subledger-filter="ALL">همه</button>
+              <button class="chip ${subFilter === "FLOATING" ? "active" : ""}" data-subledger-filter="FLOATING">دفتر تفصیلی شناور (${toPersianDigits(tafLedgers.length)})</button>
+              <button class="chip ${subFilter === "ALL" ? "active" : ""}" data-subledger-filter="ALL">تراز عملیاتی (${toPersianDigits(ledgers.length)})</button>
               <button class="chip ${subFilter === "CLIENT" ? "active" : ""}" data-subledger-filter="CLIENT">کارفرمایان</button>
               <button class="chip ${subFilter === "SUPPLIER" ? "active" : ""}" data-subledger-filter="SUPPLIER">تأمین‌کنندگان</button>
               <button class="chip ${subFilter === "STAFF" ? "active" : ""}" data-subledger-filter="STAFF">پرسنل</button>
             </div>
           </div>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>گروه</th><th>نام شخص / شرکت</th><th>کد ملی / اقتصادی</th><th>جمع بدهکار</th><th>جمع بستانکار</th><th>مانده</th><th>وضعیت</th></tr></thead>
-              <tbody>
-                ${shown.map((r) => `
-                  <tr>
-                    <td><span class="badge badge-slate">${r.partyType === "CLIENT" ? "کارفرما" : r.partyType === "SUPPLIER" ? "تأمین‌کننده" : "پرسنل"}</span></td>
-                    <td><strong>${escHtml(r.partyName)}</strong></td>
-                    <td dir="ltr">${toPersianDigits(r.nationalOrEcoCode || "-")}</td>
-                    <td>${formatRial(r.totalDebit, "")}</td>
-                    <td>${formatRial(r.totalCredit, "")}</td>
-                    <td><strong>${formatRial(Math.abs(r.netBalance), "")}</strong></td>
-                    <td><span class="badge ${Math.abs(r.netBalance) < 1 ? "badge-emerald" : r.netBalance > 0 ? "badge-blue" : "badge-amber"}">${escHtml(r.balanceLabelFa)}</span></td>
-                  </tr>
-                `).join("") || `<tr><td colspan="7" class="muted">گردش حسابی یافت نشد.</td></tr>`}
-              </tbody>
-            </table>
-          </div>
+
+          ${subFilter === "FLOATING" ? `
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" data-act="new-tafzili-party">+ تعریف شخص تفصیلی</button>
+                <button class="btn btn-outline btn-sm" data-act="new-tafzili-opening" ${unifiedOpts.length ? "" : "disabled"}>ثبت مانده افتتاحیه اشخاص</button>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <select class="select" id="subLedgerAcctFilter" style="min-width:190px;">
+                  <option value="" ${!tafAcctFilter ? "selected" : ""}>همه سرفصل‌های حساب</option>
+                  <option value="1200" ${tafAcctFilter === "1200" ? "selected" : ""}>۱۲۰۰ — حساب‌های دریافتنی</option>
+                  <option value="2100" ${tafAcctFilter === "2100" ? "selected" : ""}>۲۱۰۰ — بدهی به کارشناسان</option>
+                  <option value="2200" ${tafAcctFilter === "2200" ? "selected" : ""}>۲۲۰۰ — حساب‌های پرداختنی</option>
+                  <option value="2250" ${tafAcctFilter === "2250" ? "selected" : ""}>۲۲۵۰ — بدهی به پیمانکاران جزء</option>
+                  <option value="3100" ${tafAcctFilter === "3100" ? "selected" : ""}>۳۱۰۰ — سرمایه</option>
+                  <option value="3200" ${tafAcctFilter === "3200" ? "selected" : ""}>۳۲۰۰ — برداشت و جاری شرکا</option>
+                </select>
+              </div>
+            </div>
+            <div class="chips-row" style="margin-bottom:10px;">
+              <button class="chip ${!tafTypeFilter ? "active" : ""}" data-tafzili-type="">همه گروه‌ها</button>
+              ${TAFZILI_PARTY_TYPES.map((t) => `<button class="chip ${tafTypeFilter === t.key ? "active" : ""}" data-tafzili-type="${t.key}">${t.labelFa}</button>`).join("")}
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>گروه</th><th>نام شخص / طرف حساب</th><th>کد / شناسه</th><th>حساب‌های درگیر</th><th>جمع بدهکار</th><th>جمع بستانکار</th><th>مانده</th><th>تشخیص</th><th>گردش</th></tr></thead>
+                <tbody>
+                  ${tafLedgers.map((r) => `
+                    <tr>
+                      <td><span class="badge badge-slate">${escHtml(tafziliTypeLabelFa(r.tafziliType))}</span></td>
+                      <td><strong>${escHtml(r.tafziliName)}</strong></td>
+                      <td dir="ltr">${toPersianDigits(r.code || r.nid || "-")}</td>
+                      <td dir="ltr">${toPersianDigits((r.accountCodes || []).join(", ") || "-")}</td>
+                      <td>${formatRial(r.totalDebit, "")}</td>
+                      <td>${formatRial(r.totalCredit, "")}</td>
+                      <td><strong>${formatRial(Math.abs(r.netBalance), "")}</strong></td>
+                      <td><span class="badge ${Math.abs(r.netBalance) < 1 ? "badge-emerald" : r.netBalance > 0 ? "badge-blue" : "badge-crimson"}">${escHtml(r.balanceStatusFa)}</span></td>
+                      <td><button class="btn btn-outline btn-sm" data-open-tafzili-stmt="${escHtml(r.tafziliId)}" data-tafzili-name="${escHtml(r.tafziliName)}" data-tafzili-type="${escHtml(r.tafziliType)}">مشاهده گردش (${toPersianDigits(r.movementCount)})</button></td>
+                    </tr>
+                  `).join("") || `<tr><td colspan="9" class="muted">هنوز گردشی با تفصیلی شناور در دفتر روزنامه ثبت نشده است.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+
+            ${tafziliParties.length ? `
+              <div style="margin-top:14px;">
+                <strong style="display:block;margin-bottom:8px;">فهرست اشخاص تفصیلی تعریف‌شده (${toPersianDigits(tafziliParties.length)})</strong>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>گروه</th><th>کد</th><th>نام شخص</th><th>کد/شناسه ملی</th><th>تلفن</th><th>وضعیت</th><th>عملیات</th></tr></thead>
+                    <tbody>
+                      ${tafziliParties.map((p) => `
+                        <tr>
+                          <td>${escHtml(tafziliTypeLabelFa(p.partyType))}</td>
+                          <td dir="ltr">${escHtml(p.code || "-")}</td>
+                          <td><strong>${escHtml(p.name)}</strong></td>
+                          <td dir="ltr">${toPersianDigits(p.nid || p.eco || "-")}</td>
+                          <td dir="ltr">${toPersianDigits(p.phone || "-")}</td>
+                          <td><span class="badge ${p.active !== false ? "badge-emerald" : "badge-slate"}">${p.active !== false ? "فعال" : "غیرفعال"}</span></td>
+                          <td style="display:flex;gap:6px;">
+                            <button class="btn btn-outline btn-sm" data-edit-tafzili="${escHtml(p.id)}">ویرایش</button>
+                            ${perm.isAdmin ? `<button class="btn btn-outline btn-sm" style="color:var(--crimson);" data-delete-tafzili="${escHtml(p.id)}">حذف</button>` : ""}
+                          </td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            ` : ""}
+          ` : `
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>گروه</th><th>نام شخص / شرکت</th><th>کد ملی / اقتصادی</th><th>جمع بدهکار</th><th>جمع بستانکار</th><th>مانده</th><th>وضعیت</th></tr></thead>
+                <tbody>
+                  ${shown.map((r) => `
+                    <tr>
+                      <td><span class="badge badge-slate">${r.partyType === "CLIENT" ? "کارفرما" : r.partyType === "SUPPLIER" ? "تأمین‌کننده" : "پرسنل"}</span></td>
+                      <td><strong>${escHtml(r.partyName)}</strong></td>
+                      <td dir="ltr">${toPersianDigits(r.nationalOrEcoCode || "-")}</td>
+                      <td>${formatRial(r.totalDebit, "")}</td>
+                      <td>${formatRial(r.totalCredit, "")}</td>
+                      <td><strong>${formatRial(Math.abs(r.netBalance), "")}</strong></td>
+                      <td><span class="badge ${Math.abs(r.netBalance) < 1 ? "badge-emerald" : r.netBalance > 0 ? "badge-blue" : "badge-amber"}">${escHtml(r.balanceLabelFa)}</span></td>
+                    </tr>
+                  `).join("") || `<tr><td colspan="7" class="muted">گردش حسابی یافت نشد.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          `}
         </div>
       `;
     })() : ""}

@@ -47,6 +47,12 @@ import {
   resolveSealConfig,
   resolveUnifiedInspectionSlots,
   syncAttendeesWithInvoices,
+  TAFZILI_PARTY_TYPES,
+  buildOpeningBalanceJournalLines,
+  collectUnifiedTafziliOptions,
+  computeTafziliStatement,
+  isTafziliSuggestedAccount,
+  tafziliTypeLabelFa,
   toLatinDigits,
   toPersianDigits,
   todayShamsi
@@ -64,8 +70,10 @@ import {
 } from "./erp-templates.mjs";
 import {
   DEFAULT_FISCAL_CONFIG,
+  buildTafziliStatementCsvString,
   computeEidiAmount,
   computeSanavatAmount,
+  downloadCsvFile,
   parseFiscalConfig
 } from "./erp-tax-compliance.mjs";
 import { createSignaturePad, processWatermarkedImageFile } from "./erp-views.js";
@@ -3441,7 +3449,9 @@ export function showCourseDetailModal(course, state, actions) {
           const nextInvs = [...invoices, inv];
           await actions.updateCourseFinance(course.id, { courseInvoices: nextInvs });
           if (!course.contractId) {
-            const lines = [{ accountCode: "1200", debit: netAmount + vatAmount, credit: 0, description: `شهریه دوره ${course.courseCode}` }];
+            const matchedCli = (state.clients || []).find((c) => c.id === (inv.clientId || course.clientId) || c.name === partyName);
+            const cTaf = matchedCli ? { tafziliId: matchedCli.id, tafziliType: "CLIENT", tafziliName: partyName } : {};
+            const lines = [{ accountCode: "1200", debit: netAmount + vatAmount, credit: 0, description: `شهریه دوره ${course.courseCode}`, ...cTaf }];
             if (netAmount > 0) lines.push({ accountCode: "4200", debit: 0, credit: netAmount, description: `درآمد آموزش ${course.courseCode}` });
             if (vatAmount > 0) lines.push({ accountCode: "2300", debit: 0, credit: vatAmount, description: `ارزش افزوده آموزش` });
             await actions.postJournalEntry({ dateShamsi: todayShamsi(), memo: `فاکتور دوره ${course.courseCode} - ${partyName}`, costCenter: "TRAINING", lines, refNo: course.courseCode });
@@ -3463,13 +3473,15 @@ export function showCourseDetailModal(course, state, actions) {
             maxDue: due,
             history: [],
             onConfirm: async (amt, method) => {
+              const matchedCli = (state.clients || []).find((c) => c.id === (inv.clientId || course.clientId) || c.name === inv.partyName);
+              const cTaf = matchedCli ? { tafziliId: matchedCli.id, tafziliType: "CLIENT", tafziliName: inv.partyName || matchedCli.name } : {};
               await actions.postJournalEntry({
                 dateShamsi: todayShamsi(),
                 memo: `دریافت شهریه دوره ${course.courseCode} (${method})`,
                 costCenter: course.contractId ? "CONTRACTING" : "TRAINING",
                 lines: [
                   { accountCode: "1100", debit: amt, credit: 0, description: `واریز بانک ${inv.invoiceNo}` },
-                  { accountCode: "1200", debit: 0, credit: amt, description: `تسویه بدهی ${inv.partyName}` }
+                  { accountCode: "1200", debit: 0, credit: amt, description: `تسویه بدهی ${inv.partyName}`, ...cTaf }
                 ],
                 refNo: course.courseCode,
                 contractId: course.contractId || "",
@@ -4124,42 +4136,211 @@ export function showCreateTaskModal(state, actions) {
 
 // ==================== ACCOUNTING & MANAGEMENT CRUD MODALS ====================
 
-export function showCreateJournalModal(state, actions) {
-  openModal(
-    "ثبت سند حسابداری دستی (دو ردیف تراز)",
-    `
-      <div class="grid-2">
-        <div class="field"><label>تاریخ (شمسی)</label><input class="input input-ltr" id="jeDate" value="${escHtml(todayShamsi())}" /></div>
-        <div class="field"><label>مرکز هزینه</label>
-          <select class="select" id="jeCc">${COST_CENTERS.map((c) => `<option value="${c.key}">${c.labelFa}</option>`).join("")}</select>
+export function showCreateJournalModal(state, actions, draftPreset = null) {
+  let jeDate = draftPreset?.dateShamsi || todayShamsi();
+  let jeCc = draftPreset?.costCenter || "GENERAL";
+  let jeContractId = draftPreset?.contractId || "";
+  let jeMemo = draftPreset?.memo || "";
+  let rows = Array.isArray(draftPreset?.rows) && draftPreset.rows.length >= 2
+    ? draftPreset.rows
+    : [
+        { accountCode: "5400", tafziliId: "", debit: 0, credit: 0, description: "" },
+        { accountCode: "1100", tafziliId: "", debit: 0, credit: 0, description: "" }
+      ];
+
+  const renderJournalModal = () => {
+    const options = collectUnifiedTafziliOptions({
+      tafziliParties: state.tafziliParties || [],
+      clients: state.clients || [],
+      suppliers: state.suppliers || [],
+      staff: state.staff || [],
+      includeInactive: false
+    });
+    const contracts = state.contracts || [];
+    const totalD = rows.reduce((s, r) => s + Math.max(0, Number(r.debit) || 0), 0);
+    const totalC = rows.reduce((s, r) => s + Math.max(0, Number(r.credit) || 0), 0);
+    const diff = Math.abs(totalD - totalC);
+    const balanced = totalD > 0 && diff < 1;
+
+    openModal(
+      "ثبت سند حسابداری (مرکب + تفصیلی شناور)",
+      `
+        <div class="grid-3">
+          <div class="field"><label>تاریخ (شمسی)</label><input class="input input-ltr" id="jeDate" value="${escHtml(jeDate)}" /></div>
+          <div class="field"><label>مرکز هزینه</label>
+            <select class="select" id="jeCc">${COST_CENTERS.map((c) => `<option value="${c.key}" ${jeCc === c.key ? "selected" : ""}>${c.labelFa}</option>`).join("")}</select>
+          </div>
+          <div class="field" id="jeContractWrap" style="display:${jeCc === "CONTRACTING" && contracts.length ? "block" : "none"};">
+            <label>پیمان مرتبط (اختیاری)</label>
+            <select class="select" id="jeContract">
+              <option value="">بدون اتصال به پیمان</option>
+              ${contracts.map((ct) => `<option value="${escHtml(ct.id)}" ${jeContractId === ct.id ? "selected" : ""}>${escHtml(ct.contractCode)} — ${escHtml(ct.title)}</option>`).join("")}
+            </select>
+          </div>
         </div>
-      </div>
-      <div class="field"><label>شرح سند *</label><input class="input" id="jeMemo" placeholder="مثلاً پرداخت قبض برق دفتر" /></div>
-      <div class="grid-2">
-        <div class="field"><label>حساب بدهکار</label><select class="select" id="jeDebitAcct">${CHART_OF_ACCOUNTS.map((a) => `<option value="${a.code}">${toPersianDigits(a.code)} — ${a.name}</option>`).join("")}</select></div>
-        <div class="field"><label>حساب بستانکار</label><select class="select" id="jeCreditAcct">${CHART_OF_ACCOUNTS.map((a) => `<option value="${a.code}">${toPersianDigits(a.code)} — ${a.name}</option>`).join("")}</select></div>
-      </div>
-      <div class="field"><label>مبلغ سند (ریال) *</label><input class="input input-ltr num-sep" id="jeAmt" value="0" /></div>
-    `,
-    `<button class="btn btn-outline" id="jeCancel">انصراف</button><button class="btn btn-primary" id="jeSave">ثبت سند تراز</button>`
-  );
-  document.getElementById("jeDebitAcct").value = "5400";
-  document.getElementById("jeCreditAcct").value = "1100";
-  document.getElementById("jeCancel").onclick = closeModal;
-  document.getElementById("jeSave").onclick = async () => {
-    const memo = document.getElementById("jeMemo").value.trim();
-    const amt = Math.max(0, parseNum(document.getElementById("jeAmt").value, 0));
-    const dAcct = document.getElementById("jeDebitAcct").value;
-    const cAcct = document.getElementById("jeCreditAcct").value;
-    if (!memo || amt <= 0) return actions.toast("شرح و مبلغ معتبر الزامی است.");
-    const lines = [
-      { accountCode: dAcct, debit: amt, credit: 0, description: memo },
-      { accountCode: cAcct, debit: 0, credit: amt, description: memo }
-    ];
-    if (!isJournalBalanced(lines)) return actions.toast("سند تراز نیست.");
-    await actions.postJournalEntry({ dateShamsi: document.getElementById("jeDate").value.trim() || todayShamsi(), memo, costCenter: document.getElementById("jeCc").value, lines });
-    closeModal();
+        <div class="field"><label>شرح کلی سند *</label><input class="input" id="jeMemo" value="${escHtml(jeMemo)}" placeholder="مثلاً ثبت دریافتنی / پرداختنی شرکا یا تسویه حساب..." /></div>
+        <div class="section-header" style="margin:8px 0;">
+          <strong>ردیف‌های سند (${toPersianDigits(rows.length)} ردیف)</strong>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-outline btn-sm" id="jeQuickNewParty">+ تعریف شخص تفصیلی</button>
+            <button type="button" class="btn btn-outline btn-sm" id="jeAddRow">+ افزودن ردیف</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ردیف</th>
+                <th>حساب کل / معین</th>
+                <th>تفصیلی شناور (شخص / طرف حساب)</th>
+                <th>بدهکار (ریال)</th>
+                <th>بستانکار (ریال)</th>
+                <th>شرح ردیف</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows.map((r, i) => `
+                <tr>
+                  <td>${toPersianDigits(i + 1)}</td>
+                  <td style="min-width:190px;">
+                    <select class="select je-row-acct" data-idx="${i}">
+                      ${CHART_OF_ACCOUNTS.map((a) => `<option value="${a.code}" ${r.accountCode === a.code ? "selected" : ""}>${toPersianDigits(a.code)} — ${a.name}</option>`).join("")}
+                    </select>
+                    ${!r.tafziliId && isTafziliSuggestedAccount(r.accountCode) ? `<div class="muted" style="font-size:0.72rem;color:var(--amber);">توصیه: انتخاب شخص تفصیلی</div>` : ""}
+                  </td>
+                  <td style="min-width:200px;">
+                    <select class="select je-row-taf" data-idx="${i}">
+                      <option value="">-- بدون تفصیلی --</option>
+                      ${options.map((o) => `<option value="${escHtml(o.id)}" ${r.tafziliId === o.id ? "selected" : ""}>${escHtml(o.name)} (${escHtml(tafziliTypeLabelFa(o.type))}${o.code ? ` • ${o.code}` : ""})</option>`).join("")}
+                    </select>
+                  </td>
+                  <td><input class="input input-ltr num-sep je-row-debit" data-idx="${i}" style="width:120px;" value="${Math.round(Number(r.debit) || 0)}" /></td>
+                  <td><input class="input input-ltr num-sep je-row-credit" data-idx="${i}" style="width:120px;" value="${Math.round(Number(r.credit) || 0)}" /></td>
+                  <td><input class="input je-row-desc" data-idx="${i}" style="min-width:130px;" value="${escHtml(r.description || "")}" placeholder="اختیاری" /></td>
+                  <td>${rows.length > 2 ? `<button type="button" class="btn btn-outline btn-sm je-row-del" data-idx="${i}" style="color:var(--crimson);">✕</button>` : ""}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+        <div class="alert ${balanced ? "alert-emerald" : "alert-amber"}" style="margin-top:10px;margin-bottom:0;" id="jeSummaryBanner">
+          جمع بدهکار: <strong>${formatRial(totalD)}</strong> • جمع بستانکار: <strong>${formatRial(totalC)}</strong> •
+          ${balanced ? "<strong>سند تراز است ✓</strong>" : `<strong>اختلاف تراز: ${formatRial(diff)}</strong>`}
+        </div>
+      `,
+      `<button class="btn btn-outline" id="jeCancel">انصراف</button><button class="btn btn-primary" id="jeSave">ثبت سند تراز</button>`,
+      true
+    );
+
+    const captureRows = () => {
+      jeDate = document.getElementById("jeDate")?.value?.trim() || todayShamsi();
+      jeCc = document.getElementById("jeCc")?.value || "GENERAL";
+      jeContractId = document.getElementById("jeContract")?.value || "";
+      jeMemo = document.getElementById("jeMemo")?.value || "";
+      rows = rows.map((r, i) => ({
+        accountCode: document.querySelector(`.je-row-acct[data-idx="${i}"]`)?.value || r.accountCode,
+        tafziliId: document.querySelector(`.je-row-taf[data-idx="${i}"]`)?.value || "",
+        debit: Math.max(0, parseNum(document.querySelector(`.je-row-debit[data-idx="${i}"]`)?.value, 0)),
+        credit: Math.max(0, parseNum(document.querySelector(`.je-row-credit[data-idx="${i}"]`)?.value, 0)),
+        description: document.querySelector(`.je-row-desc[data-idx="${i}"]`)?.value?.trim() || ""
+      }));
+    };
+
+    const refreshSummaryBanner = () => {
+      captureRows();
+      const dSum = rows.reduce((s, r) => s + r.debit, 0);
+      const cSum = rows.reduce((s, r) => s + r.credit, 0);
+      const df = Math.abs(dSum - cSum);
+      const ok = dSum > 0 && df < 1;
+      const el = document.getElementById("jeSummaryBanner");
+      if (el) {
+        el.className = `alert ${ok ? "alert-emerald" : "alert-amber"}`;
+        el.innerHTML = `جمع بدهکار: <strong>${formatRial(dSum)}</strong> • جمع بستانکار: <strong>${formatRial(cSum)}</strong> • ${ok ? "<strong>سند تراز است ✓</strong>" : `<strong>اختلاف تراز: ${formatRial(df)}</strong>`}`;
+      }
+    };
+
+    document.getElementById("jeCc").onchange = () => { captureRows(); renderJournalModal(); };
+    document.querySelectorAll(".je-row-acct").forEach((s) => { s.onchange = () => { captureRows(); renderJournalModal(); }; });
+    document.querySelectorAll(".je-row-taf").forEach((s) => { s.onchange = () => { captureRows(); }; });
+    document.querySelectorAll(".je-row-debit").forEach((inp) => {
+      inp.oninput = () => {
+        const idx = Number(inp.dataset.idx);
+        const val = parseNum(inp.value, 0);
+        if (val > 0) {
+          const crEl = document.querySelector(`.je-row-credit[data-idx="${idx}"]`);
+          if (crEl && parseNum(crEl.value, 0) > 0) crEl.value = "0";
+        }
+        refreshSummaryBanner();
+      };
+    });
+    document.querySelectorAll(".je-row-credit").forEach((inp) => {
+      inp.oninput = () => {
+        const idx = Number(inp.dataset.idx);
+        const val = parseNum(inp.value, 0);
+        if (val > 0) {
+          const drEl = document.querySelector(`.je-row-debit[data-idx="${idx}"]`);
+          if (drEl && parseNum(drEl.value, 0) > 0) drEl.value = "0";
+        }
+        refreshSummaryBanner();
+      };
+    });
+    document.getElementById("jeAddRow").onclick = () => {
+      captureRows();
+      rows.push({ accountCode: "1100", tafziliId: "", debit: 0, credit: 0, description: "" });
+      renderJournalModal();
+    };
+    document.getElementById("jeQuickNewParty").onclick = () => {
+      captureRows();
+      showTafziliPartyModal(null, state, actions, () => {
+        showCreateJournalModal(state, actions, { dateShamsi: jeDate, costCenter: jeCc, contractId: jeContractId, memo: jeMemo, rows });
+      });
+    };
+    document.querySelectorAll(".je-row-del").forEach((b) => {
+      b.onclick = () => {
+        captureRows();
+        if (rows.length <= 2) return;
+        rows.splice(Number(b.dataset.idx), 1);
+        renderJournalModal();
+      };
+    });
+    document.getElementById("jeCancel").onclick = closeModal;
+    document.getElementById("jeSave").onclick = async () => {
+      captureRows();
+      const memo = jeMemo.trim();
+      const cleanLines = rows
+        .filter((r) => r.accountCode && (r.debit > 0 || r.credit > 0))
+        .map((r) => {
+          const opt = options.find((o) => o.id === r.tafziliId);
+          const line = {
+            accountCode: r.accountCode,
+            debit: r.debit,
+            credit: r.credit,
+            description: r.description || memo
+          };
+          if (opt) {
+            line.tafziliId = opt.id;
+            line.tafziliType = opt.type;
+            line.tafziliName = opt.name;
+          }
+          return line;
+        });
+      if (!memo || cleanLines.length < 2) return actions.toast("شرح سند و حداقل ۲ ردیف معتبر الزامی است.");
+      if (!isJournalBalanced(cleanLines)) return actions.toast("جمع بدهکار و بستانکار سند باید تراز باشد.");
+      const linked = jeCc === "CONTRACTING" ? contracts.find((c) => c.id === jeContractId) : null;
+      await actions.postJournalEntry({
+        dateShamsi: jeDate || todayShamsi(),
+        memo,
+        costCenter: jeCc,
+        lines: cleanLines,
+        contractId: linked?.id || "",
+        contractCode: linked?.contractCode || ""
+      });
+      closeModal();
+    };
   };
+
+  renderJournalModal();
 }
 
 export function showCreateChequeModal(state, actions) {
@@ -5740,6 +5921,257 @@ export function showCaseMoadianModal(caseItem, actions, onDone) {
   };
 }
 
+// ==================== FLOATING SUB-LEDGER (تفصیلی شناور) MODALS ====================
 
+export function showTafziliPartyModal(party, state, actions, backCb = null) {
+  const isEdit = !!(party && party.id);
+  openModal(
+    isEdit ? `ویرایش شخص تفصیلی: ${party.name}` : "تعریف شخص / طرف حساب تفصیلی شناور",
+    `
+      <div class="grid-2">
+        <div class="field">
+          <label>گروه شخص *</label>
+          <select class="select" id="tpType">
+            ${TAFZILI_PARTY_TYPES.map((t) => `<option value="${t.key}" ${(party?.partyType || "PARTNER") === t.key ? "selected" : ""}>${t.labelFa}</option>`).join("")}
+          </select>
+        </div>
+        <div class="field"><label>کد تفصیلی (اختیاری)</label><input class="input input-ltr" id="tpCode" value="${escHtml(party?.code || "")}" placeholder="T-101" /></div>
+        <div class="field"><label>نام شخص / شریک / شرکت *</label><input class="input" id="tpName" value="${escHtml(party?.name || "")}" placeholder="مثلاً مهندس احمدی" /></div>
+        <div class="field">
+          <label>نوع شخصیت</label>
+          <select class="select" id="tpPersonType">
+            <option value="NATURAL" ${(party?.personType || "NATURAL") === "NATURAL" ? "selected" : ""}>حقیقی</option>
+            <option value="LEGAL" ${party?.personType === "LEGAL" ? "selected" : ""}>حقوقی</option>
+          </select>
+        </div>
+        <div class="field"><label>کد ملی / شناسه ملی</label><input class="input input-ltr" id="tpNid" value="${escHtml(party?.nid || "")}" /></div>
+        <div class="field"><label>کد اقتصادی</label><input class="input input-ltr" id="tpEco" value="${escHtml(party?.eco || "")}" /></div>
+        <div class="field"><label>تلفن تماس</label><input class="input input-ltr" id="tpPhone" value="${escHtml(party?.phone || "")}" /></div>
+        <div class="field"><label>حساب بانکی / شبا</label><input class="input input-ltr" id="tpBank" value="${escHtml(party?.bankAccount || "")}" /></div>
+      </div>
+      <div class="field"><label>توضیحات</label><input class="input" id="tpNote" value="${escHtml(party?.note || "")}" /></div>
+      ${isEdit ? `<label class="chip"><input type="checkbox" id="tpActive" ${party?.active !== false ? "checked" : ""} /> فعال در لیست انتخاب تفصیلی</label>` : ""}
+    `,
+    `<button class="btn btn-outline" id="tpCancel">انصراف</button><button class="btn btn-primary" id="tpSave">${isEdit ? "ذخیره تغییرات" : "ذخیره طرف حساب"}</button>`
+  );
+  document.getElementById("tpCancel").onclick = () => { if (backCb) backCb(); else closeModal(); };
+  document.getElementById("tpSave").onclick = async () => {
+    const name = document.getElementById("tpName").value.trim();
+    if (!name) return actions.toast("نام شخص تفصیلی الزامی است.");
+    await actions.saveTafziliParty({
+      id: party?.id || "",
+      partyType: document.getElementById("tpType").value,
+      code: document.getElementById("tpCode").value.trim(),
+      name,
+      personType: document.getElementById("tpPersonType").value,
+      nid: toLatinDigits(document.getElementById("tpNid").value.trim()),
+      eco: toLatinDigits(document.getElementById("tpEco").value.trim()),
+      phone: toLatinDigits(document.getElementById("tpPhone").value.trim()),
+      bankAccount: document.getElementById("tpBank").value.trim(),
+      note: document.getElementById("tpNote").value.trim(),
+      active: isEdit ? !!document.getElementById("tpActive")?.checked : true
+    });
+    if (backCb) backCb(); else closeModal();
+  };
+}
 
+export function showBatchOpeningBalanceModal(state, actions) {
+  let openDate = todayShamsi();
+  let openMemo = "سند مانده افتتاحیه اشخاص و تفصیلی شناور";
+  let rows = [{ tafziliId: "", accountCode: "1200", isDebit: true, amount: 0, description: "" }];
 
+  const renderOpenModal = () => {
+    const options = collectUnifiedTafziliOptions({
+      tafziliParties: state.tafziliParties || [],
+      clients: state.clients || [],
+      suppliers: state.suppliers || [],
+      staff: state.staff || [],
+      includeInactive: false
+    });
+    const totalD = rows.filter((r) => r.isDebit).reduce((s, r) => s + Math.max(0, Number(r.amount) || 0), 0);
+    const totalC = rows.filter((r) => !r.isDebit).reduce((s, r) => s + Math.max(0, Number(r.amount) || 0), 0);
+    const netDiff = totalD - totalC;
+
+    openModal(
+      "ثبت گروهی مانده افتتاحیه اشخاص (در مقابل ۳۴۰۰)",
+      `
+        <div class="alert alert-blue" style="margin-bottom:10px;font-size:0.84rem;">
+          مانده ابتدای دوره اشخاص را وارد کنید؛ مابه‌التفاوت تراز به‌صورت خودکار در مقابل حساب <strong>۳۴۰۰ (مانده افتتاحیه)</strong> ثبت می‌شود.
+        </div>
+        <div class="grid-2">
+          <div class="field"><label>تاریخ سند افتتاحیه (شمسی)</label><input class="input input-ltr" id="obDate" value="${escHtml(openDate)}" /></div>
+          <div class="field"><label>شرح سند</label><input class="input" id="obMemo" value="${escHtml(openMemo)}" /></div>
+        </div>
+        <div class="section-header" style="margin:8px 0;">
+          <strong>ردیف‌های مانده اشخاص (${toPersianDigits(rows.length)})</strong>
+          <button type="button" class="btn btn-outline btn-sm" id="obAddRow">+ افزودن شخص دیگر</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>شخص / طرف حساب</th><th>سرفصل حساب</th><th>ماهیت</th><th>مبلغ (ریال)</th><th>شرح ردیف</th><th></th></tr></thead>
+            <tbody>
+              ${rows.map((r, i) => `
+                <tr>
+                  <td style="min-width:190px;">
+                    <select class="select ob-taf" data-idx="${i}">
+                      <option value="">-- انتخاب شخص --</option>
+                      ${options.map((o) => `<option value="${escHtml(o.id)}" ${r.tafziliId === o.id ? "selected" : ""}>${escHtml(o.name)} (${escHtml(tafziliTypeLabelFa(o.type))})</option>`).join("")}
+                    </select>
+                  </td>
+                  <td style="min-width:180px;">
+                    <select class="select ob-acct" data-idx="${i}">
+                      ${CHART_OF_ACCOUNTS.filter((a) => a.code !== "3400").map((a) => `<option value="${a.code}" ${r.accountCode === a.code ? "selected" : ""}>${toPersianDigits(a.code)} — ${a.name}</option>`).join("")}
+                    </select>
+                  </td>
+                  <td>
+                    <select class="select ob-side" data-idx="${i}">
+                      <option value="DEBIT" ${r.isDebit ? "selected" : ""}>مانده بدهکار</option>
+                      <option value="CREDIT" ${!r.isDebit ? "selected" : ""}>مانده بستانکار</option>
+                    </select>
+                  </td>
+                  <td><input class="input input-ltr num-sep ob-amt" data-idx="${i}" style="width:130px;" value="${Math.round(Number(r.amount) || 0)}" /></td>
+                  <td><input class="input ob-desc" data-idx="${i}" value="${escHtml(r.description || "")}" placeholder="اختیاری" /></td>
+                  <td>${rows.length > 1 ? `<button type="button" class="btn btn-outline btn-sm ob-del" data-idx="${i}" style="color:var(--crimson);">✕</button>` : ""}</td>
+                </tr>
+              `).join("")}
+            </tbody>
+          </table>
+        </div>
+        <div class="alert alert-slate" id="obSummaryBox" style="margin-top:10px;margin-bottom:0;">
+          ${Math.abs(netDiff) < 1
+            ? "جمع مانده بدهکار و بستانکار متوازن است."
+            : netDiff > 0
+              ? `ردیف تراز بستانکار در حساب <strong>۳۴۰۰ (مانده افتتاحیه)</strong> به مبلغ <strong>${formatRial(netDiff)}</strong> اضافه می‌شود.`
+              : `ردیف تراز بدهکار در حساب <strong>۳۴۰۰ (مانده افتتاحیه)</strong> به مبلغ <strong>${formatRial(-netDiff)}</strong> اضافه می‌شود.`}
+        </div>
+      `,
+      `<button class="btn btn-outline" id="obCancel">انصراف</button><button class="btn btn-primary" id="obSave">ثبت سند افتتاحیه</button>`,
+      true
+    );
+
+    const captureOb = () => {
+      openDate = document.getElementById("obDate")?.value?.trim() || todayShamsi();
+      openMemo = document.getElementById("obMemo")?.value || openMemo;
+      rows = rows.map((r, i) => ({
+        tafziliId: document.querySelector(`.ob-taf[data-idx="${i}"]`)?.value || "",
+        accountCode: document.querySelector(`.ob-acct[data-idx="${i}"]`)?.value || r.accountCode,
+        isDebit: (document.querySelector(`.ob-side[data-idx="${i}"]`)?.value || "DEBIT") === "DEBIT",
+        amount: Math.max(0, parseNum(document.querySelector(`.ob-amt[data-idx="${i}"]`)?.value, 0)),
+        description: document.querySelector(`.ob-desc[data-idx="${i}"]`)?.value?.trim() || ""
+      }));
+    };
+
+    const refreshObSummary = () => {
+      captureOb();
+      const d = rows.filter((r) => r.isDebit).reduce((s, r) => s + r.amount, 0);
+      const c = rows.filter((r) => !r.isDebit).reduce((s, r) => s + r.amount, 0);
+      const df = d - c;
+      const box = document.getElementById("obSummaryBox");
+      if (box) {
+        box.innerHTML = Math.abs(df) < 1
+          ? "جمع مانده بدهکار و بستانکار متوازن است."
+          : df > 0
+            ? `ردیف تراز بستانکار در حساب <strong>۳۴۰۰ (مانده افتتاحیه)</strong> به مبلغ <strong>${formatRial(df)}</strong> اضافه می‌شود.`
+            : `ردیف تراز بدهکار در حساب <strong>۳۴۰۰ (مانده افتتاحیه)</strong> به مبلغ <strong>${formatRial(-df)}</strong> اضافه می‌شود.`;
+      }
+    };
+
+    document.querySelectorAll(".ob-side").forEach((s) => { s.onchange = refreshObSummary; });
+    document.querySelectorAll(".ob-amt").forEach((inp) => { inp.oninput = refreshObSummary; });
+    document.getElementById("obAddRow").onclick = () => {
+      captureOb();
+      rows.push({ tafziliId: "", accountCode: "1200", isDebit: true, amount: 0, description: "" });
+      renderOpenModal();
+    };
+    document.querySelectorAll(".ob-del").forEach((b) => {
+      b.onclick = () => {
+        captureOb();
+        if (rows.length <= 1) return;
+        rows.splice(Number(b.dataset.idx), 1);
+        renderOpenModal();
+      };
+    });
+    document.getElementById("obCancel").onclick = closeModal;
+    document.getElementById("obSave").onclick = async () => {
+      captureOb();
+      const items = rows
+        .filter((r) => r.tafziliId && r.accountCode && r.amount > 0)
+        .map((r) => {
+          const opt = options.find((o) => o.id === r.tafziliId);
+          return {
+            tafziliId: r.tafziliId,
+            tafziliType: opt?.type || "OTHER",
+            tafziliName: opt?.name || "",
+            accountCode: r.accountCode,
+            isDebit: r.isDebit,
+            amount: r.amount,
+            description: r.description
+          };
+        });
+      const built = buildOpeningBalanceJournalLines(items);
+      if (built.length < 2) return actions.toast("حداقل یک ردیف معتبر با شخص، حساب و مبلغ بزرگ‌تر از صفر وارد کنید.");
+      await actions.postTafziliOpeningBalances(openDate, openMemo, items);
+      closeModal();
+    };
+  };
+
+  renderOpenModal();
+}
+
+export function showTafziliStatementModal({ tafziliId, tafziliName, tafziliType, accountFilter = "" }, state) {
+  const typeLabel = tafziliTypeLabelFa(tafziliType);
+  const rows = computeTafziliStatement({
+    journals: state.journals || [],
+    tafziliId,
+    accountCodeFilter: accountFilter
+  });
+  const totalD = rows.reduce((s, r) => s + r.debit, 0);
+  const totalC = rows.reduce((s, r) => s + r.credit, 0);
+  const net = totalD - totalC;
+  const balTag = Math.abs(net) < 1 ? "تسویه" : net > 0 ? "بدهکار" : "بستانکار";
+
+  openModal(
+    `کاردکس و گردش حساب: ${tafziliName} (${typeLabel})`,
+    `
+      <div class="kpi-grid" style="margin-bottom:10px;">
+        <div class="kpi-card"><div class="kpi-label">جمع بدهکار</div><div class="kpi-value">${formatRial(totalD)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">جمع بستانکار</div><div class="kpi-value">${formatRial(totalC)}</div></div>
+        <div class="kpi-card"><div class="kpi-label">مانده نهایی (${balTag})</div><div class="kpi-value" style="color:${net > 1 ? "var(--primary-dark)" : net < -1 ? "var(--crimson)" : "var(--emerald)"};">${formatRial(Math.abs(net))}</div></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>سند #</th><th>تاریخ</th><th>حساب</th><th>شرح</th><th>بدهکار</th><th>بستانکار</th><th>مانده در گردش</th></tr></thead>
+          <tbody>
+            ${rows.map((r) => {
+              const desc = [r.memo, r.lineDescription].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(" — ");
+              const rt = Math.abs(r.runningBalance) < 1 ? "تسویه" : r.runningBalance > 0 ? "بد" : "بس";
+              return `
+                <tr>
+                  <td>#${toPersianDigits(r.entryNo)}</td>
+                  <td>${toPersianDigits(r.dateShamsi)}</td>
+                  <td>${toPersianDigits(r.accountCode)} — ${escHtml(r.accountName)}</td>
+                  <td>${escHtml(desc)}</td>
+                  <td>${r.debit ? formatRial(r.debit, "") : "-"}</td>
+                  <td>${r.credit ? formatRial(r.credit, "") : "-"}</td>
+                  <td><strong>${formatRial(Math.abs(r.runningBalance), "")} (${rt})</strong></td>
+                </tr>
+              `;
+            }).join("") || `<tr><td colspan="7" class="muted">تراکنشی در دفتر روزنامه ثبت نشده است.</td></tr>`}
+          </tbody>
+        </table>
+      </div>
+    `,
+    `<button class="btn btn-outline" id="tsClose">بستن</button>${rows.length ? `<button class="btn btn-primary" id="tsExportCsv">خروجی CSV گردش حساب</button>` : ""}`,
+    true
+  );
+  document.getElementById("tsClose").onclick = closeModal;
+  const expBtn = document.getElementById("tsExportCsv");
+  if (expBtn) {
+    expBtn.onclick = () => {
+      downloadCsvFile(
+        buildTafziliStatementCsvString(tafziliName, typeLabel, rows),
+        `tafzili-statement-${tafziliId}.csv`
+      );
+    };
+  }
+}

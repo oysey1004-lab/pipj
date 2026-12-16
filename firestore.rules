@@ -868,6 +868,23 @@ service cloud.firestore {
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
+    function isValidTafziliParty(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.financeUids, 50) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        (d.partyType in ['PARTNER', 'CLIENT', 'SUPPLIER', 'STAFF', 'OTHER']) &&
+        (!('code' in d) || (d.code is string && d.code.size() <= 60)) &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 200 &&
+        (!('personType' in d) || (d.personType in ['LEGAL', 'NATURAL'])) &&
+        (!('nid' in d) || (d.nid is string && d.nid.size() <= 40)) &&
+        (!('eco' in d) || (d.eco is string && d.eco.size() <= 40)) &&
+        (!('phone' in d) || (d.phone is string && d.phone.size() <= 60)) &&
+        (!('bankAccount' in d) || (d.bankAccount is string && d.bankAccount.size() <= 120)) &&
+        (!('note' in d) || (d.note is string && d.note.size() <= 500)) &&
+        (!('active' in d) || d.active is bool) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
     function isValidMeetingMinutes(d) {
       return d.workspaceId is string && d.workspaceId.size() <= 128 &&
         isStrList(d.memberUids, 100) &&
@@ -1828,6 +1845,37 @@ service cloud.firestore {
           ]);
 
         allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(assetId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      match /tafziliParties/{partyId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(partyId) && (isWorkspaceFinance(workspaceId) || (resource != null && (request.auth.uid in existing().financeUids)));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.financeUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(partyId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().financeUids &&
+          incoming().keys().hasAll(['workspaceId', 'financeUids', 'createdByUid', 'partyType', 'name', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'financeUids', 'createdByUid', 'partyType', 'code', 'name',
+            'personType', 'nid', 'eco', 'phone', 'bankAccount', 'note', 'active',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidTafziliParty(incoming()) &&
+          isWorkspaceFinance(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(partyId) &&
+          isValidTafziliParty(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceFinance(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'financeUids', 'partyType', 'code', 'name', 'personType',
+            'nid', 'eco', 'phone', 'bankAccount', 'note', 'active', 'updatedAt'
+          ]);
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(partyId) && isWorkspaceAdmin(workspaceId);
       }
 
       // ==================== CONTRACTING MODULE ====================

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import {
   ALL_PERMISSION_KEYS,
+  CHART_OF_ACCOUNTS,
   DOCUMENT_SEAL_SCOPES,
   MAX_REPORT_SIDEBAR_LOGOS,
   PERMISSION_DEFS,
@@ -11,6 +12,7 @@ import {
   addMonthsShamsi,
   buildCertificateVerifyUrl,
   buildCsvContent,
+  buildOpeningBalanceJournalLines,
   buildPayrollDisbursementJournalLines,
   buildPayrollJournalLines,
   buildRetentionReleaseJournalLines,
@@ -18,6 +20,7 @@ import {
   buildSubcontractPaymentJournalLines,
   buildSubcontractStatementJournalLines,
   canonicalTestLabel,
+  collectUnifiedTafziliOptions,
   computeCaseOverallResult,
   computeCommission,
   computeContractPnl,
@@ -28,6 +31,8 @@ import {
   computePayrollSlip,
   computePermissions,
   computeProgressStatementNumbers,
+  computeTafziliLedgers,
+  computeTafziliStatement,
   computeTrialBalance,
   defaultCertLayout,
   defaultPermissionsForRoles,
@@ -117,6 +122,7 @@ import {
   buildStaffLoanGrantJournalLines,
   buildTaminDskkarCsvString,
   buildTaminDskworCsvString,
+  buildTafziliStatementCsvString,
   buildTrialBalanceCsvString,
   computeAnnualTaxDossier,
   computeAssetAnnualDepreciation,
@@ -1482,5 +1488,125 @@ test("Moadian export, Quarterly 169, SSO DSKKAR/DSKWOR, WP/WS, 8-col TB, Sub-led
   const issues = validateTaxCompliance({ clients, suppliers, cases, purchases, staff, payrollRuns: [run], journals, moadianRows: mRows });
   assert.ok(issues.some((i) => i.severity === "ERROR" && i.module === "ارزش افزوده خرید"));
 });
+
+test("Floating Sub-Ledger (تفصیلی شناور): COA preservation, unified picker, statements, opening balance 3400, and CSV", () => {
+  // COA constraint: account 2150 must NOT be added, existing 3400 must exist
+  assert.equal(CHART_OF_ACCOUNTS.some((a) => a.code === "2150"), false);
+  assert.equal(CHART_OF_ACCOUNTS.some((a) => a.code === "3400"), true);
+
+  const tafziliParties = [
+    { id: "tp_ahmadi", partyType: "PARTNER", name: "مهندس احمدی", code: "T-101", nid: "0011223344", active: true },
+    { id: "tp_taghizadeh", partyType: "SUPPLIER", name: "مهندس تقی زاده", code: "T-102", active: true },
+    { id: "tp_inactive", partyType: "OTHER", name: "شخص غیرفعال", active: false }
+  ];
+  const clients = [
+    { id: "tp_ahmadi", name: "مهندس احمدی تکراری" }, // duplicate ID should be deduplicated in favor of tafziliParties
+    { id: "cli_foolad", name: "فولاد خوزستان", nid: "10420111222" }
+  ];
+  const suppliers = [{ id: "sup_pipe", name: "لوله و اتصالات جنوب" }];
+  const staff = [
+    { id: "st_active", name: "سارا محمدی", personnelCode: "201", active: true },
+    { id: "st_inactive", name: "همکار بازنشسته", active: false }
+  ];
+
+  const options = collectUnifiedTafziliOptions({ tafziliParties, clients, suppliers, staff });
+  assert.equal(options.some((o) => o.id === "tp_inactive"), false);
+  assert.equal(options.some((o) => o.id === "st_inactive"), false);
+  assert.equal(options.filter((o) => o.id === "tp_ahmadi").length, 1);
+  assert.equal(options.find((o) => o.id === "tp_ahmadi").type, "PARTNER");
+  assert.ok(options.some((o) => o.id === "cli_foolad" && o.type === "CLIENT"));
+  assert.ok(options.some((o) => o.id === "sup_pipe" && o.type === "SUPPLIER"));
+  assert.ok(options.some((o) => o.id === "st_active" && o.type === "STAFF"));
+
+  // Batch Opening Balance Wizard: single-person and multi-person auto-balance against account 3400
+  const singleOpenLines = buildOpeningBalanceJournalLines([
+    { tafziliId: "tp_ahmadi", tafziliType: "PARTNER", tafziliName: "مهندس احمدی", accountCode: "1200", isDebit: true, amount: 50000000 }
+  ]);
+  assert.equal(isJournalBalanced(singleOpenLines), true);
+  assert.equal(singleOpenLines.length, 2);
+  assert.equal(singleOpenLines[1].accountCode, "3400");
+  assert.equal(singleOpenLines[1].credit, 50000000);
+
+  const multiOpenLines = buildOpeningBalanceJournalLines([
+    { tafziliId: "tp_ahmadi", tafziliType: "PARTNER", tafziliName: "مهندس احمدی", accountCode: "1200", isDebit: true, amount: 50000000 },
+    { tafziliId: "tp_taghizadeh", tafziliType: "SUPPLIER", tafziliName: "مهندس تقی زاده", accountCode: "2200", isDebit: false, amount: 30000000 }
+  ]);
+  assert.equal(isJournalBalanced(multiOpenLines), true);
+  const offset3400 = multiOpenLines.find((l) => l.accountCode === "3400");
+  assert.ok(offset3400);
+  assert.equal(offset3400.credit, 20000000);
+
+  const journals = [
+    {
+      id: "j_open",
+      entryNo: 1,
+      dateShamsi: "1405/01/01",
+      memo: "سند افتتاحیه اشخاص",
+      refNo: "OPEN-1405",
+      voided: false,
+      lines: multiOpenLines
+    },
+    {
+      id: "j_pay_ahmadi",
+      entryNo: 2,
+      dateShamsi: "1405/02/10",
+      memo: "وصول بخشی از بدهی مهندس احمدی",
+      refNo: "REC-12",
+      voided: false,
+      lines: [
+        { accountCode: "1101", debit: 15000000, credit: 0 },
+        { accountCode: "1200", debit: 0, credit: 15000000, tafziliId: "tp_ahmadi", tafziliType: "PARTNER", tafziliName: "مهندس احمدی" }
+      ]
+    },
+    {
+      id: "j_voided",
+      entryNo: 3,
+      dateShamsi: "1405/02/15",
+      memo: "سند باطل‌شده",
+      voided: true,
+      lines: [
+        { accountCode: "1200", debit: 99999999, credit: 0, tafziliId: "tp_ahmadi", tafziliType: "PARTNER", tafziliName: "مهندس احمدی" },
+        { accountCode: "4100", debit: 0, credit: 99999999 }
+      ]
+    }
+  ];
+
+  // Ledger summary per person & filters
+  const ledgersAll = computeTafziliLedgers({ journals, options });
+  const ahmadiSum = ledgersAll.find((r) => r.tafziliId === "tp_ahmadi");
+  const taghiSum = ledgersAll.find((r) => r.tafziliId === "tp_taghizadeh");
+  assert.equal(ahmadiSum.netBalance, 35000000);
+  assert.equal(ahmadiSum.balanceStatusFa, "بدهکار");
+  assert.equal(ahmadiSum.movementCount, 2);
+  assert.equal(taghiSum.netBalance, -30000000);
+  assert.equal(taghiSum.balanceStatusFa, "بستانکار");
+
+  assert.equal(computeTafziliLedgers({ journals, options, partyTypeFilter: "PARTNER" }).length, 1);
+  assert.equal(computeTafziliLedgers({ journals, options, accountCodeFilter: "2200" }).length, 1);
+
+  // Chronological statement & running balance
+  const stmtAhmadi = computeTafziliStatement({ journals, tafziliId: "tp_ahmadi" });
+  assert.equal(stmtAhmadi.length, 2);
+  assert.equal(stmtAhmadi[0].runningBalance, 50000000);
+  assert.equal(stmtAhmadi[1].runningBalance, 35000000);
+
+  const stmtDateFiltered = computeTafziliStatement({
+    journals,
+    tafziliId: "tp_ahmadi",
+    fromDateShamsi: "1405/02/01",
+    toDateShamsi: "1405/02/28"
+  });
+  assert.equal(stmtDateFiltered.length, 1);
+  assert.equal(stmtDateFiltered[0].entryNo, 2);
+
+  // CSV statement export
+  const csv = buildTafziliStatementCsvString("مهندس احمدی", "شریک / سهامدار", stmtAhmadi);
+  assert.ok(csv.startsWith("\uFEFF"));
+  assert.ok(csv.includes("مهندس احمدی"));
+  assert.ok(csv.includes("50000000"));
+  assert.ok(csv.includes("35000000"));
+  assert.ok(csv.includes("بدهکار"));
+});
+
 
 

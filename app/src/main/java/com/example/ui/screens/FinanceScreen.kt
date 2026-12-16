@@ -87,8 +87,10 @@ import com.example.model.StaffMember
 import com.example.model.StaffSelector
 import com.example.model.SubcontractStatement
 import com.example.model.Supplier
+import com.example.model.TafziliParty
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
+import com.example.model.collectUnifiedTafziliOptions
 import com.example.model.computePartySubLedgers
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ShamsiDateField
@@ -121,7 +123,8 @@ fun FinanceScreen(
     payrollRuns: List<PayrollRun> = emptyList(),
     bankAccounts: List<BankAccount> = emptyList(),
     fixedAssets: List<FixedAsset> = emptyList(),
-    staffLoans: List<StaffLoan> = emptyList()
+    staffLoans: List<StaffLoan> = emptyList(),
+    tafziliParties: List<TafziliParty> = emptyList()
 ) {
     if (!viewModel.canAccessAccounting) {
         FieldPettyCashOnlyView(
@@ -148,8 +151,9 @@ fun FinanceScreen(
     val trialBalance = remember(journals) { AccountingRepository.computeTrialBalance(journals) }
 
     var showVoidedJournals by remember { mutableStateOf(false) }
-    var subLedgerFilter by remember { mutableIntStateOf(0) }
+    var subLedgerFilter by remember { mutableIntStateOf(4) }
     var showManualJournal by remember { mutableStateOf(false) }
+    var showQuickTafziliPartyEditor by remember { mutableStateOf(false) }
     var showNewCheque by remember { mutableStateOf(false) }
     var showNewSupplier by remember { mutableStateOf(false) }
     var showNewPurchase by remember { mutableStateOf(false) }
@@ -273,8 +277,10 @@ fun FinanceScreen(
                                     }
                                     Text("${j.memo} (${j.costCenterEnum().labelFa})", style = MaterialTheme.typography.bodyMedium)
                                     j.lines.forEach { l ->
+                                        val tafTag = if (l.tafziliName.isNotBlank()) " [تفصیلی: ${l.tafziliName}]" else ""
+                                        val descTag = if (l.description.isNotBlank()) " (${l.description})" else ""
                                         Text(
-                                            "• ${l.accountCode} ${DefaultTemplates.accountName(l.accountCode)} — بدهکار: ${ShamsiCalendar.formatRial(l.debit, "")} | بستانکار: ${ShamsiCalendar.formatRial(l.credit, "")}",
+                                            "• ${l.accountCode} ${DefaultTemplates.accountName(l.accountCode)}$tafTag — بدهکار: ${ShamsiCalendar.formatRial(l.debit, "")} | بستانکار: ${ShamsiCalendar.formatRial(l.credit, "")}$descTag",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -503,6 +509,9 @@ fun FinanceScreen(
             }
 
             6 -> SubLedgersTab(
+                viewModel = viewModel,
+                workspaceName = workspace.name,
+                defaultDate = viewModel.effectiveDateShamsi(),
                 subLedgerFilter = subLedgerFilter,
                 onFilterChange = { subLedgerFilter = it },
                 cases = cases,
@@ -516,7 +525,9 @@ fun FinanceScreen(
                 suppliers = suppliers,
                 purchases = purchases,
                 payrollRuns = payrollRuns,
-                staffLoans = staffLoans
+                staffLoans = staffLoans,
+                journals = journals,
+                tafziliParties = tafziliParties
             )
 
             7 -> TaxAndComplianceTab(
@@ -540,14 +551,29 @@ fun FinanceScreen(
     }
 
     if (showManualJournal) {
-        ManualJournalDialog(
+        val unifiedTafziliOptions = remember(tafziliParties, clients, suppliers, staff) {
+            collectUnifiedTafziliOptions(tafziliParties, clients, suppliers, staff, includeInactive = false)
+        }
+        MultiLineManualJournalDialog(
             defaultDate = viewModel.effectiveDateShamsi(),
             contracts = contracts,
-            onDismiss = { showManualJournal = false }
-        ) { memo, cc, debit, credit, amt, date, contractId, contractCode ->
-            viewModel.postManualJournal(memo, cc, debit, credit, amt, date, contractId, contractCode)
+            tafziliOptions = unifiedTafziliOptions,
+            onDismiss = { showManualJournal = false },
+            onCreateNewParty = { showQuickTafziliPartyEditor = true }
+        ) { memo, cc, lines, date, contractId, contractCode ->
+            viewModel.postMultiLineJournal(memo, cc, lines, date, contractId, contractCode)
             showManualJournal = false
         }
+    }
+    if (showQuickTafziliPartyEditor) {
+        TafziliPartyEditorDialog(
+            initial = null,
+            onDismiss = { showQuickTafziliPartyEditor = false },
+            onSave = { p ->
+                viewModel.saveTafziliParty(p)
+                showQuickTafziliPartyEditor = false
+            }
+        )
     }
     if (showNewCheque) {
         NewChequeDialog(
@@ -689,6 +715,9 @@ fun FinanceScreen(
 
 @Composable
 private fun SubLedgersTab(
+    viewModel: MainAppViewModel,
+    workspaceName: String,
+    defaultDate: String,
     subLedgerFilter: Int,
     onFilterChange: (Int) -> Unit,
     cases: List<InspectionCase>,
@@ -702,7 +731,9 @@ private fun SubLedgersTab(
     suppliers: List<Supplier>,
     purchases: List<PurchaseInvoice>,
     payrollRuns: List<PayrollRun>,
-    staffLoans: List<StaffLoan>
+    staffLoans: List<StaffLoan>,
+    journals: List<JournalEntry>,
+    tafziliParties: List<TafziliParty>
 ) {
     val deletedSummaries = remember(staff, cases, courses, pettyCash) {
         StaffSelector.collectDeletedStaffSummaries(staff, cases, courses, pettyCash)
@@ -735,13 +766,28 @@ private fun SubLedgersTab(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                FilterChip(selected = subLedgerFilter == 4, onClick = { onFilterChange(4) }, label = { Text("دفتر تفصیلی شناور (اشخاص)") })
                 FilterChip(selected = subLedgerFilter == 0, onClick = { onFilterChange(0) }, label = { Text("کارتکس کارفرمایان") })
                 FilterChip(selected = subLedgerFilter == 1, onClick = { onFilterChange(1) }, label = { Text("کارشناسان و مدرسین") })
                 FilterChip(selected = subLedgerFilter == 2, onClick = { onFilterChange(2) }, label = { Text("تأمین‌کنندگان") })
-                FilterChip(selected = subLedgerFilter == 3, onClick = { onFilterChange(3) }, label = { Text("تراز تفصیلی اشخاص (${subLedgers.size})") })
+                FilterChip(selected = subLedgerFilter == 3, onClick = { onFilterChange(3) }, label = { Text("تراز تفصیلی عملیاتی (${subLedgers.size})") })
             }
         }
         when (subLedgerFilter) {
+            4 -> {
+                item(key = "floating_tafzili_section") {
+                    FloatingTafziliSubLedgerSection(
+                        viewModel = viewModel,
+                        workspaceName = workspaceName,
+                        journals = journals,
+                        tafziliParties = tafziliParties,
+                        clients = clients,
+                        suppliers = suppliers,
+                        staff = staff,
+                        defaultDate = defaultDate
+                    )
+                }
+            }
             0 -> {
                 data class ClientBillEntry(val total: Double, val paid: Double)
                 val entriesByClient = mutableMapOf<String, MutableList<ClientBillEntry>>()
@@ -948,104 +994,6 @@ private fun FieldPettyCashOnlyView(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-private fun ManualJournalDialog(
-    defaultDate: String,
-    contracts: List<ContractProject>,
-    onDismiss: () -> Unit,
-    onSave: (String, CostCenter, String, String, Double, String, String, String) -> Unit
-) {
-    var memo by remember { mutableStateOf("") }
-    var amountStr by remember { mutableStateOf("") }
-    var dateStr by remember { mutableStateOf(defaultDate) }
-    var debitAcc by remember { mutableStateOf("5300") }
-    var creditAcc by remember { mutableStateOf("1100") }
-    var cc by remember { mutableStateOf(CostCenter.GENERAL) }
-    var selectedContractId by remember { mutableStateOf("") }
-    var expD by remember { mutableStateOf(false) }
-    var expC by remember { mutableStateOf(false) }
-    var expContract by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("ثبت سند حسابداری") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(value = memo, onValueChange = { memo = it }, label = { Text("شرح سند") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = amountStr, onValueChange = { amountStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
-                ShamsiDateField(
-                    value = dateStr,
-                    label = "تاریخ (شمسی)",
-                    onDateSelected = { dateStr = it },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("مرکز هزینه:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    CostCenter.entries.forEach { center ->
-                        FilterChip(
-                            selected = cc == center,
-                            onClick = { cc = center },
-                            label = { Text(center.labelFa) }
-                        )
-                    }
-                }
-                if (contracts.isNotEmpty() && cc == CostCenter.CONTRACTING) {
-                    val cLabel = contracts.firstOrNull { it.id == selectedContractId }
-                        ?.let { "${it.contractCode} - ${it.title}" } ?: "بدون اتصال به پیمان"
-                    ExposedDropdownMenuBox(expanded = expContract, onExpandedChange = { expContract = it }) {
-                        OutlinedTextField(
-                            value = cLabel,
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("پیمان مرتبط (اختیاری)") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expContract) },
-                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
-                        )
-                        ExposedDropdownMenu(expanded = expContract, onDismissRequest = { expContract = false }) {
-                            DropdownMenuItem(text = { Text("بدون اتصال به پیمان") }, onClick = { selectedContractId = ""; expContract = false })
-                            contracts.forEach { cnt ->
-                                DropdownMenuItem(
-                                    text = { Text("${cnt.contractCode} — ${cnt.title}") },
-                                    onClick = { selectedContractId = cnt.id; expContract = false }
-                                )
-                            }
-                        }
-                    }
-                }
-                ExposedDropdownMenuBox(expanded = expD, onExpandedChange = { expD = it }) {
-                    OutlinedTextField(value = "$debitAcc - ${DefaultTemplates.accountName(debitAcc)}", onValueChange = {}, readOnly = true, label = { Text("حساب بدهکار") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expD) }, modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable))
-                    ExposedDropdownMenu(expanded = expD, onDismissRequest = { expD = false }) {
-                        DefaultTemplates.chartOfAccounts.forEach { a -> DropdownMenuItem(text = { Text("${a.code} - ${a.name}") }, onClick = { debitAcc = a.code; expD = false }) }
-                    }
-                }
-                ExposedDropdownMenuBox(expanded = expC, onExpandedChange = { expC = it }) {
-                    OutlinedTextField(value = "$creditAcc - ${DefaultTemplates.accountName(creditAcc)}", onValueChange = {}, readOnly = true, label = { Text("حساب بستانکار") }, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expC) }, modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable))
-                    ExposedDropdownMenu(expanded = expC, onDismissRequest = { expC = false }) {
-                        DefaultTemplates.chartOfAccounts.forEach { a -> DropdownMenuItem(text = { Text("${a.code} - ${a.name}") }, onClick = { creditAcc = a.code; expC = false }) }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = memo.isNotBlank() && ShamsiCalendar.parseAmount(amountStr) > 0,
-                onClick = {
-                    val linked = if (cc == CostCenter.CONTRACTING) contracts.firstOrNull { it.id == selectedContractId } else null
-                    onSave(
-                        memo, cc, debitAcc, creditAcc,
-                        ShamsiCalendar.parseAmount(amountStr), dateStr,
-                        linked?.id.orEmpty(), linked?.contractCode.orEmpty()
-                    )
-                }
-            ) { Text("ثبت سند") }
-        },
-        dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
-    )
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
