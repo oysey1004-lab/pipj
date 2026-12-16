@@ -11,6 +11,8 @@ import com.example.data.ContractingRepository
 import com.example.data.DefaultTemplates
 import com.example.data.OperationsRepository
 import com.example.data.WorkspaceRepository
+import com.example.model.AnnualTaxDossierSummary
+import com.example.model.BankAccount
 import com.example.model.CaseExpense
 import com.example.model.CasePhoto
 import com.example.model.ChequeDirection
@@ -34,6 +36,8 @@ import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.ExamAttempt
 import com.example.model.ExamQuestion
+import com.example.model.FiscalYearConfig
+import com.example.model.FixedAsset
 import com.example.model.InspectionCase
 import com.example.model.InspectionReportFilter
 import com.example.model.JournalEntry
@@ -44,6 +48,7 @@ import com.example.model.LeaveMissionType
 import com.example.model.LetterType
 import com.example.model.LineItem
 import com.example.model.MeetingMinutes
+import com.example.model.MultiColumnTrialBalanceRow
 import com.example.model.NcLogItem
 import com.example.model.NcStatus
 import com.example.model.computeInvoiceTotals
@@ -62,7 +67,9 @@ import com.example.model.PublicCertificate
 import com.example.model.PublicExam
 import com.example.model.PublicExamParticipant
 import com.example.model.PurchaseInvoice
+import com.example.model.Quarterly169Summary
 import com.example.model.ServiceTemplate
+import com.example.model.StaffLoan
 import com.example.model.StaffMember
 import com.example.model.StaffPermission
 import com.example.model.StatementStatus
@@ -73,15 +80,22 @@ import com.example.model.TestResultItem
 import com.example.model.TrainingCourse
 import com.example.model.UserRole
 import com.example.model.Workspace
+import com.example.model.buildDepreciationJournalLines
+import com.example.model.buildMoadianInvoiceRows
 import com.example.model.buildPayrollDisbursementJournalLines
 import com.example.model.buildPayrollJournalLines
 import com.example.model.buildPrepaymentReceiptJournalLines
+import com.example.model.buildQuarterly169Summary
 import com.example.model.buildRetentionReleaseJournalLines
+import com.example.model.buildStaffLoanGrantJournalLines
 import com.example.model.buildStatementApprovalJournalLines
 import com.example.model.buildStatementPaymentJournalLines
 import com.example.model.buildSubcontractPaymentJournalLines
 import com.example.model.buildSubcontractStatementJournalLines
+import com.example.model.computeAnnualTaxDossier
+import com.example.model.computeAssetAnnualDepreciation
 import com.example.model.computeContractPnl
+import com.example.model.computeMultiColumnTrialBalance
 import com.example.model.computePayrollSlip
 import com.example.model.nextCaseSequence
 import com.example.model.nextContractCode
@@ -101,6 +115,7 @@ import com.example.util.FullArchiveResult
 import com.example.util.PdfGenerator
 import com.example.util.QrHelper
 import com.example.util.ShamsiCalendar
+import com.example.util.TaxComplianceExporter
 import com.example.util.toPersianFirestoreMessage
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -1007,6 +1022,14 @@ class MainAppViewModel(
         if (canAccessAccounting) acctRepo.observePurchases(wsId, currentUserId).asSafeState("purchases")
         else flowOf<List<PurchaseInvoice>>(emptyList()).asSafeState("purchases-disabled")
 
+    val bankAccountsState: StateFlow<UiState<List<BankAccount>>> =
+        if (canAccessAccounting || canManagePayroll) acctRepo.observeBankAccounts(wsId, currentUserId).asSafeState("bankAccounts")
+        else flowOf<List<BankAccount>>(emptyList()).asSafeState("bankAccounts-disabled")
+
+    val fixedAssetsState: StateFlow<UiState<List<FixedAsset>>> =
+        if (canAccessAccounting) acctRepo.observeFixedAssets(wsId, currentUserId).asSafeState("fixedAssets")
+        else flowOf<List<FixedAsset>>(emptyList()).asSafeState("fixedAssets-disabled")
+
     // ==================== CONTRACTING & ADMIN OFFICE STREAMS ====================
 
     val contractsState: StateFlow<UiState<List<ContractProject>>> =
@@ -1132,6 +1155,13 @@ class MainAppViewModel(
             adminOfficeRepo.observePayrollRuns(wsId, currentUserId).asSafeState("payrollRuns")
         } else {
             flowOf<List<PayrollRun>>(emptyList()).asSafeState("payrollRuns-disabled")
+        }
+
+    val staffLoansState: StateFlow<UiState<List<StaffLoan>>> =
+        if ((canManagePayroll || canAccessAccounting) && adminOfficeRepo != null) {
+            adminOfficeRepo.observeStaffLoans(wsId, currentUserId).asSafeState("staffLoans")
+        } else {
+            flowOf<List<StaffLoan>>(emptyList()).asSafeState("staffLoans-disabled")
         }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -4812,17 +4842,21 @@ class MainAppViewModel(
     }
 
     fun saveSupplier(name: String, phone: String) {
+        saveSupplier(Supplier(name = name.trim(), phone = phone.trim()))
+    }
+
+    fun saveSupplier(supplier: Supplier) {
         if (!canAccessAccounting) {
             _toastMessage.value = "ثبت تأمین‌کننده فقط برای حسابداری و مدیر مجاز است."
             return
         }
-        if (name.isBlank()) {
+        if (supplier.name.isBlank()) {
             _toastMessage.value = "نام تأمین‌کننده الزامی است."
             return
         }
         viewModelScope.launch {
-            val res = acctRepo.saveSupplier(wsId, workspace.financeUids(), Supplier(name = name.trim(), phone = phone.trim()))
-            res.onSuccess { _toastMessage.value = "تأمین‌کننده ثبت شد." }
+            val res = acctRepo.saveSupplier(wsId, workspace.financeUids(), supplier)
+            res.onSuccess { _toastMessage.value = "مشخصات تأمین‌کننده ذخیره شد." }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -4836,13 +4870,20 @@ class MainAppViewModel(
         vatAmount: Double,
         paidNow: Boolean,
         contractId: String = "",
-        contractCode: String = ""
+        contractCode: String = "",
+        officialInvoice: Boolean = true,
+        vatCreditEligible: Boolean = true,
+        moadianTaxId: String = "",
+        withholdingTaxAmount: Double = 0.0,
+        bankAccountId: String = "",
+        bankAccountCode: String = "1100",
+        description: String = ""
     ) {
         if (!canAccessAccounting) {
             _toastMessage.value = "ثبت فاکتور خرید فقط برای حسابداری و مدیر مجاز است."
             return
         }
-        if (amount <= 0.0 || vatAmount < 0.0) {
+        if (amount <= 0.0 || vatAmount < 0.0 || withholdingTaxAmount < 0.0) {
             _toastMessage.value = "مبلغ فاکتور خرید باید بیشتر از صفر باشد."
             return
         }
@@ -4852,7 +4893,9 @@ class MainAppViewModel(
             return
         }
         viewModelScope.launch {
-            val total = amount + vatAmount
+            val netPayable = (amount + vatAmount - withholdingTaxAmount).coerceAtLeast(0.0)
+            val effBankCode = if (paidNow) bankAccountCode.ifBlank { "1100" } else "2200"
+            val canClaimVat = officialInvoice && vatCreditEligible && vatAmount > 0.0
             val res = acctRepo.createPurchase(
                 wsId, workspace.financeUids(),
                 PurchaseInvoice(
@@ -4866,25 +4909,41 @@ class MainAppViewModel(
                     contractCode = contractCode,
                     amount = amount,
                     vatAmount = vatAmount,
-                    paidAmount = if (paidNow) total else 0.0
+                    paidAmount = if (paidNow) netPayable else 0.0,
+                    officialInvoice = officialInvoice,
+                    vatCreditEligible = vatCreditEligible && officialInvoice,
+                    moadianTaxId = moadianTaxId.trim(),
+                    withholdingTaxAmount = withholdingTaxAmount,
+                    bankAccountId = if (paidNow) bankAccountId else "",
+                    description = description.trim()
                 )
             )
             if (res.isSuccess) {
-                val creditAcc = if (paidNow) "1100" else "2200"
+                val baseDebit = amount + (if (canClaimVat) 0.0 else vatAmount)
                 val lines = mutableListOf(
-                    JournalLine(accountCode, amount, 0.0, "فاکتور خرید $invoiceNo"),
-                    JournalLine(creditAcc, 0.0, total, supplier.name)
+                    JournalLine(accountCode, baseDebit, 0.0, "فاکتور خرید $invoiceNo".trim()),
+                    JournalLine(effBankCode, 0.0, netPayable, supplier.name)
                 )
-                if (vatAmount > 0) lines += JournalLine("1400", vatAmount, 0.0, "مالیات ورودی خرید")
+                if (canClaimVat) lines += JournalLine("1400", vatAmount, 0.0, "مالیات ارزش افزوده خرید")
+                if (withholdingTaxAmount > 0.0) {
+                    lines += JournalLine("2320", 0.0, withholdingTaxAmount, "مالیات تکلیفی ماده ۱۰۴ (${supplier.name})")
+                }
                 acctRepo.postJournalEntry(
-                    wsId, workspace.financeUids(), workspace.lockDateShamsi,
-                    nextJournalNo(), today, "ثبت فاکتور خرید از ${supplier.name}", costCenter, lines,
+                    wsId = wsId,
+                    financeUids = workspace.financeUids(),
+                    lockDateShamsi = workspace.lockDateShamsi,
+                    entryNo = nextJournalNo(),
+                    dateShamsi = today,
+                    memo = "ثبت فاکتور خرید از ${supplier.name}",
+                    costCenter = costCenter,
+                    lines = lines,
                     refNo = if (invoiceNo.isNotBlank()) "PUR-$invoiceNo" else "PUR",
                     supplierId = supplier.id,
                     contractId = contractId,
-                    contractCode = contractCode
+                    contractCode = contractCode,
+                    bankAccountId = if (paidNow) bankAccountId else ""
                 )
-                _toastMessage.value = "فاکتور خرید و مالیات ورودی ثبت شد."
+                _toastMessage.value = "فاکتور خرید و سند مالی آن ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
             }
@@ -4994,18 +5053,34 @@ class MainAppViewModel(
         if (!isAdmin) return
         viewModelScope.launch {
             val total = p.totalAmount()
-            val creditAcc = if (p.paidAmount >= total) "1100" else "2200"
+            val paidNow = p.paidAmount >= total && p.paidAmount > 0.0
+            val bankCode = if (paidNow) {
+                bankAccountsState.value.items().firstOrNull { it.id == p.bankAccountId }?.accountCode?.ifBlank { "1100" } ?: "1100"
+            } else "2200"
+            val hadVatCredit = p.officialInvoice && p.vatCreditEligible && p.vatAmount > 0.0
+            val baseCredit = p.amount + (if (hadVatCredit) 0.0 else p.vatAmount)
             val revLines = mutableListOf(
-                JournalLine(creditAcc, total, 0.0, "برگشت فاکتور خرید ${p.invoiceNo}"),
-                JournalLine(p.accountCode, 0.0, p.amount, p.supplierName)
+                JournalLine(bankCode, total, 0.0, "برگشت فاکتور خرید ${p.invoiceNo}".trim()),
+                JournalLine(p.accountCode, 0.0, baseCredit, p.supplierName)
             )
-            if (p.vatAmount > 0) revLines += JournalLine("1400", 0.0, p.vatAmount, "برگشت مالیات ورودی خرید")
+            if (hadVatCredit) revLines += JournalLine("1400", 0.0, p.vatAmount, "برگشت مالیات ورودی خرید")
+            if (p.withholdingTaxAmount > 0.0) {
+                revLines += JournalLine("2320", p.withholdingTaxAmount, 0.0, "برگشت مالیات تکلیفی ماده ۱۰۴")
+            }
             val jRes = acctRepo.postJournalEntry(
-                wsId, workspace.financeUids(), workspace.lockDateShamsi,
-                nextJournalNo(), effectiveDateShamsi(),
-                "برگشت و ابطال فاکتور خرید از ${p.supplierName}",
-                safeEnumOf(p.costCenter, CostCenter.GENERAL),
-                revLines, refNo = p.invoiceNo, supplierId = p.supplierId
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = effectiveDateShamsi(),
+                memo = "برگشت و ابطال فاکتور خرید از ${p.supplierName}",
+                costCenter = safeEnumOf(p.costCenter, CostCenter.GENERAL),
+                lines = revLines,
+                refNo = p.invoiceNo,
+                supplierId = p.supplierId,
+                contractId = p.contractId,
+                contractCode = p.contractCode,
+                bankAccountId = if (paidNow) p.bankAccountId else ""
             )
             if (jRes.isSuccess) {
                 acctRepo.deletePurchase(wsId, p.id)
@@ -5173,13 +5248,18 @@ class MainAppViewModel(
                 acctRepo.clearFinanceCollection(wsId, "cheques"),
                 acctRepo.clearFinanceCollection(wsId, "purchases"),
                 acctRepo.clearFinanceCollection(wsId, "suppliers"),
+                acctRepo.clearFinanceCollection(wsId, "bankAccounts"),
+                acctRepo.clearFinanceCollection(wsId, "fixedAssets"),
                 opsRepo.clearSubcollection(wsId, "pettyCash"),
                 workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to ""))
             )
-            adminOfficeRepo?.let { results += it.clearAdminCollection(wsId, "payrollRuns") }
+            adminOfficeRepo?.let {
+                results += it.clearAdminCollection(wsId, "payrollRuns")
+                results += it.clearAdminCollection(wsId, "staffLoans")
+            }
             val err = results.firstNotNullOfOrNull { it.exceptionOrNull() }
             _toastMessage.value = if (err == null) {
-                "کلیه اسناد دفتر روزنامه ابطال و چک‌ها، خریدها، حقوق و تنخواه پاکسازی شدند."
+                "کلیه اسناد دفتر روزنامه ابطال و چک‌ها، خریدها، بانک‌ها، دارایی‌ها، وام، حقوق و تنخواه پاکسازی شدند."
             } else {
                 err.toPersianFirestoreMessage()
             }
@@ -5200,6 +5280,8 @@ class MainAppViewModel(
                 acctRepo.clearFinanceCollection(wsId, "cheques"),
                 acctRepo.clearFinanceCollection(wsId, "purchases"),
                 acctRepo.clearFinanceCollection(wsId, "suppliers"),
+                acctRepo.clearFinanceCollection(wsId, "bankAccounts"),
+                acctRepo.clearFinanceCollection(wsId, "fixedAssets"),
                 workspaceRepo.updateWorkspaceSettings(wsId, mapOf("lockDateShamsi" to "", "certNextSeq" to 1001)),
                 workspaceRepo.restoreDefaultSettings(wsId),
                 workspaceRepo.restoreDefaultServices(workspace)
@@ -5209,6 +5291,7 @@ class MainAppViewModel(
                 results += it.clearAdminCollection(wsId, "officeLetters")
                 results += it.clearAdminCollection(wsId, "leaveRequests")
                 results += it.clearAdminCollection(wsId, "payrollRuns")
+                results += it.clearAdminCollection(wsId, "staffLoans")
                 results += it.clearAdminCollection(wsId, "meetingMinutes")
                 results += it.clearAdminCollection(wsId, "officeTasks")
             }
@@ -6368,6 +6451,8 @@ class MainAppViewModel(
         val allStaff = staffState.value.items().filter { it.active }
         val journals = journalsState.value.items()
         val finalizedRuns = payrollRunsState.value.items().filter { it.statusEnum() == PayrollStatus.FINALIZED }
+        val activeLoans = staffLoansState.value.items().filter { !it.settled() }
+        val cfg = fiscalConfig()
         return allStaff.map { s ->
             val accrued2100 = journals.filter { !it.voided && it.staffId == s.id }
                 .sumOf { j -> j.lines.filter { it.accountCode == "2100" }.sumOf { it.credit - it.debit } }
@@ -6383,6 +6468,7 @@ class MainAppViewModel(
                 .sumOf { it.advanceDeduction }
             val unpaidAdvance = (advance1500 - deductedPreviously).coerceAtLeast(0.0)
 
+            val activeLoan = activeLoans.firstOrNull { it.staffId == s.id }
             computePayrollSlip(
                 staff = s,
                 workedDays = 30,
@@ -6391,7 +6477,10 @@ class MainAppViewModel(
                 advanceDeduction = unpaidAdvance,
                 costCenter = defaultCostCenter,
                 contractId = defaultContract?.id.orEmpty(),
-                contractCode = defaultContract?.contractCode.orEmpty()
+                contractCode = defaultContract?.contractCode.orEmpty(),
+                loanInstallmentDeduction = activeLoan?.nextInstallmentAmount() ?: 0.0,
+                loanId = activeLoan?.id.orEmpty(),
+                fiscalConfig = cfg
             )
         }
     }
@@ -6415,6 +6504,8 @@ class MainAppViewModel(
     fun finalizePayrollRun(
         run: PayrollRun,
         payDirectlyFromBank: Boolean,
+        bankAccountId: String = "",
+        bankAccountCode: String = "1100",
         onFinalized: (PayrollRun) -> Unit = {}
     ) {
         if (!canManagePayroll) {
@@ -6432,7 +6523,8 @@ class MainAppViewModel(
         }
         val repo = adminOfficeRepo ?: return
         viewModelScope.launch {
-            val lines = buildPayrollJournalLines(run, payDirectlyFromBank)
+            val effBankCode = bankAccountCode.ifBlank { "1100" }
+            val lines = buildPayrollJournalLines(run, payDirectlyFromBank, effBankCode)
             val jRes = acctRepo.postJournalEntry(
                 wsId = wsId,
                 financeUids = workspace.financeUids(),
@@ -6444,7 +6536,8 @@ class MainAppViewModel(
                 lines = lines,
                 refNo = "PAY-${run.periodLabel}",
                 contractId = run.defaultContractId,
-                contractCode = run.defaultContractCode
+                contractCode = run.defaultContractCode,
+                bankAccountId = if (payDirectlyFromBank) bankAccountId else ""
             )
             if (jRes.isFailure) {
                 _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
@@ -6460,6 +6553,7 @@ class MainAppViewModel(
             val pRes = repo.savePayrollRun(wsId, workspace.financeUids(), updated)
             pRes.onSuccess { id ->
                 val savedRun = updated.copy(id = id)
+                repo.markLoanInstallmentsPaid(wsId, workspace.financeUids(), savedRun.slips, staffLoansState.value.items())
                 launchLiveArchive { ctx -> archivePayrollRunPdfs(ctx, savedRun) }
                 _toastMessage.value = "لیست حقوق ${savedRun.periodLabel} نهایی شد و سند حسابداری در دفتر روزنامه ثبت گردید."
                 onFinalized(savedRun)
@@ -6509,14 +6603,19 @@ class MainAppViewModel(
         return lastRes
     }
 
-    fun disbursePayrollRun(run: PayrollRun, dateShamsi: String = effectiveDateShamsi()) {
+    fun disbursePayrollRun(
+        run: PayrollRun,
+        dateShamsi: String = effectiveDateShamsi(),
+        bankAccountId: String = "",
+        bankAccountCode: String = "1100"
+    ) {
         if (!canManagePayroll || run.statusEnum() != PayrollStatus.FINALIZED || run.bankDisbursed) return
         if (workspace.lockDateShamsi.isNotBlank() && dateShamsi <= workspace.lockDateShamsi) {
             _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
             return
         }
         val repo = adminOfficeRepo ?: return
-        val lines = buildPayrollDisbursementJournalLines(run)
+        val lines = buildPayrollDisbursementJournalLines(run, bankAccountCode.ifBlank { "1100" })
         if (lines.isEmpty()) return
         viewModelScope.launch {
             val jRes = acctRepo.postJournalEntry(
@@ -6530,7 +6629,8 @@ class MainAppViewModel(
                 lines = lines,
                 refNo = "PAY-BANK-${run.periodLabel}",
                 contractId = run.defaultContractId,
-                contractCode = run.defaultContractCode
+                contractCode = run.defaultContractCode,
+                bankAccountId = bankAccountId
             )
             if (jRes.isFailure) {
                 _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
@@ -6614,5 +6714,273 @@ class MainAppViewModel(
             res.onSuccess { _toastMessage.value = "وضعیت وظیفه به «${newStatus.labelFa}» تغییر یافت." }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
+    }
+
+    // ==================== FISCAL CONFIG, BANKS, FIXED ASSETS, LOANS & TAX EXPORTS ====================
+
+    fun fiscalConfig(): FiscalYearConfig {
+        val parsed = FiscalYearConfig.fromJson(workspace.fiscalConfigJson)
+        return if (workspace.fiscalConfigJson.isBlank()) parsed.copy(vatPercent = workspace.vatPercent) else parsed
+    }
+
+    fun saveFiscalConfig(cfg: FiscalYearConfig) {
+        if (!isAdmin && !canAccessAccounting && !canManagePayroll && !canManageServicesAndSettings) {
+            _toastMessage.value = "ویرایش تنظیمات مالیاتی و بیمه نیازمند دسترسی مالی یا مدیریت است."
+            return
+        }
+        viewModelScope.launch {
+            val fields = if (isAdmin) {
+                mapOf("fiscalConfigJson" to cfg.toJson(), "vatPercent" to cfg.vatPercent)
+            } else {
+                mapOf("fiscalConfigJson" to cfg.toJson())
+            }
+            val res = workspaceRepo.updateWorkspaceSettings(wsId, fields)
+            res.onSuccess { _toastMessage.value = "پارامترهای قانونی سال ${cfg.fiscalYear} ذخیره شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun saveBankAccount(account: BankAccount) {
+        if (!canAccessAccounting) {
+            _toastMessage.value = "مدیریت حساب‌های بانکی فقط برای حسابداری و مدیر مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val res = acctRepo.saveBankAccount(wsId, workspace.financeUids(), account)
+            res.onSuccess { _toastMessage.value = "حساب بانکی / صندوق ${account.bankName} ذخیره شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteBankAccount(accountId: String) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val res = acctRepo.deleteBankAccount(wsId, accountId)
+            res.onSuccess { _toastMessage.value = "حساب بانکی حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun saveFixedAsset(asset: FixedAsset) {
+        if (!canAccessAccounting) {
+            _toastMessage.value = "ثبت اموال و دارایی ثابت فقط برای حسابداری و مدیر مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val isNew = asset.id.isBlank()
+            val res = acctRepo.saveFixedAsset(wsId, workspace.financeUids(), asset)
+            if (res.isSuccess && isNew && asset.purchaseCost > 0.0) {
+                val date = asset.purchaseDateShamsi.ifBlank { effectiveDateShamsi() }
+                if (workspace.lockDateShamsi.isBlank() || date > workspace.lockDateShamsi) {
+                    acctRepo.postJournalEntry(
+                        wsId = wsId,
+                        financeUids = workspace.financeUids(),
+                        lockDateShamsi = workspace.lockDateShamsi,
+                        entryNo = nextJournalNo(),
+                        dateShamsi = date,
+                        memo = "خرید دارایی ثابت: ${asset.name}",
+                        costCenter = safeEnumOf(asset.costCenter, CostCenter.GENERAL),
+                        lines = listOf(
+                            JournalLine("1700", asset.purchaseCost, 0.0, asset.name),
+                            JournalLine("1100", 0.0, asset.purchaseCost, "بابت خرید دارایی ثابت")
+                        ),
+                        refNo = asset.assetTag
+                    )
+                }
+            }
+            res.onSuccess { _toastMessage.value = "دارایی ثابت ${asset.name} ذخیره شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteFixedAsset(assetId: String) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val res = acctRepo.deleteFixedAsset(wsId, assetId)
+            res.onSuccess { _toastMessage.value = "رکورد دارایی ثابت حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun postAnnualDepreciation(targetYear: Int, dateShamsi: String = effectiveDateShamsi()) {
+        if (!canAccessAccounting) return
+        if (workspace.lockDateShamsi.isNotBlank() && dateShamsi <= workspace.lockDateShamsi) {
+            _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
+            return
+        }
+        val assets = fixedAssetsState.value.items()
+        val lines = buildDepreciationJournalLines(assets, targetYear)
+        if (lines.isEmpty()) {
+            _toastMessage.value = "استهلاک ثبت‌نشده‌ای برای سال $targetYear وجود ندارد."
+            return
+        }
+        viewModelScope.launch {
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = dateShamsi,
+                memo = "سند استهلاک سالانه دارایی‌های ثابت سال $targetYear (ماده ۱۴۹)",
+                costCenter = CostCenter.GENERAL,
+                lines = lines,
+                refNo = "DEP-$targetYear"
+            )
+            if (jRes.isSuccess) {
+                assets.forEach { asset ->
+                    val dep = computeAssetAnnualDepreciation(asset, targetYear)
+                    if (dep > 0.0) {
+                        acctRepo.saveFixedAsset(
+                            wsId,
+                            workspace.financeUids(),
+                            asset.copy(
+                                accumulatedDepreciation = asset.accumulatedDepreciation + dep,
+                                lastDepreciationYear = targetYear
+                            )
+                        )
+                    }
+                }
+                _toastMessage.value = "سند استهلاک سال $targetYear ثبت و مانده دارایی‌ها به‌روزرسانی شد."
+            } else {
+                _toastMessage.value = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+            }
+        }
+    }
+
+    fun saveStaffLoan(loan: StaffLoan, postGrantJournal: Boolean = true, bankAccountId: String = "", bankAccountCode: String = "1101") {
+        if (!canManagePayroll && !canAccessAccounting) {
+            _toastMessage.value = "ثبت وام پرسنلی نیازمند دسترسی حقوق یا حسابداری است."
+            return
+        }
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val isNew = loan.id.isBlank()
+            val res = repo.saveStaffLoan(wsId, workspace.financeUids(), loan)
+            if (res.isSuccess && isNew && postGrantJournal) {
+                val date = loan.grantDateShamsi.ifBlank { effectiveDateShamsi() }
+                if (workspace.lockDateShamsi.isBlank() || date > workspace.lockDateShamsi) {
+                    val lines = buildStaffLoanGrantJournalLines(loan, bankAccountCode.ifBlank { "1101" })
+                    if (lines.isNotEmpty()) {
+                        acctRepo.postJournalEntry(
+                            wsId = wsId,
+                            financeUids = workspace.financeUids(),
+                            lockDateShamsi = workspace.lockDateShamsi,
+                            entryNo = nextJournalNo(),
+                            dateShamsi = date,
+                            memo = "پرداخت وام پرسنلی به ${loan.staffName}",
+                            costCenter = CostCenter.GENERAL,
+                            lines = lines,
+                            staffId = loan.staffId,
+                            bankAccountId = bankAccountId
+                        )
+                    }
+                }
+            }
+            res.onSuccess { _toastMessage.value = "وام پرسنلی ${loan.staffName} ثبت شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteStaffLoan(loanId: String) {
+        if (!isAdmin) return
+        val repo = adminOfficeRepo ?: return
+        viewModelScope.launch {
+            val res = repo.deleteStaffLoan(wsId, loanId)
+            res.onSuccess { _toastMessage.value = "رکورد وام پرسنلی حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun updateCaseMoadianFields(
+        caseItem: InspectionCase,
+        invoiceType: Int,
+        subject: Int,
+        settlement: Int,
+        taxId: String,
+        refTaxId: String
+    ) {
+        if (!canManageCaseFinance && !canAccessAccounting) {
+            _toastMessage.value = "ویرایش مشخصات مودیان نیازمند دسترسی مالی است."
+            return
+        }
+        viewModelScope.launch {
+            val res = opsRepo.updateCaseFields(
+                wsId,
+                caseItem.id,
+                mapOf(
+                    "moadianInvoiceType" to invoiceType.coerceIn(1, 2),
+                    "moadianSubject" to subject.coerceIn(1, 4),
+                    "moadianSettlement" to settlement.coerceIn(1, 3),
+                    "moadianTaxId" to taxId.trim(),
+                    "moadianRefTaxId" to refTaxId.trim()
+                )
+            )
+            res.onSuccess { _toastMessage.value = "اطلاعات سامانه مودیان پرونده ${caseItem.caseNo} ذخیره شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun exportMoadianCsv(context: Context, yearFilter: Int?, quarterFilter: Int?) {
+        val rows = buildMoadianInvoiceRows(
+            cases = casesState.value.items(),
+            courses = coursesState.value.items(),
+            contracts = contractsState.value.items(),
+            statementsByContract = allContractStatementsMapState.value,
+            clients = clientsState.value.items(),
+            services = servicesState.value.items(),
+            fiscalConfig = fiscalConfig(),
+            yearFilter = yearFilter,
+            quarterFilter = quarterFilter
+        )
+        val tag = "${yearFilter ?: "all"}_Q${quarterFilter ?: "all"}"
+        TaxComplianceExporter.exportMoadianIntermediaryCsv(context, workspace.name, rows, tag)
+    }
+
+    fun exportMoadianXlsx(context: Context, yearFilter: Int?, quarterFilter: Int?) {
+        val rows = buildMoadianInvoiceRows(
+            cases = casesState.value.items(),
+            courses = coursesState.value.items(),
+            contracts = contractsState.value.items(),
+            statementsByContract = allContractStatementsMapState.value,
+            clients = clientsState.value.items(),
+            services = servicesState.value.items(),
+            fiscalConfig = fiscalConfig(),
+            yearFilter = yearFilter,
+            quarterFilter = quarterFilter
+        )
+        val tag = "${yearFilter ?: "all"}_Q${quarterFilter ?: "all"}"
+        TaxComplianceExporter.exportMoadianIntermediaryXlsx(context, workspace.name, rows, tag)
+    }
+
+    fun exportQuarterly169Csv(context: Context, summary: Quarterly169Summary) {
+        TaxComplianceExporter.exportQuarterly169Csv(context, workspace.name, summary)
+    }
+
+    fun exportTaminSso(context: Context, run: PayrollRun) {
+        TaxComplianceExporter.exportTaminSsoCsv(
+            context = context,
+            workspace = workspace,
+            run = run,
+            staffList = staffState.value.items(),
+            contracts = contractsState.value.items(),
+            fiscalConfig = fiscalConfig()
+        )
+    }
+
+    fun exportSalaryTax(context: Context, run: PayrollRun) {
+        TaxComplianceExporter.exportSalaryTaxCsv(
+            context = context,
+            workspaceName = workspace.name,
+            run = run,
+            staffList = staffState.value.items()
+        )
+    }
+
+    fun exportTrialBalanceCsv(context: Context, rows: List<MultiColumnTrialBalanceRow>, periodTag: String) {
+        TaxComplianceExporter.exportMultiColumnTrialBalanceCsv(context, workspace.name, rows, periodTag)
+    }
+
+    fun exportAnnualTaxDossierCsv(context: Context, summary: AnnualTaxDossierSummary) {
+        TaxComplianceExporter.exportAnnualTaxDossierCsv(context, workspace.name, summary)
     }
 }

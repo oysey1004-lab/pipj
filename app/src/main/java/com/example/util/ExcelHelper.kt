@@ -117,6 +117,29 @@ object ExcelHelper {
         )
     }
 
+    fun exportCustomSheetsXlsx(
+        context: Context,
+        workspaceName: String,
+        sheets: List<SheetData>,
+        fileName: String,
+        organizedFileName: String,
+        chooserTitle: String,
+        relativeDirSegments: List<String> = listOf(FullArchiveExporter.DIR_REPORTS_DATA, "گزارش‌های_مالیاتی_و_بیمه")
+    ): File {
+        val dir = File(context.filesDir, "exports").apply { mkdirs() }
+        val file = File(dir, fileName)
+        writeXlsxFile(file, sheets)
+        saveXlsxToArchiveAndShare(
+            context = context,
+            workspaceName = workspaceName,
+            relativeDirSegments = relativeDirSegments,
+            organizedFileName = organizedFileName,
+            file = file,
+            chooserTitle = chooserTitle
+        )
+        return file
+    }
+
     private fun saveXlsxToArchiveAndShare(
         context: Context,
         workspaceName: String,

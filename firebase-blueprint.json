@@ -45,6 +45,7 @@
         "useDigitalStampOnPdf": { "type": "boolean" },
         "defaultCertLayoutJson": { "type": "string" },
         "invoiceLayoutJson": { "type": "string" },
+        "fiscalConfigJson": { "type": "string" },
         "reportSidebarLogos": { "type": "array" },
         "examPortalBaseUrl": { "type": "string" },
         "ownerUid": { "type": "string" },
@@ -92,6 +93,7 @@
         "post": { "type": "string" },
         "addr": { "type": "string" },
         "contact": { "type": "string" },
+        "personType": { "type": "string", "enum": ["LEGAL", "NATURAL"] },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -129,6 +131,20 @@
         "childAllowance": { "type": "number" },
         "annualLeaveDays": { "type": "integer" },
         "insured": { "type": "boolean" },
+        "fatherName": { "type": "string" },
+        "birthCertNo": { "type": "string" },
+        "birthDateShamsi": { "type": "string" },
+        "issuanceCity": { "type": "string" },
+        "gender": { "type": "string", "enum": ["MALE", "FEMALE"] },
+        "nationality": { "type": "string" },
+        "married": { "type": "boolean" },
+        "childrenCount": { "type": "integer" },
+        "ssoJobCode": { "type": "string" },
+        "ssoJobTitle": { "type": "string" },
+        "endDateShamsi": { "type": "string" },
+        "dailyWageMode": { "type": "boolean" },
+        "maritalAllowance": { "type": "number" },
+        "sanavatMonthlyReserve": { "type": "number" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -151,6 +167,8 @@
         "tests": { "type": "array" },
         "sections": { "type": "array" },
         "customDefined": { "type": "boolean" },
+        "moadianServiceId": { "type": "string" },
+        "vatExempt": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -242,6 +260,11 @@
         "contractId": { "type": "string" },
         "contractCode": { "type": "string" },
         "contractTitle": { "type": "string" },
+        "moadianInvoiceType": { "type": "integer" },
+        "moadianSubject": { "type": "integer" },
+        "moadianSettlement": { "type": "integer" },
+        "moadianTaxId": { "type": "string" },
+        "moadianRefTaxId": { "type": "string" },
         "renewed": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -369,6 +392,9 @@
         "supplierId": { "type": "string" },
         "contractId": { "type": "string" },
         "contractCode": { "type": "string" },
+        "bankAccountId": { "type": "string" },
+        "attachmentBase64": { "type": "string" },
+        "attachmentTitle": { "type": "string" },
         "lines": { "type": "array" },
         "voided": { "type": "boolean" },
         "reversalOfId": { "type": "string" },
@@ -401,7 +427,7 @@
     },
     "Supplier": {
       "title": "Supplier",
-      "description": "Vendor / supplier entity",
+      "description": "Vendor / supplier entity with tax identity",
       "type": "object",
       "properties": {
         "workspaceId": { "type": "string" },
@@ -409,6 +435,14 @@
         "createdByUid": { "type": "string" },
         "name": { "type": "string" },
         "phone": { "type": "string" },
+        "personType": { "type": "string", "enum": ["LEGAL", "NATURAL"] },
+        "nid": { "type": "string" },
+        "eco": { "type": "string" },
+        "reg": { "type": "string" },
+        "post": { "type": "string" },
+        "addr": { "type": "string" },
+        "vatSubject": { "type": "boolean" },
+        "subcontractor": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -416,7 +450,7 @@
     },
     "PurchaseInvoice": {
       "title": "PurchaseInvoice",
-      "description": "Expense / supplier purchase invoice with input VAT and cost center",
+      "description": "Expense / supplier purchase invoice with input VAT, Article 104 withholding tax, and cost center",
       "type": "object",
       "properties": {
         "workspaceId": { "type": "string" },
@@ -433,6 +467,13 @@
         "amount": { "type": "number" },
         "vatAmount": { "type": "number" },
         "paidAmount": { "type": "number" },
+        "officialInvoice": { "type": "boolean" },
+        "vatCreditEligible": { "type": "boolean" },
+        "moadianTaxId": { "type": "string" },
+        "withholdingTaxAmount": { "type": "number" },
+        "bankAccountId": { "type": "string" },
+        "description": { "type": "string" },
+        "attachmentBase64": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -664,6 +705,9 @@
         "serviceDomain": { "type": "string", "enum": ["CONTRACTING", "INSPECTION", "TRAINING", "MIXED"] },
         "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"] },
         "setadTenderNo": { "type": "string" },
+        "ssoWorkshopCode": { "type": "string" },
+        "ssoContractRowCode": { "type": "string" },
+        "ssoCoefficient": { "type": "number" },
         "status": { "type": "string", "enum": ["DRAFT", "ACTIVE", "SUSPENDED", "COMPLETED", "SETTLED"] },
         "initialAmount": { "type": "number" },
         "boqCoefficient": { "type": "number" },
@@ -827,6 +871,83 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["workspaceId", "memberUids", "createdByUid", "title", "priority", "status", "createdAt", "updatedAt"]
+    },
+    "BankAccount": {
+      "title": "BankAccount",
+      "description": "Company bank or cash sub-ledger account mapped to 1101..1109",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "financeUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "accountCode": { "type": "string" },
+        "bankName": { "type": "string" },
+        "branchName": { "type": "string" },
+        "branchCode": { "type": "string" },
+        "accountNumber": { "type": "string" },
+        "sheba": { "type": "string" },
+        "cardNumber": { "type": "string" },
+        "openingBalance": { "type": "number" },
+        "posTerminal": { "type": "boolean" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "financeUids", "createdByUid", "accountCode", "bankName", "createdAt", "updatedAt"]
+    },
+    "StaffLoan": {
+      "title": "StaffLoan",
+      "description": "Employee loan with monthly payroll deduction tracking",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "financeUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "staffId": { "type": "string" },
+        "staffName": { "type": "string" },
+        "grantDateShamsi": { "type": "string" },
+        "principalAmount": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "installmentCount": { "type": "integer" },
+        "paidInstallments": { "type": "integer" },
+        "monthlyInstallment": { "type": "number" },
+        "startPeriodLabel": { "type": "string" },
+        "bankAccountId": { "type": "string" },
+        "status": { "type": "string", "enum": ["ACTIVE", "SETTLED"] },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "financeUids", "createdByUid", "staffId", "principalAmount", "remainingAmount", "installmentCount", "monthlyInstallment", "status", "createdAt", "updatedAt"]
+    },
+    "FixedAsset": {
+      "title": "FixedAsset",
+      "description": "Fixed asset and Article 149 depreciation schedule",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "financeUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "assetTag": { "type": "string" },
+        "name": { "type": "string" },
+        "categoryCode": { "type": "string" },
+        "purchaseDateShamsi": { "type": "string" },
+        "purchaseCost": { "type": "number" },
+        "salvageValue": { "type": "number" },
+        "usefulLifeYears": { "type": "integer" },
+        "depreciationMethod": { "type": "string", "enum": ["STRAIGHT_LINE", "DECLINING_BALANCE"] },
+        "annualRatePercent": { "type": "number" },
+        "accumulatedDepreciation": { "type": "number" },
+        "lastDepreciationYear": { "type": "integer" },
+        "costCenter": { "type": "string", "enum": ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"] },
+        "disposed": { "type": "boolean" },
+        "disposedDateShamsi": { "type": "string" },
+        "disposalProceeds": { "type": "number" },
+        "note": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "financeUids", "createdByUid", "name", "purchaseCost", "usefulLifeYears", "depreciationMethod", "costCenter", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -953,6 +1074,18 @@
     "/workspaces/{workspaceId}/officeTasks/{taskId}": {
       "schema": { "$ref": "#/entities/OfficeTask" },
       "description": "Office follow-up tasks"
+    },
+    "/workspaces/{workspaceId}/bankAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/BankAccount" },
+      "description": "Company bank accounts mapped to 1101..1109"
+    },
+    "/workspaces/{workspaceId}/staffLoans/{loanId}": {
+      "schema": { "$ref": "#/entities/StaffLoan" },
+      "description": "Employee loans with payroll installment deduction"
+    },
+    "/workspaces/{workspaceId}/fixedAssets/{assetId}": {
+      "schema": { "$ref": "#/entities/FixedAsset" },
+      "description": "Fixed assets and depreciation ledger"
     }
   }
 }

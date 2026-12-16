@@ -50,6 +50,7 @@ import {
   generateQrSvg,
   gregorianToJalali,
   hasEnteredTestValue,
+  isBankAccountCode,
   isJournalBalanced,
   isPrintableChecklistAnswer,
   mergeTemplateTests,
@@ -101,6 +102,35 @@ import {
   syncElevatorSpecsForFilter,
   usageGuidanceFor
 } from "./docs/erp-templates.mjs";
+import {
+  DEFAULT_FISCAL_CONFIG,
+  buildAnnualTaxDossierCsvString,
+  buildDepreciationJournalLines,
+  buildMoadianCsvString,
+  buildMoadianInvoiceRows,
+  buildQuarterly169CsvString,
+  buildQuarterly169Summary,
+  buildSalaryTaxMonthlyRows,
+  buildSalaryTaxWpCsvString,
+  buildSalaryTaxWsCsvString,
+  buildSsoMonthlyRows,
+  buildStaffLoanGrantJournalLines,
+  buildTaminDskkarCsvString,
+  buildTaminDskworCsvString,
+  buildTrialBalanceCsvString,
+  computeAnnualTaxDossier,
+  computeAssetAnnualDepreciation,
+  computeEidiAmount,
+  computeEidiTax,
+  computeMultiColumnTrialBalance,
+  computePartySubLedgers,
+  computeSanavatAmount,
+  matchBankStatementRows,
+  parseBankStatementCsv,
+  parseFiscalConfig,
+  serializeFiscalConfig,
+  validateTaxCompliance
+} from "./docs/erp-tax-compliance.mjs";
 
 test("Shamsi calendar conversion, month addition, and digit helpers", () => {
   assert.deepEqual(gregorianToJalali(2026, 3, 21), [1405, 1, 1]);
@@ -309,9 +339,9 @@ test("Contracting progress statements, retention, subcontract journals, and P&L 
   assert.equal(pnl.pendingClientReceivable, 26000000);
   assert.equal(pnl.heldPerformanceRetention, 5000000);
   assert.equal(pnl.heldInsuranceRetention, 2500000);
-  // Costs: 5M sub + 3M pur + 2.5M cases + 1.5M courses + 1.5M tax = 13.5M
-  assert.equal(pnl.totalCosts, 13500000);
-  assert.equal(pnl.netProfit, 36500000);
+  // Costs: 5M sub + 3M pur + 2.5M cases + 1.5M courses = 12M (1.5M withholding tax is booked to 1450 prepaid asset)
+  assert.equal(pnl.totalCosts, 12000000);
+  assert.equal(pnl.netProfit, 38000000);
 });
 
 test("Payroll slip and balanced accrual & disbursement journal entry generation", () => {
@@ -1221,4 +1251,236 @@ test("All 9 document scopes use unified frame, per-signer dual toggles, editable
   assert.ok(studioJs.includes("data-slot-name"));
   assert.equal(studioJs.includes("renderPartyBoxHtml"), false);
 });
+
+test("Fiscal config, Eidi, Sanavat, 7x SSO cap, staff loan deduction, and bank sub-ledgers", () => {
+  const cfg = parseFiscalConfig(serializeFiscalConfig({ fiscalYear: 1405, vatPercent: 10, ssoMinDailyWageRial: 3463656, eidiTaxExemptRial: 144000000 }));
+  assert.equal(cfg.fiscalYear, 1405);
+  assert.equal(cfg.ssoMaxWageMultiplier, 7);
+
+  // Eidi capped at 3x monthly minimum wage (3,463,656 * 90 = 311,729,040)
+  const eidi = computeEidiAmount(200000000, 12, cfg);
+  assert.equal(eidi, 3463656 * 30 * 3);
+  assert.equal(computeEidiTax(eidi, cfg), Math.round((eidi - 144000000) * 0.1));
+  assert.equal(computeSanavatAmount(150000000, 6), 75000000);
+
+  // High-earning employee hits 7x SSO daily wage cap (3,463,656 * 7 * 30 = 727,367,760)
+  const highStaff = {
+    id: "st_hi",
+    name: "مهندس کمالی",
+    personnelCode: "101",
+    baseSalary: 800000000,
+    housingAllowance: 20000000,
+    foodAllowance: 14000000,
+    childAllowance: 10000000,
+    maritalAllowance: 5000000,
+    insured: true
+  };
+  const slip = computePayrollSlip(highStaff, {
+    workedDays: 30,
+    sanavatPay: 50000000,
+    eidiPay: 244000000,
+    loanInstallmentDeduction: 15000000,
+    loanId: "loan_1",
+    fiscalConfig: cfg
+  });
+  assert.equal(slip.insurableWage, 3463656 * 7 * 30);
+  assert.equal(slip.employeeInsurance, Math.round(slip.insurableWage * 0.07));
+  assert.equal(slip.employerBaseIns, Math.round(slip.insurableWage * 0.2));
+  assert.equal(slip.employerUnempIns, Math.round(slip.insurableWage * 0.03));
+  assert.equal(slip.eidiTax, Math.round((244000000 - 144000000) * 0.1));
+  assert.equal(slip.loanInstallmentDeduction, 15000000);
+
+  const run = { periodLabel: "1405/12", slips: [slip] };
+  const jLines = buildPayrollJournalLines(run, false, "1102");
+  assert.equal(isJournalBalanced(jLines), true);
+  assert.ok(jLines.some((l) => l.accountCode === "5115" && l.debit === 294000000));
+  assert.ok(jLines.some((l) => l.accountCode === "1600" && l.credit === 15000000));
+
+  const disbLines = buildPayrollDisbursementJournalLines(run, "1102");
+  assert.equal(isJournalBalanced(disbLines), true);
+  assert.equal(disbLines[1].accountCode, "1102");
+  assert.equal(isBankAccountCode("1102"), true);
+  assert.equal(isBankAccountCode("1100"), true);
+  assert.equal(isBankAccountCode("1200"), false);
+});
+
+test("Fixed assets Art. 149 depreciation, 1790 contra-asset summary, and staff loan grant", () => {
+  const straightAsset = {
+    id: "ast_1",
+    name: "دستگاه ارت‌تستر",
+    purchaseDateShamsi: "1405/07/01", // 6 months remaining in year 1405 (13-7=6 -> 6/12)
+    purchaseCost: 120000000,
+    salvageValue: 0,
+    usefulLifeYears: 5,
+    depreciationMethod: "STRAIGHT_LINE",
+    accumulatedDepreciation: 0,
+    lastDepreciationYear: 0,
+    disposed: false
+  };
+  assert.equal(computeAssetAnnualDepreciation(straightAsset, 1405), 12000000);
+
+  const dbAsset = {
+    id: "ast_2",
+    name: "لپ‌تاپ مهندسی",
+    purchaseDateShamsi: "1404/01/01",
+    purchaseCost: 100000000,
+    salvageValue: 0,
+    depreciationMethod: "DECLINING_BALANCE",
+    annualRatePercent: 30,
+    accumulatedDepreciation: 30000000,
+    lastDepreciationYear: 1404,
+    disposed: false
+  };
+  assert.equal(computeAssetAnnualDepreciation(dbAsset, 1405), 21000000);
+  assert.equal(computeAssetAnnualDepreciation(dbAsset, 1404), 0);
+
+  const depLines = buildDepreciationJournalLines([straightAsset, dbAsset], 1405);
+  assert.equal(isJournalBalanced(depLines), true);
+  assert.equal(depLines[0].accountCode, "5700");
+  assert.equal(depLines[1].accountCode, "1790");
+  assert.equal(depLines[0].debit, 33000000);
+
+  const loanLines = buildStaffLoanGrantJournalLines({ staffName: "علی", principalAmount: 50000000 }, "1101");
+  assert.equal(isJournalBalanced(loanLines), true);
+  assert.equal(loanLines[1].accountCode, "1101");
+
+  const summary = computeFinancialSummary([
+    { voided: false, costCenter: "GENERAL", lines: [{ accountCode: "1700", debit: 220000000, credit: 0 }, { accountCode: "1101", debit: 0, credit: 220000000 }] },
+    { voided: false, costCenter: "GENERAL", lines: depLines }
+  ]);
+  assert.equal(summary.fixedAssetsNet, 220000000 - 33000000);
+});
+
+test("Moadian export, Quarterly 169, SSO DSKKAR/DSKWOR, WP/WS, 8-col TB, Sub-ledgers, Bank Reconcile & Annual Tax Dossier", () => {
+  const clients = [{ id: "cli_1", name: "پتروشیمی الف", personType: "LEGAL", nid: "10100123456", eco: "411112222333", post: "7711111111" }];
+  const suppliers = [{ id: "sup_1", name: "تأمین تجهیزات ب", personType: "LEGAL", nid: "10200999888", eco: "411223334444", post: "1112223334" }];
+  const services = [{ code: "earthing", moadianServiceId: "2330001234567" }, { code: "training", moadianServiceId: "2330007654321" }];
+  const cases = [{
+    id: "cas_1",
+    caseNo: "P-1405-101",
+    stage: 1,
+    dateShamsi: "1405/02/15",
+    clientId: "cli_1",
+    clientName: "پتروشیمی الف",
+    serviceCode: "earthing",
+    serviceName: "بازرسی ارت",
+    netAmount: 100000000,
+    vatAmount: 10000000,
+    paidAmount: 60000000,
+    discount: 0,
+    expertId: "st_1",
+    commissionAmount: 20000000
+  }];
+  const contracts = [{ id: "cnt_1", contractCode: "CNT-1405-1", clientId: "cli_1", clientName: "پتروشیمی الف", ssoWorkshopCode: "1234567890", ssoContractRowCode: "001" }];
+  const statements = [{
+    id: "ps_1",
+    contractId: "cnt_1",
+    clientId: "cli_1",
+    clientName: "پتروشیمی الف",
+    statementCode: "PS-1",
+    statementNo: 1,
+    approvedDateShamsi: "1405/03/20",
+    status: "APPROVED",
+    grossAmount: 200000000,
+    adjustmentAmount: 0,
+    vatAmount: 20000000,
+    taxDeduction: 6000000,
+    netPayable: 214000000,
+    paidAmount: 100000000
+  }];
+  const purchases = [
+    { id: "pur_1", dateShamsi: "1405/02/20", supplierId: "sup_1", supplierName: "تأمین تجهیزات ب", invoiceNo: "INV-9", amount: 50000000, vatAmount: 5000000, withholdingTaxAmount: 1500000, paidAmount: 53500000, officialInvoice: true, vatCreditEligible: true },
+    { id: "pur_2", dateShamsi: "1405/02/25", supplierId: "sup_1", supplierName: "تأمین تجهیزات ب", invoiceNo: "INV-10", amount: 10000000, vatAmount: 1000000, withholdingTaxAmount: 0, paidAmount: 0, officialInvoice: false, vatCreditEligible: false }
+  ];
+
+  // Moadian
+  const mRows = buildMoadianInvoiceRows({ cases, contracts, progressStatements: statements, clients, services, yearFilter: 1405, quarterFilter: 1 });
+  assert.equal(mRows.length, 2);
+  assert.equal(mRows.find((r) => r.sourceKind === "CONTRACT").invoicePattern, 7);
+  const mCsv = buildMoadianCsvString(mRows);
+  assert.ok(mCsv.startsWith("\uFEFF"));
+  assert.ok(mCsv.includes("2330001234567"));
+
+  // Quarterly 169
+  const q169 = buildQuarterly169Summary({ year: 1405, quarter: 1, cases, contracts, progressStatements: statements, purchases, clients, suppliers });
+  assert.equal(q169.totalSalesNet, 300000000);
+  assert.equal(q169.totalSalesVat, 30000000);
+  assert.equal(q169.totalInputVatCredit, 5000000); // pur_2 excluded because officialInvoice === false
+  assert.equal(q169.netVatPayable, 25000000);
+  assert.equal(q169.totalWithholdingAsset1450, 6000000);
+  assert.equal(q169.totalWithholdingPayable2320, 1500000);
+  assert.ok(buildQuarterly169CsvString(q169).includes("پتروشیمی الف"));
+
+  // SSO & Salary Tax exports
+  const staff = [{ id: "st_1", name: "رضا کریمی", nid: "1234567890", insuranceNo: "99887766", ssoJobCode: "2149", baseSalary: 150000000, insured: true }];
+  const slip = computePayrollSlip(staff[0], { contractId: "cnt_1" });
+  const run = { yearShamsi: 1405, monthShamsi: 1, periodLabel: "1405/01", status: "FINALIZED", defaultContractId: "cnt_1", slips: [slip] };
+  const ssoRows = buildSsoMonthlyRows(run, staff, contracts);
+  assert.equal(ssoRows.length, 1);
+  assert.equal(ssoRows[0].workshopCode, "1234567890");
+  assert.ok(buildTaminDskkarCsvString(run, ssoRows, { name: "شرکت ایمن" }).includes("1234567890"));
+  assert.ok(buildTaminDskworCsvString(ssoRows).includes("99887766"));
+  const wsRows = buildSalaryTaxMonthlyRows(run, staff);
+  assert.equal(wsRows.length, 1);
+  assert.ok(buildSalaryTaxWpCsvString(run, staff).includes("1234567890"));
+  assert.ok(buildSalaryTaxWsCsvString(wsRows).includes("رضا کریمی"));
+
+  // 8-column trial balance
+  const journals = [
+    { id: "j1", entryNo: 1, dateShamsi: "1405/01/05", voided: false, lines: [{ accountCode: "1101", debit: 500000000, credit: 0 }, { accountCode: "3100", debit: 0, credit: 500000000 }] },
+    { id: "j2", entryNo: 2, dateShamsi: "1405/02/10", voided: false, lines: [{ accountCode: "1101", debit: 100000000, credit: 0 }, { accountCode: "4100", debit: 0, credit: 100000000 }] },
+    { id: "j3", entryNo: 3, dateShamsi: "1405/02/15", voided: false, lines: [{ accountCode: "5350", debit: 10000000, credit: 0 }, { accountCode: "1450", debit: 5000000, credit: 0 }, { accountCode: "5110", debit: 25000000, credit: 0 }, { accountCode: "1101", debit: 0, credit: 40000000 }] }
+  ];
+  const tb8 = computeMultiColumnTrialBalance(journals, "1405/02/01", "1405/12/29");
+  const bankTb = tb8.find((r) => r.code === "1101");
+  assert.equal(bankTb.openingDebit, 500000000);
+  assert.equal(bankTb.turnoverDebit, 100000000);
+  assert.equal(bankTb.turnoverCredit, 40000000);
+  assert.equal(bankTb.endingDebit, 560000000);
+  assert.ok(buildTrialBalanceCsvString(tb8).includes("1101"));
+
+  // Party sub-ledgers
+  const subLedgers = computePartySubLedgers({
+    cases,
+    contracts,
+    progressStatements: statements,
+    clients,
+    suppliers,
+    purchases,
+    staff,
+    payrollRuns: [run],
+    staffLoans: [{ id: "l1", staffId: "st_1", remainingAmount: 10000000, status: "ACTIVE" }]
+  });
+  const cliRow = subLedgers.find((r) => r.partyType === "CLIENT");
+  assert.equal(cliRow.netBalance, 110000000 + 214000000 - 60000000 - 100000000);
+  const stRow = subLedgers.find((r) => r.partyType === "STAFF");
+  assert.equal(stRow.totalDebit, 10000000);
+  assert.equal(stRow.totalCredit, 20000000);
+
+  // Bank statement CSV parsing & reconciliation
+  const bankCsv = "\uFEFFتاریخ,شرح,ارجاع,بدهکار,بستانکار\n1405/02/10,واریز کارفرما,REF1,0,100,000,000\n1405/02/19,برداشت کارمزد بانکی,REF2,250000,0";
+  const parsedBank = parseBankStatementCsv("تاریخ\tشرح\tارجاع\tبدهکار\tبستانکار\n1405/02/10\tواریز کارفرما\tREF1\t0\t100000000\n1405/02/19\tکارمزد\tREF2\t250000\t0");
+  assert.equal(parsedBank.length, 2);
+  const rec = matchBankStatementRows(parsedBank, journals, "1101");
+  assert.equal(rec[0].status, "MATCHED");
+  assert.equal(rec[0].matchedEntryNo, 2);
+  assert.equal(rec[1].status, "UNMATCHED");
+  assert.ok(bankCsv.length > 0);
+
+  // Annual Tax Dossier (25% rate minus 1450 prepaid, adding back 5350 disallowed penalty)
+  const dossier = computeAnnualTaxDossier(1405, journals);
+  assert.equal(dossier.operatingRevenue, 100000000);
+  assert.equal(dossier.disallowedPenalties, 10000000);
+  assert.equal(dossier.totalDeductibleExpenses, 25000000);
+  assert.equal(dossier.taxableProfit, 75000000);
+  assert.equal(dossier.statutoryTax25, 18750000);
+  assert.equal(dossier.prepaidWithholdingTax1450, 5000000);
+  assert.equal(dossier.netCorporateTaxPayable, 13750000);
+  assert.ok(buildAnnualTaxDossierCsvString(dossier).includes("13750000"));
+
+  // Compliance validation catches pur_2 unofficial VAT purchase
+  const issues = validateTaxCompliance({ clients, suppliers, cases, purchases, staff, payrollRuns: [run], journals, moadianRows: mRows });
+  assert.ok(issues.some((i) => i.severity === "ERROR" && i.module === "ارزش افزوده خرید"));
+});
+
 

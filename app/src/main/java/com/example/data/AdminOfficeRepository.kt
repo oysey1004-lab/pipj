@@ -12,7 +12,9 @@ import com.example.model.OfficeLetter
 import com.example.model.OfficeTask
 import com.example.model.OfficeTaskStatus
 import com.example.model.PayrollRun
+import com.example.model.PayrollSlip
 import com.example.model.PayrollStatus
+import com.example.model.StaffLoan
 import com.example.model.TaskPriority
 import com.example.model.safeEnumOf
 import com.example.util.CloudSyncHelper
@@ -123,6 +125,9 @@ class AdminOfficeRepository(
 
     fun observePayrollRuns(wsId: String, uid: String): Flow<List<PayrollRun>> =
         observeFinanceCollection(wsId, "payrollRuns", uid)
+
+    fun observeStaffLoans(wsId: String, uid: String): Flow<List<StaffLoan>> =
+        observeFinanceCollection(wsId, "staffLoans", uid)
 
     fun observeMeetingMinutes(wsId: String, uid: String): Flow<List<MeetingMinutes>> =
         observeMemberCollection(wsId, "meetingMinutes", uid)
@@ -334,6 +339,7 @@ class AdminOfficeRepository(
                             "settleCommissionsInPayroll" to run.settleCommissionsInPayroll,
                             "bankDisbursed" to run.bankDisbursed,
                             "bankDisbursedDateShamsi" to run.bankDisbursedDateShamsi.take(20),
+                            "bankAccountId" to run.bankAccountId.take(128),
                             "slips" to safeSlips,
                             "journalEntryId" to run.journalEntryId.take(128),
                             "note" to run.note.trim().take(1000),
@@ -354,6 +360,7 @@ class AdminOfficeRepository(
                             "settleCommissionsInPayroll" to run.settleCommissionsInPayroll,
                             "bankDisbursed" to run.bankDisbursed,
                             "bankDisbursedDateShamsi" to run.bankDisbursedDateShamsi.take(20),
+                            "bankAccountId" to run.bankAccountId.take(128),
                             "slips" to safeSlips,
                             "journalEntryId" to run.journalEntryId.take(128),
                             "note" to run.note.trim().take(1000),
@@ -376,6 +383,107 @@ class AdminOfficeRepository(
         return try {
             requireUserId()
             awaitWrite(wsRef(wsId).collection("payrollRuns").document(runId).delete())
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveStaffLoan(
+        wsId: String,
+        financeUids: List<String>,
+        loan: StaffLoan
+    ): Result<String> {
+        val isCreate = loan.id.isBlank()
+        val id = loan.id.ifBlank { newDocId("lon") }
+        val path = "workspaces/$wsId/staffLoans/$id"
+        return try {
+            val uid = requireUserId()
+            require(loan.staffId.isNotBlank() && loan.principalAmount > 0.0) {
+                "انتخاب همکار و مبلغ وام معتبر الزامی است."
+            }
+            val ref = wsRef(wsId).collection("staffLoans").document(id)
+            val safeStatus = if (loan.remainingAmount <= 0.5 || loan.status.equals("SETTLED", true)) "SETTLED" else "ACTIVE"
+            if (isCreate) {
+                awaitWrite(
+                    ref.set(
+                        mapOf(
+                            "workspaceId" to wsId,
+                            "financeUids" to financeUids.ifEmpty { listOf(uid) }.distinct().take(50),
+                            "createdByUid" to uid,
+                            "staffId" to loan.staffId.take(128),
+                            "staffName" to loan.staffName.trim().take(160),
+                            "grantDateShamsi" to loan.grantDateShamsi.take(20),
+                            "principalAmount" to loan.principalAmount.coerceAtLeast(0.0),
+                            "remainingAmount" to loan.remainingAmount.coerceAtLeast(0.0),
+                            "installmentCount" to loan.installmentCount.coerceIn(1, 120),
+                            "paidInstallments" to loan.paidInstallments.coerceIn(0, 120),
+                            "monthlyInstallment" to loan.monthlyInstallment.coerceAtLeast(0.0),
+                            "startPeriodLabel" to loan.startPeriodLabel.take(20),
+                            "bankAccountId" to loan.bankAccountId.take(128),
+                            "status" to safeStatus,
+                            "note" to loan.note.trim().take(500),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            } else {
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "remainingAmount" to loan.remainingAmount.coerceAtLeast(0.0),
+                            "installmentCount" to loan.installmentCount.coerceIn(1, 120),
+                            "paidInstallments" to loan.paidInstallments.coerceIn(0, 120),
+                            "monthlyInstallment" to loan.monthlyInstallment.coerceAtLeast(0.0),
+                            "status" to safeStatus,
+                            "note" to loan.note.trim().take(500),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            }
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun markLoanInstallmentsPaid(
+        wsId: String,
+        financeUids: List<String>,
+        slips: List<PayrollSlip>,
+        currentLoans: List<StaffLoan>
+    ) {
+        val loanById = currentLoans.associateBy { it.id }
+        slips.filter { it.loanId.isNotBlank() && it.loanInstallmentDeduction > 0.0 }.forEach { slip ->
+            val loan = loanById[slip.loanId] ?: return@forEach
+            val newRemain = (loan.remainingAmount - slip.loanInstallmentDeduction).coerceAtLeast(0.0)
+            val newPaidCount = (loan.paidInstallments + 1).coerceAtMost(loan.installmentCount)
+            val newStatus = if (newRemain <= 0.5) "SETTLED" else "ACTIVE"
+            saveStaffLoan(
+                wsId = wsId,
+                financeUids = financeUids,
+                loan = loan.copy(
+                    remainingAmount = newRemain,
+                    paidInstallments = newPaidCount,
+                    status = newStatus
+                )
+            )
+        }
+    }
+
+    suspend fun deleteStaffLoan(wsId: String, loanId: String): Result<Unit> {
+        val path = "workspaces/$wsId/staffLoans/$loanId"
+        return try {
+            requireUserId()
+            awaitWrite(wsRef(wsId).collection("staffLoans").document(loanId).delete())
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -519,7 +627,7 @@ class AdminOfficeRepository(
         val path = "workspaces/$wsId/$subCollection"
         return try {
             val uid = requireUserId()
-            val queryField = if (subCollection == "payrollRuns") "financeUids" else "memberUids"
+            val queryField = if (subCollection == "payrollRuns" || subCollection == "staffLoans") "financeUids" else "memberUids"
             val snap = wsRef(wsId).collection(subCollection)
                 .whereArrayContains(queryField, uid)
                 .get()

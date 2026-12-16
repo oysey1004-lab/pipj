@@ -156,51 +156,75 @@ data class PayrollSlip(
     val contractId: String = "",
     val contractCode: String = "",
     val workedDays: Int = 30,
+    val leaveWithoutPayDays: Int = 0,
+    val sickLeaveDays: Int = 0,
     val baseSalary: Double = 0.0,
     val housingAllowance: Double = 0.0,
     val foodAllowance: Double = 0.0,
     val childAllowance: Double = 0.0,
+    val maritalAllowance: Double = 0.0,
     val overtimePay: Double = 0.0,
     val missionPay: Double = 0.0,
+    val sanavatPay: Double = 0.0,
+    val eidiPay: Double = 0.0,
+    val eidiTax: Double = 0.0,
     val commissionAndTeachingPay: Double = 0.0,
     val settledCommissionPay: Double = 0.0,
     val grossPay: Double = 0.0,
+    val insurableWage: Double = 0.0,
     val insured: Boolean = true,
     val employeeInsurance: Double = 0.0,
     val employerInsurance: Double = 0.0,
+    val employerBaseIns: Double = 0.0,
+    val employerUnempIns: Double = 0.0,
     val taxDeduction: Double = 0.0,
     val advanceDeduction: Double = 0.0,
+    val loanInstallmentDeduction: Double = 0.0,
+    val loanId: String = "",
+    val supplementaryInsuranceDeduction: Double = 0.0,
     val otherDeductions: Double = 0.0,
     val netPayable: Double = 0.0,
     val note: String = ""
 ) {
-    fun toMap(): Map<String, Any> = mapOf(
-        "staffId" to staffId,
-        "staffName" to staffName,
-        "personnelCode" to personnelCode,
-        "bankAccount" to bankAccount,
-        "costCenter" to costCenter,
-        "contractId" to contractId,
-        "contractCode" to contractCode,
-        "workedDays" to workedDays,
-        "baseSalary" to baseSalary,
-        "housingAllowance" to housingAllowance,
-        "foodAllowance" to foodAllowance,
-        "childAllowance" to childAllowance,
-        "overtimePay" to overtimePay,
-        "missionPay" to missionPay,
-        "commissionAndTeachingPay" to commissionAndTeachingPay,
-        "settledCommissionPay" to settledCommissionPay,
-        "grossPay" to grossPay,
-        "insured" to insured,
-        "employeeInsurance" to employeeInsurance,
-        "employerInsurance" to employerInsurance,
-        "taxDeduction" to taxDeduction,
-        "advanceDeduction" to advanceDeduction,
-        "otherDeductions" to otherDeductions,
-        "netPayable" to netPayable,
-        "note" to note
-    )
+    fun toMap(): Map<String, Any> = buildMap {
+        put("staffId", staffId)
+        put("staffName", staffName)
+        put("personnelCode", personnelCode)
+        put("bankAccount", bankAccount)
+        put("costCenter", costCenter)
+        put("contractId", contractId)
+        put("contractCode", contractCode)
+        put("workedDays", workedDays)
+        put("leaveWithoutPayDays", leaveWithoutPayDays)
+        put("sickLeaveDays", sickLeaveDays)
+        put("baseSalary", baseSalary)
+        put("housingAllowance", housingAllowance)
+        put("foodAllowance", foodAllowance)
+        put("childAllowance", childAllowance)
+        put("maritalAllowance", maritalAllowance)
+        put("overtimePay", overtimePay)
+        put("missionPay", missionPay)
+        put("sanavatPay", sanavatPay)
+        put("eidiPay", eidiPay)
+        put("eidiTax", eidiTax)
+        put("commissionAndTeachingPay", commissionAndTeachingPay)
+        put("settledCommissionPay", settledCommissionPay)
+        put("grossPay", grossPay)
+        put("insurableWage", insurableWage)
+        put("insured", insured)
+        put("employeeInsurance", employeeInsurance)
+        put("employerInsurance", employerInsurance)
+        put("employerBaseIns", employerBaseIns)
+        put("employerUnempIns", employerUnempIns)
+        put("taxDeduction", taxDeduction)
+        put("advanceDeduction", advanceDeduction)
+        put("loanInstallmentDeduction", loanInstallmentDeduction)
+        if (loanId.isNotBlank()) put("loanId", loanId)
+        put("supplementaryInsuranceDeduction", supplementaryInsuranceDeduction)
+        put("otherDeductions", otherDeductions)
+        put("netPayable", netPayable)
+        put("note", note)
+    }
 }
 
 @Keep
@@ -221,6 +245,7 @@ data class PayrollRun(
     val settleCommissionsInPayroll: Boolean = false,
     val bankDisbursed: Boolean = false,
     val bankDisbursedDateShamsi: String = "",
+    val bankAccountId: String = "",
     val slips: List<PayrollSlip> = emptyList(),
     val journalEntryId: String = "",
     val note: String = "",
@@ -230,9 +255,13 @@ data class PayrollRun(
     fun statusEnum(): PayrollStatus = safeEnumOf(status, PayrollStatus.DRAFT)
     fun costCenterEnum(): CostCenter = safeEnumOf(defaultCostCenter, CostCenter.GENERAL)
     fun totalGross(): Double = slips.sumOf { it.grossPay }
+    fun totalSanavat(): Double = slips.sumOf { it.sanavatPay }
+    fun totalEidi(): Double = slips.sumOf { it.eidiPay }
+    fun totalLoanDeduction(): Double = slips.sumOf { it.loanInstallmentDeduction }
+    fun totalInsurableWage(): Double = slips.sumOf { it.insurableWage }
     fun totalEmployeeInsurance(): Double = slips.sumOf { it.employeeInsurance }
     fun totalEmployerInsurance(): Double = slips.sumOf { it.employerInsurance }
-    fun totalTax(): Double = slips.sumOf { it.taxDeduction }
+    fun totalTax(): Double = slips.sumOf { it.taxDeduction + it.eidiTax }
     fun totalAdvanceOffset(): Double = slips.sumOf { it.advanceDeduction }
     fun totalNetPayable(): Double = slips.sumOf { it.netPayable }
 }
@@ -335,23 +364,19 @@ fun nextMinuteNumber(
     return "$prefix${maxOf(maxSeq + 1, 101)}"
 }
 
-fun computeProgressiveIranPayrollTax(taxableMonthlyRial: Double): Double {
-    // Simplified configurable monthly Iranian progressive payroll tax brackets (Rial)
-    // Exempt threshold: 144,000,000 Rial/month (~14.4M Toman)
-    val exempt = 144_000_000.0
+fun computeProgressiveIranPayrollTax(
+    taxableMonthlyRial: Double,
+    fiscalConfig: FiscalYearConfig = FiscalYearConfig.default()
+): Double {
+    val exempt = fiscalConfig.monthlySalaryTaxExemptRial.coerceAtLeast(0.0)
     if (taxableMonthlyRial <= exempt) return 0.0
-    val brackets = listOf(
-        144_000_000.0 to 198_000_000.0 to 0.10,
-        198_000_000.0 to 320_000_000.0 to 0.15,
-        320_000_000.0 to 440_000_000.0 to 0.20,
-        440_000_000.0 to Double.MAX_VALUE to 0.30
-    )
     var tax = 0.0
-    for ((range, rate) in brackets) {
-        val (low, high) = range
-        if (taxableMonthlyRial > low) {
+    for (b in fiscalConfig.salaryTaxBrackets) {
+        val low = b.fromMonthlyRial.coerceAtLeast(0.0)
+        val high = if (b.toMonthlyRial <= 0.0) Double.MAX_VALUE else b.toMonthlyRial
+        if (taxableMonthlyRial > low && high > low) {
             val slice = minOf(taxableMonthlyRial, high) - low
-            tax += slice * rate
+            tax += slice * b.rate.coerceIn(0.0, 1.0)
         }
     }
     return round(tax)
@@ -369,7 +394,15 @@ fun computePayrollSlip(
     overrideTaxDeduction: Double? = null,
     costCenter: CostCenter = CostCenter.GENERAL,
     contractId: String = "",
-    contractCode: String = ""
+    contractCode: String = "",
+    sanavatPay: Double = 0.0,
+    eidiPay: Double = 0.0,
+    loanInstallmentDeduction: Double = 0.0,
+    loanId: String = "",
+    supplementaryInsuranceDeduction: Double = 0.0,
+    leaveWithoutPayDays: Int = 0,
+    sickLeaveDays: Int = 0,
+    fiscalConfig: FiscalYearConfig = FiscalYearConfig.default()
 ): PayrollSlip {
     val safeDays = workedDays.coerceIn(0, 31)
     val dayFactor = safeDays / 30.0
@@ -377,21 +410,41 @@ fun computePayrollSlip(
     val earnedHousing = round(staff.housingAllowance.coerceAtLeast(0.0) * dayFactor)
     val earnedFood = round(staff.foodAllowance.coerceAtLeast(0.0) * dayFactor)
     val earnedChild = round(staff.childAllowance.coerceAtLeast(0.0) * dayFactor)
+    val earnedMarital = round(staff.maritalAllowance.coerceAtLeast(0.0) * dayFactor)
     val safeOvertime = overtimePay.coerceAtLeast(0.0)
     val safeMission = missionPay.coerceAtLeast(0.0)
+    val safeSanavat = sanavatPay.coerceAtLeast(0.0)
+    val safeEidi = eidiPay.coerceAtLeast(0.0)
     val safeComm = commissionAndTeachingPay.coerceAtLeast(0.0)
     val settledComm = if (settleCommissions) safeComm else 0.0
 
-    val gross = earnedBase + earnedHousing + earnedFood + earnedChild + safeOvertime + safeMission + safeComm
-    // SSO insurable base excludes child allowance & mission/reimbursements per standard practice
-    val insurable = (earnedBase + earnedHousing + earnedFood + safeOvertime).coerceAtLeast(0.0)
-    val empIns = if (staff.insured && insurable > 0.0) round(insurable * 0.07) else 0.0
-    val emplrIns = if (staff.insured && insurable > 0.0) round(insurable * 0.23) else 0.0
-    val taxable = (gross - settledComm - empIns).coerceAtLeast(0.0)
-    val tax = (overrideTaxDeduction ?: computeProgressiveIranPayrollTax(taxable)).coerceAtLeast(0.0)
+    val gross = earnedBase + earnedHousing + earnedFood + earnedChild + earnedMarital +
+        safeOvertime + safeMission + safeSanavat + safeEidi + safeComm
+
+    // SSO insurable wage excludes child allowance, mission reimbursements, sanavat & eidi, and is capped at 7x statutory daily minimum wage
+    val rawInsurable = (earnedBase + earnedHousing + earnedFood + earnedMarital + safeOvertime).coerceAtLeast(0.0)
+    val ssoMonthlyCap = if (fiscalConfig.ssoMinDailyWageRial > 0.0 && safeDays > 0) {
+        round(fiscalConfig.ssoMinDailyWageRial * fiscalConfig.ssoMaxWageMultiplier * safeDays)
+    } else Double.MAX_VALUE
+    val insurable = minOf(rawInsurable, ssoMonthlyCap).coerceAtLeast(0.0)
+
+    val empIns = if (staff.insured && insurable > 0.0) round(insurable * fiscalConfig.ssoEmployeeRate) else 0.0
+    val emplrBase = if (staff.insured && insurable > 0.0) round(insurable * fiscalConfig.ssoEmployerRate) else 0.0
+    val emplrUnemp = if (staff.insured && insurable > 0.0) round(insurable * fiscalConfig.ssoUnemploymentRate) else 0.0
+    val emplrIns = emplrBase + emplrUnemp
+
+    // Regular salary taxable income (Sanavat exempt under Art. 91; Eidi has separate statutory Eidi exemption = monthlySalaryTaxExemptRial)
+    val taxableRegular = (gross - safeSanavat - safeEidi - settledComm - empIns).coerceAtLeast(0.0)
+    val regTax = (overrideTaxDeduction ?: computeProgressiveIranPayrollTax(taxableRegular, fiscalConfig)).coerceAtLeast(0.0)
+    val eidiTax = if (safeEidi > fiscalConfig.eidiTaxExemptRial) {
+        round((safeEidi - fiscalConfig.eidiTaxExemptRial) * 0.10)
+    } else 0.0
+
     val advDed = advanceDeduction.coerceAtLeast(0.0)
+    val loanDed = loanInstallmentDeduction.coerceAtLeast(0.0)
+    val suppInsDed = supplementaryInsuranceDeduction.coerceAtLeast(0.0)
     val otherDed = otherDeductions.coerceAtLeast(0.0)
-    val net = (gross - empIns - tax - advDed - otherDed).coerceAtLeast(0.0)
+    val net = (gross - empIns - regTax - eidiTax - advDed - loanDed - suppInsDed - otherDed).coerceAtLeast(0.0)
 
     return PayrollSlip(
         staffId = staff.id,
@@ -402,20 +455,32 @@ fun computePayrollSlip(
         contractId = contractId,
         contractCode = contractCode,
         workedDays = safeDays,
+        leaveWithoutPayDays = leaveWithoutPayDays.coerceAtLeast(0),
+        sickLeaveDays = sickLeaveDays.coerceAtLeast(0),
         baseSalary = earnedBase,
         housingAllowance = earnedHousing,
         foodAllowance = earnedFood,
         childAllowance = earnedChild,
+        maritalAllowance = earnedMarital,
         overtimePay = safeOvertime,
         missionPay = safeMission,
+        sanavatPay = safeSanavat,
+        eidiPay = safeEidi,
+        eidiTax = eidiTax,
         commissionAndTeachingPay = safeComm,
         settledCommissionPay = settledComm,
         grossPay = gross,
+        insurableWage = insurable,
         insured = staff.insured,
         employeeInsurance = empIns,
         employerInsurance = emplrIns,
-        taxDeduction = tax,
+        employerBaseIns = emplrBase,
+        employerUnempIns = emplrUnemp,
+        taxDeduction = regTax,
         advanceDeduction = advDed,
+        loanInstallmentDeduction = loanDed,
+        loanId = loanId,
+        supplementaryInsuranceDeduction = suppInsDed,
         otherDeductions = otherDed,
         netPayable = net
     )
@@ -423,23 +488,34 @@ fun computePayrollSlip(
 
 fun buildPayrollJournalLines(
     run: PayrollRun,
-    payDirectlyFromBank: Boolean = false
+    payDirectlyFromBank: Boolean = false,
+    bankAccountCode: String = "1100"
 ): List<JournalLine> {
     val lines = mutableListOf<JournalLine>()
-    val totalSalaryExpense = run.slips.sumOf { (it.grossPay - it.settledCommissionPay).coerceAtLeast(0.0) }
+    val totalSanavatAndEidi = run.slips.sumOf { (it.sanavatPay + it.eidiPay).coerceAtLeast(0.0) }
+    val totalSalaryExpense = run.slips.sumOf {
+        (it.grossPay - it.settledCommissionPay - it.sanavatPay - it.eidiPay).coerceAtLeast(0.0)
+    }
     val totalSettledComm = run.slips.sumOf { it.settledCommissionPay.coerceAtLeast(0.0) }
     val totalEmployerIns = run.slips.sumOf { it.employerInsurance.coerceAtLeast(0.0) }
-    val totalStatutory = run.slips.sumOf { (it.employeeInsurance + it.employerInsurance + it.taxDeduction + it.otherDeductions).coerceAtLeast(0.0) }
+
+    val totalSso30 = run.slips.sumOf { (it.employeeInsurance + it.employerInsurance).coerceAtLeast(0.0) }
+    val totalSalaryTax = run.slips.sumOf { (it.taxDeduction + it.eidiTax).coerceAtLeast(0.0) }
+    val totalOtherStat = run.slips.sumOf { (it.supplementaryInsuranceDeduction + it.otherDeductions).coerceAtLeast(0.0) }
+    val totalLoanDed = run.slips.sumOf { it.loanInstallmentDeduction.coerceAtLeast(0.0) }
     val totalAdvance = run.slips.sumOf { it.advanceDeduction.coerceAtLeast(0.0) }
     val totalNet = run.slips.sumOf { it.netPayable.coerceAtLeast(0.0) }
 
-    val expectedDebits = totalSalaryExpense + totalSettledComm + totalEmployerIns
-    val expectedCredits = totalStatutory + totalAdvance + totalNet
+    val expectedDebits = totalSalaryExpense + totalSanavatAndEidi + totalSettledComm + totalEmployerIns
+    val expectedCredits = totalSso30 + totalSalaryTax + totalOtherStat + totalLoanDed + totalAdvance + totalNet
     val diff = expectedDebits - expectedCredits
     val adjustedNet = (totalNet + diff).coerceAtLeast(0.0)
 
     if (totalSalaryExpense > 0.0) {
         lines += JournalLine("5110", debit = totalSalaryExpense, description = "هزینه حقوق و دستمزد پرسنل (${run.periodLabel})")
+    }
+    if (totalSanavatAndEidi > 0.0) {
+        lines += JournalLine("5115", debit = totalSanavatAndEidi, description = "هزینه عیدی، پاداش و سنوات پرسنل (${run.periodLabel})")
     }
     if (totalSettledComm > 0.0) {
         lines += JournalLine("2100", debit = totalSettledComm, description = "تسویه کارمزد/حق‌التدریس در لیست حقوق (${run.periodLabel})")
@@ -447,25 +523,37 @@ fun buildPayrollJournalLines(
     if (totalEmployerIns > 0.0) {
         lines += JournalLine("5120", debit = totalEmployerIns, description = "بیمه تأمین اجتماعی سهم کارفرما ۲۳٪ (${run.periodLabel})")
     }
-    if (totalStatutory > 0.0) {
-        lines += JournalLine("2400", credit = totalStatutory, description = "بیمه ۳۰٪، مالیات حقوق و کسورات قانونی (${run.periodLabel})")
+    if (totalSso30 > 0.0) {
+        lines += JournalLine("2410", credit = totalSso30, description = "حق بیمه تأمین اجتماعی ۳۰٪ پرداختنی (${run.periodLabel})")
+    }
+    if (totalSalaryTax > 0.0) {
+        lines += JournalLine("2310", credit = totalSalaryTax, description = "مالیات حقوق و عیدی پرداختنی (${run.periodLabel})")
+    }
+    if (totalOtherStat > 0.0) {
+        lines += JournalLine("2400", credit = totalOtherStat, description = "بیمه تکمیلی و سایر کسورات قانونی (${run.periodLabel})")
+    }
+    if (totalLoanDed > 0.0) {
+        lines += JournalLine("1600", credit = totalLoanDed, description = "کسر قسط وام پرسنلی از حقوق (${run.periodLabel})")
     }
     if (totalAdvance > 0.0) {
         lines += JournalLine("1500", credit = totalAdvance, description = "کسر مساعده / تسویه تنخواه از حقوق (${run.periodLabel})")
     }
     if (adjustedNet > 0.0) {
-        val creditAcct = if (payDirectlyFromBank) "1100" else "2120"
+        val creditAcct = if (payDirectlyFromBank) bankAccountCode.ifBlank { "1100" } else "2120"
         val creditDesc = if (payDirectlyFromBank) "پرداخت مستقیم خالص حقوق از بانک (${run.periodLabel})" else "حقوق پرداختنی خالص پرسنل (${run.periodLabel})"
         lines += JournalLine(creditAcct, credit = adjustedNet, description = creditDesc)
     }
     return lines
 }
 
-fun buildPayrollDisbursementJournalLines(run: PayrollRun): List<JournalLine> {
+fun buildPayrollDisbursementJournalLines(
+    run: PayrollRun,
+    bankAccountCode: String = "1100"
+): List<JournalLine> {
     val totalNet = run.totalNetPayable().coerceAtLeast(0.0)
     if (totalNet <= 0.0) return emptyList()
     return listOf(
         JournalLine("2120", debit = totalNet, description = "تسویه حقوق پرداختنی پرسنل (${run.periodLabel})"),
-        JournalLine("1100", credit = totalNet, description = "واریز حقوق پرسنل از بانک (${run.periodLabel})")
+        JournalLine(bankAccountCode.ifBlank { "1100" }, credit = totalNet, description = "واریز حقوق پرسنل از بانک (${run.periodLabel})")
     )
 }

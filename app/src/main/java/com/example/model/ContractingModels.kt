@@ -220,6 +220,9 @@ data class ContractProject(
     val serviceDomain: String = ContractServiceDomain.CONTRACTING.name,
     val costCenter: String = CostCenter.CONTRACTING.name,
     val setadTenderNo: String = "",
+    val ssoWorkshopCode: String = "",
+    val ssoContractRowCode: String = "",
+    val ssoCoefficient: Double = 16.67,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -496,10 +499,11 @@ fun buildStatementApprovalJournalLines(statement: ProgressStatement): List<Journ
     val perfRet = statement.performanceRetention.coerceAtLeast(0.0)
     val insRet = statement.insuranceRetention.coerceAtLeast(0.0)
     val prepay = statement.prepaymentDeduction.coerceAtLeast(0.0)
-    val taxAndPenalty = (statement.taxDeduction + statement.penaltyDeduction).coerceAtLeast(0.0)
+    val taxWithheld = statement.taxDeduction.coerceAtLeast(0.0)
+    val penalty = statement.penaltyDeduction.coerceAtLeast(0.0)
     val netAr = statement.netPayable.coerceAtLeast(0.0)
     val totalCreditsExpected = baseRevenue + vat
-    val sumNonArDebits = perfRet + insRet + prepay + taxAndPenalty
+    val sumNonArDebits = perfRet + insRet + prepay + taxWithheld + penalty
     val adjustedAr = if (netAr + sumNonArDebits != totalCreditsExpected) {
         (totalCreditsExpected - sumNonArDebits).coerceAtLeast(0.0)
     } else netAr
@@ -517,8 +521,11 @@ fun buildStatementApprovalJournalLines(statement: ProgressStatement): List<Journ
     if (prepay > 0.0) {
         lines += JournalLine("2260", debit = prepay, description = "استرداد پیش‌پرداخت صورت‌وضعیت ${statement.statementCode}")
     }
-    if (taxAndPenalty > 0.0) {
-        lines += JournalLine("5350", debit = taxAndPenalty, description = "مالیات تکلیفی و جرائم صورت‌وضعیت ${statement.statementCode}")
+    if (taxWithheld > 0.0) {
+        lines += JournalLine("1450", debit = taxWithheld, description = "پیش‌پرداخت مالیات تکلیفی مکسوره صورت‌وضعیت ${statement.statementCode}")
+    }
+    if (penalty > 0.0) {
+        lines += JournalLine("5350", debit = penalty, description = "جرائم و کسورات غیرقابل‌استرداد صورت‌وضعیت ${statement.statementCode}")
     }
     if (baseRevenue > 0.0) {
         lines += JournalLine("4300", credit = baseRevenue, description = "درآمد پیمان ${statement.contractCode} - ${statement.statementCode}")
@@ -631,7 +638,7 @@ fun computeContractPnl(
                     l.accountCode !in setOf("5110", "5120", "5150", "5350") &&
                     !j.refNo.startsWith("PUR-")
             }.sumOf { it.debit - it.credit }
-        } + approved.sumOf { it.penaltyDeduction + it.taxDeduction }
+        } + approved.sumOf { it.penaltyDeduction }
 
     val totalCosts = (subCosts + purCosts + payrollCosts + directManualExp + casesCosts + coursesCosts).coerceAtLeast(0.0)
     val contractTotal = contract.effectiveTotalAmount()

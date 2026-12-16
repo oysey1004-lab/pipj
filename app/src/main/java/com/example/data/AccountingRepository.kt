@@ -1,8 +1,10 @@
 package com.example.data
 
+import com.example.model.BankAccount
 import com.example.model.ChequeItem
 import com.example.model.ChequeStatus
 import com.example.model.CostCenter
+import com.example.model.FixedAsset
 import com.example.model.JournalEntry
 import com.example.model.JournalLine
 import com.example.model.PurchaseInvoice
@@ -69,7 +71,14 @@ data class FinancialSummary(
     val netProfit: Double,
     val totalAssets: Double,
     val totalLiabilities: Double,
-    val totalEquity: Double
+    val totalEquity: Double,
+    val withholdingTaxAsset: Double = 0.0,
+    val staffLoansReceivable: Double = 0.0,
+    val fixedAssetsNet: Double = 0.0,
+    val salaryTaxPayable: Double = 0.0,
+    val withholdingTaxPayable: Double = 0.0,
+    val ssoPayable: Double = 0.0,
+    val sanavatReserve: Double = 0.0
 )
 
 class AccountingRepository(
@@ -131,6 +140,12 @@ class AccountingRepository(
     fun observePurchases(wsId: String, uid: String): Flow<List<PurchaseInvoice>> =
         observeFinanceCollection(wsId, "purchases", uid)
 
+    fun observeBankAccounts(wsId: String, uid: String): Flow<List<BankAccount>> =
+        observeFinanceCollection(wsId, "bankAccounts", uid)
+
+    fun observeFixedAssets(wsId: String, uid: String): Flow<List<FixedAsset>> =
+        observeFinanceCollection(wsId, "fixedAssets", uid)
+
     private fun newDocId(prefix: String): String =
         "${prefix}_${UUID.randomUUID().toString().replace("-", "").take(12)}"
 
@@ -149,7 +164,10 @@ class AccountingRepository(
         contractId: String = "",
         contractCode: String = "",
         reversalOfId: String = "",
-        closingEntry: Boolean = false
+        closingEntry: Boolean = false,
+        bankAccountId: String = "",
+        attachmentBase64: String = "",
+        attachmentTitle: String = ""
     ): Result<String> {
         val id = newDocId("je")
         val path = "workspaces/$wsId/journalEntries/$id"
@@ -186,6 +204,9 @@ class AccountingRepository(
             if (contractId.isNotBlank()) payload["contractId"] = contractId.take(128)
             if (contractCode.isNotBlank()) payload["contractCode"] = contractCode.take(60)
             if (reversalOfId.isNotBlank()) payload["reversalOfId"] = reversalOfId
+            if (bankAccountId.isNotBlank()) payload["bankAccountId"] = bankAccountId.take(128)
+            if (attachmentBase64.isNotBlank()) payload["attachmentBase64"] = attachmentBase64.take(250000)
+            if (attachmentTitle.isNotBlank()) payload["attachmentTitle"] = attachmentTitle.take(160)
             awaitWrite(wsRef(wsId).collection("journalEntries").document(id).set(payload))
             Result.success(id)
         } catch (e: CancellationException) {
@@ -311,6 +332,7 @@ class AccountingRepository(
         return try {
             val uid = requireUserId()
             require(supplier.name.isNotBlank()) { "نام تأمین‌کننده الزامی است." }
+            val safeType = if (supplier.personType.equals("NATURAL", ignoreCase = true)) "NATURAL" else "LEGAL"
             val ref = wsRef(wsId).collection("suppliers").document(id)
             if (supplier.id.isBlank()) {
                 awaitWrite(
@@ -321,6 +343,14 @@ class AccountingRepository(
                             "createdByUid" to uid,
                             "name" to supplier.name.trim().take(200),
                             "phone" to supplier.phone.take(60),
+                            "personType" to safeType,
+                            "nid" to supplier.nid.trim().take(40),
+                            "eco" to supplier.eco.trim().take(40),
+                            "reg" to supplier.reg.trim().take(40),
+                            "post" to supplier.post.trim().take(40),
+                            "addr" to supplier.addr.trim().take(400),
+                            "vatSubject" to supplier.vatSubject,
+                            "subcontractor" to supplier.subcontractor,
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
@@ -332,6 +362,14 @@ class AccountingRepository(
                         mapOf(
                             "name" to supplier.name.trim().take(200),
                             "phone" to supplier.phone.take(60),
+                            "personType" to safeType,
+                            "nid" to supplier.nid.trim().take(40),
+                            "eco" to supplier.eco.trim().take(40),
+                            "reg" to supplier.reg.trim().take(40),
+                            "post" to supplier.post.trim().take(40),
+                            "addr" to supplier.addr.trim().take(400),
+                            "vatSubject" to supplier.vatSubject,
+                            "subcontractor" to supplier.subcontractor,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -365,6 +403,13 @@ class AccountingRepository(
                 "amount" to p.amount,
                 "vatAmount" to p.vatAmount,
                 "paidAmount" to p.paidAmount,
+                "officialInvoice" to p.officialInvoice,
+                "vatCreditEligible" to p.vatCreditEligible,
+                "moadianTaxId" to p.moadianTaxId.trim().take(64),
+                "withholdingTaxAmount" to p.withholdingTaxAmount.coerceAtLeast(0.0),
+                "bankAccountId" to p.bankAccountId.take(128),
+                "description" to p.description.trim().take(500),
+                "attachmentBase64" to p.attachmentBase64.take(250000),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -396,6 +441,166 @@ class AccountingRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveBankAccount(wsId: String, financeUids: List<String>, account: BankAccount): Result<String> {
+        val isCreate = account.id.isBlank()
+        val id = account.id.ifBlank { newDocId("bnk") }
+        val path = "workspaces/$wsId/bankAccounts/$id"
+        return try {
+            val uid = requireUserId()
+            require(account.bankName.isNotBlank()) { "نام بانک یا صندوق الزامی است." }
+            val ref = wsRef(wsId).collection("bankAccounts").document(id)
+            val safeCode = account.accountCode.trim().takeIf { DefaultTemplates.isBankAccountCode(it) } ?: "1101"
+            if (isCreate) {
+                awaitWrite(
+                    ref.set(
+                        mapOf(
+                            "workspaceId" to wsId,
+                            "financeUids" to financeUids.ifEmpty { listOf(uid) }.distinct().take(50),
+                            "createdByUid" to uid,
+                            "accountCode" to safeCode,
+                            "bankName" to account.bankName.trim().take(160),
+                            "branchName" to account.branchName.trim().take(160),
+                            "branchCode" to account.branchCode.trim().take(40),
+                            "accountNumber" to account.accountNumber.trim().take(80),
+                            "sheba" to account.sheba.trim().take(64),
+                            "cardNumber" to account.cardNumber.trim().take(40),
+                            "openingBalance" to account.openingBalance.coerceAtLeast(0.0),
+                            "posTerminal" to account.posTerminal,
+                            "active" to account.active,
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            } else {
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "accountCode" to safeCode,
+                            "bankName" to account.bankName.trim().take(160),
+                            "branchName" to account.branchName.trim().take(160),
+                            "branchCode" to account.branchCode.trim().take(40),
+                            "accountNumber" to account.accountNumber.trim().take(80),
+                            "sheba" to account.sheba.trim().take(64),
+                            "cardNumber" to account.cardNumber.trim().take(40),
+                            "openingBalance" to account.openingBalance.coerceAtLeast(0.0),
+                            "posTerminal" to account.posTerminal,
+                            "active" to account.active,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            }
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBankAccount(wsId: String, accountId: String): Result<Unit> {
+        val path = "workspaces/$wsId/bankAccounts/$accountId"
+        return try {
+            requireUserId()
+            awaitWrite(wsRef(wsId).collection("bankAccounts").document(accountId).delete())
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveFixedAsset(wsId: String, financeUids: List<String>, asset: FixedAsset): Result<String> {
+        val isCreate = asset.id.isBlank()
+        val id = asset.id.ifBlank { newDocId("ast") }
+        val path = "workspaces/$wsId/fixedAssets/$id"
+        return try {
+            val uid = requireUserId()
+            require(asset.name.isNotBlank() && asset.purchaseCost > 0.0) { "نام دارایی و بهای تمام‌شده معتبر الزامی است." }
+            val ref = wsRef(wsId).collection("fixedAssets").document(id)
+            val safeMethod = if (asset.depreciationMethod.equals("DECLINING_BALANCE", ignoreCase = true)) {
+                "DECLINING_BALANCE"
+            } else "STRAIGHT_LINE"
+            if (isCreate) {
+                awaitWrite(
+                    ref.set(
+                        mapOf(
+                            "workspaceId" to wsId,
+                            "financeUids" to financeUids.ifEmpty { listOf(uid) }.distinct().take(50),
+                            "createdByUid" to uid,
+                            "assetTag" to asset.assetTag.trim().take(60),
+                            "name" to asset.name.trim().take(200),
+                            "categoryCode" to asset.categoryCode.ifBlank { "1700" }.take(20),
+                            "purchaseDateShamsi" to asset.purchaseDateShamsi.take(20),
+                            "purchaseCost" to asset.purchaseCost.coerceAtLeast(0.0),
+                            "salvageValue" to asset.salvageValue.coerceAtLeast(0.0),
+                            "usefulLifeYears" to asset.usefulLifeYears.coerceIn(1, 100),
+                            "depreciationMethod" to safeMethod,
+                            "annualRatePercent" to asset.annualRatePercent.coerceIn(0.0, 100.0),
+                            "accumulatedDepreciation" to asset.accumulatedDepreciation.coerceAtLeast(0.0),
+                            "lastDepreciationYear" to asset.lastDepreciationYear.coerceIn(0, 2000),
+                            "costCenter" to asset.costCenter,
+                            "disposed" to asset.disposed,
+                            "disposedDateShamsi" to asset.disposedDateShamsi.take(20),
+                            "disposalProceeds" to asset.disposalProceeds.coerceAtLeast(0.0),
+                            "note" to asset.note.trim().take(500),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            } else {
+                awaitWrite(
+                    ref.update(
+                        mapOf(
+                            "assetTag" to asset.assetTag.trim().take(60),
+                            "name" to asset.name.trim().take(200),
+                            "categoryCode" to asset.categoryCode.ifBlank { "1700" }.take(20),
+                            "purchaseDateShamsi" to asset.purchaseDateShamsi.take(20),
+                            "purchaseCost" to asset.purchaseCost.coerceAtLeast(0.0),
+                            "salvageValue" to asset.salvageValue.coerceAtLeast(0.0),
+                            "usefulLifeYears" to asset.usefulLifeYears.coerceIn(1, 100),
+                            "depreciationMethod" to safeMethod,
+                            "annualRatePercent" to asset.annualRatePercent.coerceIn(0.0, 100.0),
+                            "accumulatedDepreciation" to asset.accumulatedDepreciation.coerceAtLeast(0.0),
+                            "lastDepreciationYear" to asset.lastDepreciationYear.coerceIn(0, 2000),
+                            "costCenter" to asset.costCenter,
+                            "disposed" to asset.disposed,
+                            "disposedDateShamsi" to asset.disposedDateShamsi.take(20),
+                            "disposalProceeds" to asset.disposalProceeds.coerceAtLeast(0.0),
+                            "note" to asset.note.trim().take(500),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                )
+            }
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteFixedAsset(wsId: String, assetId: String): Result<Unit> {
+        val path = "workspaces/$wsId/fixedAssets/$assetId"
+        return try {
+            requireUserId()
+            awaitWrite(wsRef(wsId).collection("fixedAssets").document(assetId).delete())
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
     }
@@ -550,6 +755,7 @@ class AccountingRepository(
                 }
             }
 
+            val bankAgg = tb.filter { DefaultTemplates.isBankAccountCode(it.code) }.sumOf { it.netBalance }
             val assets = tb.filter { it.nature == AccountNature.ASSET }.sumOf { it.netBalance }
             val liabilities = tb.filter { it.nature == AccountNature.LIABILITY }.sumOf { it.netBalance }
             val netProfit = revTotal - expTotal
@@ -557,7 +763,7 @@ class AccountingRepository(
             val vatNet = bal("2300") - bal("1400")
 
             return FinancialSummary(
-                bankBalance = bal("1100"),
+                bankBalance = bankAgg,
                 receivables = bal("1200") + bal("1220"),
                 receivablesCheques = bal("1300"),
                 payables = bal("2200"),
@@ -581,7 +787,14 @@ class AccountingRepository(
                 netProfit = netProfit,
                 totalAssets = assets,
                 totalLiabilities = liabilities,
-                totalEquity = equity
+                totalEquity = equity,
+                withholdingTaxAsset = bal("1450"),
+                staffLoansReceivable = bal("1600"),
+                fixedAssetsNet = (bal("1700") + bal("1790")).coerceAtLeast(0.0),
+                salaryTaxPayable = bal("2310"),
+                withholdingTaxPayable = bal("2320"),
+                ssoPayable = bal("2410"),
+                sanavatReserve = bal("2420")
             )
         }
     }

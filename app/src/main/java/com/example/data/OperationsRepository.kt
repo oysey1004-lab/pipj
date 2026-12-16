@@ -180,6 +180,7 @@ class OperationsRepository(
                     "post" to client.post.take(40),
                     "addr" to client.addr.take(400),
                     "contact" to client.contact.take(160),
+                    "personType" to (client.personType.takeIf { it in listOf("LEGAL", "NATURAL") } ?: "LEGAL"),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -196,6 +197,7 @@ class OperationsRepository(
                             "post" to client.post.take(40),
                             "addr" to client.addr.take(400),
                             "contact" to client.contact.take(160),
+                            "personType" to (client.personType.takeIf { it in listOf("LEGAL", "NATURAL") } ?: "LEGAL"),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -256,6 +258,20 @@ class OperationsRepository(
                     "childAllowance" to normalized.childAllowance.coerceAtLeast(0.0),
                     "annualLeaveDays" to normalized.annualLeaveDays.coerceIn(0, 365),
                     "insured" to normalized.insured,
+                    "fatherName" to normalized.fatherName.trim().take(120),
+                    "birthCertNo" to normalized.birthCertNo.trim().take(40),
+                    "birthDateShamsi" to normalized.birthDateShamsi.trim().take(20),
+                    "issuanceCity" to normalized.issuanceCity.trim().take(100),
+                    "gender" to (normalized.gender.takeIf { it in listOf("MALE", "FEMALE") } ?: "MALE"),
+                    "nationality" to normalized.nationality.trim().ifBlank { "IR" }.take(60),
+                    "married" to normalized.married,
+                    "childrenCount" to normalized.childrenCount.coerceIn(0, 20),
+                    "ssoJobCode" to normalized.ssoJobCode.trim().take(40),
+                    "ssoJobTitle" to normalized.ssoJobTitle.trim().take(120),
+                    "endDateShamsi" to normalized.endDateShamsi.trim().take(20),
+                    "dailyWageMode" to normalized.dailyWageMode,
+                    "maritalAllowance" to normalized.maritalAllowance.coerceAtLeast(0.0),
+                    "sanavatMonthlyReserve" to normalized.sanavatMonthlyReserve.coerceAtLeast(0.0),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -290,12 +306,26 @@ class OperationsRepository(
                             "childAllowance" to normalized.childAllowance.coerceAtLeast(0.0),
                             "annualLeaveDays" to normalized.annualLeaveDays.coerceIn(0, 365),
                             "insured" to normalized.insured,
+                            "fatherName" to normalized.fatherName.trim().take(120),
+                            "birthCertNo" to normalized.birthCertNo.trim().take(40),
+                            "birthDateShamsi" to normalized.birthDateShamsi.trim().take(20),
+                            "issuanceCity" to normalized.issuanceCity.trim().take(100),
+                            "gender" to (normalized.gender.takeIf { it in listOf("MALE", "FEMALE") } ?: "MALE"),
+                            "nationality" to normalized.nationality.trim().ifBlank { "IR" }.take(60),
+                            "married" to normalized.married,
+                            "childrenCount" to normalized.childrenCount.coerceIn(0, 20),
+                            "ssoJobCode" to normalized.ssoJobCode.trim().take(40),
+                            "ssoJobTitle" to normalized.ssoJobTitle.trim().take(120),
+                            "endDateShamsi" to normalized.endDateShamsi.trim().take(20),
+                            "dailyWageMode" to normalized.dailyWageMode,
+                            "maritalAllowance" to normalized.maritalAllowance.coerceAtLeast(0.0),
+                            "sanavatMonthlyReserve" to normalized.sanavatMonthlyReserve.coerceAtLeast(0.0),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
                 )
             } else {
-                // Non-admin finance users may only update bank/commission/signature fields per Firestore rules
+                // Non-admin finance/payroll users update bank/commission/signature + salary/SSO fields per Firestore rules
                 awaitWrite(
                     ref.update(
                         mapOf(
@@ -303,6 +333,30 @@ class OperationsRepository(
                             "commissionMode" to normalized.commissionMode,
                             "commissionRate" to normalized.commissionRate.coerceAtLeast(0.0),
                             "signatureImageBase64" to normalized.signatureImageBase64.take(180000),
+                            "personnelCode" to normalized.personnelCode.trim().take(60),
+                            "insuranceNo" to normalized.insuranceNo.trim().take(60),
+                            "hireDateShamsi" to normalized.hireDateShamsi.trim().take(20),
+                            "employmentType" to normalized.employmentTypeEnum().name,
+                            "baseSalary" to normalized.baseSalary.coerceAtLeast(0.0),
+                            "housingAllowance" to normalized.housingAllowance.coerceAtLeast(0.0),
+                            "foodAllowance" to normalized.foodAllowance.coerceAtLeast(0.0),
+                            "childAllowance" to normalized.childAllowance.coerceAtLeast(0.0),
+                            "annualLeaveDays" to normalized.annualLeaveDays.coerceIn(0, 365),
+                            "insured" to normalized.insured,
+                            "fatherName" to normalized.fatherName.trim().take(120),
+                            "birthCertNo" to normalized.birthCertNo.trim().take(40),
+                            "birthDateShamsi" to normalized.birthDateShamsi.trim().take(20),
+                            "issuanceCity" to normalized.issuanceCity.trim().take(100),
+                            "gender" to (normalized.gender.takeIf { it in listOf("MALE", "FEMALE") } ?: "MALE"),
+                            "nationality" to normalized.nationality.trim().ifBlank { "IR" }.take(60),
+                            "married" to normalized.married,
+                            "childrenCount" to normalized.childrenCount.coerceIn(0, 20),
+                            "ssoJobCode" to normalized.ssoJobCode.trim().take(40),
+                            "ssoJobTitle" to normalized.ssoJobTitle.trim().take(120),
+                            "endDateShamsi" to normalized.endDateShamsi.trim().take(20),
+                            "dailyWageMode" to normalized.dailyWageMode,
+                            "maritalAllowance" to normalized.maritalAllowance.coerceAtLeast(0.0),
+                            "sanavatMonthlyReserve" to normalized.sanavatMonthlyReserve.coerceAtLeast(0.0),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -345,6 +399,8 @@ class OperationsRepository(
                             "tests" to safeTests,
                             "sections" to safeSections,
                             "customDefined" to svc.customDefined,
+                            "moadianServiceId" to svc.moadianServiceId.trim().take(40),
+                            "vatExempt" to svc.vatExempt,
                             "createdAt" to FieldValue.serverTimestamp(),
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
@@ -363,6 +419,8 @@ class OperationsRepository(
                             "tests" to safeTests,
                             "sections" to safeSections,
                             "customDefined" to svc.customDefined,
+                            "moadianServiceId" to svc.moadianServiceId.trim().take(40),
+                            "vatExempt" to svc.vatExempt,
                             "updatedAt" to FieldValue.serverTimestamp()
                         )
                     )
@@ -523,6 +581,11 @@ class OperationsRepository(
                 "contractId" to c.contractId.trim().take(128),
                 "contractCode" to c.contractCode.trim().take(60),
                 "contractTitle" to c.contractTitle.trim().take(240),
+                "moadianInvoiceType" to c.moadianInvoiceType.coerceIn(1, 2),
+                "moadianSubject" to c.moadianSubject.coerceIn(1, 4),
+                "moadianSettlement" to c.moadianSettlement.coerceIn(1, 3),
+                "moadianTaxId" to c.moadianTaxId.trim().take(64),
+                "moadianRefTaxId" to c.moadianRefTaxId.trim().take(64),
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -556,6 +619,11 @@ class OperationsRepository(
             (clean["contractId"] as? String)?.let { clean["contractId"] = it.trim().take(128) }
             (clean["contractCode"] as? String)?.let { clean["contractCode"] = it.trim().take(60) }
             (clean["contractTitle"] as? String)?.let { clean["contractTitle"] = it.trim().take(240) }
+            (clean["moadianTaxId"] as? String)?.let { clean["moadianTaxId"] = it.trim().take(64) }
+            (clean["moadianRefTaxId"] as? String)?.let { clean["moadianRefTaxId"] = it.trim().take(64) }
+            (clean["moadianInvoiceType"] as? Int)?.let { clean["moadianInvoiceType"] = it.coerceIn(1, 2) }
+            (clean["moadianSubject"] as? Int)?.let { clean["moadianSubject"] = it.coerceIn(1, 4) }
+            (clean["moadianSettlement"] as? Int)?.let { clean["moadianSettlement"] = it.coerceIn(1, 3) }
             (clean["testResults"] as? List<*>)?.let { clean["testResults"] = it.take(200) }
             (clean["lineItems"] as? List<*>)?.let { clean["lineItems"] = it.take(100) }
             (clean["payments"] as? List<*>)?.let { clean["payments"] = it.take(100) }

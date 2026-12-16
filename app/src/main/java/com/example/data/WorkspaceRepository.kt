@@ -588,7 +588,7 @@ class WorkspaceRepository(
                 deleteDocRefs(snap.documents.map { it.reference })
             }
 
-            val financeCols = listOf("cheques", "suppliers", "purchases", "payrollRuns")
+            val financeCols = listOf("cheques", "suppliers", "purchases", "payrollRuns", "bankAccounts", "staffLoans", "fixedAssets")
             for (col in financeCols) {
                 runCatching {
                     val snap = wsRef.collection(col)
@@ -718,6 +718,8 @@ class WorkspaceRepository(
                         "tests" to svc.tests.map { it.toMap() },
                         "sections" to svc.sections.map { it.toMap() },
                         "customDefined" to false,
+                        "moadianServiceId" to svc.moadianServiceId.trim().take(40),
+                        "vatExempt" to svc.vatExempt,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -1005,7 +1007,7 @@ class WorkspaceRepository(
             if (financeUids != null) {
                 val targetFinance = financeUids.filter { it.isNotBlank() }.distinct()
                 val targetFinanceSet = targetFinance.toSet()
-                val finCols = listOf("journalEntries", "cheques", "suppliers", "purchases", "payrollRuns")
+                val finCols = listOf("journalEntries", "cheques", "suppliers", "purchases", "payrollRuns", "bankAccounts", "staffLoans", "fixedAssets")
                 for (col in finCols) {
                     val docs = wsRef.collection(col)
                         .whereArrayContains("financeUids", uid)
@@ -1332,6 +1334,8 @@ class WorkspaceRepository(
                                 "tests" to safeTests,
                                 "sections" to safeSections,
                                 "customDefined" to preserveCustomFlag,
+                                "moadianServiceId" to (existing?.moadianServiceId?.ifBlank { payloadSvc.moadianServiceId } ?: payloadSvc.moadianServiceId).trim().take(40),
+                                "vatExempt" to (existing?.vatExempt ?: payloadSvc.vatExempt),
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
                         )
@@ -1352,6 +1356,8 @@ class WorkspaceRepository(
                                 "tests" to safeTests,
                                 "sections" to safeSections,
                                 "customDefined" to preserveCustomFlag,
+                                "moadianServiceId" to payloadSvc.moadianServiceId.trim().take(40),
+                                "vatExempt" to payloadSvc.vatExempt,
                                 "createdAt" to FieldValue.serverTimestamp(),
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
@@ -1393,6 +1399,8 @@ class WorkspaceRepository(
                                 "tests" to svc.tests.map { it.toMap() },
                                 "sections" to svc.sections.map { it.toMap() },
                                 "customDefined" to false,
+                                "moadianServiceId" to svc.moadianServiceId.trim().take(40),
+                                "vatExempt" to svc.vatExempt,
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
                         )
@@ -1413,6 +1421,8 @@ class WorkspaceRepository(
                                 "tests" to svc.tests.map { it.toMap() },
                                 "sections" to svc.sections.map { it.toMap() },
                                 "customDefined" to false,
+                                "moadianServiceId" to svc.moadianServiceId.trim().take(40),
+                                "vatExempt" to svc.vatExempt,
                                 "createdAt" to FieldValue.serverTimestamp(),
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )

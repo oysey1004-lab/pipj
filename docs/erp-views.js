@@ -13,6 +13,7 @@ import {
   estimatePublicSiteBytes,
   formatPlainNumber,
   formatRial,
+  isBankAccountCode,
   normalizePublicSitePayload,
   normalizeReportSidebarLogos,
   normalizeWhatsappNumber,
@@ -23,6 +24,17 @@ import {
   toPersianDigits
 } from "./erp-math.mjs";
 import { mergeWithInspectionDefaults } from "./erp-templates.mjs";
+import {
+  buildAnnualTaxDossierCsvString,
+  buildMoadianInvoiceRows,
+  buildQuarterly169Summary,
+  computeAnnualTaxDossier,
+  computeAssetAnnualDepreciation,
+  computeMultiColumnTrialBalance,
+  computePartySubLedgers,
+  parseFiscalConfig,
+  validateTaxCompliance
+} from "./erp-tax-compliance.mjs";
 
 // ==================== SIGNATURE PAD (ANDROID STROKE COMPATIBLE) ====================
 
@@ -710,9 +722,41 @@ export function renderAdminOfficeView(state) {
                   ${perm.canAccessAccounting && pr.status === "FINALIZED" && !pr.bankDisbursed ? `<button class="btn btn-primary btn-sm" data-disburse-payroll="${escHtml(pr.id)}">پرداخت بانکی</button>` : ""}
                 </div>
               </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);">
+                <span class="muted" style="font-size:12px;align-self:center;">خروجی قانونی بیمه و مالیات:</span>
+                <button class="btn btn-outline btn-sm" data-export-dskkar="${escHtml(pr.id)}">فایل کارگاه بیمه (DSKKAR)</button>
+                <button class="btn btn-outline btn-sm" data-export-dskwor="${escHtml(pr.id)}">فایل پرسنل بیمه (DSKWOR)</button>
+                <button class="btn btn-outline btn-sm" data-export-wp="${escHtml(pr.id)}">فایل اطلاعات حقوق (WP)</button>
+                <button class="btn btn-outline btn-sm" data-export-ws="${escHtml(pr.id)}">فایل مالیات حقوق (WS)</button>
+              </div>
             </div>
           `;
         }).join("")}
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <div>
+            <strong>وام‌های پرسنلی و کسورات اقساط (${toPersianDigits((state.staffLoans || []).length)})</strong>
+            <div class="muted">اقساط وام‌های فعال به‌صورت خودکار در محاسبه فیش حقوق ماهانه اعمال می‌شوند</div>
+          </div>
+          <button class="btn btn-primary btn-sm" data-act="new-loan">+ ثبت وام پرسنلی</button>
+        </div>
+        ${(state.staffLoans || []).length === 0 ? `<div class="muted">وام پرسنلی ثبت نشده است.</div>` : (state.staffLoans || []).map((ln) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(ln.staffName || "-")}</strong>
+                <div class="muted">اصل وام: ${formatRial(ln.principalAmount)} • قسط ماهانه: ${formatRial(ln.monthlyInstallment)} • اقساط: ${toPersianDigits(ln.paidInstallments || 0)}/${toPersianDigits(ln.installmentCount || 1)}</div>
+              </div>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span class="badge ${ln.status === "SETTLED" ? "badge-emerald" : "badge-blue"}">${ln.status === "SETTLED" ? "تسویه" : `مانده: ${formatRial(ln.remainingAmount)}`}</span>
+                <button class="btn btn-outline btn-sm" data-edit-loan="${escHtml(ln.id)}">ویرایش</button>
+                ${perm.isAdmin ? `<button class="btn btn-outline btn-sm" style="color:var(--crimson);" data-del-loan="${escHtml(ln.id)}">حذف</button>` : ""}
+              </div>
+            </div>
+          </div>
+        `).join("")}
       </div>
     ` : ""}
   `;
@@ -770,6 +814,10 @@ export function renderAccountingView(state) {
   const summary = computeFinancialSummary(journals);
   const tb = computeTrialBalance(journals);
   const fs = computeFinancialStatements(journals);
+  const fiscalConfig = parseFiscalConfig(workspace?.fiscalConfigJson, workspace?.vatPercent);
+  const taxYear = Number(ui.taxYear) || fiscalConfig.fiscalYear || 1405;
+  const taxQuarter = Number(ui.taxQuarter) || 0;
+  const taxSubTab = ui.taxSubTab || "MOADIAN";
 
   const accSearch = (ui.accSearch || "").trim().toLowerCase();
   const accCc = ui.accCcFilter || "ALL";
@@ -787,8 +835,8 @@ export function renderAccountingView(state) {
   return `
     <div class="section-header">
       <div>
-        <h1 class="page-title">مالی و حسابداری دوبل</h1>
-        <div class="muted">${workspace.lockDateShamsi ? `تاریخ قفل دوره: ${toPersianDigits(workspace.lockDateShamsi)}` : "دوره مالی باز است"}</div>
+        <h1 class="page-title">مالی، حسابداری دوبل و انطباق مالیاتی</h1>
+        <div class="muted">${workspace.lockDateShamsi ? `تاریخ قفل دوره: ${toPersianDigits(workspace.lockDateShamsi)}` : "دوره مالی باز است"} • سال مالی ${toPersianDigits(fiscalConfig.fiscalYear)}</div>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn btn-primary btn-sm" data-act="new-journal">+ سند دستی تراز</button>
@@ -809,6 +857,8 @@ export function renderAccountingView(state) {
       <button class="chip ${subTab === "JOURNALS" ? "active" : ""}" data-acc-tab="JOURNALS">اسناد روزنامه (${toPersianDigits(journals.length)})</button>
       <button class="chip ${subTab === "STATEMENTS" ? "active" : ""}" data-acc-tab="STATEMENTS">سود و زیان و ترازنامه</button>
       <button class="chip ${subTab === "TB" ? "active" : ""}" data-acc-tab="TB">تراز آزمایشی</button>
+      <button class="chip ${subTab === "SUB_LEDGERS" ? "active" : ""}" data-acc-tab="SUB_LEDGERS">کارتکس اشخاص</button>
+      <button class="chip ${subTab === "TAX" ? "active" : ""}" data-acc-tab="TAX">مالیاتی، بانک و انطباق</button>
       <button class="chip ${subTab === "CHEQUES" ? "active" : ""}" data-acc-tab="CHEQUES">چک‌ها (${toPersianDigits(cheques.length)})</button>
       <button class="chip ${subTab === "PURCHASES" ? "active" : ""}" data-acc-tab="PURCHASES">خرید و تأمین‌کنندگان (${toPersianDigits(purchases.length)})</button>
       <button class="chip ${subTab === "PETTY" ? "active" : ""}" data-acc-tab="PETTY">تنخواه‌گردان (${toPersianDigits(pettyCash.length)})</button>
@@ -927,6 +977,315 @@ export function renderAccountingView(state) {
       </div>
     ` : ""}
 
+    ${subTab === "SUB_LEDGERS" ? (() => {
+      const subFilter = ui.subLedgerFilter || "ALL";
+      const allStatements = Object.values(state.contractSubCache || {}).flatMap((x) => x.statements || []);
+      const allSubStmts = Object.values(state.contractSubCache || {}).flatMap((x) => x.subcontractStatements || []);
+      const ledgers = computePartySubLedgers({
+        cases: state.cases,
+        courses: state.courses,
+        contracts: state.contracts,
+        progressStatements: allStatements,
+        clients: state.clients,
+        suppliers,
+        purchases,
+        subcontractStatements: allSubStmts,
+        staff,
+        pettyCash,
+        payrollRuns: state.payrollRuns,
+        staffLoans: state.staffLoans
+      });
+      const shown = subFilter === "ALL" ? ledgers : ledgers.filter((r) => r.partyType === subFilter);
+      return `
+        <div class="card">
+          <div class="section-header" style="margin-bottom:8px;">
+            <div>
+              <strong>کارتکس و مانده حساب تفصیلی اشخاص (${toPersianDigits(shown.length)})</strong>
+              <div class="muted">کارفرمایان، تأمین‌کنندگان، پیمانکاران جزء، وام و تنخواه پرسنل</div>
+            </div>
+            <div class="chips-row" style="margin:0;">
+              <button class="chip ${subFilter === "ALL" ? "active" : ""}" data-subledger-filter="ALL">همه</button>
+              <button class="chip ${subFilter === "CLIENT" ? "active" : ""}" data-subledger-filter="CLIENT">کارفرمایان</button>
+              <button class="chip ${subFilter === "SUPPLIER" ? "active" : ""}" data-subledger-filter="SUPPLIER">تأمین‌کنندگان</button>
+              <button class="chip ${subFilter === "STAFF" ? "active" : ""}" data-subledger-filter="STAFF">پرسنل</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>گروه</th><th>نام شخص / شرکت</th><th>کد ملی / اقتصادی</th><th>جمع بدهکار</th><th>جمع بستانکار</th><th>مانده</th><th>وضعیت</th></tr></thead>
+              <tbody>
+                ${shown.map((r) => `
+                  <tr>
+                    <td><span class="badge badge-slate">${r.partyType === "CLIENT" ? "کارفرما" : r.partyType === "SUPPLIER" ? "تأمین‌کننده" : "پرسنل"}</span></td>
+                    <td><strong>${escHtml(r.partyName)}</strong></td>
+                    <td dir="ltr">${toPersianDigits(r.nationalOrEcoCode || "-")}</td>
+                    <td>${formatRial(r.totalDebit, "")}</td>
+                    <td>${formatRial(r.totalCredit, "")}</td>
+                    <td><strong>${formatRial(Math.abs(r.netBalance), "")}</strong></td>
+                    <td><span class="badge ${Math.abs(r.netBalance) < 1 ? "badge-emerald" : r.netBalance > 0 ? "badge-blue" : "badge-amber"}">${escHtml(r.balanceLabelFa)}</span></td>
+                  </tr>
+                `).join("") || `<tr><td colspan="7" class="muted">گردش حسابی یافت نشد.</td></tr>`}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    })() : ""}
+
+    ${subTab === "TAX" ? (() => {
+      const allStatements = Object.values(state.contractSubCache || {}).flatMap((x) => x.statements || []);
+      const moadianRows = buildMoadianInvoiceRows({
+        cases: state.cases,
+        courses: state.courses,
+        contracts: state.contracts,
+        progressStatements: allStatements,
+        clients: state.clients,
+        services: state.services,
+        fiscalConfig,
+        yearFilter: taxYear,
+        quarterFilter: taxQuarter > 0 ? taxQuarter : null
+      });
+      const q169 = buildQuarterly169Summary({
+        year: taxYear,
+        quarter: taxQuarter > 0 ? taxQuarter : 1,
+        cases: state.cases,
+        courses: state.courses,
+        contracts: state.contracts,
+        progressStatements: allStatements,
+        purchases,
+        clients: state.clients,
+        suppliers
+      });
+      const issues = validateTaxCompliance({
+        clients: state.clients,
+        suppliers,
+        cases: state.cases,
+        purchases,
+        staff,
+        payrollRuns: state.payrollRuns,
+        journals,
+        moadianRows
+      });
+      const banks = state.bankAccounts || [];
+      const assets = state.fixedAssets || [];
+      const tb8 = computeMultiColumnTrialBalance(journals, ui.tbFrom || "", ui.tbTo || "");
+      const dossier = computeAnnualTaxDossier(taxYear, journals, fiscalConfig);
+      const yearsList = [taxYear - 1, taxYear, taxYear + 1];
+
+      return `
+        <div class="card" style="background:linear-gradient(135deg,#eef4fc,#ffffff);border-color:#93c5fd;">
+          <div class="section-header" style="margin-bottom:0;">
+            <div>
+              <strong>مرکز جامع مالیات (مؤدیان، ۱۶۹، عملکرد)، بانک‌ها و دارایی ثابت — سال ${toPersianDigits(fiscalConfig.fiscalYear)}</strong>
+              <div class="muted">حداقل دستمزد روزانه: ${formatRial(fiscalConfig.ssoMinDailyWageRial)} • ارزش افزوده: ${toPersianDigits(fiscalConfig.vatPercent)}٪ • مالیات تکلیفی ۱۰۴: ${toPersianDigits(Math.round((fiscalConfig.withholdingTax104Rate || 0.03) * 100))}٪</div>
+            </div>
+            <button class="btn btn-primary btn-sm" data-act="open-fiscal-config">تنظیمات سال مالی و پله‌های مالیاتی</button>
+          </div>
+        </div>
+
+        ${issues.length ? `
+          <div class="card" style="border-color:var(--amber);background:#fffbeb;">
+            <strong style="display:block;margin-bottom:6px;">هشدارهای کنترل حسابداری و انطباق مالیاتی (${toPersianDigits(issues.length)})</strong>
+            ${issues.slice(0, 6).map((iss) => `
+              <div style="font-size:13px;margin-bottom:4px;">
+                <span class="badge ${iss.severity === "ERROR" ? "badge-crimson" : "badge-amber"}">${escHtml(iss.module)}</span>
+                <strong>${escHtml(iss.title)}</strong> — <span class="muted">${escHtml(iss.detail)}</span>
+              </div>
+            `).join("")}
+          </div>
+        ` : `<div class="alert alert-emerald">هیچ مغایرت مالیاتی یا تراز حسابی در داده‌های فعلی شناسایی نشد ✓</div>`}
+
+        <div class="card">
+          <div class="list-row" style="flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+            <div class="chips-row" style="margin:0;">
+              <button class="chip ${taxSubTab === "MOADIAN" ? "active" : ""}" data-tax-tab="MOADIAN">سامانه مؤدیان</button>
+              <button class="chip ${taxSubTab === "Q169" ? "active" : ""}" data-tax-tab="Q169">فصلی ۱۶۹ و ارزش افزوده</button>
+              <button class="chip ${taxSubTab === "BANKS" ? "active" : ""}" data-tax-tab="BANKS">بانک‌ها و مغایرت (${toPersianDigits(banks.length)})</button>
+              <button class="chip ${taxSubTab === "ASSETS" ? "active" : ""}" data-tax-tab="ASSETS">دارایی ثابت و استهلاک (${toPersianDigits(assets.length)})</button>
+              <button class="chip ${taxSubTab === "TB_DOSSIER" ? "active" : ""}" data-tax-tab="TB_DOSSIER">تراز ۸ ستونی و عملکرد</button>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <select class="select" data-tax-year style="min-width:90px;">
+                ${yearsList.map((y) => `<option value="${y}" ${y === taxYear ? "selected" : ""}>سال ${toPersianDigits(y)}</option>`).join("")}
+              </select>
+              <select class="select" data-tax-quarter style="min-width:110px;">
+                <option value="0" ${taxQuarter === 0 ? "selected" : ""}>کل سال</option>
+                <option value="1" ${taxQuarter === 1 ? "selected" : ""}>بهار (فصل ۱)</option>
+                <option value="2" ${taxQuarter === 2 ? "selected" : ""}>تابستان (فصل ۲)</option>
+                <option value="3" ${taxQuarter === 3 ? "selected" : ""}>پاییز (فصل ۳)</option>
+                <option value="4" ${taxQuarter === 4 ? "selected" : ""}>زمستان (فصل ۴)</option>
+              </select>
+            </div>
+          </div>
+
+          ${taxSubTab === "MOADIAN" ? `
+            <div class="section-header" style="margin-bottom:8px;">
+              <strong>فایل استاندارد واسط سامانه مؤدیان (${toPersianDigits(moadianRows.length)} ردیف)</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-outline btn-sm" data-act="export-moadian-csv">خروجی CSV واسط مؤدیان</button>
+                <button class="btn btn-primary btn-sm" data-act="export-moadian-xls">خروجی اکسل واسط مؤدیان (XLS)</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>فاکتور</th><th>تاریخ</th><th>نوع/الگو</th><th>خریدار</th><th>کد/شناسه ملی</th><th>شناسه خدمت</th><th>خالص</th><th>ارزش افزوده</th><th>وضعیت</th></tr></thead>
+                <tbody>
+                  ${moadianRows.map((r) => `
+                    <tr>
+                      <td><strong>${escHtml(r.invoiceNo)}</strong></td>
+                      <td>${toPersianDigits(r.dateShamsi)}</td>
+                      <td>نوع ${toPersianDigits(r.invoiceType)} / الگو ${toPersianDigits(r.invoicePattern)}</td>
+                      <td>${escHtml(r.buyerName)}</td>
+                      <td dir="ltr">${toPersianDigits(r.buyerNationalId || "-")}</td>
+                      <td dir="ltr">${toPersianDigits(r.itemCode || "-")}</td>
+                      <td>${formatRial(r.netAmount, "")}</td>
+                      <td>${formatRial(r.vatAmount, "")}</td>
+                      <td>${r.warnings.length ? `<span class="badge badge-amber" title="${escHtml(r.warnings.join(" • "))}">${toPersianDigits(r.warnings.length)} هشدار</span>` : `<span class="badge badge-emerald">آماده ارسال ✓</span>`}</td>
+                    </tr>
+                  `).join("") || `<tr><td colspan="9" class="muted">صورتحسابی در این بازه یافت نشد.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          ` : ""}
+
+          ${taxSubTab === "Q169" ? `
+            <div class="section-header" style="margin-bottom:8px;">
+              <strong>گزارش معاملات فصلی ماده ۱۶۹ و اظهارنامه ارزش افزوده (فصل ${toPersianDigits(taxQuarter > 0 ? taxQuarter : 1)} سال ${toPersianDigits(taxYear)})</strong>
+              <button class="btn btn-primary btn-sm" data-act="export-q169-csv">خروجی CSV فصلی ۱۶۹</button>
+            </div>
+            <div class="kpi-grid" style="margin-bottom:10px;">
+              <div class="kpi-card"><div class="kpi-label">فروش و پیمانکاری فصل</div><div class="kpi-value">${formatRial(q169.totalSalesNet)}</div></div>
+              <div class="kpi-card"><div class="kpi-label">مالیات ارزش افزوده فروش (۲۳۰۰)</div><div class="kpi-value">${formatRial(q169.totalSalesVat)}</div></div>
+              <div class="kpi-card"><div class="kpi-label">اعتبار ارزش افزوده خرید (۱۴۰۰)</div><div class="kpi-value">${formatRial(q169.totalInputVatCredit)}</div></div>
+              <div class="kpi-card"><div class="kpi-label">خالص ارزش افزوده پرداختنی</div><div class="kpi-value" style="color:${q169.netVatPayable >= 0 ? "var(--crimson)" : "var(--emerald)"};">${formatRial(q169.netVatPayable)}</div></div>
+            </div>
+            <div class="alert alert-blue">جمع مالیات مکسوره نزد کارفرمایان (دارایی ۱۴۵۰): <strong>${formatRial(q169.totalWithholdingAsset1450)}</strong> • جمع تکلیفی ۱۰۴ پرداختنی به دارایی (۲۳۲۰): <strong>${formatRial(q169.totalWithholdingPayable2320)}</strong></div>
+          ` : ""}
+
+          ${taxSubTab === "BANKS" ? `
+            <div class="section-header" style="margin-bottom:8px;">
+              <strong>حساب‌های بانکی تفصیلی (۱۱۰۱..۱۱۰۹) و مغایرت‌گیری صورت‌حساب CSV</strong>
+              <button class="btn btn-primary btn-sm" data-act="new-bank">+ تعریف حساب بانکی</button>
+            </div>
+            ${banks.map((b) => {
+              const ledgerBal = journals.filter((j) => !j.voided).reduce((s, j) => s + (j.lines || []).filter((l) => l.accountCode === b.accountCode).reduce((ls, l) => ls + (Number(l.debit) || 0) - (Number(l.credit) || 0), 0), 0) + (Number(b.openingBalance) || 0);
+              return `
+                <div class="list-card">
+                  <div class="list-row">
+                    <div>
+                      <strong>${toPersianDigits(b.accountCode)} — ${escHtml(b.bankName)}</strong>
+                      <div class="muted">${b.accountNumber ? `حساب: ${toPersianDigits(b.accountNumber)}` : ""} ${b.sheba ? `• شبا: ${escHtml(b.sheba)}` : ""} • مانده دفتری: <strong>${formatRial(ledgerBal)}</strong></div>
+                    </div>
+                    <div style="display:flex;gap:6px;">
+                      <button class="btn btn-outline btn-sm" data-edit-bank="${escHtml(b.id)}">ویرایش</button>
+                      ${perm.isAdmin ? `<button class="btn btn-outline btn-sm" style="color:var(--crimson);" data-del-bank="${escHtml(b.id)}">حذف</button>` : ""}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join("") || `<div class="muted" style="margin-bottom:10px;">حساب بانکی تفصیلی تعریف نشده است (اسناد به کد پیش‌فرض ۱۱۰۰ ثبت می‌شوند).</div>`}
+
+            <div class="card" style="background:var(--surface-alt);margin-top:10px;">
+              <div class="section-header" style="margin-bottom:8px;">
+                <strong>مغایرت‌گیری خودکار صورت‌حساب بانکی (CSV / اکسل بانکی)</strong>
+                <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                  <select class="select" id="taxReconcileBank" style="min-width:160px;">
+                    <option value="110" ${ui.reconcileBankCode === "110" ? "selected" : ""}>همه حساب‌های بانک و صندوق</option>
+                    ${banks.map((b) => `<option value="${escHtml(b.accountCode)}" ${ui.reconcileBankCode === b.accountCode ? "selected" : ""}>${toPersianDigits(b.accountCode)} — ${escHtml(b.bankName)}</option>`).join("")}
+                  </select>
+                  <label class="btn btn-primary btn-sm" style="cursor:pointer;">آپلود فایل CSV بانک<input type="file" accept=".csv,.txt" id="taxBankCsvInp" style="display:none;" /></label>
+                </div>
+              </div>
+              ${(ui.reconcileMatches || []).length ? `
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>تاریخ</th><th>شرح بانکی</th><th>برداشت (بدهکار بانک)</th><th>واریز (بستانکار)</th><th>تطبیق با سند</th></tr></thead>
+                    <tbody>
+                      ${ui.reconcileMatches.map((m) => `
+                        <tr>
+                          <td>${toPersianDigits(m.bankRow.dateShamsi)}</td>
+                          <td>${escHtml(m.bankRow.description)}</td>
+                          <td>${m.bankRow.debit ? formatRial(m.bankRow.debit, "") : "-"}</td>
+                          <td>${m.bankRow.credit ? formatRial(m.bankRow.credit, "") : "-"}</td>
+                          <td>${m.status === "MATCHED" ? `<span class="badge badge-emerald">سند #${toPersianDigits(m.matchedEntryNo)} ✓</span>` : `<span class="badge badge-crimson">مغایرت / ثبت‌نشده</span>`}</td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              ` : `<div class="muted">فایل CSV خروجی اینترنت‌بانک را انتخاب کنید تا با اسناد روزنامه تطبیق داده شود.</div>`}
+            </div>
+          ` : ""}
+
+          ${taxSubTab === "ASSETS" ? `
+            <div class="section-header" style="margin-bottom:8px;">
+              <strong>دارایی‌های ثابت و استهلاک سالانه ماده ۱۴۹ (${toPersianDigits(assets.length)})</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-outline btn-sm" data-act="post-depreciation">ثبت سند استهلاک سال ${toPersianDigits(taxYear)}</button>
+                <button class="btn btn-primary btn-sm" data-act="new-asset">+ ثبت دارایی ثابت</button>
+              </div>
+            </div>
+            ${assets.map((a) => {
+              const yrDep = computeAssetAnnualDepreciation(a, taxYear);
+              const nbv = Math.max(0, (Number(a.purchaseCost) || 0) - (Number(a.accumulatedDepreciation) || 0));
+              return `
+                <div class="list-card">
+                  <div class="list-row">
+                    <div>
+                      <strong>${escHtml(a.name)} (${escHtml(a.assetTag || "-")})</strong>
+                      <div class="muted">خرید: ${toPersianDigits(a.purchaseDateShamsi || "-")} • بهای تمام‌شده: ${formatRial(a.purchaseCost)} • انباشته: ${formatRial(a.accumulatedDepreciation || 0)} • ارزش دفتری: <strong>${formatRial(nbv)}</strong> • استهلاک سال ${toPersianDigits(taxYear)}: ${formatRial(yrDep)}</div>
+                    </div>
+                    <div style="display:flex;gap:6px;">
+                      <button class="btn btn-outline btn-sm" data-edit-asset="${escHtml(a.id)}">ویرایش</button>
+                      ${perm.isAdmin ? `<button class="btn btn-outline btn-sm" style="color:var(--crimson);" data-del-asset="${escHtml(a.id)}">حذف</button>` : ""}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join("") || `<div class="muted">دارایی ثابتی ثبت نشده است.</div>`}
+          ` : ""}
+
+          ${taxSubTab === "TB_DOSSIER" ? `
+            <div class="section-header" style="margin-bottom:8px;">
+              <strong>تراز آزمایشی ۸ ستونی و پرونده اظهارنامه عملکرد سال ${toPersianDigits(taxYear)}</strong>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-outline btn-sm" data-act="export-8col-tb-csv">خروجی CSV تراز ۸ ستونی</button>
+                <button class="btn btn-primary btn-sm" data-act="export-annual-tax-csv">خروجی CSV اظهارنامه عملکرد</button>
+              </div>
+            </div>
+            <div class="grid-2" style="margin-bottom:10px;">
+              <div class="field"><label>از تاریخ (شمسی — اختیاری)</label><input class="input input-ltr" id="taxTbFrom" value="${escHtml(ui.tbFrom || "")}" placeholder="1405/01/01" /></div>
+              <div class="field"><label>تا تاریخ (شمسی — اختیاری)</label><input class="input input-ltr" id="taxTbTo" value="${escHtml(ui.tbTo || "")}" placeholder="1405/12/29" /></div>
+            </div>
+            <div class="kpi-grid" style="margin-bottom:12px;">
+              <div class="kpi-card"><div class="kpi-label">سود مشمول مالیات</div><div class="kpi-value">${formatRial(dossier.taxableProfit)}</div></div>
+              <div class="kpi-card"><div class="kpi-label">مالیات عملکرد ۲۵٪</div><div class="kpi-value">${formatRial(dossier.statutoryTax25)}</div></div>
+              <div class="kpi-card"><div class="kpi-label">کسر مکسوره ۱۴۵۰</div><div class="kpi-value">${formatRial(dossier.prepaidWithholdingTax1450)}</div></div>
+              <div class="kpi-card"><div class="kpi-label">مانده عملکرد پرداختنی</div><div class="kpi-value" style="color:var(--crimson);">${formatRial(dossier.netCorporateTaxPayable)}</div></div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>کد</th><th>نام حساب</th><th>ابتدای دوره بد/بس</th><th>گردش طی دوره بد/بس</th><th>جمع بد/بس</th><th>مانده پایان بد</th><th>مانده پایان بس</th></tr></thead>
+                <tbody>
+                  ${tb8.map((r) => `
+                    <tr>
+                      <td>${toPersianDigits(r.code)}</td>
+                      <td>${escHtml(r.name)}</td>
+                      <td>${formatRial(r.openingDebit, "")} / ${formatRial(r.openingCredit, "")}</td>
+                      <td>${formatRial(r.turnoverDebit, "")} / ${formatRial(r.turnoverCredit, "")}</td>
+                      <td>${formatRial(r.totalDebit, "")} / ${formatRial(r.totalCredit, "")}</td>
+                      <td>${r.endingDebit ? formatRial(r.endingDebit, "") : "-"}</td>
+                      <td>${r.endingCredit ? formatRial(r.endingCredit, "") : "-"}</td>
+                    </tr>
+                  `).join("") || `<tr><td colspan="7" class="muted">سندی ثبت نشده است.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          ` : ""}
+        </div>
+      `;
+    })() : ""}
+
     ${subTab === "CHEQUES" ? `
       <div class="card">
         ${cheques.map((c) => `
@@ -952,18 +1311,42 @@ export function renderAccountingView(state) {
     ${subTab === "PURCHASES" ? `
       <div class="card">
         <div class="section-header">
-          <strong>تأمین‌کنندگان (${toPersianDigits(suppliers.length)}) و فاکتورهای خرید (${toPersianDigits(purchases.length)})</strong>
+          <strong>تأمین‌کنندگان و پیمانکاران جزء (${toPersianDigits(suppliers.length)})</strong>
           <button class="btn btn-outline btn-sm" data-act="new-supplier">+ تأمین‌کننده جدید</button>
         </div>
+        ${suppliers.map((sp) => `
+          <div class="list-card">
+            <div class="list-row">
+              <div>
+                <strong>${escHtml(sp.name)}</strong>
+                <span class="badge badge-slate">${sp.personType === "NATURAL" ? "حقیقی" : "حقوقی"}</span>
+                ${sp.subcontractor ? `<span class="badge badge-amber">پیمانکار جزء</span>` : ""}
+                <div class="muted">شناسه/کد ملی: ${toPersianDigits(sp.nid || "-")} • کد اقتصادی: ${toPersianDigits(sp.eco || "-")} • تلفن: ${toPersianDigits(sp.phone || "-")}</div>
+              </div>
+              <button class="btn btn-outline btn-sm" data-edit-supplier="${escHtml(sp.id)}">ویرایش مشخصات مالیاتی</button>
+            </div>
+          </div>
+        `).join("") || `<div class="muted">تأمین‌کننده‌ای ثبت نشده است.</div>`}
+      </div>
+
+      <div class="card">
+        <div class="section-header">
+          <strong>فاکتورهای خرید و هزینه (${toPersianDigits(purchases.length)})</strong>
+          <button class="btn btn-primary btn-sm" data-act="new-purchase">+ ثبت خرید / هزینه</button>
+        </div>
         ${purchases.map((p) => {
-          const tot = (Number(p.amount) || 0) + (Number(p.vatAmount) || 0);
+          const wh = Number(p.withholdingTaxAmount) || 0;
+          const tot = Math.max(0, (Number(p.amount) || 0) + (Number(p.vatAmount) || 0) - wh);
           const due = Math.max(0, tot - (Number(p.paidAmount) || 0));
           return `
             <div class="list-card">
               <div class="list-row">
                 <div>
                   <strong>${escHtml(p.supplierName || "-")} (${escHtml(p.invoiceNo || "بدون شماره")})</strong>
-                  <div class="muted">${toPersianDigits(p.dateShamsi)} • کل: ${formatRial(tot)} • مانده: ${formatRial(due)} ${p.contractCode ? `• پیمان: ${escHtml(p.contractCode)}` : ""}</div>
+                  ${p.officialInvoice ? `<span class="badge badge-emerald">رسمی</span>` : `<span class="badge badge-slate">غیررسمی</span>`}
+                  ${p.vatCreditEligible ? `<span class="badge badge-teal">اعتبار VAT</span>` : ""}
+                  ${wh > 0 ? `<span class="badge badge-amber">تکلیفی ۱۰۴: ${formatRial(wh)}</span>` : ""}
+                  <div class="muted">${toPersianDigits(p.dateShamsi)} • خالص پرداختنی: ${formatRial(tot)} • مانده: ${formatRial(due)} ${p.contractCode ? `• پیمان: ${escHtml(p.contractCode)}` : ""}</div>
                 </div>
                 ${due > 0 ? `<button class="btn btn-emerald btn-sm" data-pay-purchase="${escHtml(p.id)}" data-due="${due}">تسویه کامل</button>` : `<span class="badge badge-emerald">تسویه ✓</span>`}
               </div>
@@ -1161,6 +1544,7 @@ export function renderManageView(state) {
             <button class="btn btn-outline" data-act="verify-cert">استعلام اصالت گواهینامه</button>
             ${(perm.canManageServicesAndSettings || perm.canManageCourses || perm.canEditCaseFinance) ? `<button class="btn btn-outline" data-act="sync-public-certs">همگام‌سازی گواهینامه‌ها در استعلام آنلاین</button>` : ""}
             ${perm.canManageServicesAndSettings ? `<button class="btn btn-outline" data-act="export-json-backup">خروجی پشتیبان JSON</button>` : ""}
+            ${(perm.canManageServicesAndSettings || perm.canAccessAccounting || perm.canManagePayroll) ? `<button class="btn btn-outline" data-act="open-fiscal-config">تنظیمات سال مالی، مالیات و بیمه</button>` : ""}
           </div>
         </div>
       </div>

@@ -546,6 +546,9 @@ fun ContractEditorDialog(
     var taxPctStr by remember { mutableStateOf(initial.withholdingTaxPercent.toString()) }
     var vatSubject by remember { mutableStateOf(initial.vatSubject) }
     var vatPctStr by remember { mutableStateOf(initial.vatPercent.toString()) }
+    var ssoWorkshopCode by remember { mutableStateOf(initial.ssoWorkshopCode) }
+    var ssoContractRowCode by remember { mutableStateOf(initial.ssoContractRowCode) }
+    var ssoCoefficientStr by remember { mutableStateOf(initial.ssoCoefficient.toString()) }
 
     val boqList = remember { mutableStateListOf<ContractBoqItem>().apply { addAll(initial.boqItems) } }
     var newBoqCode by remember { mutableStateOf("") }
@@ -770,6 +773,18 @@ fun ContractEditorDialog(
                         )
                     }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = ssoWorkshopCode, onValueChange = { ssoWorkshopCode = it }, label = { Text("کد کارگاه بیمه پیمان") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = ssoContractRowCode, onValueChange = { ssoContractRowCode = it }, label = { Text("ردیف پیمان م۳۸") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(
+                    value = ssoCoefficientStr,
+                    onValueChange = { ssoCoefficientStr = it },
+                    label = { Text("ضریب حق بیمه پیمانکاری (٪ - مثلاً ۷.۸ یا ۱۶.۶۷)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                 Text(
@@ -868,7 +883,10 @@ fun ContractEditorDialog(
                         boqItems = boqList.toList(),
                         serviceDomain = serviceDomain.name,
                         costCenter = costCenter.name,
-                        setadTenderNo = setadTenderNo.trim()
+                        setadTenderNo = setadTenderNo.trim(),
+                        ssoWorkshopCode = ssoWorkshopCode.trim(),
+                        ssoContractRowCode = ssoContractRowCode.trim(),
+                        ssoCoefficient = ShamsiCalendar.parseDoubleOrNull(ssoCoefficientStr) ?: 7.8
                     )
                     onSave(saved)
                 },

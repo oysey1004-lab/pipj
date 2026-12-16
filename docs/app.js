@@ -74,6 +74,7 @@ import {
 import {
   closeModal,
   openModal,
+  showBankAccountModal,
   showCaseDetailModal,
   showContractDetailModal,
   showCourseDetailModal,
@@ -97,6 +98,9 @@ import {
   showEditMeetingModal,
   showEditServiceTemplateModal,
   showEditStaffModal,
+  showEditSupplierModal,
+  showFiscalConfigModal,
+  showFixedAssetModal,
   showPayrollRunModal,
   showPublicClientLogoModal,
   showPublicFaqModal,
@@ -104,8 +108,35 @@ import {
   showPublicProjectModal,
   showPublicServiceModal,
   showSetLockDateModal,
+  showStaffLoanModal,
   showVerifyCertificateModal
 } from "./erp-modals.js";
+
+import {
+  buildAnnualTaxDossierCsvString,
+  buildDepreciationJournalLines,
+  buildMoadianCsvString,
+  buildMoadianInvoiceRows,
+  buildQuarterly169CsvString,
+  buildQuarterly169Summary,
+  buildSalaryTaxWpCsvString,
+  buildSalaryTaxWsCsvString,
+  buildSalaryTaxMonthlyRows,
+  buildSsoMonthlyRows,
+  buildStaffLoanGrantJournalLines,
+  buildTaminDskkarCsvString,
+  buildTaminDskworCsvString,
+  buildTrialBalanceCsvString,
+  computeAnnualTaxDossier,
+  computeAssetAnnualDepreciation,
+  computeMultiColumnTrialBalance,
+  downloadCsvFile,
+  downloadMoadianExcelXml,
+  matchBankStatementRows,
+  parseBankStatementCsv,
+  parseFiscalConfig,
+  serializeFiscalConfig
+} from "./erp-tax-compliance.mjs";
 
 import {
   fileToCompressedPngOrJpegBase64,
@@ -155,6 +186,9 @@ const state = {
   cheques: [],
   suppliers: [],
   purchases: [],
+  bankAccounts: [],
+  staffLoans: [],
+  fixedAssets: [],
   invites: [],
   publicSite: null,
   contractSubCache: {},
@@ -170,6 +204,14 @@ const state = {
     accSubTab: "JOURNALS",
     accSearch: "",
     accCcFilter: "ALL",
+    subLedgerFilter: "ALL",
+    taxSubTab: "MOADIAN",
+    taxYear: currentShamsiYear(),
+    taxQuarter: 0,
+    tbFrom: "",
+    tbTo: "",
+    reconcileBankCode: "110",
+    reconcileMatches: [],
     manageSubTab: "TEAM"
   },
   pendingInviteCode: "",
@@ -539,17 +581,27 @@ function subscribeWorkspaceData() {
     listenFinanceCol("cheques", "cheques");
     listenFinanceCol("suppliers", "suppliers");
     listenFinanceCol("purchases", "purchases");
+    listenFinanceCol("bankAccounts", "bankAccounts");
+    listenFinanceCol("fixedAssets", "fixedAssets");
   } else {
     state.journals = [];
     state.cheques = [];
     state.suppliers = [];
     state.purchases = [];
+    state.bankAccounts = [];
+    state.fixedAssets = [];
   }
 
   if (perm.canManagePayroll) {
     listenFinanceCol("payrollRuns", "payrollRuns");
   } else {
     state.payrollRuns = [];
+  }
+
+  if (perm.canAccessAccounting || perm.canManagePayroll) {
+    listenFinanceCol("staffLoans", "staffLoans");
+  } else {
+    state.staffLoans = [];
   }
 
   if (perm.isAdmin) {
@@ -589,7 +641,8 @@ const WS_ADMIN_UPDATABLE_KEYS = [
   "bankInfo", "terms", "vatPercent", "defaultCommPercent", "certPrefix", "certNextSeq",
   "certIncludeYear", "lockDateShamsi", "directorName", "directorSignatureBase64",
   "techDirectorName", "techDirectorSignatureBase64", "stampImageBase64",
-  "useDigitalStampOnPdf", "defaultCertLayoutJson", "invoiceLayoutJson", "reportSidebarLogos", "examPortalBaseUrl"
+  "useDigitalStampOnPdf", "defaultCertLayoutJson", "invoiceLayoutJson", "fiscalConfigJson",
+  "reportSidebarLogos", "examPortalBaseUrl"
 ];
 
 const CASE_FINANCE_ONLY_KEYS = [
@@ -599,7 +652,8 @@ const CASE_FINANCE_ONLY_KEYS = [
   "description", "lineItems", "discount", "subTotal", "netAmount", "vatAmount",
   "paidAmount", "payments", "expertId", "expertUid", "expertName", "visitDateShamsi", "projectAddress", "kind",
   "trackingCode", "issuedDateShamsi", "validUntilShamsi", "commissionAmount",
-  "fieldExpenseAmount", "caseExpenses", "contractId", "contractCode", "contractTitle", "renewed"
+  "fieldExpenseAmount", "caseExpenses", "contractId", "contractCode", "contractTitle",
+  "moadianInvoiceType", "moadianSubject", "moadianSettlement", "moadianTaxId", "moadianRefTaxId", "renewed"
 ];
 
 const CASE_INSPECTOR_UPDATABLE_KEYS = [
@@ -613,6 +667,7 @@ const CASE_FINANCE_UPDATABLE_KEYS = Array.from(new Set([...CASE_FINANCE_ONLY_KEY
 const CONTRACT_UPDATABLE_KEYS = [
   "contractCode", "title", "clientId", "clientName", "subject", "projectAddress", "gpsCoords",
   "managerId", "managerName", "contractType", "serviceDomain", "costCenter", "setadTenderNo",
+  "ssoWorkshopCode", "ssoContractRowCode", "ssoCoefficient",
   "signedDateShamsi", "startDateShamsi", "endDateShamsi", "status", "initialAmount", "boqCoefficient",
   "prepaymentPercent", "prepaymentReceived", "performanceRetentionPercent", "insuranceRetentionPercent",
   "withholdingTaxPercent", "vatSubject", "vatPercent", "boqItems", "addenda", "guarantees"
@@ -728,7 +783,10 @@ const actions = {
       journals: state.journals,
       cheques: state.cheques,
       suppliers: state.suppliers,
-      purchases: state.purchases
+      purchases: state.purchases,
+      bankAccounts: state.bankAccounts,
+      staffLoans: state.staffLoans,
+      fixedAssets: state.fixedAssets
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -1217,7 +1275,7 @@ const actions = {
   },
 
   // ---- Accounting Journals ----
-  async postJournalEntry({ dateShamsi, memo, costCenter, lines, refNo = "", staffId = "", contractId = "", contractCode = "" }) {
+  async postJournalEntry({ dateShamsi, memo, costCenter, lines, refNo = "", staffId = "", contractId = "", contractCode = "", bankAccountId = "" }) {
     const d = dateShamsi || todayShamsi();
     ensurePeriodUnlocked(d);
     if (!isJournalBalanced(lines)) throw new Error("سند حسابداری تراز نیست.");
@@ -1244,9 +1302,224 @@ const actions = {
     };
     if (contractId) payload.contractId = String(contractId).slice(0, 128);
     if (contractCode) payload.contractCode = String(contractCode).slice(0, 60);
+    if (bankAccountId) payload.bankAccountId = String(bankAccountId).slice(0, 128);
     await setDoc(doc(db, "workspaces", ws.id, "journalEntries", id), payload);
     toast(`سند حسابداری #${toPersianDigits(entryNo)} ثبت شد.`);
     return id;
+  },
+
+  async saveFiscalConfig(cfg) {
+    const cleanJson = serializeFiscalConfig(cfg);
+    const upd = {
+      fiscalConfigJson: cleanJson,
+      updatedAt: serverTimestamp()
+    };
+    if (state.perm.isAdmin && cfg?.vatPercent !== undefined) {
+      upd.vatPercent = Math.max(0, Math.min(100, Number(cfg.vatPercent) || 0));
+    }
+    await updateDoc(doc(db, "workspaces", state.workspace.id), upd);
+    state.workspace.fiscalConfigJson = cleanJson;
+    if (upd.vatPercent !== undefined) state.workspace.vatPercent = upd.vatPercent;
+    toast("تنظیمات سال مالی، مالیات و بیمه ذخیره شد ✓");
+  },
+
+  async saveBankAccount(b) {
+    const ws = state.workspace;
+    const isEdit = !!(b && b.id);
+    const id = isEdit ? b.id : newDocId("bank");
+    const payload = {
+      financeUids: financeUidsOf(ws),
+      accountCode: toLatinDigits(String(b.accountCode || "1101")).trim().slice(0, 20),
+      bankName: String(b.bankName || "").trim().slice(0, 160),
+      branchName: String(b.branchName || "").trim().slice(0, 120),
+      branchCode: toLatinDigits(String(b.branchCode || "")).trim().slice(0, 40),
+      accountNumber: toLatinDigits(String(b.accountNumber || "")).trim().slice(0, 60),
+      sheba: toLatinDigits(String(b.sheba || "")).trim().slice(0, 40),
+      cardNumber: toLatinDigits(String(b.cardNumber || "")).trim().slice(0, 40),
+      openingBalance: Math.max(0, Number(b.openingBalance) || 0),
+      posTerminal: Boolean(b.posTerminal),
+      active: b.active !== false,
+      updatedAt: serverTimestamp()
+    };
+    if (isEdit) {
+      await updateDoc(doc(db, "workspaces", ws.id, "bankAccounts", id), payload);
+      toast(`حساب بانکی «${payload.bankName}» به‌روزرسانی شد ✓`);
+    } else {
+      await setDoc(doc(db, "workspaces", ws.id, "bankAccounts", id), {
+        workspaceId: ws.id,
+        createdByUid: state.uid,
+        ...payload,
+        createdAt: serverTimestamp()
+      });
+      toast(`حساب بانکی «${payload.bankName}» ثبت شد ✓`);
+    }
+  },
+
+  async deleteBankAccount(id) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "bankAccounts", id));
+    toast("حساب بانکی حذف شد.");
+  },
+
+  async saveFixedAsset(a) {
+    try {
+      const ws = state.workspace;
+      const isEdit = !!(a && a.id);
+      const id = isEdit ? a.id : newDocId("ast");
+      const purchaseDateShamsi = toLatinDigits(String(a.purchaseDateShamsi || todayShamsi())).trim().slice(0, 20);
+      const costCenter = ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"].includes(a.costCenter) ? a.costCenter : "GENERAL";
+      const purchaseCost = Math.max(0, Number(a.purchaseCost) || 0);
+      const payload = {
+        financeUids: financeUidsOf(ws),
+        assetTag: String(a.assetTag || "").trim().slice(0, 60),
+        name: String(a.name || "").trim().slice(0, 200),
+        categoryCode: String(a.categoryCode || "1700").trim().slice(0, 20),
+        purchaseDateShamsi,
+        purchaseCost,
+        salvageValue: Math.max(0, Number(a.salvageValue) || 0),
+        usefulLifeYears: Math.max(1, Math.min(100, Math.floor(Number(a.usefulLifeYears) || 5))),
+        depreciationMethod: a.depreciationMethod === "DECLINING_BALANCE" ? "DECLINING_BALANCE" : "STRAIGHT_LINE",
+        annualRatePercent: Math.max(0, Math.min(100, Number(a.annualRatePercent) || 20)),
+        accumulatedDepreciation: Math.max(0, Number(a.accumulatedDepreciation) || 0),
+        lastDepreciationYear: Math.max(0, Math.min(2000, Math.floor(Number(a.lastDepreciationYear) || 0))),
+        costCenter,
+        disposed: Boolean(a.disposed),
+        disposedDateShamsi: String(a.disposedDateShamsi || "").slice(0, 20),
+        disposalProceeds: Math.max(0, Number(a.disposalProceeds) || 0),
+        note: String(a.note || "").trim().slice(0, 400),
+        updatedAt: serverTimestamp()
+      };
+      if (isEdit) {
+        await updateDoc(doc(db, "workspaces", ws.id, "fixedAssets", id), stripUndefined(payload));
+        toast(`دارایی ثابت «${payload.name}» به‌روزرسانی شد ✓`);
+      } else {
+        if (a.postJournal && purchaseCost > 0) {
+          await actions.postJournalEntry({
+            dateShamsi: purchaseDateShamsi,
+            memo: `خرید دارایی ثابت: ${payload.name} (${payload.assetTag || id})`,
+            costCenter,
+            lines: [
+              { accountCode: "1700", debit: purchaseCost, credit: 0, description: payload.name },
+              { accountCode: "1100", debit: 0, credit: purchaseCost, description: `پرداخت بابت خرید ${payload.name}` }
+            ],
+            refNo: payload.assetTag || id
+          });
+        }
+        await setDoc(doc(db, "workspaces", ws.id, "fixedAssets", id), stripUndefined({
+          workspaceId: ws.id,
+          createdByUid: state.uid,
+          ...payload,
+          createdAt: serverTimestamp()
+        }));
+        toast(`دارایی ثابت «${payload.name}» ثبت شد ✓`);
+      }
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async deleteFixedAsset(id) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "fixedAssets", id));
+    toast("دارایی ثابت حذف شد.");
+  },
+
+  async postAnnualDepreciation(targetYear) {
+    try {
+      const y = Math.floor(Number(targetYear) || currentShamsiYear());
+      const depDate = `${y}/12/29`;
+      ensurePeriodUnlocked(depDate);
+      const assets = state.fixedAssets || [];
+      const lines = buildDepreciationJournalLines(assets, y);
+      if (lines.length < 2) {
+        return toast(`دارایی استهلاک‌پذیری برای سال ${toPersianDigits(y)} یافت نشد یا استهلاک این سال قبلاً ثبت شده است.`);
+      }
+      await actions.postJournalEntry({
+        dateShamsi: depDate,
+        memo: `ثبت هزینه استهلاک سالانه دارایی‌های ثابت ماده ۱۴۹ — سال ${toPersianDigits(y)}`,
+        costCenter: "GENERAL",
+        lines,
+        refNo: `DEP-${y}`
+      });
+      for (const a of assets) {
+        const amt = computeAssetAnnualDepreciation(a, y);
+        if (amt > 0) {
+          await updateDoc(doc(db, "workspaces", state.workspace.id, "fixedAssets", a.id), {
+            accumulatedDepreciation: (Number(a.accumulatedDepreciation) || 0) + amt,
+            lastDepreciationYear: y,
+            updatedAt: serverTimestamp()
+          });
+        }
+      }
+      toast(`سند استهلاک سال ${toPersianDigits(y)} صادر و انباشته دارایی‌ها به‌روزرسانی شد ✓`);
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async saveStaffLoan(loan) {
+    try {
+      const ws = state.workspace;
+      const isEdit = !!(loan && loan.id);
+      const id = isEdit ? loan.id : newDocId("loan");
+      if (isEdit) {
+        const remainingAmount = Math.max(0, Number(loan.remainingAmount) || 0);
+        await updateDoc(doc(db, "workspaces", ws.id, "staffLoans", id), {
+          financeUids: financeUidsOf(ws),
+          remainingAmount,
+          installmentCount: Math.max(1, Math.min(120, Math.floor(Number(loan.installmentCount) || 1))),
+          paidInstallments: Math.max(0, Math.min(120, Math.floor(Number(loan.paidInstallments) || 0))),
+          monthlyInstallment: Math.max(0, Number(loan.monthlyInstallment) || 0),
+          status: remainingAmount <= 0 ? "SETTLED" : "ACTIVE",
+          note: String(loan.note || "").trim().slice(0, 400),
+          updatedAt: serverTimestamp()
+        });
+        toast("وام پرسنلی به‌روزرسانی شد ✓");
+      } else {
+        const principalAmount = Math.max(0, Number(loan.principalAmount) || 0);
+        const remainingAmount = Math.max(0, Number(loan.remainingAmount ?? principalAmount) || 0);
+        const grantDateShamsi = toLatinDigits(String(loan.grantDateShamsi || todayShamsi())).trim().slice(0, 20);
+        if (loan.postJournal && state.perm.canAccessAccounting) {
+          const jLines = buildStaffLoanGrantJournalLines(loan, loan.bankAccountCode || "1100");
+          if (jLines.length >= 2) {
+            await actions.postJournalEntry({
+              dateShamsi: grantDateShamsi,
+              memo: `پرداخت وام پرسنلی به ${loan.staffName || ""}`,
+              costCenter: "GENERAL",
+              lines: jLines,
+              refNo: `LOAN-${id}`,
+              staffId: loan.staffId || "",
+              bankAccountId: loan.bankAccountId || ""
+            });
+          }
+        }
+        await setDoc(doc(db, "workspaces", ws.id, "staffLoans", id), stripUndefined({
+          workspaceId: ws.id,
+          financeUids: financeUidsOf(ws),
+          createdByUid: state.uid,
+          staffId: loan.staffId,
+          staffName: String(loan.staffName || "").slice(0, 160),
+          grantDateShamsi,
+          principalAmount,
+          remainingAmount,
+          installmentCount: Math.max(1, Math.min(120, Math.floor(Number(loan.installmentCount) || 12))),
+          paidInstallments: Math.max(0, Math.min(120, Math.floor(Number(loan.paidInstallments) || 0))),
+          monthlyInstallment: Math.max(0, Number(loan.monthlyInstallment) || 0),
+          startPeriodLabel: String(loan.startPeriodLabel || "").slice(0, 20),
+          bankAccountId: String(loan.bankAccountId || "").slice(0, 128),
+          status: remainingAmount <= 0 ? "SETTLED" : "ACTIVE",
+          note: String(loan.note || "").trim().slice(0, 400),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        }));
+        toast(`وام پرسنلی «${loan.staffName}» ثبت شد ✓`);
+      }
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async deleteStaffLoan(id) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "staffLoans", id));
+    toast("وام پرسنلی حذف شد.");
   },
 
   async confirmCaseInvoice(caseItem) {
@@ -2136,8 +2409,21 @@ const actions = {
     const y = Number(today.slice(0, 4)) || 1405;
     const m = Number(today.slice(5, 7)) || 1;
     const periodLabel = `${y}/${String(m).padStart(2, "0")}`;
-    const slips = activeStaff.map((s) => computePayrollSlip(s));
     const ws = state.workspace;
+    const fiscalConfig = parseFiscalConfig(ws?.fiscalConfigJson, ws?.vatPercent);
+    const slips = activeStaff.map((s) => {
+      const activeLoan = (state.staffLoans || []).find(
+        (ln) => ln.staffId === s.id && ln.status === "ACTIVE" && (Number(ln.remainingAmount) || 0) > 0
+      );
+      const autoLoanInstallment = activeLoan
+        ? Math.min(Number(activeLoan.remainingAmount) || 0, Number(activeLoan.monthlyInstallment) || 0)
+        : 0;
+      return computePayrollSlip(s, {
+        fiscalConfig,
+        loanInstallmentDeduction: autoLoanInstallment,
+        loanId: activeLoan?.id || ""
+      });
+    });
     const id = newDocId("pay");
     await setDoc(doc(db, "workspaces", ws.id, "payrollRuns", id), {
       workspaceId: ws.id,
@@ -2166,11 +2452,11 @@ const actions = {
     toast("فیش‌های حقوق به‌روزرسانی شد.");
   },
 
-  async finalizePayrollRun(pr) {
+  async finalizePayrollRun(pr, bankAccountCode = "1100", bankAccountId = "") {
     try {
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
-      const lines = buildPayrollJournalLines(pr, false);
+      const lines = buildPayrollJournalLines(pr, false, bankAccountCode || "1100");
       let jeId = "";
       if (lines.length >= 2) {
         jeId = await actions.postJournalEntry({
@@ -2178,39 +2464,64 @@ const actions = {
           memo: `ثبت سند حقوق پرسنل دوره ${pr.periodLabel}`,
           costCenter: pr.defaultCostCenter || "GENERAL",
           lines,
-          refNo: `PAY-${pr.periodLabel}`
+          refNo: `PAY-${pr.periodLabel}`,
+          bankAccountId: bankAccountId || ""
         });
       }
-      await updateDoc(doc(db, "workspaces", state.workspace.id, "payrollRuns", pr.id), {
+      for (const sl of pr.slips || []) {
+        const deduct = Math.max(0, Number(sl.loanInstallmentDeduction) || 0);
+        if (deduct > 0) {
+          const loan = sl.loanId
+            ? (state.staffLoans || []).find((ln) => ln.id === sl.loanId)
+            : (state.staffLoans || []).find((ln) => ln.staffId === sl.staffId && ln.status === "ACTIVE" && (Number(ln.remainingAmount) || 0) > 0);
+          if (loan && loan.status === "ACTIVE") {
+            const nextRem = Math.max(0, (Number(loan.remainingAmount) || 0) - deduct);
+            await updateDoc(doc(db, "workspaces", state.workspace.id, "staffLoans", loan.id), {
+              financeUids: financeUidsOf(state.workspace),
+              remainingAmount: nextRem,
+              paidInstallments: Math.min(120, (Number(loan.paidInstallments) || 0) + 1),
+              status: nextRem <= 0 ? "SETTLED" : "ACTIVE",
+              updatedAt: serverTimestamp()
+            });
+          }
+        }
+      }
+      await updateDoc(doc(db, "workspaces", state.workspace.id, "payrollRuns", pr.id), stripUndefined({
         status: "FINALIZED",
         journalEntryId: jeId,
+        bankAccountId: bankAccountId ? String(bankAccountId).slice(0, 128) : undefined,
         updatedAt: serverTimestamp()
-      });
+      }));
       toast("لیست حقوق نهایی و سند حسابداری آن ثبت شد.");
     } catch (e) {
       toast(e.message);
     }
   },
 
-  async disbursePayrollRun(run) {
+  async disbursePayrollRun(run, bankAccountCode = "1100", bankAccountId = "") {
     try {
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
-      const lines = buildPayrollDisbursementJournalLines(run);
+      const resolvedBankCode = bankAccountCode && bankAccountCode !== "1100"
+        ? bankAccountCode
+        : ((state.bankAccounts || []).find((b) => b.id === (bankAccountId || run.bankAccountId))?.accountCode || "1100");
+      const lines = buildPayrollDisbursementJournalLines(run, resolvedBankCode);
       if (lines.length >= 2) {
         await actions.postJournalEntry({
           dateShamsi: today,
           memo: `پرداخت بانکی حقوق پرسنل دوره ${run.periodLabel}`,
           costCenter: run.defaultCostCenter || "GENERAL",
           lines,
-          refNo: `PAY-BANK-${run.periodLabel}`
+          refNo: `PAY-BANK-${run.periodLabel}`,
+          bankAccountId: bankAccountId || run.bankAccountId || ""
         });
       }
-      await updateDoc(doc(db, "workspaces", state.workspace.id, "payrollRuns", run.id), {
+      await updateDoc(doc(db, "workspaces", state.workspace.id, "payrollRuns", run.id), stripUndefined({
         bankDisbursed: true,
         disbursedDateShamsi: today,
+        bankAccountId: (bankAccountId || run.bankAccountId) ? String(bankAccountId || run.bankAccountId).slice(0, 128) : undefined,
         updatedAt: serverTimestamp()
-      });
+      }));
       toast("پرداخت بانکی حقوق ثبت و سند تسویه صادر شد ✓");
     } catch (e) {
       toast(e.message);
@@ -2336,16 +2647,43 @@ const actions = {
   async createSupplier(sp) {
     const ws = state.workspace;
     const id = newDocId("sup");
-    await setDoc(doc(db, "workspaces", ws.id, "suppliers", id), {
+    await setDoc(doc(db, "workspaces", ws.id, "suppliers", id), stripUndefined({
       workspaceId: ws.id,
       financeUids: financeUidsOf(ws),
       createdByUid: state.uid,
       name: String(sp.name || "").trim().slice(0, 200),
       phone: String(sp.phone || "").trim().slice(0, 60),
+      personType: sp.personType === "NATURAL" ? "NATURAL" : "LEGAL",
+      nid: toLatinDigits(String(sp.nid || "")).trim().slice(0, 40),
+      eco: toLatinDigits(String(sp.eco || "")).trim().slice(0, 40),
+      reg: toLatinDigits(String(sp.reg || "")).trim().slice(0, 40),
+      post: toLatinDigits(String(sp.post || "")).trim().slice(0, 40),
+      addr: String(sp.addr || "").trim().slice(0, 400),
+      vatSubject: sp.vatSubject !== false,
+      subcontractor: Boolean(sp.subcontractor),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
-    });
+    }));
     toast(`تأمین‌کننده «${sp.name}» ثبت شد.`);
+  },
+
+  async updateSupplier(supplierId, sp) {
+    const ws = state.workspace;
+    await updateDoc(doc(db, "workspaces", ws.id, "suppliers", supplierId), stripUndefined({
+      financeUids: financeUidsOf(ws),
+      name: String(sp.name || "").trim().slice(0, 200),
+      phone: String(sp.phone || "").trim().slice(0, 60),
+      personType: sp.personType === "NATURAL" ? "NATURAL" : "LEGAL",
+      nid: toLatinDigits(String(sp.nid || "")).trim().slice(0, 40),
+      eco: toLatinDigits(String(sp.eco || "")).trim().slice(0, 40),
+      reg: toLatinDigits(String(sp.reg || "")).trim().slice(0, 40),
+      post: toLatinDigits(String(sp.post || "")).trim().slice(0, 40),
+      addr: String(sp.addr || "").trim().slice(0, 400),
+      vatSubject: sp.vatSubject !== false,
+      subcontractor: Boolean(sp.subcontractor),
+      updatedAt: serverTimestamp()
+    }));
+    toast("مشخصات مالیاتی تأمین‌کننده به‌روزرسانی شد ✓");
   },
 
   async createPurchase(p) {
@@ -2356,20 +2694,30 @@ const actions = {
       const id = newDocId("pur");
       const amount = Math.max(0, Number(p.amount) || 0);
       const vatAmount = Math.max(0, Number(p.vatAmount) || 0);
-      const total = amount + vatAmount;
+      const withholdingTaxAmount = Math.max(0, Number(p.withholdingTaxAmount) || 0);
+      const officialInvoice = p.officialInvoice !== false;
+      const vatCreditEligible = officialInvoice && p.vatCreditEligible !== false;
+      const netPayable = Math.max(0, amount + vatAmount - withholdingTaxAmount);
       const payNow = !!p.payImmediately;
-      const lines = [
-        { accountCode: p.accountCode || "5300", debit: amount, credit: 0, description: `خرید / هزینه ${p.invoiceNo || p.supplierName}` }
-      ];
-      if (vatAmount > 0) {
+      const bankCode = (payNow && p.bankAccountCode) ? p.bankAccountCode : "1100";
+      const lines = [];
+      if (vatAmount > 0 && vatCreditEligible) {
+        lines.push({ accountCode: p.accountCode || "5300", debit: amount, credit: 0, description: `خرید / هزینه ${p.invoiceNo || p.supplierName}` });
         lines.push({ accountCode: "1400", debit: vatAmount, credit: 0, description: `مالیات ارزش افزوده خرید (${p.supplierName})` });
+      } else {
+        lines.push({ accountCode: p.accountCode || "5300", debit: amount + vatAmount, credit: 0, description: `خرید / هزینه ${p.invoiceNo || p.supplierName}` });
       }
-      lines.push({
-        accountCode: payNow ? "1100" : "2200",
-        debit: 0,
-        credit: total,
-        description: payNow ? `پرداخت نقدی فاکتور خرید ${p.supplierName}` : `بدهی به ${p.supplierName}`
-      });
+      if (withholdingTaxAmount > 0) {
+        lines.push({ accountCode: "2320", debit: 0, credit: withholdingTaxAmount, description: `مالیات تکلیفی ماده ۱۰۴ (${p.supplierName})` });
+      }
+      if (netPayable > 0) {
+        lines.push({
+          accountCode: payNow ? bankCode : "2200",
+          debit: 0,
+          credit: netPayable,
+          description: payNow ? `پرداخت نقدی فاکتور خرید ${p.supplierName}` : `بدهی به ${p.supplierName}`
+        });
+      }
       await actions.postJournalEntry({
         dateShamsi: d,
         memo: `ثبت فاکتور خرید ${p.invoiceNo || ""} از ${p.supplierName}`,
@@ -2377,7 +2725,8 @@ const actions = {
         lines,
         refNo: `PUR-${p.invoiceNo || id}`,
         contractId: p.contractId || "",
-        contractCode: p.contractCode || ""
+        contractCode: p.contractCode || "",
+        bankAccountId: payNow ? (p.bankAccountId || "") : ""
       });
       await setDoc(doc(db, "workspaces", ws.id, "purchases", id), stripUndefined({
         workspaceId: ws.id,
@@ -2393,7 +2742,13 @@ const actions = {
         contractCode: p.contractCode || "",
         amount,
         vatAmount,
-        paidAmount: payNow ? total : 0,
+        paidAmount: payNow ? netPayable : 0,
+        officialInvoice,
+        vatCreditEligible,
+        moadianTaxId: p.moadianTaxId ? toLatinDigits(String(p.moadianTaxId)).slice(0, 64) : undefined,
+        withholdingTaxAmount,
+        bankAccountId: payNow && p.bankAccountId ? String(p.bankAccountId).slice(0, 128) : undefined,
+        description: p.description ? String(p.description).slice(0, 500) : undefined,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       }));
@@ -2409,8 +2764,9 @@ const actions = {
       if (!p) return;
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
-      const tot = (Number(p.amount) || 0) + (Number(p.vatAmount) || 0);
+      const tot = Math.max(0, (Number(p.amount) || 0) + (Number(p.vatAmount) || 0) - (Number(p.withholdingTaxAmount) || 0));
       const payAmt = Math.max(0, Number(due) || tot - (Number(p.paidAmount) || 0));
+      const bankCode = (state.bankAccounts || []).find((b) => b.id === p.bankAccountId)?.accountCode || "1100";
       if (payAmt > 0) {
         await actions.postJournalEntry({
           dateShamsi: today,
@@ -2418,14 +2774,16 @@ const actions = {
           costCenter: p.costCenter || "GENERAL",
           lines: [
             { accountCode: "2200", debit: payAmt, credit: 0, description: `تسویه حساب ${p.supplierName}` },
-            { accountCode: "1100", debit: 0, credit: payAmt, description: `پرداخت از بانک بابت خرید ${p.invoiceNo || ""}` }
+            { accountCode: bankCode, debit: 0, credit: payAmt, description: `پرداخت از بانک بابت خرید ${p.invoiceNo || ""}` }
           ],
           refNo: `PUR-PAY-${p.invoiceNo || purId}`,
           contractId: p.contractId || "",
-          contractCode: p.contractCode || ""
+          contractCode: p.contractCode || "",
+          bankAccountId: p.bankAccountId || ""
         });
       }
       await updateDoc(doc(db, "workspaces", state.workspace.id, "purchases", purId), {
+        financeUids: financeUidsOf(state.workspace),
         paidAmount: tot,
         updatedAt: serverTimestamp()
       });
@@ -2533,7 +2891,7 @@ const actions = {
       workspaceId: ws.id,
       memberUids: memberUidsOf(ws),
       createdByUid: state.uid,
-      ...pickKeys(cl, ["name", "nid", "eco", "reg", "phone", "post", "addr", "contact"]),
+      ...pickKeys(cl, ["name", "nid", "eco", "reg", "phone", "post", "addr", "contact", "personType"]),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp()
     }));
@@ -2542,7 +2900,7 @@ const actions = {
 
   async updateClient(clientId, cl) {
     await updateDoc(doc(db, "workspaces", state.workspace.id, "clients", clientId), {
-      ...stripUndefined(pickKeys(cl, ["name", "nid", "eco", "reg", "phone", "post", "addr", "contact"])),
+      ...stripUndefined(pickKeys(cl, ["name", "nid", "eco", "reg", "phone", "post", "addr", "contact", "personType"])),
       updatedAt: serverTimestamp()
     });
     toast("اطلاعات کارفرما به‌روزرسانی شد.");
@@ -2638,6 +2996,8 @@ const actions = {
       name: String(svc.name || "خدمت جدید").slice(0, 160),
       category: ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"].includes(svc.category) ? svc.category : "INSPECTION",
       reportTitle: svc.reportTitle || "",
+      moadianServiceId: toLatinDigits(String(svc.moadianServiceId || "")).trim().slice(0, 40),
+      vatExempt: Boolean(svc.vatExempt),
       subItems: (svc.subItems || []).slice(0, 100),
       specFields: svc.specFields || [],
       tests: (svc.tests || []).slice(0, 200),
@@ -2655,6 +3015,8 @@ const actions = {
       name: String(svc.name || "خدمت").slice(0, 160),
       category: ["INSPECTION", "TRAINING", "CONTRACTING", "GENERAL"].includes(svc.category) ? svc.category : "INSPECTION",
       reportTitle: svc.reportTitle || "",
+      moadianServiceId: toLatinDigits(String(svc.moadianServiceId || "")).trim().slice(0, 40),
+      vatExempt: Boolean(svc.vatExempt),
       subItems: (svc.subItems || []).slice(0, 100),
       specFields: svc.specFields || [],
       tests: (svc.tests || []).slice(0, 200),
@@ -2735,13 +3097,19 @@ const actions = {
         "role", "roles", "useCustomPermissions", "customPermissions",
         "commissionMode", "commissionRate", "partnerSharePercent", "pettyCashBalance", "active",
         "personnelCode", "insuranceNo", "hireDateShamsi", "employmentType",
-        "baseSalary", "housingAllowance", "foodAllowance", "childAllowance", "annualLeaveDays", "insured"
+        "baseSalary", "housingAllowance", "foodAllowance", "childAllowance", "annualLeaveDays", "insured",
+        "fatherName", "birthCertNo", "birthDateShamsi", "issuanceCity", "gender", "nationality",
+        "married", "childrenCount", "ssoJobCode", "ssoJobTitle", "endDateShamsi",
+        "dailyWageMode", "maritalAllowance", "sanavatMonthlyReserve"
       ];
     } else if (perm.canManagePayroll) {
       allowedStaffKeys = [
         "bankAccount", "signatureImageBase64", "commissionMode", "commissionRate",
         "pettyCashBalance", "personnelCode", "insuranceNo", "hireDateShamsi", "employmentType",
-        "baseSalary", "housingAllowance", "foodAllowance", "childAllowance", "annualLeaveDays", "insured"
+        "baseSalary", "housingAllowance", "foodAllowance", "childAllowance", "annualLeaveDays", "insured",
+        "fatherName", "birthCertNo", "birthDateShamsi", "issuanceCity", "gender", "nationality",
+        "married", "childrenCount", "ssoJobCode", "ssoJobTitle", "endDateShamsi",
+        "dailyWageMode", "maritalAllowance", "sanavatMonthlyReserve"
       ];
     } else if (isSelf) {
       allowedStaffKeys = ["name", "phone", "email", "signatureImageBase64"];
@@ -2755,6 +3123,12 @@ const actions = {
     }
     if (cleanStaffUpd.annualLeaveDays !== undefined) {
       cleanStaffUpd.annualLeaveDays = Math.max(0, Math.min(365, Math.floor(Number(cleanStaffUpd.annualLeaveDays) || 0)));
+    }
+    if (cleanStaffUpd.childrenCount !== undefined) {
+      cleanStaffUpd.childrenCount = Math.max(0, Math.min(20, Math.floor(Number(cleanStaffUpd.childrenCount) || 0)));
+    }
+    if (cleanStaffUpd.gender !== undefined) {
+      cleanStaffUpd.gender = cleanStaffUpd.gender === "FEMALE" ? "FEMALE" : "MALE";
     }
     if (cleanStaffUpd.signatureImageBase64 !== undefined) {
       cleanStaffUpd.signatureImageBase64 = String(cleanStaffUpd.signatureImageBase64 || "").slice(0, 250000);
@@ -3805,8 +4179,23 @@ function bindMainViewEvents() {
   document.querySelectorAll("[data-contract-domain]").forEach((b) => { b.onclick = () => { state.ui.contractDomainFilter = b.dataset.contractDomain; renderApp(); }; });
   document.querySelectorAll("[data-course-mode]").forEach((b) => { b.onclick = () => { state.ui.courseModeFilter = b.dataset.courseMode; renderApp(); }; });
   document.querySelectorAll("[data-admin-tab]").forEach((b) => { b.onclick = () => { state.ui.adminSubTab = b.dataset.adminTab; renderApp(); }; });
-  document.querySelectorAll("[data-acc-tab]").forEach((b) => { b.onclick = () => { state.ui.accSubTab = b.dataset.accTab; renderApp(); }; });
+  document.querySelectorAll("[data-acc-tab]").forEach((b) => {
+    b.onclick = () => {
+      state.ui.accSubTab = b.dataset.accTab;
+      if ((b.dataset.accTab === "SUB_LEDGERS" || b.dataset.accTab === "TAX") && (state.contracts || []).length) {
+        const missing = state.contracts.filter((c) => !state.contractSubCache?.[c.id]);
+        if (missing.length) {
+          Promise.all(missing.map((c) => actions.loadContractSubcollections(c.id).catch(() => null))).then(() => renderApp());
+        }
+      }
+      renderApp();
+    };
+  });
   document.querySelectorAll("[data-acc-cc]").forEach((b) => { b.onclick = () => { state.ui.accCcFilter = b.dataset.accCc; renderApp(); }; });
+  document.querySelectorAll("[data-subledger-filter]").forEach((b) => { b.onclick = () => { state.ui.subLedgerFilter = b.dataset.subledgerFilter; renderApp(); }; });
+  document.querySelectorAll("[data-tax-tab]").forEach((b) => { b.onclick = () => { state.ui.taxSubTab = b.dataset.taxTab; renderApp(); }; });
+  document.querySelectorAll("[data-tax-year]").forEach((sel) => { sel.onchange = () => { state.ui.taxYear = Number(sel.value) || currentShamsiYear(); renderApp(); }; });
+  document.querySelectorAll("[data-tax-quarter]").forEach((sel) => { sel.onchange = () => { state.ui.taxQuarter = Number(sel.value) || 0; renderApp(); }; });
   document.querySelectorAll("[data-manage-tab]").forEach((b) => { b.onclick = () => { state.ui.manageSubTab = b.dataset.manageTab; renderApp(); }; });
 
   // Open Detail Modals
@@ -3920,6 +4309,80 @@ function bindMainViewEvents() {
           return toast("فایل CSV صورت‌های مالی دانلود شد ✓");
         }
         case "print-all-eq-qr": return printEquipmentQrSheet(state.equipment, state);
+        case "open-fiscal-config": return showFiscalConfigModal(state, actions);
+        case "new-bank": return showBankAccountModal(null, state, actions);
+        case "new-asset": return showFixedAssetModal(null, state, actions);
+        case "post-depreciation": return actions.postAnnualDepreciation(state.ui.taxYear || currentShamsiYear());
+        case "new-loan": return showStaffLoanModal(null, state, actions);
+        case "export-moadian-csv": {
+          const fiscalConfig = parseFiscalConfig(state.workspace?.fiscalConfigJson, state.workspace?.vatPercent);
+          const allStatements = Object.values(state.contractSubCache || {}).flatMap((x) => x.statements || []);
+          const y = Number(state.ui.taxYear) || fiscalConfig.fiscalYear || currentShamsiYear();
+          const q = Number(state.ui.taxQuarter) || 0;
+          const rows = buildMoadianInvoiceRows({
+            cases: state.cases,
+            courses: state.courses,
+            contracts: state.contracts,
+            progressStatements: allStatements,
+            clients: state.clients,
+            services: state.services,
+            fiscalConfig,
+            yearFilter: y,
+            quarterFilter: q > 0 ? q : null
+          });
+          downloadCsvFile(buildMoadianCsvString(rows), `moadian-${y}${q > 0 ? `-Q${q}` : ""}.csv`);
+          return toast("فایل CSV واسط سامانه مؤدیان دانلود شد ✓");
+        }
+        case "export-moadian-xls": {
+          const fiscalConfig = parseFiscalConfig(state.workspace?.fiscalConfigJson, state.workspace?.vatPercent);
+          const allStatements = Object.values(state.contractSubCache || {}).flatMap((x) => x.statements || []);
+          const y = Number(state.ui.taxYear) || fiscalConfig.fiscalYear || currentShamsiYear();
+          const q = Number(state.ui.taxQuarter) || 0;
+          const rows = buildMoadianInvoiceRows({
+            cases: state.cases,
+            courses: state.courses,
+            contracts: state.contracts,
+            progressStatements: allStatements,
+            clients: state.clients,
+            services: state.services,
+            fiscalConfig,
+            yearFilter: y,
+            quarterFilter: q > 0 ? q : null
+          });
+          downloadMoadianExcelXml(rows, `moadian-${y}${q > 0 ? `-Q${q}` : ""}.xls`);
+          return toast("فایل اکسل (XLS) واسط سامانه مؤدیان دانلود شد ✓");
+        }
+        case "export-q169-csv": {
+          const fiscalConfig = parseFiscalConfig(state.workspace?.fiscalConfigJson, state.workspace?.vatPercent);
+          const allStatements = Object.values(state.contractSubCache || {}).flatMap((x) => x.statements || []);
+          const y = Number(state.ui.taxYear) || fiscalConfig.fiscalYear || currentShamsiYear();
+          const q = Number(state.ui.taxQuarter) > 0 ? Number(state.ui.taxQuarter) : 1;
+          const summary = buildQuarterly169Summary({
+            year: y,
+            quarter: q,
+            cases: state.cases,
+            courses: state.courses,
+            contracts: state.contracts,
+            progressStatements: allStatements,
+            purchases: state.purchases,
+            clients: state.clients,
+            suppliers: state.suppliers
+          });
+          downloadCsvFile(buildQuarterly169CsvString(summary), `q169-${y}-Q${q}.csv`);
+          return toast("فایل CSV معاملات فصلی ۱۶۹ دانلود شد ✓");
+        }
+        case "export-8col-tb-csv": {
+          const tb8 = computeMultiColumnTrialBalance(state.journals, state.ui.tbFrom || "", state.ui.tbTo || "");
+          downloadCsvFile(buildTrialBalanceCsvString(tb8), `trial-balance-8col-${todayShamsi().replace(/\//g, "-")}.csv`);
+          return toast("فایل CSV تراز آزمایشی ۸ ستونی دانلود شد ✓");
+        }
+        case "export-annual-tax-csv": {
+          const fiscalConfig = parseFiscalConfig(state.workspace?.fiscalConfigJson, state.workspace?.vatPercent);
+          const y = Number(state.ui.taxYear) || fiscalConfig.fiscalYear || currentShamsiYear();
+          const dossier = computeAnnualTaxDossier(y, state.journals, fiscalConfig);
+          downloadCsvFile(buildAnnualTaxDossierCsvString(dossier), `annual-tax-dossier-${y}.csv`);
+          return toast("فایل CSV پرونده اظهارنامه عملکرد دانلود شد ✓");
+        }
         case "create-invite": {
           const role = document.getElementById("inviteRoleSelect")?.value || "INSPECTOR";
           return actions.createInvite(role);
@@ -4433,6 +4896,107 @@ function bindMainViewEvents() {
       if (pr) actions.disbursePayrollRun(pr);
     };
   });
+  document.querySelectorAll("[data-export-dskkar]").forEach((b) => {
+    b.onclick = () => {
+      const pr = state.payrollRuns.find((p) => p.id === b.dataset.exportDskkar);
+      if (!pr) return;
+      const fc = parseFiscalConfig(state.workspace?.fiscalConfigJson, state.workspace?.vatPercent);
+      const rows = buildSsoMonthlyRows(pr, state.staff, state.contracts, fc);
+      downloadCsvFile(buildTaminDskkarCsvString(pr, rows, state.workspace, fc), `DSKKAR-${pr.periodLabel.replace(/\//g, "-")}.csv`);
+      toast("فایل کارگاه بیمه تأمین اجتماعی (DSKKAR) دانلود شد ✓");
+    };
+  });
+  document.querySelectorAll("[data-export-dskwor]").forEach((b) => {
+    b.onclick = () => {
+      const pr = state.payrollRuns.find((p) => p.id === b.dataset.exportDskwor);
+      if (!pr) return;
+      const fc = parseFiscalConfig(state.workspace?.fiscalConfigJson, state.workspace?.vatPercent);
+      const rows = buildSsoMonthlyRows(pr, state.staff, state.contracts, fc);
+      downloadCsvFile(buildTaminDskworCsvString(rows), `DSKWOR-${pr.periodLabel.replace(/\//g, "-")}.csv`);
+      toast("فایل پرسنل بیمه تأمین اجتماعی (DSKWOR) دانلود شد ✓");
+    };
+  });
+  document.querySelectorAll("[data-export-wp]").forEach((b) => {
+    b.onclick = () => {
+      const pr = state.payrollRuns.find((p) => p.id === b.dataset.exportWp);
+      if (!pr) return;
+      downloadCsvFile(buildSalaryTaxWpCsvString(pr, state.staff), `WP-${pr.periodLabel.replace(/\//g, "-")}.csv`);
+      toast("فایل مشخصات حقوق دارایی (WP) دانلود شد ✓");
+    };
+  });
+  document.querySelectorAll("[data-export-ws]").forEach((b) => {
+    b.onclick = () => {
+      const pr = state.payrollRuns.find((p) => p.id === b.dataset.exportWs);
+      if (!pr) return;
+      const rows = buildSalaryTaxMonthlyRows(pr, state.staff);
+      downloadCsvFile(buildSalaryTaxWsCsvString(rows), `WS-${pr.periodLabel.replace(/\//g, "-")}.csv`);
+      toast("فایل مالیات حقوق دارایی (WS) دانلود شد ✓");
+    };
+  });
+  document.querySelectorAll("[data-edit-loan]").forEach((b) => {
+    b.onclick = () => {
+      const ln = (state.staffLoans || []).find((x) => x.id === b.dataset.editLoan);
+      if (ln) showStaffLoanModal(ln, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-del-loan]").forEach((b) => {
+    b.onclick = () => {
+      if (confirm("آیا از حذف این وام پرسنلی اطمینان دارید؟")) actions.deleteStaffLoan(b.dataset.delLoan);
+    };
+  });
+  document.querySelectorAll("[data-edit-bank]").forEach((b) => {
+    b.onclick = () => {
+      const bk = (state.bankAccounts || []).find((x) => x.id === b.dataset.editBank);
+      if (bk) showBankAccountModal(bk, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-del-bank]").forEach((b) => {
+    b.onclick = () => {
+      if (confirm("آیا از حذف این حساب بانکی اطمینان دارید؟")) actions.deleteBankAccount(b.dataset.delBank);
+    };
+  });
+  document.querySelectorAll("[data-edit-asset]").forEach((b) => {
+    b.onclick = () => {
+      const ast = (state.fixedAssets || []).find((x) => x.id === b.dataset.editAsset);
+      if (ast) showFixedAssetModal(ast, state, actions);
+    };
+  });
+  document.querySelectorAll("[data-del-asset]").forEach((b) => {
+    b.onclick = () => {
+      if (confirm("آیا از حذف این دارایی ثابت اطمینان دارید؟")) actions.deleteFixedAsset(b.dataset.delAsset);
+    };
+  });
+  document.querySelectorAll("[data-edit-supplier]").forEach((b) => {
+    b.onclick = () => {
+      const sp = (state.suppliers || []).find((x) => x.id === b.dataset.editSupplier);
+      if (sp) showEditSupplierModal(sp, state, actions);
+    };
+  });
+  const taxReconcileBank = document.getElementById("taxReconcileBank");
+  if (taxReconcileBank) {
+    taxReconcileBank.onchange = () => {
+      state.ui.reconcileBankCode = taxReconcileBank.value || "110";
+      renderApp();
+    };
+  }
+  const taxBankCsvInp = document.getElementById("taxBankCsvInp");
+  if (taxBankCsvInp) {
+    taxBankCsvInp.onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const text = await f.text();
+        const rows = parseBankStatementCsv(text);
+        state.ui.reconcileMatches = matchBankStatementRows(rows, state.journals, state.ui.reconcileBankCode || "110");
+        renderApp();
+        toast(`${toPersianDigits(rows.length)} ردیف از صورت‌حساب بانکی با اسناد تطبیق داده شد ✓`);
+      } catch (err) {
+        toast(err?.message || "خطا در خواندن فایل CSV بانکی");
+      }
+    };
+  }
+  bindSearchInput("taxTbFrom", (v) => { state.ui.tbFrom = toLatinDigits(v); });
+  bindSearchInput("taxTbTo", (v) => { state.ui.tbTo = toLatinDigits(v); });
   document.querySelectorAll("[data-void-journal]").forEach((b) => {
     b.onclick = () => {
       const je = state.journals.find((j) => j.id === b.dataset.voidJournal);

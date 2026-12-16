@@ -139,17 +139,19 @@ data class LineItem(
     val qty: Double = 1.0,
     val unit: String = "عدد",
     val unitPrice: Double = 0.0,
-    val vatApplicable: Boolean = true
+    val vatApplicable: Boolean = true,
+    val moadianServiceId: String = ""
 ) {
     fun lineTotal(): Double = (qty.coerceAtLeast(0.0) * unitPrice.coerceAtLeast(0.0))
 
-    fun toMap(): Map<String, Any> = mapOf(
-        "description" to description,
-        "qty" to qty,
-        "unit" to unit.ifBlank { "عدد" },
-        "unitPrice" to unitPrice,
-        "vatApplicable" to vatApplicable
-    )
+    fun toMap(): Map<String, Any> = buildMap {
+        put("description", description)
+        put("qty", qty)
+        put("unit", unit.ifBlank { "عدد" })
+        put("unitPrice", unitPrice)
+        put("vatApplicable", vatApplicable)
+        if (moadianServiceId.isNotBlank()) put("moadianServiceId", moadianServiceId.trim())
+    }
 }
 
 data class InvoiceTotals(
@@ -195,14 +197,16 @@ data class PaymentRecord(
     val dateShamsi: String = "",
     val amount: Double = 0.0,
     val method: String = "واریز بانکی",
-    val refNo: String = ""
+    val refNo: String = "",
+    val bankAccountId: String = ""
 ) {
-    fun toMap(): Map<String, Any> = mapOf(
-        "dateShamsi" to dateShamsi,
-        "amount" to amount,
-        "method" to method,
-        "refNo" to refNo
-    )
+    fun toMap(): Map<String, Any> = buildMap {
+        put("dateShamsi", dateShamsi)
+        put("amount", amount)
+        put("method", method)
+        put("refNo", refNo)
+        if (bankAccountId.isNotBlank()) put("bankAccountId", bankAccountId)
+    }
 }
 
 @Keep
@@ -892,6 +896,7 @@ data class Workspace(
     val useDigitalStampOnPdf: Boolean = true,
     val defaultCertLayoutJson: String = "",
     val invoiceLayoutJson: String = "",
+    val fiscalConfigJson: String = "",
     val reportSidebarLogos: List<String> = emptyList(),
     val examPortalBaseUrl: String = DEFAULT_EXAM_PORTAL_URL,
     val ownerUid: String = "",
@@ -1028,6 +1033,7 @@ data class Client(
     val post: String = "",
     val addr: String = "",
     val contact: String = "",
+    val personType: String = "LEGAL", // LEGAL (حقوقی) | NATURAL (حقیقی)
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -1066,6 +1072,21 @@ data class StaffMember(
     val childAllowance: Double = 0.0,
     val annualLeaveDays: Int = 26,
     val insured: Boolean = true,
+    // Extended SSO & Labor Law identity fields for Tamin Disk & Salary Tax exports
+    val fatherName: String = "",
+    val birthCertNo: String = "",
+    val birthDateShamsi: String = "",
+    val issuanceCity: String = "",
+    val gender: String = "MALE", // MALE | FEMALE
+    val nationality: String = "IR",
+    val married: Boolean = false,
+    val childrenCount: Int = 0,
+    val ssoJobCode: String = "",
+    val ssoJobTitle: String = "",
+    val endDateShamsi: String = "",
+    val dailyWageMode: Boolean = false,
+    val maritalAllowance: Double = 0.0,
+    val sanavatMonthlyReserve: Double = 0.0,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -1123,6 +1144,8 @@ data class ServiceTemplate(
     val tests: List<TestTemplateDef> = emptyList(),
     val sections: List<ChecklistSectionDef> = emptyList(),
     val customDefined: Boolean = false,
+    val moadianServiceId: String = "",
+    val vatExempt: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -1217,6 +1240,11 @@ data class InspectionCase(
     val contractId: String = "",
     val contractCode: String = "",
     val contractTitle: String = "",
+    val moadianInvoiceType: Int = 1, // 1: نوع اول، 2: نوع دوم
+    val moadianSubject: Int = 1, // 1: اصلی، 2: اصلاحی، 3: ابطالی، 4: برگشت
+    val moadianSettlement: Int = 1, // 1: نقد، 2: نسیه، 3: نقد/نسیه
+    val moadianTaxId: String = "",
+    val moadianRefTaxId: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -1273,7 +1301,12 @@ data class CoursePartyInvoice(
     val netAmount: Double = 0.0,
     val vatAmount: Double = 0.0,
     val paidAmount: Double = 0.0,
-    val payments: List<PaymentRecord> = emptyList()
+    val payments: List<PaymentRecord> = emptyList(),
+    val moadianInvoiceType: Int = 1,
+    val moadianSubject: Int = 1,
+    val moadianSettlement: Int = 1,
+    val moadianTaxId: String = "",
+    val moadianRefTaxId: String = ""
 ) {
     fun totalAmount(): Double = netAmount + vatAmount
     fun balanceDue(): Double = (totalAmount() - paidAmount).coerceAtLeast(0.0)
@@ -1292,30 +1325,35 @@ data class CoursePartyInvoice(
         else -> "CUSTOM:${id.ifBlank { partyName.trim() }}"
     }
 
-    fun toMap(): Map<String, Any> = mapOf(
-        "id" to id,
-        "partyType" to partyType,
-        "clientId" to clientId,
-        "attendeeId" to attendeeId,
-        "partyName" to partyName,
-        "nationalId" to nationalId,
-        "phone" to phone,
-        "invoiceNo" to invoiceNo,
-        "invoiceStage" to invoiceStage,
-        "pfUntilShamsi" to pfUntilShamsi,
-        "invoiceDateShamsi" to invoiceDateShamsi,
-        "invoiceDueShamsi" to invoiceDueShamsi,
-        "poNumber" to poNumber,
-        "paymentTerms" to paymentTerms,
-        "financialNote" to financialNote,
-        "lineItems" to lineItems.map { it.toMap() },
-        "discount" to discount,
-        "subTotal" to subTotal,
-        "netAmount" to netAmount,
-        "vatAmount" to vatAmount,
-        "paidAmount" to paidAmount,
-        "payments" to payments.map { it.toMap() }
-    )
+    fun toMap(): Map<String, Any> = buildMap {
+        put("id", id)
+        put("partyType", partyType)
+        put("clientId", clientId)
+        put("attendeeId", attendeeId)
+        put("partyName", partyName)
+        put("nationalId", nationalId)
+        put("phone", phone)
+        put("invoiceNo", invoiceNo)
+        put("invoiceStage", invoiceStage)
+        put("pfUntilShamsi", pfUntilShamsi)
+        put("invoiceDateShamsi", invoiceDateShamsi)
+        put("invoiceDueShamsi", invoiceDueShamsi)
+        put("poNumber", poNumber)
+        put("paymentTerms", paymentTerms)
+        put("financialNote", financialNote)
+        put("lineItems", lineItems.map { it.toMap() })
+        put("discount", discount)
+        put("subTotal", subTotal)
+        put("netAmount", netAmount)
+        put("vatAmount", vatAmount)
+        put("paidAmount", paidAmount)
+        put("payments", payments.map { it.toMap() })
+        put("moadianInvoiceType", moadianInvoiceType)
+        put("moadianSubject", moadianSubject)
+        put("moadianSettlement", moadianSettlement)
+        if (moadianTaxId.isNotBlank()) put("moadianTaxId", moadianTaxId)
+        if (moadianRefTaxId.isNotBlank()) put("moadianRefTaxId", moadianRefTaxId)
+    }
 }
 
 enum class CourseFeeSplitMode(val labelFa: String) {
@@ -1604,6 +1642,9 @@ data class JournalEntry(
     val voided: Boolean = false,
     val reversalOfId: String = "",
     val closingEntry: Boolean = false,
+    val bankAccountId: String = "",
+    val attachmentBase64: String = "",
+    val attachmentTitle: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -1641,6 +1682,14 @@ data class Supplier(
     val createdByUid: String = "",
     val name: String = "",
     val phone: String = "",
+    val personType: String = "LEGAL", // LEGAL | NATURAL
+    val nid: String = "",
+    val eco: String = "",
+    val reg: String = "",
+    val post: String = "",
+    val addr: String = "",
+    val vatSubject: Boolean = true,
+    val subcontractor: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -1663,10 +1712,18 @@ data class PurchaseInvoice(
     val amount: Double = 0.0,
     val vatAmount: Double = 0.0,
     val paidAmount: Double = 0.0,
+    val officialInvoice: Boolean = true,
+    val vatCreditEligible: Boolean = true,
+    val moadianTaxId: String = "",
+    val withholdingTaxAmount: Double = 0.0,
+    val bankAccountId: String = "",
+    val description: String = "",
+    val attachmentBase64: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
-    fun totalAmount(): Double = amount + vatAmount
+    fun totalAmount(): Double = (amount + vatAmount - withholdingTaxAmount).coerceAtLeast(0.0)
+    fun grossWithVat(): Double = amount + vatAmount
     fun balanceDue(): Double = (totalAmount() - paidAmount).coerceAtLeast(0.0)
 }
 

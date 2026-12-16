@@ -62,6 +62,12 @@ import {
   syncElevatorSpecsForFilter,
   usageGuidanceFor
 } from "./erp-templates.mjs";
+import {
+  DEFAULT_FISCAL_CONFIG,
+  computeEidiAmount,
+  computeSanavatAmount,
+  parseFiscalConfig
+} from "./erp-tax-compliance.mjs";
 import { createSignaturePad, processWatermarkedImageFile } from "./erp-views.js";
 import {
   fileToCompressedPngOrJpegBase64,
@@ -1179,6 +1185,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
 
         <div class="chips-row" style="margin-top:12px;margin-bottom:0;">
           <button type="button" class="btn btn-primary btn-sm" id="cfPrintInvBtn">چاپ پیش‌فاکتور / فاکتور</button>
+          <button type="button" class="btn btn-outline btn-sm" id="cfMoadianBtn">مشخصات مؤدیان فاکتور</button>
           ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealInvBtn">محل مهر فاکتور</button>` : ""}
           <button type="button" class="btn btn-outline btn-sm" id="cfPrintCtrBtn">چاپ قرارداد خدمات</button>
           ${canSeal ? `<button type="button" class="btn btn-outline btn-sm" id="cfSealCtrBtn">محل مهر قرارداد</button>` : ""}
@@ -1883,6 +1890,8 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       const quickNcBtn2 = document.getElementById("cfQuickNcBtn2");
       if (quickNcBtn2) quickNcBtn2.onclick = () => showCreateNcModal(state, actions, caseItem);
       document.getElementById("cfPrintInvBtn").onclick = () => printCaseInvoice(caseItem, state, actions, renderModal);
+      const moadianBtn = document.getElementById("cfMoadianBtn");
+      if (moadianBtn) moadianBtn.onclick = () => showCaseMoadianModal(caseItem, actions, renderModal);
       const sealInvBtn = document.getElementById("cfSealInvBtn");
       if (sealInvBtn) sealInvBtn.onclick = () => showSealLayoutStudioModal(state, actions, "INVOICE", renderModal, {
         expertSigStroke: caseItem.inspectorSignature || "",
@@ -2002,6 +2011,11 @@ export function showCreateContractModal(state, actions) {
           </select>
         </div>
       </div>
+      <div class="grid-3">
+        <div class="field"><label>کد کارگاه بیمه پیمان (SSO)</label><input class="input input-ltr" id="nctSsoWs" placeholder="مثال: 0123456789" /></div>
+        <div class="field"><label>ردیف پیمان تأمین اجتماعی</label><input class="input input-ltr" id="nctSsoRow" placeholder="مثال: 001" /></div>
+        <div class="field"><label>ضریب بیمه ماده ۳۸ (٪)</label><input class="input input-ltr" id="nctSsoCoeff" value="16.67" /></div>
+      </div>
     `,
     `<button class="btn btn-outline" id="nctCancel">انصراف</button><button class="btn btn-primary" id="nctSave">ثبت پیمان</button>`
   );
@@ -2028,6 +2042,9 @@ export function showCreateContractModal(state, actions) {
       serviceDomain: domain,
       costCenter: cc,
       setadTenderNo: document.getElementById("nctSetad").value.trim(),
+      ssoWorkshopCode: document.getElementById("nctSsoWs").value.trim().slice(0, 60),
+      ssoContractRowCode: document.getElementById("nctSsoRow").value.trim().slice(0, 60),
+      ssoCoefficient: Math.max(0, Math.min(100, parseNum(document.getElementById("nctSsoCoeff").value, 16.67))),
       signedDateShamsi: todayShamsi(),
       startDateShamsi: todayShamsi(),
       endDateShamsi: "",
@@ -2093,6 +2110,11 @@ function showEditContractModal(contract, state, actions, backCb) {
         <div class="field"><label>مالیات تکلیفی (٪)</label><input class="input input-ltr" id="ectTax" value="${escHtml(contract.withholdingTaxPercent ?? 0)}" /></div>
         <div class="field"><label>ارزش افزوده (٪)</label><input class="input input-ltr" id="ectVat" value="${escHtml(contract.vatPercent ?? 10)}" /></div>
       </div>
+      <div class="grid-3">
+        <div class="field"><label>کد کارگاه بیمه پیمان (SSO)</label><input class="input input-ltr" id="ectSsoWs" value="${escHtml(contract.ssoWorkshopCode || "")}" /></div>
+        <div class="field"><label>ردیف پیمان تأمین اجتماعی</label><input class="input input-ltr" id="ectSsoRow" value="${escHtml(contract.ssoContractRowCode || "")}" /></div>
+        <div class="field"><label>ضریب بیمه ماده ۳۸ (٪)</label><input class="input input-ltr" id="ectSsoCoeff" value="${escHtml(contract.ssoCoefficient ?? 0)}" /></div>
+      </div>
       <div class="field"><label>آدرس سایت / محل اجرای پیمان</label><input class="input" id="ectAddr" value="${escHtml(contract.projectAddress || "")}" /></div>
     `,
     `<button class="btn btn-outline" id="ectCancel">بازگشت</button><button class="btn btn-primary" id="ectSave">ذخیره تغییرات پیمان</button>`,
@@ -2110,6 +2132,9 @@ function showEditContractModal(contract, state, actions, backCb) {
       title,
       status: document.getElementById("ectStatus").value,
       setadTenderNo: document.getElementById("ectSetad").value.trim(),
+      ssoWorkshopCode: document.getElementById("ectSsoWs").value.trim().slice(0, 60),
+      ssoContractRowCode: document.getElementById("ectSsoRow").value.trim().slice(0, 60),
+      ssoCoefficient: Math.max(0, Math.min(100, parseNum(document.getElementById("ectSsoCoeff").value, 0))),
       clientId: cl ? cl.id : "",
       clientName: cl ? cl.name : "",
       managerId: mgr ? mgr.id : "",
@@ -3881,33 +3906,45 @@ export function showEditMeetingModal(minute, state, actions) {
 }
 
 export function showPayrollRunModal(run, state, actions) {
-  const { staff, contracts, perm } = state;
+  const { staff, contracts, bankAccounts, workspace, perm } = state;
   const canSeal = Boolean(perm?.canCustomizeSeals);
   const canAccount = Boolean(perm?.canAccessAccounting);
+  const fiscalConfig = parseFiscalConfig(workspace?.fiscalConfigJson, workspace?.vatPercent);
+  const activeBanks = (bankAccounts || []).filter((b) => b.active !== false);
   const slips = Array.isArray(run.slips) ? JSON.parse(JSON.stringify(run.slips)) : [];
 
   const renderRun = () => {
     const totGross = slips.reduce((s, x) => s + (Number(x.grossPay) || 0), 0);
     const totNet = slips.reduce((s, x) => s + (Number(x.netPayable) || 0), 0);
+    const totLoan = slips.reduce((s, x) => s + (Number(x.loanInstallmentDeduction) || 0), 0);
     openModal(
       `فیش‌ها و جزئیات حقوق دوره ${toPersianDigits(run.periodLabel)}`,
       `
         <div class="alert alert-blue">
-          جمع ناخالص: <strong>${formatRial(totGross)}</strong> • جمع خالص پرداختنی: <strong>${formatRial(totNet)}</strong>
+          جمع ناخالص: <strong>${formatRial(totGross)}</strong> • قسط وام کسرشده: <strong>${formatRial(totLoan)}</strong> • جمع خالص پرداختنی: <strong>${formatRial(totNet)}</strong>
         </div>
         ${!canAccount && (run.status === "DRAFT" || (run.status === "FINALIZED" && !run.bankDisbursed))
           ? `<div class="muted" style="font-size:12px;margin-bottom:8px;">برای نهایی‌سازی و ثبت سند حسابداری یا پرداخت بانکی حقوق، مجوز «حسابداری دوبل» لازم است.</div>`
           : ""}
+        ${canAccount && (run.status === "DRAFT" || (run.status === "FINALIZED" && !run.bankDisbursed)) ? `
+          <div class="field" style="margin-bottom:10px;">
+            <label>انتخاب حساب بانکی پرداخت حقوق</label>
+            <select class="select" id="prBankSel">
+              <option value="1100|" ${!run.bankAccountId ? "selected" : ""}>۱۱۰۰ — بانک / صندوق پیش‌فرض</option>
+              ${activeBanks.map((b) => `<option value="${escHtml(`${b.accountCode || "1101"}|${b.id}`)}" ${run.bankAccountId === b.id ? "selected" : ""}>${toPersianDigits(b.accountCode)} — ${escHtml(b.bankName)} (${escHtml(b.accountNumber || "")})</option>`).join("")}
+            </select>
+          </div>
+        ` : ""}
         <div class="table-wrap">
           <table>
-            <thead><tr><th>نام پرسنل</th><th>کارکرد</th><th>ناخالص</th><th>بیمه/مالیات</th><th>خالص دریافتی</th><th>عملیات</th></tr></thead>
+            <thead><tr><th>نام پرسنل</th><th>کارکرد</th><th>ناخالص / عیدی / سنوات</th><th>بیمه/مالیات/قسط وام</th><th>خالص دریافتی</th><th>عملیات</th></tr></thead>
             <tbody>
               ${slips.map((sl, i) => `
                 <tr>
                   <td><strong>${escHtml(sl.staffName)}</strong></td>
                   <td>${toPersianDigits(sl.workedDays)} روز</td>
-                  <td>${formatRial(sl.grossPay, "")}</td>
-                  <td>${formatRial((Number(sl.employeeInsurance) || 0) + (Number(sl.taxDeduction) || 0), "")}</td>
+                  <td>${formatRial(sl.grossPay, "")}${(Number(sl.sanavatPay) || 0) + (Number(sl.eidiPay) || 0) > 0 ? `<div class="muted" style="font-size:11px;">سنوات/عیدی: ${formatRial((Number(sl.sanavatPay) || 0) + (Number(sl.eidiPay) || 0), "")}</div>` : ""}</td>
+                  <td>${formatRial((Number(sl.employeeInsurance) || 0) + (Number(sl.taxDeduction) || 0) + (Number(sl.eidiTax) || 0) + (Number(sl.loanInstallmentDeduction) || 0), "")}</td>
                   <td><strong>${formatRial(sl.netPayable, "")}</strong></td>
                   <td>
                     <div style="display:flex;gap:4px;">
@@ -3931,6 +3968,12 @@ export function showPayrollRunModal(run, state, actions) {
       true
     );
 
+    const readPickedBank = () => {
+      const raw = document.getElementById("prBankSel")?.value || "1100|";
+      const [code, id] = raw.split("|");
+      return { bankAccountCode: code || "1100", bankAccountId: id || "" };
+    };
+
     document.getElementById("prMClose").onclick = closeModal;
     const sealSumBtn = document.getElementById("prMSealSum");
     if (sealSumBtn) sealSumBtn.onclick = () => showSealLayoutStudioModal(state, actions, "PAYROLL_SUMMARY", renderRun, {
@@ -3941,14 +3984,16 @@ export function showPayrollRunModal(run, state, actions) {
     const finBtn = document.getElementById("prMFinalize");
     if (finBtn) {
       finBtn.onclick = async () => {
-        await actions.finalizePayrollRun(run);
+        const { bankAccountCode, bankAccountId } = readPickedBank();
+        await actions.finalizePayrollRun(run, bankAccountCode, bankAccountId);
         closeModal();
       };
     }
     const disBtn = document.getElementById("prMDisburse");
     if (disBtn) {
       disBtn.onclick = async () => {
-        await actions.disbursePayrollRun(run);
+        const { bankAccountCode, bankAccountId } = readPickedBank();
+        await actions.disbursePayrollRun(run, bankAccountCode, bankAccountId);
         closeModal();
       };
     }
@@ -3966,9 +4011,26 @@ export function showPayrollRunModal(run, state, actions) {
           `
             <div class="grid-3">
               <div class="field"><label>روز کارکرد</label><input class="input input-ltr" id="esDays" value="${escHtml(cur.workedDays)}" /></div>
+              <div class="field"><label>غیبت بدون حقوق (روز)</label><input class="input input-ltr" id="esUnpaid" value="${escHtml(cur.leaveWithoutPayDays || 0)}" /></div>
+              <div class="field"><label>استعلاجی (روز)</label><input class="input input-ltr" id="esSick" value="${escHtml(cur.sickLeaveDays || 0)}" /></div>
               <div class="field"><label>اضافه‌کار (ریال)</label><input class="input input-ltr num-sep" id="esOt" value="${escHtml(cur.overtimePay || 0)}" /></div>
               <div class="field"><label>مأموریت (ریال)</label><input class="input input-ltr num-sep" id="esMis" value="${escHtml(cur.missionPay || 0)}" /></div>
               <div class="field"><label>کارمزد / حق‌التدریس</label><input class="input input-ltr num-sep" id="esComm" value="${escHtml(cur.commissionAndTeachingPay || 0)}" /></div>
+              <div class="field"><label>سنوات پرداختی (معاف مالیات)</label>
+                <div style="display:flex;gap:4px;">
+                  <input class="input input-ltr num-sep" id="esSanavat" value="${escHtml(cur.sanavatPay || 0)}" />
+                  <button type="button" class="btn btn-outline btn-sm" id="esCalcSanavat" title="محاسبه ۱۲ ماهه سنوات">۱۲م</button>
+                </div>
+              </div>
+              <div class="field"><label>عیدی و پاداش</label>
+                <div style="display:flex;gap:4px;">
+                  <input class="input input-ltr num-sep" id="esEidi" value="${escHtml(cur.eidiPay || 0)}" />
+                  <button type="button" class="btn btn-outline btn-sm" id="esCalcEidi" title="محاسبه سقف قانونی عیدی">عیدی</button>
+                </div>
+              </div>
+              <div class="field"><label>حق تأهل (ریال)</label><input class="input input-ltr num-sep" id="esMarital" value="${escHtml(cur.maritalAllowance ?? stMember.maritalAllowance ?? 0)}" /></div>
+              <div class="field"><label>کسر قسط وام پرسنلی</label><input class="input input-ltr num-sep" id="esLoan" value="${escHtml(cur.loanInstallmentDeduction || 0)}" /></div>
+              <div class="field"><label>کسر بیمه تکمیلی</label><input class="input input-ltr num-sep" id="esSuppIns" value="${escHtml(cur.supplementaryInsuranceDeduction || 0)}" /></div>
               <div class="field"><label>کسر مساعده / تنخواه</label><input class="input input-ltr num-sep" id="esAdv" value="${escHtml(cur.advanceDeduction || 0)}" /></div>
               <div class="field"><label>سایر کسورات</label><input class="input input-ltr num-sep" id="esOth" value="${escHtml(cur.otherDeductions || 0)}" /></div>
             </div>
@@ -3981,19 +4043,34 @@ export function showPayrollRunModal(run, state, actions) {
           `,
           `<button class="btn btn-outline" id="esCan">انصراف</button><button class="btn btn-primary" id="esSav">محاسبه مجدد و ذخیره فیش</button>`
         );
+        document.getElementById("esCalcSanavat").onclick = () => {
+          document.getElementById("esSanavat").value = String(computeSanavatAmount(stMember.baseSalary || 0, 12));
+        };
+        document.getElementById("esCalcEidi").onclick = () => {
+          document.getElementById("esEidi").value = String(computeEidiAmount(stMember.baseSalary || 0, 12, fiscalConfig));
+        };
         document.getElementById("esCan").onclick = renderRun;
         document.getElementById("esSav").onclick = async () => {
           const ct = (contracts || []).find((x) => x.id === document.getElementById("esCtr").value);
           const recalc = computePayrollSlip(stMember, {
             workedDays: parseNum(document.getElementById("esDays").value, 30),
+            leaveWithoutPayDays: Math.max(0, Math.floor(parseNum(document.getElementById("esUnpaid").value, 0))),
+            sickLeaveDays: Math.max(0, Math.floor(parseNum(document.getElementById("esSick").value, 0))),
             overtimePay: parseNum(document.getElementById("esOt").value, 0),
             missionPay: parseNum(document.getElementById("esMis").value, 0),
             commissionAndTeachingPay: parseNum(document.getElementById("esComm").value, 0),
+            sanavatPay: parseNum(document.getElementById("esSanavat").value, 0),
+            eidiPay: parseNum(document.getElementById("esEidi").value, 0),
+            maritalAllowance: parseNum(document.getElementById("esMarital").value, 0),
+            loanInstallmentDeduction: parseNum(document.getElementById("esLoan").value, 0),
+            loanId: cur.loanId || "",
+            supplementaryInsuranceDeduction: parseNum(document.getElementById("esSuppIns").value, 0),
             advanceDeduction: parseNum(document.getElementById("esAdv").value, 0),
             otherDeductions: parseNum(document.getElementById("esOth").value, 0),
             contractId: ct ? ct.id : "",
             contractCode: ct ? ct.contractCode : "",
-            costCenter: ct ? (ct.costCenter || "CONTRACTING") : "GENERAL"
+            costCenter: ct ? (ct.costCenter || "CONTRACTING") : "GENERAL",
+            fiscalConfig
           });
           slips[idx] = recalc;
           run.slips = slips;
@@ -4118,31 +4195,67 @@ export function showCreateChequeModal(state, actions) {
   };
 }
 
-export function showCreateSupplierModal(state, actions) {
+export function showEditSupplierModal(supplier, state, actions) {
+  const isEdit = !!(supplier && supplier.id);
   openModal(
-    "ثبت تأمین‌کننده / پیمانکار جزء",
+    isEdit ? `ویرایش تأمین‌کننده / پیمانکار جزء: ${supplier.name}` : "ثبت تأمین‌کننده / پیمانکار جزء جدید",
     `
-      <div class="field"><label>نام تأمین‌کننده / پیمانکار جزء *</label><input class="input" id="spName" /></div>
-      <div class="field"><label>شماره تماس</label><input class="input input-ltr" id="spPhone" /></div>
+      <div class="grid-2">
+        <div class="field"><label>نام تأمین‌کننده / پیمانکار جزء *</label><input class="input" id="spName" value="${escHtml(supplier?.name || "")}" /></div>
+        <div class="field"><label>نوع شخصیت مالیاتی</label>
+          <select class="select" id="spPersonType">
+            <option value="LEGAL" ${(supplier?.personType || "LEGAL") === "LEGAL" ? "selected" : ""}>حقوقی (شرکت / مؤسسه)</option>
+            <option value="NATURAL" ${supplier?.personType === "NATURAL" ? "selected" : ""}>حقیقی (فروشنده / شخص)</option>
+          </select>
+        </div>
+        <div class="field"><label>شماره تماس</label><input class="input input-ltr" id="spPhone" value="${escHtml(supplier?.phone || "")}" /></div>
+        <div class="field"><label>شناسه ملی / کد ملی</label><input class="input input-ltr" id="spNid" value="${escHtml(supplier?.nid || "")}" /></div>
+        <div class="field"><label>کد اقتصادی (ماده ۱۶۹)</label><input class="input input-ltr" id="spEco" value="${escHtml(supplier?.eco || "")}" /></div>
+        <div class="field"><label>شماره ثبت</label><input class="input input-ltr" id="spReg" value="${escHtml(supplier?.reg || "")}" /></div>
+        <div class="field"><label>کد پستی</label><input class="input input-ltr" id="spPost" value="${escHtml(supplier?.post || "")}" /></div>
+      </div>
+      <div class="field"><label>نشانی</label><input class="input" id="spAddr" value="${escHtml(supplier?.addr || "")}" /></div>
+      <div class="chips-row">
+        <label class="chip"><input type="checkbox" id="spVatSub" ${supplier?.vatSubject !== false ? "checked" : ""} /> مشمول ارزش افزوده و صدور فاکتور رسمی</label>
+        <label class="chip"><input type="checkbox" id="spSubcon" ${supplier?.subcontractor === true ? "checked" : ""} /> پیمانکار جزء / مشمول ماده ۱۰۴</label>
+      </div>
     `,
-    `<button class="btn btn-outline" id="spCan">انصراف</button><button class="btn btn-primary" id="spSav">ثبت تأمین‌کننده</button>`
+    `<button class="btn btn-outline" id="spCan">انصراف</button><button class="btn btn-primary" id="spSav">${isEdit ? "ذخیره تغییرات" : "ثبت تأمین‌کننده"}</button>`
   );
   document.getElementById("spCan").onclick = closeModal;
   document.getElementById("spSav").onclick = async () => {
     const name = document.getElementById("spName").value.trim();
     if (!name) return actions.toast("نام تأمین‌کننده الزامی است.");
-    await actions.createSupplier({ name, phone: document.getElementById("spPhone").value.trim() });
+    const payload = {
+      name,
+      phone: document.getElementById("spPhone").value.trim(),
+      personType: document.getElementById("spPersonType").value,
+      nid: toLatinDigits(document.getElementById("spNid").value.trim()),
+      eco: toLatinDigits(document.getElementById("spEco").value.trim()),
+      reg: toLatinDigits(document.getElementById("spReg").value.trim()),
+      post: toLatinDigits(document.getElementById("spPost").value.trim()),
+      addr: document.getElementById("spAddr").value.trim(),
+      vatSubject: document.getElementById("spVatSub").checked,
+      subcontractor: document.getElementById("spSubcon").checked
+    };
+    if (isEdit) await actions.updateSupplier(supplier.id, payload);
+    else await actions.createSupplier(payload);
     closeModal();
   };
 }
 
+export function showCreateSupplierModal(state, actions) {
+  return showEditSupplierModal(null, state, actions);
+}
+
 export function showCreatePurchaseModal(state, actions) {
-  const { suppliers, contracts } = state;
+  const { suppliers, contracts, bankAccounts } = state;
   if (!(suppliers || []).length) {
     actions.toast("ابتدا یک تأمین‌کننده ثبت کنید.");
     return showCreateSupplierModal(state, actions);
   }
-  const expAccounts = CHART_OF_ACCOUNTS.filter((a) => a.nature === "EXPENSE");
+  const expAccounts = CHART_OF_ACCOUNTS.filter((a) => a.nature === "EXPENSE" || a.code === "1700");
+  const activeBanks = (bankAccounts || []).filter((b) => b.active !== false);
   openModal(
     "ثبت فاکتور خرید / هزینه شرکت",
     `
@@ -4165,20 +4278,45 @@ export function showCreatePurchaseModal(state, actions) {
           </select>
         </div>
         <div class="field"><label>مبلغ اصل فاکتور (ریال) *</label><input class="input input-ltr num-sep" id="puAmt" value="0" /></div>
-        <div class="field"><label>مالیات بر ارزش افزوده خرید (ریال)</label><input class="input input-ltr num-sep" id="puVat" value="0" /></div>
+        <div class="field"><label>مالیات ارزش افزوده خرید (ریال)</label><input class="input input-ltr num-sep" id="puVat" value="0" /></div>
+        <div class="field"><label>مالیات تکلیفی ماده ۱۰۴ (ریال)</label><input class="input input-ltr num-sep" id="puWh" value="0" /></div>
+        <div class="field"><label>کد رهگیری مؤدیان خرید (TaxID)</label><input class="input input-ltr" id="puTaxId" /></div>
       </div>
-      <label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="puPaidNow" /> هم‌اکنون از بانک پرداخت شد</label>
+      <div class="field"><label>شرح خرید / یادداشت</label><input class="input" id="puDesc" /></div>
+      <div class="chips-row">
+        <label class="chip"><input type="checkbox" id="puOfficial" checked /> فاکتور رسمی مورد تأیید دارایی</label>
+        <label class="chip"><input type="checkbox" id="puVatCred" checked /> واجد اعتبار مالیات ارزش افزوده (۱۴۰۰)</label>
+        <label class="chip"><input type="checkbox" id="puPaidNow" /> هم‌اکنون از بانک پرداخت شد</label>
+      </div>
+      <div class="field" id="puBankWrap" style="display:none;margin-top:8px;">
+        <label>حساب بانکی پرداخت‌کننده</label>
+        <select class="select" id="puBankSel">
+          <option value="1100|">۱۱۰۰ — بانک / صندوق پیش‌فرض</option>
+          ${activeBanks.map((b) => `<option value="${escHtml(`${b.accountCode || "1101"}|${b.id}`)}">${toPersianDigits(b.accountCode)} — ${escHtml(b.bankName)}</option>`).join("")}
+        </select>
+      </div>
     `,
     `<button class="btn btn-outline" id="puCan">انصراف</button><button class="btn btn-primary" id="puSav">ثبت خرید و سند حسابداری</button>`
   );
   document.getElementById("puAcct").value = "5300";
+  const paidChk = document.getElementById("puPaidNow");
+  const offChk = document.getElementById("puOfficial");
+  const vcChk = document.getElementById("puVatCred");
+  paidChk.onchange = () => {
+    document.getElementById("puBankWrap").style.display = paidChk.checked ? "" : "none";
+  };
+  offChk.onchange = () => {
+    if (!offChk.checked) vcChk.checked = false;
+  };
   document.getElementById("puCan").onclick = closeModal;
   document.getElementById("puSav").onclick = async () => {
     const sup = suppliers.find((s) => s.id === document.getElementById("puSup").value);
     const amount = Math.max(0, parseNum(document.getElementById("puAmt").value, 0));
     const vatAmount = Math.max(0, parseNum(document.getElementById("puVat").value, 0));
+    const withholdingTaxAmount = Math.max(0, parseNum(document.getElementById("puWh").value, 0));
     if (!sup || amount <= 0) return actions.toast("تأمین‌کننده و مبلغ معتبر الزامی است.");
     const ct = (contracts || []).find((c) => c.id === document.getElementById("puCtr").value);
+    const [bCode, bId] = (document.getElementById("puBankSel")?.value || "1100|").split("|");
     await actions.createPurchase({
       supplierId: sup.id,
       supplierName: sup.name,
@@ -4190,7 +4328,14 @@ export function showCreatePurchaseModal(state, actions) {
       contractCode: ct ? ct.contractCode : "",
       amount,
       vatAmount,
-      paidNow: document.getElementById("puPaidNow").checked
+      withholdingTaxAmount,
+      officialInvoice: offChk.checked,
+      vatCreditEligible: offChk.checked && vcChk.checked,
+      moadianTaxId: toLatinDigits(document.getElementById("puTaxId").value.trim()),
+      description: document.getElementById("puDesc").value.trim(),
+      payImmediately: paidChk.checked,
+      bankAccountCode: paidChk.checked ? (bCode || "1100") : "",
+      bankAccountId: paidChk.checked ? (bId || "") : ""
     });
     closeModal();
   };
@@ -4245,12 +4390,18 @@ export function showEditClientModal(client, state, actions) {
     `
       <div class="grid-2">
         <div class="field"><label>نام شرکت / کارفرما *</label><input class="input" id="clName" value="${escHtml(client?.name || "")}" /></div>
+        <div class="field"><label>نوع شخصیت مالیاتی</label>
+          <select class="select" id="clPersonType">
+            <option value="LEGAL" ${(client?.personType || "LEGAL") === "LEGAL" ? "selected" : ""}>حقوقی (شرکت / سازمان)</option>
+            <option value="NATURAL" ${client?.personType === "NATURAL" ? "selected" : ""}>حقیقی (شخص)</option>
+          </select>
+        </div>
         <div class="field"><label>رابط / نماینده</label><input class="input" id="clContact" value="${escHtml(client?.contact || "")}" /></div>
         <div class="field"><label>تلفن</label><input class="input input-ltr" id="clPhone" value="${escHtml(client?.phone || "")}" /></div>
-        <div class="field"><label>شناسه ملی</label><input class="input input-ltr" id="clNid" value="${escHtml(client?.nid || "")}" /></div>
-        <div class="field"><label>کد اقتصادی</label><input class="input input-ltr" id="clEco" value="${escHtml(client?.eco || "")}" /></div>
+        <div class="field"><label>شناسه ملی / کد ملی</label><input class="input input-ltr" id="clNid" value="${escHtml(client?.nid || "")}" /></div>
+        <div class="field"><label>کد اقتصادی (۱۶۹ و مؤدیان)</label><input class="input input-ltr" id="clEco" value="${escHtml(client?.eco || "")}" /></div>
         <div class="field"><label>شماره ثبت</label><input class="input input-ltr" id="clReg" value="${escHtml(client?.reg || "")}" /></div>
-        <div class="field"><label>کدپستی</label><input class="input input-ltr" id="clPost" value="${escHtml(client?.post || "")}" /></div>
+        <div class="field"><label>کدپستی ۱۰ رقمی</label><input class="input input-ltr" id="clPost" value="${escHtml(client?.post || "")}" /></div>
       </div>
       <div class="field"><label>نشانی کامل</label><input class="input" id="clAddr" value="${escHtml(client?.addr || "")}" /></div>
     `,
@@ -4262,12 +4413,13 @@ export function showEditClientModal(client, state, actions) {
     if (!name) return actions.toast("نام کارفرما الزامی است.");
     const payload = {
       name,
+      personType: document.getElementById("clPersonType").value,
       contact: document.getElementById("clContact").value.trim(),
       phone: document.getElementById("clPhone").value.trim(),
-      nid: document.getElementById("clNid").value.trim(),
-      eco: document.getElementById("clEco").value.trim(),
-      reg: document.getElementById("clReg").value.trim(),
-      post: document.getElementById("clPost").value.trim(),
+      nid: toLatinDigits(document.getElementById("clNid").value.trim()),
+      eco: toLatinDigits(document.getElementById("clEco").value.trim()),
+      reg: toLatinDigits(document.getElementById("clReg").value.trim()),
+      post: toLatinDigits(document.getElementById("clPost").value.trim()),
       addr: document.getElementById("clAddr").value.trim()
     };
     if (isEdit) await actions.updateClient(client.id, payload);
@@ -4401,6 +4553,8 @@ export function showEditServiceTemplateModal(svc, state, actions) {
     name: svc?.name || "",
     category: svc?.category || "INSPECTION",
     reportTitle: svc?.reportTitle || "",
+    moadianServiceId: svc?.moadianServiceId || "",
+    vatExempt: Boolean(svc?.vatExempt),
     subItems: JSON.parse(JSON.stringify(svc?.subItems || [{ name: "تعرفه پایه ارزیابی", title: "تعرفه پایه ارزیابی", price: 0 }])),
     specFields: JSON.parse(JSON.stringify(svc?.specFields || [])),
     tests: JSON.parse(JSON.stringify(svc?.tests || [])),
@@ -4423,7 +4577,13 @@ export function showEditServiceTemplateModal(svc, state, actions) {
             </select>
           </div>
         </div>
-        <div class="field"><label>عنوان گزارش فنی خروجی</label><input class="input" id="svRep" value="${escHtml(draft.reportTitle)}" /></div>
+        <div class="grid-2">
+          <div class="field"><label>عنوان گزارش فنی خروجی</label><input class="input" id="svRep" value="${escHtml(draft.reportTitle)}" /></div>
+          <div class="field"><label>شناسه ۱۳ رقمی خدمت سامانه مؤدیان</label><input class="input input-ltr" id="svMoadianId" value="${escHtml(draft.moadianServiceId || "")}" placeholder="مثلاً 2330001000001" /></div>
+        </div>
+        <div class="chips-row" style="margin-bottom:8px;">
+          <label class="chip"><input type="checkbox" id="svVatExempt" ${draft.vatExempt ? "checked" : ""} /> معاف از مالیات بر ارزش افزوده (مثلاً برخی دوره‌های آموزشی مجاز)</label>
+        </div>
 
         <div class="card" style="background:var(--surface-alt);">
           <div class="section-header" style="margin-bottom:6px;"><strong>ردیف‌های تعرفه پیش‌فرض</strong><button type="button" class="btn btn-outline btn-sm" id="svAddSub">+ تعرفه</button></div>
@@ -4511,6 +4671,8 @@ export function showEditServiceTemplateModal(svc, state, actions) {
       draft.name = document.getElementById("svName").value.trim();
       draft.category = document.getElementById("svCat").value;
       draft.reportTitle = document.getElementById("svRep").value.trim();
+      draft.moadianServiceId = toLatinDigits(document.getElementById("svMoadianId")?.value?.trim() || "").slice(0, 40);
+      draft.vatExempt = Boolean(document.getElementById("svVatExempt")?.checked);
       draft.subItems = draft.subItems.map((_, i) => {
         const title = document.querySelector(`.sv-si-t[data-idx="${i}"]`)?.value?.trim() || "";
         return {
@@ -4718,12 +4880,42 @@ export function showEditStaffModal(staffMember, state, actions) {
 
       ${canEditHrPayroll ? `
         <div class="card" style="background:var(--surface-alt);">
-          <strong>اطلاعات حقوق، دستمزد و منابع انسانی</strong>
-          <div class="grid-2" style="margin-top:8px;">
+          <strong>اطلاعات حقوق، دستمزد و دیسکت تأمین اجتماعی / مالیات</strong>
+          <div class="grid-3" style="margin-top:8px;">
+            <div class="field"><label>کد ملی ${canAdmin ? "" : "(فقط مدیر)"}</label><input class="input input-ltr" id="stNid" value="${escHtml(staffMember.nid || "")}" ${canAdmin ? "" : "disabled"} /></div>
+            <div class="field"><label>شماره بیمه تأمین اجتماعی</label><input class="input input-ltr" id="stInsNo" value="${escHtml(staffMember.insuranceNo || "")}" /></div>
+            <div class="field"><label>کد شغل تأمین اجتماعی</label><input class="input input-ltr" id="stSsoJobCode" value="${escHtml(staffMember.ssoJobCode || "")}" /></div>
+            <div class="field"><label>عنوان شغل (بیمه و مالیات)</label><input class="input" id="stSsoJobTitle" value="${escHtml(staffMember.ssoJobTitle || "")}" /></div>
+            <div class="field"><label>نام پدر</label><input class="input" id="stFatherName" value="${escHtml(staffMember.fatherName || "")}" /></div>
+            <div class="field"><label>شماره شناسنامه</label><input class="input input-ltr" id="stBirthCert" value="${escHtml(staffMember.birthCertNo || "")}" /></div>
+            <div class="field"><label>تاریخ تولد (شمسی)</label><input class="input input-ltr" id="stBirthDate" value="${escHtml(staffMember.birthDateShamsi || "")}" placeholder="1370/01/01" /></div>
+            <div class="field"><label>محل صدور</label><input class="input" id="stIssueCity" value="${escHtml(staffMember.issuanceCity || "")}" /></div>
+            <div class="field"><label>جنسیت</label>
+              <select class="select" id="stGender">
+                <option value="MALE" ${(staffMember.gender || "MALE") === "MALE" ? "selected" : ""}>مرد</option>
+                <option value="FEMALE" ${staffMember.gender === "FEMALE" ? "selected" : ""}>زن</option>
+              </select>
+            </div>
+            <div class="field"><label>ملیت</label><input class="input" id="stNationality" value="${escHtml(staffMember.nationality || "ایرانی")}" /></div>
+            <div class="field"><label>تاریخ شروع به کار</label><input class="input input-ltr" id="stHireDate" value="${escHtml(staffMember.hireDateShamsi || "")}" placeholder="1403/01/01" /></div>
+            <div class="field"><label>تاریخ ترک کار</label><input class="input input-ltr" id="stEndDate" value="${escHtml(staffMember.endDateShamsi || "")}" /></div>
+            <div class="field"><label>نوع استخدام</label>
+              <select class="select" id="stEmpType">
+                <option value="FULL_TIME" ${(staffMember.employmentType || "FULL_TIME") === "FULL_TIME" ? "selected" : ""}>تمام‌وقت / رسمی</option>
+                <option value="CONTRACT" ${staffMember.employmentType === "CONTRACT" ? "selected" : ""}>قراردادی</option>
+                <option value="PART_TIME" ${staffMember.employmentType === "PART_TIME" ? "selected" : ""}>پاره‌وقت</option>
+              </select>
+            </div>
+            <div class="field"><label>تعداد فرزندان</label><input class="input input-ltr" id="stChildCount" value="${escHtml(staffMember.childrenCount ?? 0)}" /></div>
+            <div class="field"><label>کد پرسنلی</label><input class="input input-ltr" id="stCode" value="${escHtml(staffMember.personnelCode || "")}" /></div>
+          </div>
+          <div class="grid-3" style="margin-top:6px;">
             <div class="field"><label>حقوق پایه ماهانه (ریال)</label><input class="input input-ltr num-sep" id="stBaseSal" value="${escHtml(staffMember.baseSalary || 0)}" /></div>
             <div class="field"><label>حق مسکن (ریال)</label><input class="input input-ltr num-sep" id="stHousing" value="${escHtml(staffMember.housingAllowance || 0)}" /></div>
             <div class="field"><label>بن خواروبار (ریال)</label><input class="input input-ltr num-sep" id="stFood" value="${escHtml(staffMember.foodAllowance || 0)}" /></div>
             <div class="field"><label>حق اولاد (ریال)</label><input class="input input-ltr num-sep" id="stChild" value="${escHtml(staffMember.childAllowance || 0)}" /></div>
+            <div class="field"><label>حق تأهل (ریال)</label><input class="input input-ltr num-sep" id="stMarital" value="${escHtml(staffMember.maritalAllowance || 0)}" /></div>
+            <div class="field"><label>ذخیره ماهانه سنوات (ریال)</label><input class="input input-ltr num-sep" id="stSanavatRes" value="${escHtml(staffMember.sanavatMonthlyReserve || 0)}" /></div>
             <div class="field"><label>شیوه کارمزد بازرسی</label>
               <select class="select" id="stCommMode">
                 <option value="PERCENT_GROSS" ${staffMember.commissionMode === "PERCENT_GROSS" ? "selected" : ""}>درصد از کل فاکتور</option>
@@ -4735,12 +4927,13 @@ export function showEditStaffModal(staffMember, state, actions) {
               </select>
             </div>
             <div class="field"><label>درصد / مبلغ کارمزد</label><input class="input input-ltr num-sep" data-decimal="1" id="stCommRate" value="${escHtml(staffMember.commissionRate || 0)}" /></div>
-            <div class="field"><label>سهمیه مرخصی استحقاقی سالانه (روز)</label><input class="input input-ltr" id="stLeaveDays" value="${escHtml(staffMember.annualLeaveDays ?? 26)}" /></div>
-            <div class="field"><label>کد پرسنلی</label><input class="input input-ltr" id="stCode" value="${escHtml(staffMember.personnelCode || "")}" /></div>
-            <div class="field"><label>شماره حساب / شبا</label><input class="input input-ltr" id="stBank" value="${escHtml(staffMember.bankAccount || "")}" /></div>
+            <div class="field"><label>سهمیه مرخصی استحقاقی (روز)</label><input class="input input-ltr" id="stLeaveDays" value="${escHtml(staffMember.annualLeaveDays ?? 26)}" /></div>
           </div>
+          <div class="field"><label>شماره حساب / شبا</label><input class="input input-ltr" id="stBank" value="${escHtml(staffMember.bankAccount || "")}" /></div>
           <div class="chips-row">
             <label class="chip"><input type="checkbox" id="stInsured" ${staffMember.insured !== false ? "checked" : ""} /> مشمول بیمه تأمین اجتماعی</label>
+            <label class="chip"><input type="checkbox" id="stMarried" ${staffMember.married === true ? "checked" : ""} /> متأهل</label>
+            <label class="chip"><input type="checkbox" id="stDailyWage" ${staffMember.dailyWageMode === true ? "checked" : ""} /> مبنای مزد روزانه (تعداد روز دقیق ماه)</label>
           </div>
         </div>
       ` : ""}
@@ -4836,10 +5029,30 @@ export function showEditStaffModal(staffMember, state, actions) {
       upd.active = document.getElementById("stActive").checked;
     }
     if (canEditHrPayroll) {
+      if (canAdmin) {
+        upd.nid = toLatinDigits(document.getElementById("stNid").value.trim());
+      }
+      upd.insuranceNo = toLatinDigits(document.getElementById("stInsNo").value.trim());
+      upd.ssoJobCode = toLatinDigits(document.getElementById("stSsoJobCode").value.trim());
+      upd.ssoJobTitle = document.getElementById("stSsoJobTitle").value.trim();
+      upd.fatherName = document.getElementById("stFatherName").value.trim();
+      upd.birthCertNo = toLatinDigits(document.getElementById("stBirthCert").value.trim());
+      upd.birthDateShamsi = toLatinDigits(document.getElementById("stBirthDate").value.trim());
+      upd.issuanceCity = document.getElementById("stIssueCity").value.trim();
+      upd.gender = document.getElementById("stGender").value;
+      upd.nationality = document.getElementById("stNationality").value.trim() || "ایرانی";
+      upd.hireDateShamsi = toLatinDigits(document.getElementById("stHireDate").value.trim());
+      upd.endDateShamsi = toLatinDigits(document.getElementById("stEndDate").value.trim());
+      upd.employmentType = document.getElementById("stEmpType").value;
+      upd.childrenCount = Math.max(0, Math.min(20, Math.floor(parseNum(document.getElementById("stChildCount").value, 0))));
+      upd.married = document.getElementById("stMarried").checked;
+      upd.dailyWageMode = document.getElementById("stDailyWage").checked;
       upd.baseSalary = Math.max(0, parseNum(document.getElementById("stBaseSal").value, 0));
       upd.housingAllowance = Math.max(0, parseNum(document.getElementById("stHousing").value, 0));
       upd.foodAllowance = Math.max(0, parseNum(document.getElementById("stFood").value, 0));
       upd.childAllowance = Math.max(0, parseNum(document.getElementById("stChild").value, 0));
+      upd.maritalAllowance = Math.max(0, parseNum(document.getElementById("stMarital").value, 0));
+      upd.sanavatMonthlyReserve = Math.max(0, parseNum(document.getElementById("stSanavatRes").value, 0));
       upd.commissionMode = document.getElementById("stCommMode").value;
       upd.commissionRate = Math.max(0, parseNum(document.getElementById("stCommRate").value, 0));
       upd.annualLeaveDays = Math.max(0, Math.min(365, Math.floor(parseNum(document.getElementById("stLeaveDays").value, 26))));
@@ -5210,6 +5423,323 @@ export function showPublicFaqModal(existingFaq, onSave) {
     closeModal();
   };
 }
+
+// ==================== TAX, BANKING, FIXED ASSETS & STAFF LOANS MODALS ====================
+
+export function showFiscalConfigModal(state, actions) {
+  const ws = state.workspace || {};
+  let cfg = parseFiscalConfig(ws.fiscalConfigJson, ws.vatPercent);
+  let brackets = (cfg.salaryTaxBrackets || DEFAULT_FISCAL_CONFIG.salaryTaxBrackets).map((b) => ({ ...b }));
+
+  const renderFc = () => {
+    openModal(
+      `تنظیمات مالی و قانونی سال ${toPersianDigits(cfg.fiscalYear)}`,
+      `
+        <div class="grid-3">
+          <div class="field"><label>سال مالی شمسی</label><input class="input input-ltr" id="fcYear" value="${escHtml(cfg.fiscalYear)}" /></div>
+          <div class="field"><label>نرخ مالیات ارزش افزوده (٪)</label><input class="input input-ltr" id="fcVat" value="${escHtml(cfg.vatPercent)}" /></div>
+          <div class="field"><label>حداقل دستمزد روزانه بیمه (ریال)</label><input class="input input-ltr num-sep" id="fcMinDaily" value="${escHtml(cfg.ssoMinDailyWageRial)}" /></div>
+          <div class="field"><label>سقف ضریب مزد بیمه (برابر)</label><input class="input input-ltr" id="fcSsoCap" value="${escHtml(cfg.ssoMaxWageMultiplier)}" /></div>
+          <div class="field"><label>سهم کارگر بیمه (اعشاری — 0.07)</label><input class="input input-ltr" id="fcEmpSso" value="${escHtml(cfg.ssoEmployeeRate)}" /></div>
+          <div class="field"><label>سهم کارفرما بیمه (اعشاری — 0.20)</label><input class="input input-ltr" id="fcEmprSso" value="${escHtml(cfg.ssoEmployerRate)}" /></div>
+          <div class="field"><label>بیمه بیکاری کارفرما (0.03)</label><input class="input input-ltr" id="fcUnemp" value="${escHtml(cfg.ssoUnemploymentRate)}" /></div>
+          <div class="field"><label>سقف معافیت ماهانه حقوق (ریال)</label><input class="input input-ltr num-sep" id="fcSalEx" value="${escHtml(cfg.monthlySalaryTaxExemptRial)}" /></div>
+          <div class="field"><label>سقف معافیت سالانه عیدی (ریال)</label><input class="input input-ltr num-sep" id="fcEidiEx" value="${escHtml(cfg.eidiTaxExemptRial)}" /></div>
+          <div class="field"><label>نرخ مالیات عملکرد شرکت (0.25)</label><input class="input input-ltr" id="fcCorpTax" value="${escHtml(cfg.corporateTaxRate)}" /></div>
+          <div class="field"><label>مالیات تکلیفی ماده ۱۰۴ (0.03)</label><input class="input input-ltr" id="fcWhTax" value="${escHtml(cfg.withholdingTax104Rate)}" /></div>
+          <div class="field"><label>شناسه یکتای حافظه مودیان</label><input class="input input-ltr" id="fcMoadianId" value="${escHtml(cfg.moadianMemoryId || "")}" /></div>
+          <div class="field"><label>کد کارگاه تأمین اجتماعی</label><input class="input input-ltr" id="fcWsCode" value="${escHtml(cfg.ssoWorkshopCode || "")}" /></div>
+          <div class="field"><label>کد شعبه تأمین اجتماعی</label><input class="input input-ltr" id="fcBranchCode" value="${escHtml(cfg.ssoBranchCode || "")}" /></div>
+        </div>
+        <div class="card" style="background:var(--surface-alt);margin-top:8px;">
+          <div class="section-header" style="margin-bottom:6px;">
+            <strong>پله‌های مالیات حقوق (ریال ماهانه و نرخ اعشاری)</strong>
+            <button type="button" class="btn btn-outline btn-sm" id="fcAddBracket">+ پله جدید</button>
+          </div>
+          ${brackets.map((b, i) => `
+            <div style="display:grid;grid-template-columns:1fr 1fr 90px auto;gap:6px;margin-bottom:6px;align-items:center;">
+              <input class="input input-ltr num-sep fc-b-from" data-i="${i}" value="${escHtml(b.fromMonthlyRial)}" placeholder="از مبلغ" />
+              <input class="input input-ltr num-sep fc-b-to" data-i="${i}" value="${escHtml(b.toMonthlyRial)}" placeholder="تا مبلغ (0=نامحدود)" />
+              <input class="input input-ltr fc-b-rate" data-i="${i}" value="${escHtml(b.rate)}" placeholder="نرخ 0.1" />
+              <button type="button" class="btn btn-outline btn-sm fc-b-del" data-i="${i}" style="color:var(--crimson);">✕</button>
+            </div>
+          `).join("")}
+        </div>
+      `,
+      `<button class="btn btn-outline" id="fcCancel">انصراف</button><button class="btn btn-outline" id="fcReset">پیش‌فرض ۱۴۰۵</button><button class="btn btn-primary" id="fcSave">ذخیره تنظیمات سال مالی</button>`,
+      true
+    );
+
+    const readFields = () => {
+      cfg = {
+        fiscalYear: parseInt(toLatinDigits(document.getElementById("fcYear").value), 10) || 1405,
+        vatPercent: Math.max(0, parseNum(document.getElementById("fcVat").value, 10)),
+        ssoMinDailyWageRial: Math.max(0, parseNum(document.getElementById("fcMinDaily").value, 3463656)),
+        ssoMaxWageMultiplier: Math.max(1, parseNum(document.getElementById("fcSsoCap").value, 7)),
+        ssoEmployeeRate: Math.max(0, parseNum(document.getElementById("fcEmpSso").value, 0.07)),
+        ssoEmployerRate: Math.max(0, parseNum(document.getElementById("fcEmprSso").value, 0.2)),
+        ssoUnemploymentRate: Math.max(0, parseNum(document.getElementById("fcUnemp").value, 0.03)),
+        monthlySalaryTaxExemptRial: Math.max(0, parseNum(document.getElementById("fcSalEx").value, 144000000)),
+        eidiTaxExemptRial: Math.max(0, parseNum(document.getElementById("fcEidiEx").value, 144000000)),
+        corporateTaxRate: Math.max(0, parseNum(document.getElementById("fcCorpTax").value, 0.25)),
+        withholdingTax104Rate: Math.max(0, parseNum(document.getElementById("fcWhTax").value, 0.03)),
+        moadianMemoryId: document.getElementById("fcMoadianId").value.trim(),
+        ssoWorkshopCode: toLatinDigits(document.getElementById("fcWsCode").value.trim()),
+        ssoBranchCode: toLatinDigits(document.getElementById("fcBranchCode").value.trim()),
+        salaryTaxBrackets: brackets.map((_, i) => ({
+          fromMonthlyRial: Math.max(0, parseNum(document.querySelector(`.fc-b-from[data-i="${i}"]`)?.value, 0)),
+          toMonthlyRial: Math.max(0, parseNum(document.querySelector(`.fc-b-to[data-i="${i}"]`)?.value, 0)),
+          rate: Math.max(0, parseNum(document.querySelector(`.fc-b-rate[data-i="${i}"]`)?.value, 0))
+        }))
+      };
+      brackets = cfg.salaryTaxBrackets;
+    };
+
+    document.getElementById("fcAddBracket").onclick = () => {
+      readFields();
+      brackets.push({ fromMonthlyRial: 0, toMonthlyRial: 0, rate: 0.3 });
+      renderFc();
+    };
+    document.querySelectorAll(".fc-b-del").forEach((b) => {
+      b.onclick = () => {
+        readFields();
+        brackets.splice(Number(b.dataset.i), 1);
+        renderFc();
+      };
+    });
+    document.getElementById("fcReset").onclick = () => {
+      cfg = parseFiscalConfig(null, 10);
+      brackets = cfg.salaryTaxBrackets.map((b) => ({ ...b }));
+      renderFc();
+    };
+    document.getElementById("fcCancel").onclick = closeModal;
+    document.getElementById("fcSave").onclick = async () => {
+      readFields();
+      await actions.saveFiscalConfig(cfg);
+      closeModal();
+    };
+  };
+  renderFc();
+}
+
+export function showBankAccountModal(bank, state, actions) {
+  const isEdit = !!(bank && bank.id);
+  openModal(
+    isEdit ? `ویرایش حساب بانکی: ${bank.bankName}` : "تعریف حساب بانکی یا صندوق تفصیلی (۱۱۰۱..۱۱۰۹)",
+    `
+      <div class="grid-2">
+        <div class="field"><label>کد حساب معین / تفصیلی *</label><input class="input input-ltr" id="bkCode" value="${escHtml(bank?.accountCode || "1101")}" /></div>
+        <div class="field"><label>نام بانک / صندوق *</label><input class="input" id="bkName" value="${escHtml(bank?.bankName || "")}" placeholder="مثلاً بانک ملت - حساب جاری" /></div>
+        <div class="field"><label>نام شعبه</label><input class="input" id="bkBranch" value="${escHtml(bank?.branchName || "")}" /></div>
+        <div class="field"><label>کد شعبه</label><input class="input input-ltr" id="bkBranchCode" value="${escHtml(bank?.branchCode || "")}" /></div>
+        <div class="field"><label>شماره حساب</label><input class="input input-ltr" id="bkAcctNo" value="${escHtml(bank?.accountNumber || "")}" /></div>
+        <div class="field"><label>شماره شبا (IR...)</label><input class="input input-ltr" id="bkSheba" value="${escHtml(bank?.sheba || "")}" /></div>
+        <div class="field"><label>شماره کارت</label><input class="input input-ltr" id="bkCard" value="${escHtml(bank?.cardNumber || "")}" /></div>
+        <div class="field"><label>مانده اول دوره (ریال)</label><input class="input input-ltr num-sep" id="bkOpenBal" value="${escHtml(bank?.openingBalance || 0)}" /></div>
+      </div>
+      <div class="chips-row">
+        <label class="chip"><input type="checkbox" id="bkPos" ${bank?.posTerminal === true ? "checked" : ""} /> متصل به دستگاه کارتخوان (POS)</label>
+        <label class="chip"><input type="checkbox" id="bkActive" ${bank?.active !== false ? "checked" : ""} /> حساب فعال باشد</label>
+      </div>
+    `,
+    `<button class="btn btn-outline" id="bkCancel">انصراف</button><button class="btn btn-primary" id="bkSave">${isEdit ? "ذخیره تغییرات" : "ثبت حساب بانکی"}</button>`
+  );
+  document.getElementById("bkCancel").onclick = closeModal;
+  document.getElementById("bkSave").onclick = async () => {
+    const accountCode = toLatinDigits(document.getElementById("bkCode").value.trim());
+    const bankName = document.getElementById("bkName").value.trim();
+    if (accountCode.length < 4 || !bankName) return actions.toast("کد حساب (حداقل ۴ رقم) و نام بانک الزامی است.");
+    await actions.saveBankAccount({
+      id: bank?.id || "",
+      accountCode,
+      bankName,
+      branchName: document.getElementById("bkBranch").value.trim(),
+      branchCode: toLatinDigits(document.getElementById("bkBranchCode").value.trim()),
+      accountNumber: toLatinDigits(document.getElementById("bkAcctNo").value.trim()),
+      sheba: toLatinDigits(document.getElementById("bkSheba").value.trim()),
+      cardNumber: toLatinDigits(document.getElementById("bkCard").value.trim()),
+      openingBalance: Math.max(0, parseNum(document.getElementById("bkOpenBal").value, 0)),
+      posTerminal: document.getElementById("bkPos").checked,
+      active: document.getElementById("bkActive").checked
+    });
+    closeModal();
+  };
+}
+
+export function showFixedAssetModal(asset, state, actions) {
+  const isEdit = !!(asset && asset.id);
+  openModal(
+    isEdit ? `ویرایش دارایی ثابت: ${asset.name}` : "ثبت دارایی ثابت و استهلاک ماده ۱۴۹",
+    `
+      <div class="grid-3">
+        <div class="field"><label>کد / پلاک اموال</label><input class="input input-ltr" id="faTag" value="${escHtml(asset?.assetTag || `FA-${Date.now().toString().slice(-4)}`)}" /></div>
+        <div class="field"><label>نام دارایی *</label><input class="input" id="faName" value="${escHtml(asset?.name || "")}" placeholder="مثلاً دستگاه گازسنج / خودرو / سرور" /></div>
+        <div class="field"><label>تاریخ خرید (شمسی)</label><input class="input input-ltr" id="faDate" value="${escHtml(asset?.purchaseDateShamsi || todayShamsi())}" /></div>
+        <div class="field"><label>بهای تمام‌شده (ریال) *</label><input class="input input-ltr num-sep" id="faCost" value="${escHtml(asset?.purchaseCost || 0)}" /></div>
+        <div class="field"><label>ارزش اسقاط (ریال)</label><input class="input input-ltr num-sep" id="faSalvage" value="${escHtml(asset?.salvageValue || 0)}" /></div>
+        <div class="field"><label>عمر مفید (سال)</label><input class="input input-ltr" id="faLife" value="${escHtml(asset?.usefulLifeYears ?? 5)}" /></div>
+        <div class="field"><label>روش استهلاک (ماده ۱۴۹)</label>
+          <select class="select" id="faMethod">
+            <option value="STRAIGHT_LINE" ${(asset?.depreciationMethod || "STRAIGHT_LINE") === "STRAIGHT_LINE" ? "selected" : ""}>خط مستقیم</option>
+            <option value="DECLINING_BALANCE" ${asset?.depreciationMethod === "DECLINING_BALANCE" ? "selected" : ""}>نزولی (درصد سالانه)</option>
+          </select>
+        </div>
+        <div class="field"><label>نرخ نزولی سالانه (٪)</label><input class="input input-ltr" id="faRate" value="${escHtml(asset?.annualRatePercent ?? 20)}" /></div>
+        <div class="field"><label>مرکز هزینه</label>
+          <select class="select" id="faCc">${COST_CENTERS.map((c) => `<option value="${c.key}" ${c.key === (asset?.costCenter || "GENERAL") ? "selected" : ""}>${c.labelFa}</option>`).join("")}</select>
+        </div>
+      </div>
+      <div class="field"><label>توضیحات / شماره سریال</label><input class="input" id="faNote" value="${escHtml(asset?.note || "")}" /></div>
+      ${!isEdit ? `<label class="chip"><input type="checkbox" id="faPostJournal" checked /> ثبت خودکار سند خرید دارایی (بدهکار ۱۷۰۰ اموال)</label>` : ""}
+    `,
+    `<button class="btn btn-outline" id="faCancel">انصراف</button><button class="btn btn-primary" id="faSave">${isEdit ? "ذخیره تغییرات" : "ثبت دارایی ثابت"}</button>`
+  );
+  document.getElementById("faCancel").onclick = closeModal;
+  document.getElementById("faSave").onclick = async () => {
+    const name = document.getElementById("faName").value.trim();
+    const purchaseCost = Math.max(0, parseNum(document.getElementById("faCost").value, 0));
+    if (!name || purchaseCost <= 0) return actions.toast("نام دارایی و بهای تمام‌شده معتبر الزامی است.");
+    await actions.saveFixedAsset({
+      id: asset?.id || "",
+      assetTag: document.getElementById("faTag").value.trim(),
+      name,
+      categoryCode: "1700",
+      purchaseDateShamsi: toLatinDigits(document.getElementById("faDate").value.trim() || todayShamsi()),
+      purchaseCost,
+      salvageValue: Math.max(0, parseNum(document.getElementById("faSalvage").value, 0)),
+      usefulLifeYears: Math.max(1, Math.min(100, parseInt(toLatinDigits(document.getElementById("faLife").value), 10) || 5)),
+      depreciationMethod: document.getElementById("faMethod").value,
+      annualRatePercent: Math.max(0, Math.min(100, parseNum(document.getElementById("faRate").value, 20))),
+      accumulatedDepreciation: Number(asset?.accumulatedDepreciation) || 0,
+      lastDepreciationYear: Number(asset?.lastDepreciationYear) || 0,
+      costCenter: document.getElementById("faCc").value,
+      disposed: Boolean(asset?.disposed),
+      note: document.getElementById("faNote").value.trim(),
+      postJournal: !isEdit && Boolean(document.getElementById("faPostJournal")?.checked)
+    });
+    closeModal();
+  };
+}
+
+export function showStaffLoanModal(loan, state, actions) {
+  const { staff, bankAccounts } = state;
+  const isEdit = !!(loan && loan.id);
+  const activeBanks = (bankAccounts || []).filter((b) => b.active !== false);
+  openModal(
+    isEdit ? `ویرایش وام پرسنلی: ${loan.staffName}` : "ثبت وام پرسنلی جدید (حساب ۱۶۰۰)",
+    `
+      <div class="grid-2">
+        <div class="field"><label>پرسنل وام‌گیرنده *</label>
+          <select class="select" id="lnStaff" ${isEdit ? "disabled" : ""}>
+            ${(staff || []).filter((s) => s.active !== false).map((s) => `<option value="${escHtml(s.id)}" ${s.id === loan?.staffId ? "selected" : ""}>${escHtml(s.name)}</option>`).join("")}
+          </select>
+        </div>
+        <div class="field"><label>تاریخ پرداخت وام (شمسی)</label><input class="input input-ltr" id="lnDate" value="${escHtml(loan?.grantDateShamsi || todayShamsi())}" ${isEdit ? "disabled" : ""} /></div>
+        <div class="field"><label>مبلغ اصل وام (ریال) *</label><input class="input input-ltr num-sep" id="lnPrincipal" value="${escHtml(loan?.principalAmount || 0)}" ${isEdit ? "disabled" : ""} /></div>
+        <div class="field"><label>مانده فعلی وام (ریال)</label><input class="input input-ltr num-sep" id="lnRemain" value="${escHtml(loan?.remainingAmount ?? loan?.principalAmount ?? 0)}" /></div>
+        <div class="field"><label>تعداد کل اقساط</label><input class="input input-ltr" id="lnCount" value="${escHtml(loan?.installmentCount ?? 12)}" /></div>
+        <div class="field"><label>مبلغ هر قسط ماهانه (ریال)</label><input class="input input-ltr num-sep" id="lnMonthly" value="${escHtml(loan?.monthlyInstallment || 0)}" /></div>
+      </div>
+      ${!isEdit ? `
+        <div class="field"><label>حساب بانکی پرداخت‌کننده وام</label>
+          <select class="select" id="lnBankSel">
+            <option value="1100|">۱۱۰۰ — بانک / صندوق پیش‌فرض</option>
+            ${activeBanks.map((b) => `<option value="${escHtml(`${b.accountCode || "1101"}|${b.id}`)}">${toPersianDigits(b.accountCode)} — ${escHtml(b.bankName)}</option>`).join("")}
+          </select>
+        </div>
+        <label class="chip"><input type="checkbox" id="lnPostJournal" checked /> صدور سند حسابداری پرداخت وام (بدهکار ۱۶۰۰ وام پرسنلی)</label>
+      ` : ""}
+      <div class="field" style="margin-top:8px;"><label>توضیحات</label><input class="input" id="lnNote" value="${escHtml(loan?.note || "")}" /></div>
+    `,
+    `<button class="btn btn-outline" id="lnCancel">انصراف</button><button class="btn btn-primary" id="lnSave">${isEdit ? "ذخیره تغییرات" : "ثبت وام پرسنلی"}</button>`
+  );
+  if (!isEdit) {
+    const recalcMonthly = () => {
+      const p = parseNum(document.getElementById("lnPrincipal").value, 0);
+      const c = Math.max(1, parseInt(toLatinDigits(document.getElementById("lnCount").value), 10) || 12);
+      document.getElementById("lnRemain").value = String(p);
+      document.getElementById("lnMonthly").value = String(Math.round(p / c));
+    };
+    document.getElementById("lnPrincipal").oninput = recalcMonthly;
+    document.getElementById("lnCount").oninput = recalcMonthly;
+  }
+  document.getElementById("lnCancel").onclick = closeModal;
+  document.getElementById("lnSave").onclick = async () => {
+    const st = (staff || []).find((s) => s.id === (loan?.staffId || document.getElementById("lnStaff").value));
+    const principalAmount = Math.max(0, parseNum(document.getElementById("lnPrincipal").value, 0));
+    const remainingAmount = Math.max(0, parseNum(document.getElementById("lnRemain").value, principalAmount));
+    const installmentCount = Math.max(1, Math.min(120, parseInt(toLatinDigits(document.getElementById("lnCount").value), 10) || 12));
+    const monthlyInstallment = Math.max(0, parseNum(document.getElementById("lnMonthly").value, Math.round(principalAmount / installmentCount)));
+    if (!st || principalAmount <= 0) return actions.toast("پرسنل و مبلغ اصل وام الزامی است.");
+    const [bCode, bId] = (document.getElementById("lnBankSel")?.value || "1100|").split("|");
+    await actions.saveStaffLoan({
+      id: loan?.id || "",
+      staffId: st.id,
+      staffName: st.name,
+      grantDateShamsi: toLatinDigits(document.getElementById("lnDate").value.trim() || todayShamsi()),
+      principalAmount,
+      remainingAmount,
+      installmentCount,
+      paidInstallments: Number(loan?.paidInstallments) || 0,
+      monthlyInstallment,
+      bankAccountCode: bCode || "1100",
+      bankAccountId: bId || "",
+      status: remainingAmount <= 0 ? "SETTLED" : "ACTIVE",
+      note: document.getElementById("lnNote").value.trim(),
+      postJournal: !isEdit && Boolean(document.getElementById("lnPostJournal")?.checked)
+    });
+    closeModal();
+  };
+}
+
+export function showCaseMoadianModal(caseItem, actions, onDone) {
+  openModal(
+    `مشخصات سامانه مؤدیان پرونده ${caseItem.caseNo}`,
+    `
+      <div class="grid-2">
+        <div class="field"><label>نوع صورتحساب</label>
+          <select class="select" id="cmType">
+            <option value="1" ${(Number(caseItem.moadianInvoiceType) || 1) === 1 ? "selected" : ""}>نوع ۱ (با اطلاعات کامل خریدار — B2B)</option>
+            <option value="2" ${Number(caseItem.moadianInvoiceType) === 2 ? "selected" : ""}>نوع ۲ (مصرف‌کننده نهایی — بدون اطلاعات خریدار)</option>
+          </select>
+        </div>
+        <div class="field"><label>موضوع صورتحساب</label>
+          <select class="select" id="cmSubj">
+            <option value="1" ${(Number(caseItem.moadianSubject) || 1) === 1 ? "selected" : ""}>۱ — اصلی</option>
+            <option value="2" ${Number(caseItem.moadianSubject) === 2 ? "selected" : ""}>۲ — اصلاحی</option>
+            <option value="3" ${Number(caseItem.moadianSubject) === 3 ? "selected" : ""}>۳ — ابطالی</option>
+            <option value="4" ${Number(caseItem.moadianSubject) === 4 ? "selected" : ""}>۴ — برگشت از فروش</option>
+          </select>
+        </div>
+        <div class="field"><label>روش تسویه</label>
+          <select class="select" id="cmSettle">
+            <option value="1" ${(Number(caseItem.moadianSettlement) || 1) === 1 ? "selected" : ""}>۱ — نقدی</option>
+            <option value="2" ${Number(caseItem.moadianSettlement) === 2 ? "selected" : ""}>۲ — نسیه</option>
+            <option value="3" ${Number(caseItem.moadianSettlement) === 3 ? "selected" : ""}>۳ — نقد و نسیه</option>
+          </select>
+        </div>
+        <div class="field"><label>کد رهگیری مالیاتی (TaxID)</label><input class="input input-ltr" id="cmTaxId" value="${escHtml(caseItem.moadianTaxId || "")}" placeholder="پس از ارسال به واسط ثبت کنید" /></div>
+      </div>
+      <div class="field"><label>شماره مرجع اصلاح/ابطال (RefTaxID)</label><input class="input input-ltr" id="cmRefTaxId" value="${escHtml(caseItem.moadianRefTaxId || "")}" /></div>
+    `,
+    `<button class="btn btn-outline" id="cmCancel">انصراف</button><button class="btn btn-primary" id="cmSave">ذخیره مشخصات مؤدیان</button>`
+  );
+  document.getElementById("cmCancel").onclick = onDone || closeModal;
+  document.getElementById("cmSave").onclick = async () => {
+    const upd = {
+      moadianInvoiceType: parseInt(document.getElementById("cmType").value, 10) || 1,
+      moadianSubject: parseInt(document.getElementById("cmSubj").value, 10) || 1,
+      moadianSettlement: parseInt(document.getElementById("cmSettle").value, 10) || 1,
+      moadianTaxId: toLatinDigits(document.getElementById("cmTaxId").value.trim()).slice(0, 64),
+      moadianRefTaxId: toLatinDigits(document.getElementById("cmRefTaxId").value.trim()).slice(0, 64)
+    };
+    await actions.updateCaseFinance(caseItem.id, upd);
+    Object.assign(caseItem, upd);
+    if (onDone) onDone();
+    else closeModal();
+  };
+}
+
 
 
 

@@ -66,6 +66,7 @@ import com.example.model.CostCenter
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.ErpLinkType
+import com.example.model.FiscalYearConfig
 import com.example.model.InspectionCase
 import com.example.model.LeaveMissionRequest
 import com.example.model.LeaveMissionType
@@ -415,6 +416,7 @@ internal fun PayrollSlipEditorDialog(
     slip: PayrollSlip,
     staffMember: StaffMember,
     settleCommissions: Boolean,
+    fiscalConfig: FiscalYearConfig = FiscalYearConfig.default(),
     onDismiss: () -> Unit,
     onSave: (PayrollSlip) -> Unit
 ) {
@@ -422,11 +424,16 @@ internal fun PayrollSlipEditorDialog(
     var overtimeStr by remember { mutableStateOf(slip.overtimePay.toLong().toString()) }
     var missionStr by remember { mutableStateOf(slip.missionPay.toLong().toString()) }
     var commStr by remember { mutableStateOf(slip.commissionAndTeachingPay.toLong().toString()) }
+    var sanavatStr by remember { mutableStateOf(slip.sanavatPay.toLong().toString()) }
+    var eidiStr by remember { mutableStateOf(slip.eidiPay.toLong().toString()) }
+    var loanDedStr by remember { mutableStateOf(slip.loanInstallmentDeduction.toLong().toString()) }
+    var suppInsStr by remember { mutableStateOf(slip.supplementaryInsuranceDeduction.toLong().toString()) }
     var advanceStr by remember { mutableStateOf(slip.advanceDeduction.toLong().toString()) }
     var otherDedStr by remember { mutableStateOf(slip.otherDeductions.toLong().toString()) }
     var manualTaxToggle by remember { mutableStateOf(false) }
     var taxStr by remember { mutableStateOf(slip.taxDeduction.toLong().toString()) }
     var note by remember { mutableStateOf(slip.note) }
+    var showEidiSanavatHelper by remember { mutableStateOf(false) }
 
     val preview = computePayrollSlip(
         staff = staffMember,
@@ -440,7 +447,15 @@ internal fun PayrollSlipEditorDialog(
         overrideTaxDeduction = if (manualTaxToggle) ShamsiCalendar.parseAmount(taxStr) else null,
         costCenter = runCatching { CostCenter.valueOf(slip.costCenter) }.getOrDefault(CostCenter.GENERAL),
         contractId = slip.contractId,
-        contractCode = slip.contractCode
+        contractCode = slip.contractCode,
+        sanavatPay = ShamsiCalendar.parseAmount(sanavatStr),
+        eidiPay = ShamsiCalendar.parseAmount(eidiStr),
+        loanInstallmentDeduction = ShamsiCalendar.parseAmount(loanDedStr),
+        loanId = slip.loanId,
+        supplementaryInsuranceDeduction = ShamsiCalendar.parseAmount(suppInsStr),
+        leaveWithoutPayDays = slip.leaveWithoutPayDays,
+        sickLeaveDays = slip.sickLeaveDays,
+        fiscalConfig = fiscalConfig
     ).copy(note = note.trim())
 
     AlertDialog(
@@ -455,6 +470,17 @@ internal fun PayrollSlipEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = missionStr, onValueChange = { missionStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("فوق‌العاده مأموریت") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
                     OutlinedTextField(value = commStr, onValueChange = { commStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("کارمزد / حق‌التدریس") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = sanavatStr, onValueChange = { sanavatStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("سنوات") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = eidiStr, onValueChange = { eidiStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("عیدی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
+                }
+                OutlinedButton(onClick = { showEidiSanavatHelper = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("محاسبه خودکار عیدی و سنوات قانونی")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = loanDedStr, onValueChange = { loanDedStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("قسط وام (۱۶۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = suppInsStr, onValueChange = { suppInsStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("بیمه تکمیلی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = advanceStr, onValueChange = { advanceStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("کسر مساعده (۱۵۰۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.weight(1f))
@@ -472,7 +498,10 @@ internal fun PayrollSlipEditorDialog(
                     Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text("ناخالص: ${ShamsiCalendar.formatRial(preview.grossPay)}", style = MaterialTheme.typography.labelSmall)
                         Text("بیمه ۷٪ کارمند: ${ShamsiCalendar.formatRial(preview.employeeInsurance)} | ۲۳٪ کارفرما: ${ShamsiCalendar.formatRial(preview.employerInsurance)}", style = MaterialTheme.typography.labelSmall)
-                        Text("مالیات محاسبه‌شده: ${ShamsiCalendar.formatRial(preview.taxDeduction)}", style = MaterialTheme.typography.labelSmall)
+                        Text("مالیات حقوق: ${ShamsiCalendar.formatRial(preview.taxDeduction)} | مالیات عیدی: ${ShamsiCalendar.formatRial(preview.eidiTax)}", style = MaterialTheme.typography.labelSmall)
+                        if (preview.loanInstallmentDeduction > 0.0) {
+                            Text("کسر قسط وام پرسنلی: ${ShamsiCalendar.formatRial(preview.loanInstallmentDeduction)}", style = MaterialTheme.typography.labelSmall)
+                        }
                         Text("خالص پرداختی: ${ShamsiCalendar.formatRial(preview.netPayable)}", fontWeight = FontWeight.Bold, color = PassEmerald, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -481,6 +510,19 @@ internal fun PayrollSlipEditorDialog(
         confirmButton = { Button(onClick = { onSave(preview) }) { Text("ذخیره تغییرات فیش") } },
         dismissButton = { OutlinedButton(onClick = onDismiss) { Text("انصراف") } }
     )
+
+    if (showEidiSanavatHelper) {
+        EidiSanavatHelperDialog(
+            staffMember = staffMember,
+            fiscalConfig = fiscalConfig,
+            onDismiss = { showEidiSanavatHelper = false },
+            onApply = { eidi, sanavat ->
+                eidiStr = eidi.toLong().toString()
+                sanavatStr = sanavat.toLong().toString()
+                showEidiSanavatHelper = false
+            }
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)

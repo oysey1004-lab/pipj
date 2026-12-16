@@ -272,6 +272,7 @@ fun CaseDetailSheet(
     var showAddCaseExpenseDialog by remember { mutableStateOf(false) }
     var deleteCaseExpenseIdx by remember { mutableStateOf<Int?>(null) }
     var showEditCommissionDialog by remember { mutableStateOf(false) }
+    var showMoadianEditor by remember { mutableStateOf(false) }
     val expertDigitalSig = remember(staff, caseItem.expertId, caseItem.expertUid) {
         staff.firstOrNull {
             (caseItem.expertId.isNotBlank() && it.id == caseItem.expertId) ||
@@ -995,6 +996,16 @@ fun CaseDetailSheet(
                                             Icon(Icons.Default.ViewSidebar, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text("لوگوهای کادر سمت راست گواهینامه (${workspace.normalizedReportSidebarLogos().size})")
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showMoadianEditor = true },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("open_case_moadian_editor_button")
+                                        ) {
+                                            Icon(Icons.Default.Verified, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("اطلاعات سامانه مؤدیان" + if (caseItem.moadianTaxId.isNotBlank()) " (${caseItem.moadianTaxId.take(10)}...)" else "")
                                         }
                                     }
                                 }
@@ -2547,6 +2558,16 @@ fun CaseDetailSheet(
             onSave = { logos ->
                 viewModel.saveReportSidebarLogos(logos)
                 showReportLogosDialog = false
+            }
+        )
+    }
+    if (showMoadianEditor) {
+        CaseMoadianEditorDialog(
+            caseItem = caseItem,
+            onDismiss = { showMoadianEditor = false },
+            onSave = { invType, subj, settl, taxId, refTaxId ->
+                viewModel.updateCaseMoadianFields(caseItem, invType, subj, settl, taxId, refTaxId)
+                showMoadianEditor = false
             }
         )
     }

@@ -21,21 +21,32 @@ data class AccountDef(
 object DefaultTemplates {
 
     val chartOfAccounts: List<AccountDef> = listOf(
-        AccountDef("1100", "بانک / صندوق", AccountNature.ASSET),
+        AccountDef("1100", "بانک / صندوق (کل)", AccountNature.ASSET),
+        AccountDef("1101", "حساب بانکی تجاری اصلی", AccountNature.ASSET),
+        AccountDef("1102", "حساب بانکی ۲ / کارت‌خوان", AccountNature.ASSET),
+        AccountDef("1103", "صندوق شرکت", AccountNature.ASSET),
         AccountDef("1200", "حساب‌های دریافتنی", AccountNature.ASSET),
         AccountDef("1220", "دریافتنی صورت‌وضعیت کارکرد", AccountNature.ASSET),
         AccountDef("1250", "سپرده حسن انجام کار نزد کارفرما", AccountNature.ASSET),
         AccountDef("1260", "سپرده بیمه ماده ۳۸ نزد کارفرما", AccountNature.ASSET),
         AccountDef("1300", "اسناد دریافتنی (چک)", AccountNature.ASSET),
-        AccountDef("1400", "مالیات ورودی (خرید)", AccountNature.ASSET),
+        AccountDef("1400", "مالیات ارزش افزوده ورودی (خرید)", AccountNature.ASSET),
+        AccountDef("1450", "پیش‌پرداخت مالیات عملکرد (مکسوره کارفرما)", AccountNature.ASSET),
         AccountDef("1500", "تنخواه‌گردان کارشناسان", AccountNature.ASSET),
+        AccountDef("1600", "وام پرسنلی دریافتنی", AccountNature.ASSET),
+        AccountDef("1700", "دارایی‌های ثابت مشهود و تجهیزات", AccountNature.ASSET),
+        AccountDef("1790", "استهلاک انباشته دارایی‌های ثابت", AccountNature.ASSET),
         AccountDef("2100", "بدهی به کارشناسان / مدرسین", AccountNature.LIABILITY),
         AccountDef("2120", "حقوق پرداختنی پرسنل", AccountNature.LIABILITY),
         AccountDef("2200", "حساب‌های پرداختنی تأمین‌کنندگان", AccountNature.LIABILITY),
         AccountDef("2250", "پرداختنی پیمانکاران جزء", AccountNature.LIABILITY),
         AccountDef("2260", "پیش‌دریافت پیمان‌ها", AccountNature.LIABILITY),
         AccountDef("2300", "مالیات بر ارزش افزوده فروش", AccountNature.LIABILITY),
-        AccountDef("2400", "کسورات قانونی (مالیات و بیمه)", AccountNature.LIABILITY),
+        AccountDef("2310", "مالیات حقوق پرداختنی", AccountNature.LIABILITY),
+        AccountDef("2320", "مالیات تکلیفی کسرشده پرداختنی (ماده ۸۶/۱۰۴)", AccountNature.LIABILITY),
+        AccountDef("2400", "سایر کسورات قانونی و بیمه تکمیلی", AccountNature.LIABILITY),
+        AccountDef("2410", "حق بیمه تأمین اجتماعی پرداختنی (۳۰٪)", AccountNature.LIABILITY),
+        AccountDef("2420", "ذخیره سنوات و عیدی پرسنل", AccountNature.LIABILITY),
         AccountDef("2500", "اسناد پرداختنی", AccountNature.LIABILITY),
         AccountDef("3100", "سرمایه", AccountNature.EQUITY),
         AccountDef("3200", "برداشت شرکا", AccountNature.EQUITY),
@@ -46,21 +57,37 @@ object DefaultTemplates {
         AccountDef("4300", "درآمد عملیات پیمانکاری", AccountNature.REVENUE),
         AccountDef("5100", "کارمزد کارشناسان و حق‌التدریس", AccountNature.EXPENSE),
         AccountDef("5110", "حقوق و دستمزد و مزایای پرسنل", AccountNature.EXPENSE),
+        AccountDef("5115", "هزینه عیدی، پاداش و سنوات پرسنل", AccountNature.EXPENSE),
         AccountDef("5120", "بیمه سهم کارفرما (۲۳٪)", AccountNature.EXPENSE),
         AccountDef("5150", "هزینه پیمانکاران جزء", AccountNature.EXPENSE),
         AccountDef("5200", "هزینه تجهیزات و کالیبراسیون", AccountNature.EXPENSE),
         AccountDef("5300", "هزینه‌های عمومی و برگزاری دوره", AccountNature.EXPENSE),
-        AccountDef("5350", "هزینه مالیات تکلیفی و جرائم پیمان", AccountNature.EXPENSE),
+        AccountDef("5350", "هزینه جرائم پیمان و مالیات تکلیفی", AccountNature.EXPENSE),
         AccountDef("5400", "اجاره و آب‌وبرق", AccountNature.EXPENSE),
         AccountDef("5500", "حمل و ایاب‌ذهاب", AccountNature.EXPENSE),
-        AccountDef("5600", "تبلیغات و بازاریابی", AccountNature.EXPENSE)
+        AccountDef("5600", "تبلیغات و بازاریابی", AccountNature.EXPENSE),
+        AccountDef("5700", "هزینه استهلاک دارایی‌های ثابت", AccountNature.EXPENSE)
     )
 
+    fun isBankAccountCode(code: String): Boolean {
+        val clean = code.trim()
+        return clean.startsWith("110") && clean.length == 4
+    }
+
     fun accountName(code: String): String =
-        chartOfAccounts.firstOrNull { it.code == code }?.name ?: "حساب $code"
+        chartOfAccounts.firstOrNull { it.code == code }?.name ?: when {
+            isBankAccountCode(code) -> "حساب بانکی $code"
+            else -> "حساب $code"
+        }
 
     fun accountNature(code: String): AccountNature =
-        chartOfAccounts.firstOrNull { it.code == code }?.nature ?: AccountNature.EXPENSE
+        chartOfAccounts.firstOrNull { it.code == code }?.nature ?: when {
+            code.startsWith("1") -> AccountNature.ASSET
+            code.startsWith("2") -> AccountNature.LIABILITY
+            code.startsWith("3") -> AccountNature.EQUITY
+            code.startsWith("4") -> AccountNature.REVENUE
+            else -> AccountNature.EXPENSE
+        }
 
     fun computeCommission(
         staff: StaffMember?,

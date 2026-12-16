@@ -183,16 +183,21 @@ service cloud.firestore {
         );
     }
 
+    function roleKeyForInvite(role) {
+      return role == 'ADMIN' ? 'adminUids'
+        : (role == 'ACCOUNTANT' ? 'accountantUids'
+        : (role == 'PROJECT_MANAGER' ? 'projectManagerUids'
+        : (role == 'ADMIN_OFFICER' ? 'adminOfficerUids'
+        : (role == 'INSPECTOR' ? 'inspectorUids'
+        : (role == 'INSTRUCTOR' ? 'instructorUids' : '')))));
+    }
+
     function isValidJoinWithInviteDoc(wsId, ex, inc, inv) {
+      let roleKey = roleKeyForInvite(inv.role);
       return inv.active == true &&
-        inv.workspaceId == wsId && (
-          (inv.role == 'ADMIN' && isValidRoleJoin(ex, inc, 'adminUids')) ||
-          (inv.role == 'ACCOUNTANT' && isValidRoleJoin(ex, inc, 'accountantUids')) ||
-          (inv.role == 'PROJECT_MANAGER' && isValidRoleJoin(ex, inc, 'projectManagerUids')) ||
-          (inv.role == 'ADMIN_OFFICER' && isValidRoleJoin(ex, inc, 'adminOfficerUids')) ||
-          (inv.role == 'INSPECTOR' && isValidRoleJoin(ex, inc, 'inspectorUids')) ||
-          (inv.role == 'INSTRUCTOR' && isValidRoleJoin(ex, inc, 'instructorUids'))
-        );
+        inv.workspaceId == wsId &&
+        roleKey != '' &&
+        isValidRoleJoin(ex, inc, roleKey);
     }
 
     function isValidJoinWithInvite(wsId) {
@@ -206,6 +211,52 @@ service cloud.firestore {
         (request.auth.uid in inc.memberUids) &&
         exists(invitePath(inc.lastInviteId)) &&
         isValidJoinWithInviteDoc(wsId, ex, inc, get(invitePath(inc.lastInviteId)).data);
+    }
+
+    function canMemberPartialUpdateWs(ex, inc, diffKeys) {
+      let cust = hasCustomPerms(ex);
+      let perms = cust ? ex.memberPermissions[request.auth.uid] : [];
+      let isSet = cust ? ('SERVICES_SETTINGS' in perms) : false;
+      let isCaseFin = cust ? ('CASE_FINANCE' in perms) : ('accountantUids' in ex && ex.accountantUids is list && request.auth.uid in ex.accountantUids);
+      let isAcc = cust ? ('ACCOUNTING' in perms) : ('accountantUids' in ex && ex.accountantUids is list && request.auth.uid in ex.accountantUids);
+      let isPay = cust ? ('PAYROLL' in perms) : ('accountantUids' in ex && ex.accountantUids is list && request.auth.uid in ex.accountantUids);
+      let isCrs = cust ? ('COURSE_MANAGE' in perms) : ('accountantUids' in ex && ex.accountantUids is list && request.auth.uid in ex.accountantUids);
+      return (diffKeys.hasOnly(['invoiceLayoutJson', 'updatedAt']) && (isSet || isCaseFin) &&
+          (!('invoiceLayoutJson' in inc) || (inc.invoiceLayoutJson is string && inc.invoiceLayoutJson.size() <= 16000))) ||
+        (diffKeys.hasOnly(['fiscalConfigJson', 'updatedAt']) && (isSet || isAcc || isPay) &&
+          (!('fiscalConfigJson' in inc) || (inc.fiscalConfigJson is string && inc.fiscalConfigJson.size() <= 16000))) ||
+        (diffKeys.hasOnly(['reportSidebarLogos', 'updatedAt']) && (isSet || isCaseFin) &&
+          (!('reportSidebarLogos' in inc) || (inc.reportSidebarLogos is list && inc.reportSidebarLogos.size() <= 16))) ||
+        (diffKeys.hasOnly(['certNextSeq', 'updatedAt']) && (isCaseFin || isCrs) &&
+          inc.certNextSeq is int && inc.certNextSeq >= ex.certNextSeq &&
+          inc.certNextSeq <= ex.certNextSeq + 100 && inc.certNextSeq <= 10000000);
+    }
+
+    function canUpdateWorkspace(wsId) {
+      let ex = resource.data;
+      let inc = request.resource.data;
+      let diffKeys = inc.diff(ex).affectedKeys();
+      return isValidTs(inc.updatedAt) && (
+        isWsAdminData(ex) ? (
+          inc.ownerUid == ex.ownerUid &&
+          inc.createdAt == ex.createdAt &&
+          diffKeys.hasOnly([
+            'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'lic', 'email', 'web',
+            'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
+            'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
+            'techDirectorName', 'techDirectorSignatureBase64',
+            'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson',
+            'fiscalConfigJson', 'reportSidebarLogos', 'examPortalBaseUrl', 'memberUids', 'adminUids',
+            'accountantUids', 'projectManagerUids', 'adminOfficerUids', 'inspectorUids',
+            'instructorUids', 'memberPermissions', 'updatedAt'
+          ]) &&
+          isValidWorkspace(inc)
+        ) : (
+          (request.auth.uid in ex.memberUids)
+            ? canMemberPartialUpdateWs(ex, inc, diffKeys)
+            : (isValidJoinWithInvite(wsId) && isStrList(inc.memberUids, 100))
+        )
+      );
     }
 
     function canSelfUpdateStaff(ws, ex, inc, diffKeys) {
@@ -246,11 +297,10 @@ service cloud.firestore {
       let ex = resource.data;
       let inc = request.resource.data;
       let diffKeys = inc.diff(ex).affectedKeys();
-      return isValidStaffMember(inc) &&
+      return wsExists(wsId) &&
         inc.workspaceId == ex.workspaceId &&
         inc.createdByUid == ex.createdByUid &&
-        inc.createdAt == ex.createdAt &&
-        wsExists(wsId) && (
+        inc.createdAt == ex.createdAt && (
           (isWsAdminData(ws) &&
             diffKeys.hasOnly([
               'memberUids', 'uid', 'name', 'email', 'nid', 'phone', 'bankAccount',
@@ -259,20 +309,29 @@ service cloud.firestore {
               'partnerSharePercent', 'pettyCashBalance', 'active',
               'personnelCode', 'insuranceNo', 'hireDateShamsi', 'employmentType',
               'baseSalary', 'housingAllowance', 'foodAllowance', 'childAllowance',
-              'annualLeaveDays', 'insured', 'updatedAt'
+              'annualLeaveDays', 'insured',
+              'fatherName', 'birthCertNo', 'birthDateShamsi', 'issuanceCity', 'gender', 'nationality',
+              'married', 'childrenCount', 'ssoJobCode', 'ssoJobTitle', 'endDateShamsi',
+              'dailyWageMode', 'maritalAllowance', 'sanavatMonthlyReserve',
+              'updatedAt'
             ])) ||
           (hasWsPermData(ws, 'PAYROLL', 'accountantUids') &&
             diffKeys.hasOnly([
               'memberUids', 'bankAccount', 'signatureImageBase64', 'commissionMode',
               'commissionRate', 'pettyCashBalance', 'personnelCode', 'insuranceNo',
               'hireDateShamsi', 'employmentType', 'baseSalary', 'housingAllowance',
-              'foodAllowance', 'childAllowance', 'annualLeaveDays', 'insured', 'updatedAt'
+              'foodAllowance', 'childAllowance', 'annualLeaveDays', 'insured',
+              'fatherName', 'birthCertNo', 'birthDateShamsi', 'issuanceCity', 'gender', 'nationality',
+              'married', 'childrenCount', 'ssoJobCode', 'ssoJobTitle', 'endDateShamsi',
+              'dailyWageMode', 'maritalAllowance', 'sanavatMonthlyReserve',
+              'updatedAt'
             ])) ||
           (isWsMemberOrAdminData(ws) && (
             canSelfUpdateStaff(ws, ex, inc, diffKeys) ||
             (diffKeys.hasOnly(['memberUids', 'updatedAt']) && inc.memberUids == ws.memberUids)
           ))
-        );
+        ) &&
+        isValidStaffMember(inc);
     }
 
     function canUpdateCase(wsId) {
@@ -280,47 +339,49 @@ service cloud.firestore {
       let ex = resource.data;
       let inc = request.resource.data;
       let diffKeys = inc.diff(ex).affectedKeys();
-      let canFin = hasWsPermData(ws, 'CASE_FINANCE', 'accountantUids');
-      let canFld = hasWsPermData(ws, 'CASE_FIELD', 'inspectorUids');
-      return isValidInspectionCase(inc) &&
+      let isFin = hasWsPermData(ws, 'CASE_FINANCE', 'accountantUids');
+      let isFld = hasWsPermData(ws, 'CASE_FIELD', 'inspectorUids');
+      return wsExists(wsId) &&
         inc.workspaceId == ex.workspaceId &&
         inc.createdByUid == ex.createdByUid &&
         inc.createdAt == ex.createdAt &&
-        wsExists(wsId) && (
-          (canFin && canFld &&
-            diffKeys.hasOnly([
-              'memberUids', 'caseNo', 'clientId', 'clientName', 'serviceCode', 'serviceName',
-              'costCenter', 'stage', 'dateShamsi', 'timeStr', 'pfUntilShamsi',
-              'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote', 'description', 'lineItems', 'discount',
-              'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'expertId',
-              'expertUid', 'expertName', 'projectAddress', 'visitDateShamsi', 'gpsCoords', 'kind',
-              'equipTypeFilter', 'equipmentId', 'specs', 'instrumentIds', 'testResults',
-              'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
-              'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
-              'fieldExpenseAmount', 'caseExpenses', 'hoursWorked', 'inspectorSignature', 'clientSignature',
-              'contractId', 'contractCode', 'contractTitle',
-              'renewed', 'updatedAt'
-            ])) ||
-          (canFin &&
-            diffKeys.hasOnly([
-              'memberUids', 'caseNo', 'clientId', 'clientName', 'serviceCode', 'serviceName',
-              'costCenter', 'stage', 'dateShamsi', 'timeStr', 'pfUntilShamsi',
-              'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote', 'description', 'lineItems', 'discount',
-              'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'expertId',
-              'expertUid', 'expertName', 'visitDateShamsi', 'projectAddress', 'kind',
-              'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
-              'fieldExpenseAmount', 'caseExpenses', 'contractId', 'contractCode', 'contractTitle',
-              'renewed', 'updatedAt'
-            ])) ||
-          (canFld &&
-            (inc.stage == ex.stage || (ex.stage < 3 && inc.stage == 3)) &&
-            diffKeys.hasOnly([
-              'stage', 'visitDateShamsi', 'gpsCoords', 'equipTypeFilter', 'equipmentId',
-              'specs', 'instrumentIds', 'testResults', 'checklistAnswers', 'checklistNotes',
-              'inspectorNote', 'overallResult', 'hoursWorked', 'inspectorSignature',
-              'clientSignature', 'updatedAt'
-            ]))
-        );
+        (isFin
+          ? (isFld
+              ? diffKeys.hasOnly([
+                  'memberUids', 'caseNo', 'clientId', 'clientName', 'serviceCode', 'serviceName',
+                  'costCenter', 'stage', 'dateShamsi', 'timeStr', 'pfUntilShamsi',
+                  'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote', 'description', 'lineItems', 'discount',
+                  'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'expertId',
+                  'expertUid', 'expertName', 'projectAddress', 'visitDateShamsi', 'gpsCoords', 'kind',
+                  'equipTypeFilter', 'equipmentId', 'specs', 'instrumentIds', 'testResults',
+                  'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
+                  'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
+                  'fieldExpenseAmount', 'caseExpenses', 'hoursWorked', 'inspectorSignature', 'clientSignature',
+                  'contractId', 'contractCode', 'contractTitle',
+                  'moadianInvoiceType', 'moadianSubject', 'moadianSettlement', 'moadianTaxId', 'moadianRefTaxId',
+                  'renewed', 'updatedAt'
+                ])
+              : diffKeys.hasOnly([
+                  'memberUids', 'caseNo', 'clientId', 'clientName', 'serviceCode', 'serviceName',
+                  'costCenter', 'stage', 'dateShamsi', 'timeStr', 'pfUntilShamsi',
+                  'invoiceDateShamsi', 'invoiceDueShamsi', 'poNumber', 'paymentTerms', 'financialNote', 'description', 'lineItems', 'discount',
+                  'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'expertId',
+                  'expertUid', 'expertName', 'visitDateShamsi', 'projectAddress', 'kind',
+                  'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
+                  'fieldExpenseAmount', 'caseExpenses', 'contractId', 'contractCode', 'contractTitle',
+                  'moadianInvoiceType', 'moadianSubject', 'moadianSettlement', 'moadianTaxId', 'moadianRefTaxId',
+                  'renewed', 'updatedAt'
+                ]))
+          : (isFld &&
+              (inc.stage == ex.stage || (ex.stage < 3 && inc.stage == 3)) &&
+              diffKeys.hasOnly([
+                'stage', 'visitDateShamsi', 'gpsCoords', 'equipTypeFilter', 'equipmentId',
+                'specs', 'instrumentIds', 'testResults', 'checklistAnswers', 'checklistNotes',
+                'inspectorNote', 'overallResult', 'hoursWorked', 'inspectorSignature',
+                'clientSignature', 'updatedAt'
+              ]))
+        ) &&
+        isValidInspectionCase(inc);
     }
 
     function canUpdateCourse(wsId) {
@@ -328,11 +389,10 @@ service cloud.firestore {
       let ex = resource.data;
       let inc = request.resource.data;
       let diffKeys = inc.diff(ex).affectedKeys();
-      return isValidTrainingCourse(inc) &&
+      return wsExists(wsId) &&
         inc.workspaceId == ex.workspaceId &&
         inc.createdByUid == ex.createdByUid &&
-        inc.createdAt == ex.createdAt &&
-        wsExists(wsId) && (
+        inc.createdAt == ex.createdAt && (
           (hasWsPermData(ws, 'COURSE_MANAGE', 'accountantUids') &&
             diffKeys.hasOnly([
               'memberUids', 'courseCode', 'title', 'durationHours', 'periodShamsi', 'location',
@@ -350,7 +410,8 @@ service cloud.firestore {
             ('attendees' in inc) && inc.attendees is list &&
             inc.attendees.size() == ex.attendees.size() &&
             diffKeys.hasOnly(['attendees', 'updatedAt']))
-        );
+        ) &&
+        isValidTrainingCourse(inc);
     }
 
     // ==================== ENTITY VALIDATION HELPERS ====================
@@ -388,6 +449,7 @@ service cloud.firestore {
         (!('useDigitalStampOnPdf' in d) || d.useDigitalStampOnPdf is bool) &&
         (!('defaultCertLayoutJson' in d) || (d.defaultCertLayoutJson is string && d.defaultCertLayoutJson.size() <= 16000)) &&
         (!('invoiceLayoutJson' in d) || (d.invoiceLayoutJson is string && d.invoiceLayoutJson.size() <= 16000)) &&
+        (!('fiscalConfigJson' in d) || (d.fiscalConfigJson is string && d.fiscalConfigJson.size() <= 16000)) &&
         (!('reportSidebarLogos' in d) || (d.reportSidebarLogos is list && d.reportSidebarLogos.size() <= 16)) &&
         (!('examPortalBaseUrl' in d) || (d.examPortalBaseUrl is string && d.examPortalBaseUrl.size() <= 300)) &&
         (!('memberPermissions' in d) || (d.memberPermissions is map && d.memberPermissions.size() <= 100)) &&
@@ -417,6 +479,7 @@ service cloud.firestore {
         d.name is string && d.name.size() >= 1 && d.name.size() <= 200 &&
         (!('addr' in d) || (d.addr is string && d.addr.size() <= 400)) &&
         (!('phone' in d) || (d.phone is string && d.phone.size() <= 60)) &&
+        (!('personType' in d) || (d.personType in ['LEGAL', 'NATURAL'])) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -441,6 +504,20 @@ service cloud.firestore {
         (!('childAllowance' in d) || (d.childAllowance is number && d.childAllowance >= 0)) &&
         (!('annualLeaveDays' in d) || (d.annualLeaveDays is int && d.annualLeaveDays >= 0 && d.annualLeaveDays <= 365)) &&
         (!('insured' in d) || d.insured is bool) &&
+        (!('fatherName' in d) || (d.fatherName is string && d.fatherName.size() <= 120)) &&
+        (!('birthCertNo' in d) || (d.birthCertNo is string && d.birthCertNo.size() <= 40)) &&
+        (!('birthDateShamsi' in d) || (d.birthDateShamsi is string && d.birthDateShamsi.size() <= 20)) &&
+        (!('issuanceCity' in d) || (d.issuanceCity is string && d.issuanceCity.size() <= 100)) &&
+        (!('gender' in d) || (d.gender in ['MALE', 'FEMALE'])) &&
+        (!('nationality' in d) || (d.nationality is string && d.nationality.size() <= 60)) &&
+        (!('married' in d) || d.married is bool) &&
+        (!('childrenCount' in d) || (d.childrenCount is int && d.childrenCount >= 0 && d.childrenCount <= 20)) &&
+        (!('ssoJobCode' in d) || (d.ssoJobCode is string && d.ssoJobCode.size() <= 40)) &&
+        (!('ssoJobTitle' in d) || (d.ssoJobTitle is string && d.ssoJobTitle.size() <= 120)) &&
+        (!('endDateShamsi' in d) || (d.endDateShamsi is string && d.endDateShamsi.size() <= 20)) &&
+        (!('dailyWageMode' in d) || d.dailyWageMode is bool) &&
+        (!('maritalAllowance' in d) || (d.maritalAllowance is number && d.maritalAllowance >= 0)) &&
+        (!('sanavatMonthlyReserve' in d) || (d.sanavatMonthlyReserve is number && d.sanavatMonthlyReserve >= 0)) &&
         d.active is bool &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
@@ -455,6 +532,8 @@ service cloud.firestore {
         (!('subItems' in d) || (d.subItems is list && d.subItems.size() <= 100)) &&
         (!('tests' in d) || (d.tests is list && d.tests.size() <= 200)) &&
         (!('sections' in d) || (d.sections is list && d.sections.size() <= 100)) &&
+        (!('moadianServiceId' in d) || (d.moadianServiceId is string && d.moadianServiceId.size() <= 40)) &&
+        (!('vatExempt' in d) || d.vatExempt is bool) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -498,6 +577,11 @@ service cloud.firestore {
         (!('contractId' in d) || (d.contractId is string && d.contractId.size() <= 128)) &&
         (!('contractCode' in d) || (d.contractCode is string && d.contractCode.size() <= 60)) &&
         (!('contractTitle' in d) || (d.contractTitle is string && d.contractTitle.size() <= 240)) &&
+        (!('moadianInvoiceType' in d) || (d.moadianInvoiceType is int && d.moadianInvoiceType >= 1 && d.moadianInvoiceType <= 2)) &&
+        (!('moadianSubject' in d) || (d.moadianSubject is int && d.moadianSubject >= 1 && d.moadianSubject <= 4)) &&
+        (!('moadianSettlement' in d) || (d.moadianSettlement is int && d.moadianSettlement >= 1 && d.moadianSettlement <= 3)) &&
+        (!('moadianTaxId' in d) || (d.moadianTaxId is string && d.moadianTaxId.size() <= 64)) &&
+        (!('moadianRefTaxId' in d) || (d.moadianRefTaxId is string && d.moadianRefTaxId.size() <= 64)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -570,6 +654,9 @@ service cloud.firestore {
         (d.costCenter in ['INSPECTION', 'TRAINING', 'CONTRACTING', 'GENERAL']) &&
         (!('contractId' in d) || (d.contractId is string && d.contractId.size() <= 128)) &&
         (!('contractCode' in d) || (d.contractCode is string && d.contractCode.size() <= 60)) &&
+        (!('bankAccountId' in d) || (d.bankAccountId is string && d.bankAccountId.size() <= 128)) &&
+        (!('attachmentBase64' in d) || (d.attachmentBase64 is string && d.attachmentBase64.size() <= 250000)) &&
+        (!('attachmentTitle' in d) || (d.attachmentTitle is string && d.attachmentTitle.size() <= 160)) &&
         d.lines is list && d.lines.size() >= 2 && d.lines.size() <= 50 &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
@@ -593,6 +680,14 @@ service cloud.firestore {
         d.createdByUid is string && d.createdByUid.size() <= 128 &&
         d.name is string && d.name.size() >= 1 && d.name.size() <= 200 &&
         (!('phone' in d) || (d.phone is string && d.phone.size() <= 60)) &&
+        (!('personType' in d) || (d.personType in ['LEGAL', 'NATURAL'])) &&
+        (!('nid' in d) || (d.nid is string && d.nid.size() <= 40)) &&
+        (!('eco' in d) || (d.eco is string && d.eco.size() <= 40)) &&
+        (!('reg' in d) || (d.reg is string && d.reg.size() <= 40)) &&
+        (!('post' in d) || (d.post is string && d.post.size() <= 40)) &&
+        (!('addr' in d) || (d.addr is string && d.addr.size() <= 400)) &&
+        (!('vatSubject' in d) || d.vatSubject is bool) &&
+        (!('subcontractor' in d) || d.subcontractor is bool) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -609,6 +704,13 @@ service cloud.firestore {
         d.amount is number && d.amount >= 0 &&
         (!('vatAmount' in d) || (d.vatAmount is number && d.vatAmount >= 0)) &&
         (!('paidAmount' in d) || (d.paidAmount is number && d.paidAmount >= 0)) &&
+        (!('officialInvoice' in d) || d.officialInvoice is bool) &&
+        (!('vatCreditEligible' in d) || d.vatCreditEligible is bool) &&
+        (!('moadianTaxId' in d) || (d.moadianTaxId is string && d.moadianTaxId.size() <= 64)) &&
+        (!('withholdingTaxAmount' in d) || (d.withholdingTaxAmount is number && d.withholdingTaxAmount >= 0)) &&
+        (!('bankAccountId' in d) || (d.bankAccountId is string && d.bankAccountId.size() <= 128)) &&
+        (!('description' in d) || (d.description is string && d.description.size() <= 500)) &&
+        (!('attachmentBase64' in d) || (d.attachmentBase64 is string && d.attachmentBase64.size() <= 250000)) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -623,6 +725,9 @@ service cloud.firestore {
         (!('serviceDomain' in d) || (d.serviceDomain in ['CONTRACTING', 'INSPECTION', 'TRAINING', 'MIXED'])) &&
         (!('costCenter' in d) || (d.costCenter in ['INSPECTION', 'TRAINING', 'CONTRACTING', 'GENERAL'])) &&
         (!('setadTenderNo' in d) || (d.setadTenderNo is string && d.setadTenderNo.size() <= 120)) &&
+        (!('ssoWorkshopCode' in d) || (d.ssoWorkshopCode is string && d.ssoWorkshopCode.size() <= 60)) &&
+        (!('ssoContractRowCode' in d) || (d.ssoContractRowCode is string && d.ssoContractRowCode.size() <= 60)) &&
+        (!('ssoCoefficient' in d) || (d.ssoCoefficient is number && d.ssoCoefficient >= 0 && d.ssoCoefficient <= 100)) &&
         (d.status in ['DRAFT', 'ACTIVE', 'SUSPENDED', 'COMPLETED', 'SETTLED']) &&
         (!('initialAmount' in d) || (d.initialAmount is number && d.initialAmount >= 0)) &&
         (!('boqCoefficient' in d) || (d.boqCoefficient is number && d.boqCoefficient >= 0)) &&
@@ -715,7 +820,51 @@ service cloud.firestore {
         d.yearShamsi is int && d.monthShamsi is int && d.monthShamsi >= 1 && d.monthShamsi <= 12 &&
         (d.defaultCostCenter in ['INSPECTION', 'TRAINING', 'CONTRACTING', 'GENERAL']) &&
         (d.status in ['DRAFT', 'FINALIZED']) &&
+        (!('bankAccountId' in d) || (d.bankAccountId is string && d.bankAccountId.size() <= 128)) &&
         d.slips is list && d.slips.size() >= 1 && d.slips.size() <= 100 &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidBankAccount(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.financeUids, 50) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.accountCode is string && d.accountCode.size() >= 4 && d.accountCode.size() <= 20 &&
+        d.bankName is string && d.bankName.size() >= 1 && d.bankName.size() <= 160 &&
+        (!('openingBalance' in d) || (d.openingBalance is number && d.openingBalance >= 0)) &&
+        (!('posTerminal' in d) || d.posTerminal is bool) &&
+        (!('active' in d) || d.active is bool) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidStaffLoan(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.financeUids, 50) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.staffId is string && d.staffId.size() >= 1 && d.staffId.size() <= 128 &&
+        d.principalAmount is number && d.principalAmount > 0 &&
+        d.remainingAmount is number && d.remainingAmount >= 0 &&
+        d.installmentCount is int && d.installmentCount >= 1 && d.installmentCount <= 120 &&
+        (!('paidInstallments' in d) || (d.paidInstallments is int && d.paidInstallments >= 0 && d.paidInstallments <= 120)) &&
+        d.monthlyInstallment is number && d.monthlyInstallment >= 0 &&
+        (d.status in ['ACTIVE', 'SETTLED']) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidFixedAsset(d) {
+      return d.workspaceId is string && d.workspaceId.size() <= 128 &&
+        isStrList(d.financeUids, 50) &&
+        d.createdByUid is string && d.createdByUid.size() <= 128 &&
+        d.name is string && d.name.size() >= 1 && d.name.size() <= 200 &&
+        d.purchaseCost is number && d.purchaseCost > 0 &&
+        (!('salvageValue' in d) || (d.salvageValue is number && d.salvageValue >= 0)) &&
+        d.usefulLifeYears is int && d.usefulLifeYears >= 1 && d.usefulLifeYears <= 100 &&
+        (d.depreciationMethod in ['STRAIGHT_LINE', 'DECLINING_BALANCE']) &&
+        (!('annualRatePercent' in d) || (d.annualRatePercent is number && d.annualRatePercent >= 0 && d.annualRatePercent <= 100)) &&
+        (!('accumulatedDepreciation' in d) || (d.accumulatedDepreciation is number && d.accumulatedDepreciation >= 0)) &&
+        (!('lastDepreciationYear' in d) || (d.lastDepreciationYear is int && d.lastDepreciationYear >= 0 && d.lastDepreciationYear <= 2000)) &&
+        (d.costCenter in ['INSPECTION', 'TRAINING', 'CONTRACTING', 'GENERAL']) &&
+        (!('disposed' in d) || d.disposed is bool) &&
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
@@ -1167,50 +1316,12 @@ service cloud.firestore {
           'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
           'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
           'techDirectorName', 'techDirectorSignatureBase64',
-          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'reportSidebarLogos', 'examPortalBaseUrl', 'ownerUid', 'lastInviteId', 'memberUids',
+          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'fiscalConfigJson', 'reportSidebarLogos', 'examPortalBaseUrl', 'ownerUid', 'lastInviteId', 'memberUids',
           'adminUids', 'accountantUids', 'projectManagerUids', 'adminOfficerUids', 'inspectorUids', 'instructorUids', 'memberPermissions', 'createdAt', 'updatedAt'
         ]) &&
         isValidWorkspace(incoming());
 
-      allow update: if isSignedIn() && isValidId(workspaceId) &&
-        isWsAdminData(existing()) &&
-        incoming().ownerUid == existing().ownerUid &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'lic', 'email', 'web',
-          'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
-          'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
-          'techDirectorName', 'techDirectorSignatureBase64',
-          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'reportSidebarLogos', 'examPortalBaseUrl', 'memberUids', 'adminUids', 'accountantUids',
-          'projectManagerUids', 'adminOfficerUids', 'inspectorUids', 'instructorUids', 'memberPermissions', 'updatedAt'
-        ]) &&
-        isValidWorkspace(incoming());
-
-      allow update: if isSignedIn() && isValidId(workspaceId) &&
-        (hasWsPermData(existing(), 'SERVICES_SETTINGS', '') || hasWsPermData(existing(), 'CASE_FINANCE', 'accountantUids')) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['invoiceLayoutJson', 'updatedAt']) &&
-        (!('invoiceLayoutJson' in incoming()) || (incoming().invoiceLayoutJson is string && incoming().invoiceLayoutJson.size() <= 16000)) &&
-        isValidTs(incoming().updatedAt);
-
-      allow update: if isSignedIn() && isValidId(workspaceId) &&
-        (hasWsPermData(existing(), 'SERVICES_SETTINGS', '') || hasWsPermData(existing(), 'CASE_FINANCE', 'accountantUids')) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['reportSidebarLogos', 'updatedAt']) &&
-        (!('reportSidebarLogos' in incoming()) || (incoming().reportSidebarLogos is list && incoming().reportSidebarLogos.size() <= 16)) &&
-        isValidTs(incoming().updatedAt);
-
-      allow update: if isSignedIn() && isValidId(workspaceId) &&
-        (hasWsPermData(existing(), 'CASE_FINANCE', 'accountantUids') || hasWsPermData(existing(), 'COURSE_MANAGE', 'accountantUids')) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['certNextSeq', 'updatedAt']) &&
-        incoming().certNextSeq is int &&
-        incoming().certNextSeq >= existing().certNextSeq &&
-        incoming().certNextSeq <= existing().certNextSeq + 100 &&
-        incoming().certNextSeq <= 10000000 &&
-        isValidTs(incoming().updatedAt);
-
-      allow update: if isSignedIn() && isValidId(workspaceId) &&
-        isValidJoinWithInvite(workspaceId) &&
-        isStrList(incoming().memberUids, 100) &&
-        isValidTs(incoming().updatedAt);
+      allow update: if isSignedIn() && isValidId(workspaceId) && canUpdateWorkspace(workspaceId);
 
       allow delete: if isSignedIn() && isValidId(workspaceId) && existing().ownerUid == request.auth.uid;
 
@@ -1224,7 +1335,7 @@ service cloud.firestore {
           incoming().createdByUid == request.auth.uid &&
           request.auth.uid in incoming().memberUids &&
           incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'name', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'contact', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'contact', 'personType', 'createdAt', 'updatedAt']) &&
           isValidClient(incoming()) &&
           isWorkspacePerm(workspaceId, 'CLIENTS_MANAGE', 'accountantUids');
 
@@ -1234,7 +1345,7 @@ service cloud.firestore {
           incoming().createdByUid == existing().createdByUid &&
           incoming().createdAt == existing().createdAt &&
           isWorkspacePerm(workspaceId, 'CLIENTS_MANAGE', 'accountantUids') &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'contact', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'nid', 'eco', 'reg', 'phone', 'post', 'addr', 'contact', 'personType', 'updatedAt']);
 
         allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(clientId) && isWorkspaceAdmin(workspaceId);
       }
@@ -1256,7 +1367,11 @@ service cloud.firestore {
             'pettyCashBalance', 'active',
             'personnelCode', 'insuranceNo', 'hireDateShamsi', 'employmentType',
             'baseSalary', 'housingAllowance', 'foodAllowance', 'childAllowance',
-            'annualLeaveDays', 'insured', 'createdAt', 'updatedAt'
+            'annualLeaveDays', 'insured',
+            'fatherName', 'birthCertNo', 'birthDateShamsi', 'issuanceCity', 'gender', 'nationality',
+            'married', 'childrenCount', 'ssoJobCode', 'ssoJobTitle', 'endDateShamsi',
+            'dailyWageMode', 'maritalAllowance', 'sanavatMonthlyReserve',
+            'createdAt', 'updatedAt'
           ]) &&
           isValidStaffMember(incoming()) && (
             isWorkspaceAdmin(workspaceId) ||
@@ -1278,7 +1393,7 @@ service cloud.firestore {
           incoming().createdByUid == request.auth.uid &&
           request.auth.uid in incoming().memberUids &&
           incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'code', 'name', 'category', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'code', 'name', 'category', 'reportTitle', 'subItems', 'specFields', 'tests', 'sections', 'customDefined', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'code', 'name', 'category', 'reportTitle', 'subItems', 'specFields', 'tests', 'sections', 'customDefined', 'moadianServiceId', 'vatExempt', 'createdAt', 'updatedAt']) &&
           isValidServiceTemplate(incoming()) &&
           isWorkspacePerm(workspaceId, 'SERVICES_SETTINGS', '');
 
@@ -1288,7 +1403,7 @@ service cloud.firestore {
           incoming().createdByUid == existing().createdByUid &&
           incoming().createdAt == existing().createdAt && (
             (isWorkspacePerm(workspaceId, 'SERVICES_SETTINGS', '') &&
-              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'code', 'name', 'category', 'reportTitle', 'subItems', 'specFields', 'tests', 'sections', 'customDefined', 'updatedAt'])) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'code', 'name', 'category', 'reportTitle', 'subItems', 'specFields', 'tests', 'sections', 'customDefined', 'moadianServiceId', 'vatExempt', 'updatedAt'])) ||
             (isWorkspaceMember(workspaceId) &&
               incoming().memberUids == wsData(workspaceId).memberUids &&
               incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
@@ -1366,6 +1481,7 @@ service cloud.firestore {
             'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
             'fieldExpenseAmount', 'caseExpenses', 'hoursWorked', 'inspectorSignature', 'clientSignature',
             'contractId', 'contractCode', 'contractTitle',
+            'moadianInvoiceType', 'moadianSubject', 'moadianSettlement', 'moadianTaxId', 'moadianRefTaxId',
             'renewed', 'createdAt', 'updatedAt'
           ]) &&
           isValidInspectionCase(incoming()) &&
@@ -1507,6 +1623,7 @@ service cloud.firestore {
           incoming().keys().hasOnly([
             'workspaceId', 'financeUids', 'createdByUid', 'entryNo', 'dateShamsi', 'timeStr',
             'memo', 'refNo', 'costCenter', 'staffId', 'supplierId', 'contractId', 'contractCode',
+            'bankAccountId', 'attachmentBase64', 'attachmentTitle',
             'lines', 'voided', 'reversalOfId', 'closingEntry', 'createdAt', 'updatedAt'
           ]) &&
           isValidJournalEntry(incoming()) &&
@@ -1559,7 +1676,11 @@ service cloud.firestore {
           incoming().createdByUid == request.auth.uid &&
           request.auth.uid in incoming().financeUids &&
           incoming().keys().hasAll(['workspaceId', 'financeUids', 'createdByUid', 'name', 'createdAt', 'updatedAt']) &&
-          incoming().keys().hasOnly(['workspaceId', 'financeUids', 'createdByUid', 'name', 'phone', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'financeUids', 'createdByUid', 'name', 'phone',
+            'personType', 'nid', 'eco', 'reg', 'post', 'addr', 'vatSubject', 'subcontractor',
+            'createdAt', 'updatedAt'
+          ]) &&
           isValidSupplier(incoming()) &&
           isWorkspaceFinance(workspaceId);
 
@@ -1569,7 +1690,11 @@ service cloud.firestore {
           incoming().createdByUid == existing().createdByUid &&
           incoming().createdAt == existing().createdAt &&
           isWorkspaceFinance(workspaceId) &&
-          incoming().diff(existing()).affectedKeys().hasOnly(['financeUids', 'name', 'phone', 'updatedAt']);
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'financeUids', 'name', 'phone',
+            'personType', 'nid', 'eco', 'reg', 'post', 'addr', 'vatSubject', 'subcontractor',
+            'updatedAt'
+          ]);
 
         allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(supplierId) && isWorkspaceAdmin(workspaceId);
       }
@@ -1586,7 +1711,10 @@ service cloud.firestore {
           incoming().keys().hasOnly([
             'workspaceId', 'financeUids', 'createdByUid', 'dateShamsi', 'supplierId', 'supplierName',
             'invoiceNo', 'accountCode', 'costCenter', 'contractId', 'contractCode',
-            'amount', 'vatAmount', 'paidAmount', 'createdAt', 'updatedAt'
+            'amount', 'vatAmount', 'paidAmount',
+            'officialInvoice', 'vatCreditEligible', 'moadianTaxId', 'withholdingTaxAmount',
+            'bankAccountId', 'description', 'attachmentBase64',
+            'createdAt', 'updatedAt'
           ]) &&
           isValidPurchaseInvoice(incoming()) &&
           isWorkspaceFinance(workspaceId);
@@ -1600,6 +1728,106 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly(['financeUids', 'paidAmount', 'updatedAt']);
 
         allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(purchaseId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      match /bankAccounts/{accountId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(accountId) && (isWorkspaceFinance(workspaceId) || (resource != null && (request.auth.uid in existing().financeUids)));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.financeUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(accountId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().financeUids &&
+          incoming().keys().hasAll(['workspaceId', 'financeUids', 'createdByUid', 'accountCode', 'bankName', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'financeUids', 'createdByUid', 'accountCode', 'bankName',
+            'branchName', 'branchCode', 'accountNumber', 'sheba', 'cardNumber',
+            'openingBalance', 'posTerminal', 'active', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidBankAccount(incoming()) &&
+          isWorkspaceFinance(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(accountId) &&
+          isValidBankAccount(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceFinance(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'financeUids', 'accountCode', 'bankName', 'branchName', 'branchCode',
+            'accountNumber', 'sheba', 'cardNumber', 'openingBalance', 'posTerminal',
+            'active', 'updatedAt'
+          ]);
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(accountId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      match /staffLoans/{loanId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(loanId) && (isWorkspacePerm(workspaceId, 'PAYROLL', 'accountantUids') || isWorkspaceFinance(workspaceId) || (resource != null && (request.auth.uid in existing().financeUids)));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.financeUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(loanId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().financeUids &&
+          incoming().keys().hasAll(['workspaceId', 'financeUids', 'createdByUid', 'staffId', 'principalAmount', 'remainingAmount', 'installmentCount', 'monthlyInstallment', 'status', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'financeUids', 'createdByUid', 'staffId', 'staffName',
+            'grantDateShamsi', 'principalAmount', 'remainingAmount', 'installmentCount',
+            'paidInstallments', 'monthlyInstallment', 'startPeriodLabel', 'bankAccountId',
+            'status', 'note', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidStaffLoan(incoming()) &&
+          (isWorkspacePerm(workspaceId, 'PAYROLL', 'accountantUids') || isWorkspaceFinance(workspaceId));
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(loanId) &&
+          isValidStaffLoan(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          (isWorkspacePerm(workspaceId, 'PAYROLL', 'accountantUids') || isWorkspaceFinance(workspaceId)) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'financeUids', 'remainingAmount', 'installmentCount', 'paidInstallments',
+            'monthlyInstallment', 'status', 'note', 'updatedAt'
+          ]);
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(loanId) && isWorkspaceAdmin(workspaceId);
+      }
+
+      match /fixedAssets/{assetId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(assetId) && (isWorkspaceFinance(workspaceId) || (resource != null && (request.auth.uid in existing().financeUids)));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.financeUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(assetId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().financeUids &&
+          incoming().keys().hasAll(['workspaceId', 'financeUids', 'createdByUid', 'name', 'purchaseCost', 'usefulLifeYears', 'depreciationMethod', 'costCenter', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly([
+            'workspaceId', 'financeUids', 'createdByUid', 'assetTag', 'name', 'categoryCode',
+            'purchaseDateShamsi', 'purchaseCost', 'salvageValue', 'usefulLifeYears',
+            'depreciationMethod', 'annualRatePercent', 'accumulatedDepreciation', 'lastDepreciationYear',
+            'costCenter', 'disposed', 'disposedDateShamsi', 'disposalProceeds', 'note',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidFixedAsset(incoming()) &&
+          isWorkspaceFinance(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(assetId) &&
+          isValidFixedAsset(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isWorkspaceFinance(workspaceId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'financeUids', 'assetTag', 'name', 'categoryCode', 'purchaseDateShamsi',
+            'purchaseCost', 'salvageValue', 'usefulLifeYears', 'depreciationMethod',
+            'annualRatePercent', 'accumulatedDepreciation', 'lastDepreciationYear',
+            'costCenter', 'disposed', 'disposedDateShamsi', 'disposalProceeds',
+            'note', 'updatedAt'
+          ]);
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(assetId) && isWorkspaceAdmin(workspaceId);
       }
 
       // ==================== CONTRACTING MODULE ====================
@@ -1616,6 +1844,7 @@ service cloud.firestore {
             'workspaceId', 'memberUids', 'createdByUid', 'contractCode', 'title', 'clientId', 'clientName',
             'subject', 'projectAddress', 'gpsCoords', 'managerId', 'managerName', 'contractType',
             'serviceDomain', 'costCenter', 'setadTenderNo',
+            'ssoWorkshopCode', 'ssoContractRowCode', 'ssoCoefficient',
             'signedDateShamsi', 'startDateShamsi', 'endDateShamsi', 'status', 'initialAmount', 'boqCoefficient',
             'prepaymentPercent', 'prepaymentReceived', 'performanceRetentionPercent', 'insuranceRetentionPercent',
             'withholdingTaxPercent', 'vatSubject', 'vatPercent', 'boqItems', 'addenda', 'guarantees',
@@ -1634,6 +1863,7 @@ service cloud.firestore {
                 'memberUids', 'contractCode', 'title', 'clientId', 'clientName',
                 'subject', 'projectAddress', 'gpsCoords', 'managerId', 'managerName', 'contractType',
                 'serviceDomain', 'costCenter', 'setadTenderNo',
+                'ssoWorkshopCode', 'ssoContractRowCode', 'ssoCoefficient',
                 'signedDateShamsi', 'startDateShamsi', 'endDateShamsi', 'status', 'initialAmount', 'boqCoefficient',
                 'prepaymentPercent', 'prepaymentReceived', 'performanceRetentionPercent', 'insuranceRetentionPercent',
                 'withholdingTaxPercent', 'vatSubject', 'vatPercent', 'boqItems', 'addenda', 'guarantees', 'updatedAt'

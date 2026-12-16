@@ -563,21 +563,32 @@ export const CASE_STAGES = [
 ];
 
 export const CHART_OF_ACCOUNTS = [
-  { code: "1100", name: "بانک / صندوق", nature: "ASSET" },
+  { code: "1100", name: "بانک / صندوق (کل)", nature: "ASSET" },
+  { code: "1101", name: "حساب بانکی تجاری اصلی", nature: "ASSET" },
+  { code: "1102", name: "حساب بانکی ۲ / کارت‌خوان", nature: "ASSET" },
+  { code: "1103", name: "صندوق شرکت", nature: "ASSET" },
   { code: "1200", name: "حساب‌های دریافتنی", nature: "ASSET" },
   { code: "1220", name: "دریافتنی صورت‌وضعیت کارکرد", nature: "ASSET" },
   { code: "1250", name: "سپرده حسن انجام کار نزد کارفرما", nature: "ASSET" },
   { code: "1260", name: "سپرده بیمه ماده ۳۸ نزد کارفرما", nature: "ASSET" },
   { code: "1300", name: "اسناد دریافتنی (چک)", nature: "ASSET" },
-  { code: "1400", name: "مالیات ورودی (خرید)", nature: "ASSET" },
+  { code: "1400", name: "مالیات ارزش افزوده ورودی (خرید)", nature: "ASSET" },
+  { code: "1450", name: "پیش‌پرداخت مالیات عملکرد (مکسوره کارفرما)", nature: "ASSET" },
   { code: "1500", name: "تنخواه‌گردان کارشناسان", nature: "ASSET" },
+  { code: "1600", name: "وام پرسنلی دریافتنی", nature: "ASSET" },
+  { code: "1700", name: "دارایی‌های ثابت مشهود و تجهیزات", nature: "ASSET" },
+  { code: "1790", name: "استهلاک انباشته دارایی‌های ثابت", nature: "ASSET" },
   { code: "2100", name: "بدهی به کارشناسان / مدرسین", nature: "LIABILITY" },
   { code: "2120", name: "حقوق پرداختنی پرسنل", nature: "LIABILITY" },
   { code: "2200", name: "حساب‌های پرداختنی تأمین‌کنندگان", nature: "LIABILITY" },
   { code: "2250", name: "پرداختنی پیمانکاران جزء", nature: "LIABILITY" },
   { code: "2260", name: "پیش‌دریافت پیمان‌ها", nature: "LIABILITY" },
   { code: "2300", name: "مالیات بر ارزش افزوده فروش", nature: "LIABILITY" },
-  { code: "2400", name: "کسورات قانونی (مالیات و بیمه)", nature: "LIABILITY" },
+  { code: "2310", name: "مالیات حقوق پرداختنی", nature: "LIABILITY" },
+  { code: "2320", name: "مالیات تکلیفی کسرشده پرداختنی (ماده ۸۶/۱۰۴)", nature: "LIABILITY" },
+  { code: "2400", name: "سایر کسورات قانونی و بیمه تکمیلی", nature: "LIABILITY" },
+  { code: "2410", name: "حق بیمه تأمین اجتماعی پرداختنی (۳۰٪)", nature: "LIABILITY" },
+  { code: "2420", name: "ذخیره سنوات و عیدی پرسنل", nature: "LIABILITY" },
   { code: "2500", name: "اسناد پرداختنی", nature: "LIABILITY" },
   { code: "3100", name: "سرمایه", nature: "EQUITY" },
   { code: "3200", name: "برداشت شرکا", nature: "EQUITY" },
@@ -588,22 +599,39 @@ export const CHART_OF_ACCOUNTS = [
   { code: "4300", name: "درآمد عملیات پیمانکاری", nature: "REVENUE" },
   { code: "5100", name: "کارمزد کارشناسان و حق‌التدریس", nature: "EXPENSE" },
   { code: "5110", name: "حقوق و دستمزد و مزایای پرسنل", nature: "EXPENSE" },
+  { code: "5115", name: "هزینه عیدی، پاداش و سنوات پرسنل", nature: "EXPENSE" },
   { code: "5120", name: "بیمه سهم کارفرما (۲۳٪)", nature: "EXPENSE" },
   { code: "5150", name: "هزینه پیمانکاران جزء", nature: "EXPENSE" },
   { code: "5200", name: "هزینه تجهیزات و کالیبراسیون", nature: "EXPENSE" },
   { code: "5300", name: "هزینه‌های عمومی و برگزاری دوره", nature: "EXPENSE" },
-  { code: "5350", name: "هزینه مالیات تکلیفی و جرائم پیمان", nature: "EXPENSE" },
+  { code: "5350", name: "هزینه جرائم پیمان و مالیات تکلیفی", nature: "EXPENSE" },
   { code: "5400", name: "اجاره و آب‌وبرق", nature: "EXPENSE" },
   { code: "5500", name: "حمل و ایاب‌ذهاب", nature: "EXPENSE" },
-  { code: "5600", name: "تبلیغات و بازاریابی", nature: "EXPENSE" }
+  { code: "5600", name: "تبلیغات و بازاریابی", nature: "EXPENSE" },
+  { code: "5700", name: "هزینه استهلاک دارایی‌های ثابت", nature: "EXPENSE" }
 ];
 
+export function isBankAccountCode(code) {
+  const clean = String(code || "").trim();
+  return clean.startsWith("110") && clean.length === 4;
+}
+
 export function resolveAccountName(code) {
-  return CHART_OF_ACCOUNTS.find((a) => a.code === code)?.name || `حساب ${code}`;
+  const found = CHART_OF_ACCOUNTS.find((a) => a.code === code)?.name;
+  if (found) return found;
+  if (isBankAccountCode(code)) return `حساب بانکی ${code}`;
+  return `حساب ${code}`;
 }
 
 export function resolveAccountNature(code) {
-  return CHART_OF_ACCOUNTS.find((a) => a.code === code)?.nature || "EXPENSE";
+  const found = CHART_OF_ACCOUNTS.find((a) => a.code === code)?.nature;
+  if (found) return found;
+  const c = String(code || "").trim();
+  if (c.startsWith("1")) return "ASSET";
+  if (c.startsWith("2")) return "LIABILITY";
+  if (c.startsWith("3")) return "EQUITY";
+  if (c.startsWith("4")) return "REVENUE";
+  return "EXPENSE";
 }
 
 export function computeCommission(staff, netAmount, fieldExpenses = 0, hoursWorked = 0, studentCount = 0, defaultCommPercent = 25) {
@@ -1105,8 +1133,10 @@ export function computeFinancialSummary(journals = []) {
   const netProfit = totalRevenue - totalExpenses;
   const totalEquity = bal("3100") + bal("3300") + bal("3400") - bal("3200") + netProfit;
 
+  const bankAgg = tb.filter((r) => isBankAccountCode(r.code)).reduce((s, r) => s + r.netBalance, 0);
+
   return {
-    bankBalance: bal("1100"),
+    bankBalance: bankAgg,
     receivables: bal("1200") + bal("1220"),
     receivablesCheques: bal("1300"),
     payables: bal("2200"),
@@ -1127,6 +1157,13 @@ export function computeFinancialSummary(journals = []) {
     subcontractorPayables: bal("2250"),
     salariesPayable: bal("2120"),
     prepaymentLiability: bal("2260"),
+    withholdingTaxAsset: bal("1450"),
+    staffLoansReceivable: bal("1600"),
+    fixedAssetsNet: Math.max(0, bal("1700") + bal("1790")),
+    salaryTaxPayable: bal("2310"),
+    withholdingTaxPayable: bal("2320"),
+    ssoPayable: bal("2410"),
+    sanavatReserve: bal("2420"),
     netProfit,
     totalAssets,
     totalLiabilities,
@@ -1202,7 +1239,9 @@ export function buildStatementApprovalJournalLines(st) {
   const perfRet = Math.max(0, Number(st.performanceRetention) || 0);
   const insRet = Math.max(0, Number(st.insuranceRetention) || 0);
   const prepay = Math.max(0, Number(st.prepaymentDeduction) || 0);
-  const taxAndPenalty = Math.max(0, (Number(st.taxDeduction) || 0) + (Number(st.penaltyDeduction) || 0));
+  const taxWithheld = Math.max(0, Number(st.taxDeduction) || 0);
+  const penalty = Math.max(0, Number(st.penaltyDeduction) || 0);
+  const taxAndPenalty = taxWithheld + penalty;
   const netAr = Math.max(0, Number(st.netPayable) || 0);
   const totalCredits = baseRev + vat;
   const nonArDebits = perfRet + insRet + prepay + taxAndPenalty;
@@ -1213,7 +1252,8 @@ export function buildStatementApprovalJournalLines(st) {
   if (perfRet > 0) lines.push({ accountCode: "1250", debit: perfRet, credit: 0, description: `سپرده حسن انجام کار نزد کارفرما - ${st.contractCode}` });
   if (insRet > 0) lines.push({ accountCode: "1260", debit: insRet, credit: 0, description: `سپرده بیمه ماده ۳۸ نزد کارفرما - ${st.contractCode}` });
   if (prepay > 0) lines.push({ accountCode: "2260", debit: prepay, credit: 0, description: `استرداد پیش‌پرداخت صورت‌وضعیت ${st.statementCode}` });
-  if (taxAndPenalty > 0) lines.push({ accountCode: "5350", debit: taxAndPenalty, credit: 0, description: `مالیات تکلیفی و جرائم ${st.statementCode}` });
+  if (taxWithheld > 0) lines.push({ accountCode: "1450", debit: taxWithheld, credit: 0, description: `پیش‌پرداخت مالیات تکلیفی مکسوره صورت‌وضعیت ${st.statementCode}` });
+  if (penalty > 0) lines.push({ accountCode: "5350", debit: penalty, credit: 0, description: `جرائم و کسورات غیرقابل‌استرداد صورت‌وضعیت ${st.statementCode}` });
   if (baseRev > 0) lines.push({ accountCode: "4300", debit: 0, credit: baseRev, description: `درآمد پیمان ${st.contractCode} - ${st.statementCode}` });
   if (vat > 0) lines.push({ accountCode: "2300", debit: 0, credit: vat, description: `ارزش افزوده صورت‌وضعیت ${st.statementCode}` });
   return lines;
@@ -1307,7 +1347,7 @@ export function computeContractPnl(contract, statements = [], subStmts = [], pur
             .filter((l) => String(l.accountCode || "").startsWith("5") && !["5110", "5120", "5150", "5350"].includes(l.accountCode) && !String(j.refNo || "").startsWith("PUR-"))
             .reduce((ls, l) => ls + (Number(l.debit) || 0) - (Number(l.credit) || 0), 0)
         );
-      }, 0) + approved.reduce((s, a) => s + (Number(a.penaltyDeduction) || 0) + (Number(a.taxDeduction) || 0), 0);
+      }, 0) + approved.reduce((s, a) => s + (Number(a.penaltyDeduction) || 0), 0);
 
   const totalCosts = Math.max(0, subcontractCosts + linkedPurchaseCosts + allocatedPayrollCosts + directContractExpenses + linkedCasesCosts + linkedCoursesCosts);
   const contractTotalAmount = effectiveContractTotal(contract);
@@ -1336,17 +1376,25 @@ export function computeContractPnl(contract, statements = [], subStmts = [], pur
 
 // ==================== PAYROLL MATH ====================
 
-export function computeProgressiveIranPayrollTax(taxableMonthlyRial) {
-  const exempt = 144000000;
+const DEFAULT_PAYROLL_TAX_BRACKETS = [
+  { fromMonthlyRial: 144000000, toMonthlyRial: 198000000, rate: 0.1 },
+  { fromMonthlyRial: 198000000, toMonthlyRial: 320000000, rate: 0.15 },
+  { fromMonthlyRial: 320000000, toMonthlyRial: 440000000, rate: 0.2 },
+  { fromMonthlyRial: 440000000, toMonthlyRial: 0, rate: 0.3 }
+];
+
+export function computeProgressiveIranPayrollTax(taxableMonthlyRial, fiscalConfig = null) {
+  const exempt = Number(fiscalConfig?.monthlySalaryTaxExemptRial ?? 144000000);
   if (taxableMonthlyRial <= exempt) return 0;
-  const brackets = [
-    [144000000, 198000000, 0.1],
-    [198000000, 320000000, 0.15],
-    [320000000, 440000000, 0.2],
-    [440000000, Number.MAX_SAFE_INTEGER, 0.3]
-  ];
+  const brackets =
+    Array.isArray(fiscalConfig?.salaryTaxBrackets) && fiscalConfig.salaryTaxBrackets.length > 0
+      ? fiscalConfig.salaryTaxBrackets
+      : DEFAULT_PAYROLL_TAX_BRACKETS;
   let tax = 0;
-  for (const [low, high, rate] of brackets) {
+  for (const b of brackets) {
+    const low = Number(b.fromMonthlyRial) || 0;
+    const high = (Number(b.toMonthlyRial) || 0) <= 0 ? Number.MAX_SAFE_INTEGER : Number(b.toMonthlyRial);
+    const rate = Number(b.rate) || 0;
     if (taxableMonthlyRial > low) {
       tax += (Math.min(taxableMonthlyRial, high) - low) * rate;
     }
@@ -1355,27 +1403,75 @@ export function computeProgressiveIranPayrollTax(taxableMonthlyRial) {
 }
 
 export function computePayrollSlip(staff, opts = {}) {
+  const fc = opts.fiscalConfig || null;
   const workedDays = Math.min(31, Math.max(0, parseInt(opts.workedDays ?? 30, 10) || 0));
+  const leaveWithoutPayDays = Math.max(0, parseInt(opts.leaveWithoutPayDays ?? 0, 10) || 0);
+  const sickLeaveDays = Math.max(0, parseInt(opts.sickLeaveDays ?? 0, 10) || 0);
   const factor = workedDays / 30;
   const baseSalary = Math.round(Math.max(0, Number(staff.baseSalary) || 0) * factor);
   const housingAllowance = Math.round(Math.max(0, Number(staff.housingAllowance) || 0) * factor);
   const foodAllowance = Math.round(Math.max(0, Number(staff.foodAllowance) || 0) * factor);
   const childAllowance = Math.round(Math.max(0, Number(staff.childAllowance) || 0) * factor);
+  const maritalAllowance = Math.round(Math.max(0, Number(staff.maritalAllowance) || 0) * factor);
   const overtimePay = Math.max(0, Number(opts.overtimePay) || 0);
   const missionPay = Math.max(0, Number(opts.missionPay) || 0);
   const commissionAndTeachingPay = Math.max(0, Number(opts.commissionAndTeachingPay) || 0);
+  const sanavatPay = Math.max(0, Number(opts.sanavatPay) || 0);
+  const eidiPay = Math.max(0, Number(opts.eidiPay) || 0);
   const settledCommissionPay = opts.settleCommissions ? commissionAndTeachingPay : 0;
 
-  const grossPay = baseSalary + housingAllowance + foodAllowance + childAllowance + overtimePay + missionPay + commissionAndTeachingPay;
-  const insurable = Math.max(0, baseSalary + housingAllowance + foodAllowance + overtimePay);
+  const grossPay =
+    baseSalary +
+    housingAllowance +
+    foodAllowance +
+    childAllowance +
+    maritalAllowance +
+    overtimePay +
+    missionPay +
+    commissionAndTeachingPay +
+    sanavatPay +
+    eidiPay;
+
+  const rawInsurable = Math.max(0, baseSalary + housingAllowance + foodAllowance + maritalAllowance + overtimePay);
+  const minDaily = Number(fc?.ssoMinDailyWageRial ?? 3463656);
+  const maxMult = Number(fc?.ssoMaxWageMultiplier ?? 7);
+  const ssoCeiling = workedDays > 0 && minDaily > 0 ? minDaily * maxMult * workedDays : Number.MAX_SAFE_INTEGER;
+  const insurableWage = Math.min(rawInsurable, ssoCeiling);
+
   const insured = staff.insured !== false;
-  const employeeInsurance = insured && insurable > 0 ? Math.round(insurable * 0.07) : 0;
-  const employerInsurance = insured && insurable > 0 ? Math.round(insurable * 0.23) : 0;
-  const taxable = Math.max(0, grossPay - settledCommissionPay - employeeInsurance);
-  const taxDeduction = opts.overrideTaxDeduction != null ? Math.max(0, Number(opts.overrideTaxDeduction) || 0) : computeProgressiveIranPayrollTax(taxable);
+  const empRate = Number(fc?.ssoEmployeeRate ?? 0.07);
+  const erBaseRate = Number(fc?.ssoEmployerRate ?? 0.2);
+  const erUnempRate = Number(fc?.ssoUnemploymentRate ?? 0.03);
+  const employeeInsurance = insured && insurableWage > 0 ? Math.round(insurableWage * empRate) : 0;
+  const employerBaseIns = insured && insurableWage > 0 ? Math.round(insurableWage * erBaseRate) : 0;
+  const employerUnempIns = insured && insurableWage > 0 ? Math.round(insurableWage * erUnempRate) : 0;
+  const employerInsurance = employerBaseIns + employerUnempIns;
+
+  const taxableRegular = Math.max(0, grossPay - sanavatPay - eidiPay - settledCommissionPay - employeeInsurance);
+  const taxDeduction =
+    opts.overrideTaxDeduction != null
+      ? Math.max(0, Number(opts.overrideTaxDeduction) || 0)
+      : computeProgressiveIranPayrollTax(taxableRegular, fc);
+
+  const eidiExempt = Number(fc?.eidiTaxExemptRial ?? 144000000);
+  const eidiTax = eidiPay > 0 ? Math.round(Math.max(0, eidiPay - eidiExempt) * 0.1) : 0;
+
   const advanceDeduction = Math.max(0, Number(opts.advanceDeduction) || 0);
+  const loanInstallmentDeduction = Math.max(0, Number(opts.loanInstallmentDeduction) || 0);
+  const supplementaryInsuranceDeduction = Math.max(0, Number(opts.supplementaryInsuranceDeduction) || 0);
   const otherDeductions = Math.max(0, Number(opts.otherDeductions) || 0);
-  const netPayable = Math.max(0, grossPay - employeeInsurance - taxDeduction - advanceDeduction - otherDeductions);
+
+  const netPayable = Math.max(
+    0,
+    grossPay -
+      employeeInsurance -
+      taxDeduction -
+      eidiTax -
+      advanceDeduction -
+      loanInstallmentDeduction -
+      supplementaryInsuranceDeduction -
+      otherDeductions
+  );
 
   return {
     staffId: staff.id,
@@ -1386,48 +1482,73 @@ export function computePayrollSlip(staff, opts = {}) {
     contractId: opts.contractId || "",
     contractCode: opts.contractCode || "",
     workedDays,
+    leaveWithoutPayDays,
+    sickLeaveDays,
     baseSalary,
     housingAllowance,
     foodAllowance,
     childAllowance,
+    maritalAllowance,
     overtimePay,
     missionPay,
     commissionAndTeachingPay,
     settledCommissionPay,
+    sanavatPay,
+    eidiPay,
+    eidiTax,
     grossPay,
     insured,
+    insurableWage,
     employeeInsurance,
+    employerBaseIns,
+    employerUnempIns,
     employerInsurance,
     taxDeduction,
     advanceDeduction,
+    loanInstallmentDeduction,
+    loanId: opts.loanId || "",
+    supplementaryInsuranceDeduction,
     otherDeductions,
     netPayable,
     note: opts.note || ""
   };
 }
 
-export function buildPayrollJournalLines(run, payDirectlyFromBank = false) {
+export function buildPayrollJournalLines(run, payDirectlyFromBank = false, bankAccountCode = "1100") {
   const slips = run.slips || [];
-  const totalSalary = slips.reduce((s, sl) => s + Math.max(0, (Number(sl.grossPay) || 0) - (Number(sl.settledCommissionPay) || 0)), 0);
+  const totalRegularSalary = slips.reduce(
+    (s, sl) => s + Math.max(0, (Number(sl.grossPay) || 0) - (Number(sl.settledCommissionPay) || 0) - (Number(sl.sanavatPay) || 0) - (Number(sl.eidiPay) || 0)),
+    0
+  );
+  const totalSanavatEidi = slips.reduce((s, sl) => s + Math.max(0, (Number(sl.sanavatPay) || 0) + (Number(sl.eidiPay) || 0)), 0);
   const totalSettledComm = slips.reduce((s, sl) => s + Math.max(0, Number(sl.settledCommissionPay) || 0), 0);
   const totalEmployerIns = slips.reduce((s, sl) => s + Math.max(0, Number(sl.employerInsurance) || 0), 0);
-  const totalStatutory = slips.reduce((s, sl) => s + Math.max(0, (Number(sl.employeeInsurance) || 0) + (Number(sl.employerInsurance) || 0) + (Number(sl.taxDeduction) || 0) + (Number(sl.otherDeductions) || 0)), 0);
+
+  const totalSso30 = slips.reduce((s, sl) => s + Math.max(0, (Number(sl.employeeInsurance) || 0) + (Number(sl.employerInsurance) || 0)), 0);
+  const totalSalaryTax = slips.reduce((s, sl) => s + Math.max(0, (Number(sl.taxDeduction) || 0) + (Number(sl.eidiTax) || 0)), 0);
+  const totalOtherLegal = slips.reduce((s, sl) => s + Math.max(0, (Number(sl.supplementaryInsuranceDeduction) || 0) + (Number(sl.otherDeductions) || 0)), 0);
+  const totalLoanRepay = slips.reduce((s, sl) => s + Math.max(0, Number(sl.loanInstallmentDeduction) || 0), 0);
   const totalAdvance = slips.reduce((s, sl) => s + Math.max(0, Number(sl.advanceDeduction) || 0), 0);
   const totalNet = slips.reduce((s, sl) => s + Math.max(0, Number(sl.netPayable) || 0), 0);
 
-  const expectedDebits = totalSalary + totalSettledComm + totalEmployerIns;
-  const expectedCredits = totalStatutory + totalAdvance + totalNet;
+  const expectedDebits = totalRegularSalary + totalSanavatEidi + totalSettledComm + totalEmployerIns;
+  const expectedCredits = totalSso30 + totalSalaryTax + totalOtherLegal + totalLoanRepay + totalAdvance + totalNet;
   const adjustedNet = Math.max(0, totalNet + (expectedDebits - expectedCredits));
+  const bankCode = String(bankAccountCode || "").trim() || "1100";
 
   const lines = [];
-  if (totalSalary > 0) lines.push({ accountCode: "5110", debit: totalSalary, credit: 0, description: `هزینه حقوق و دستمزد پرسنل (${run.periodLabel})` });
+  if (totalRegularSalary > 0) lines.push({ accountCode: "5110", debit: totalRegularSalary, credit: 0, description: `هزینه حقوق و دستمزد پرسنل (${run.periodLabel})` });
+  if (totalSanavatEidi > 0) lines.push({ accountCode: "5115", debit: totalSanavatEidi, credit: 0, description: `هزینه عیدی و سنوات پرداختی (${run.periodLabel})` });
   if (totalSettledComm > 0) lines.push({ accountCode: "2100", debit: totalSettledComm, credit: 0, description: `تسویه کارمزد/حق‌التدریس در لیست حقوق (${run.periodLabel})` });
   if (totalEmployerIns > 0) lines.push({ accountCode: "5120", debit: totalEmployerIns, credit: 0, description: `بیمه تأمین اجتماعی سهم کارفرما ۲۳٪ (${run.periodLabel})` });
-  if (totalStatutory > 0) lines.push({ accountCode: "2400", debit: 0, credit: totalStatutory, description: `بیمه ۳۰٪، مالیات حقوق و کسورات قانونی (${run.periodLabel})` });
+  if (totalSso30 > 0) lines.push({ accountCode: "2410", debit: 0, credit: totalSso30, description: `حق بیمه تأمین اجتماعی ۳۰٪ پرداختنی (${run.periodLabel})` });
+  if (totalSalaryTax > 0) lines.push({ accountCode: "2310", debit: 0, credit: totalSalaryTax, description: `مالیات حقوق و عیدی پرداختنی (${run.periodLabel})` });
+  if (totalOtherLegal > 0) lines.push({ accountCode: "2400", debit: 0, credit: totalOtherLegal, description: `بیمه تکمیلی و سایر کسورات (${run.periodLabel})` });
+  if (totalLoanRepay > 0) lines.push({ accountCode: "1600", debit: 0, credit: totalLoanRepay, description: `بازپرداخت اقساط وام پرسنلی (${run.periodLabel})` });
   if (totalAdvance > 0) lines.push({ accountCode: "1500", debit: 0, credit: totalAdvance, description: `کسر مساعده / تسویه تنخواه از حقوق (${run.periodLabel})` });
   if (adjustedNet > 0) {
     lines.push({
-      accountCode: payDirectlyFromBank ? "1100" : "2120",
+      accountCode: payDirectlyFromBank ? bankCode : "2120",
       debit: 0,
       credit: adjustedNet,
       description: payDirectlyFromBank ? `پرداخت مستقیم خالص حقوق از بانک (${run.periodLabel})` : `حقوق پرداختنی خالص پرسنل (${run.periodLabel})`
@@ -1436,12 +1557,13 @@ export function buildPayrollJournalLines(run, payDirectlyFromBank = false) {
   return lines;
 }
 
-export function buildPayrollDisbursementJournalLines(run) {
+export function buildPayrollDisbursementJournalLines(run, bankAccountCode = "1100") {
   const totalNet = (run.slips || []).reduce((s, x) => s + Math.max(0, Number(x.netPayable) || 0), 0);
   if (totalNet <= 0) return [];
+  const bankCode = String(bankAccountCode || "").trim() || "1100";
   return [
     { accountCode: "2120", debit: totalNet, credit: 0, description: `تسویه حقوق پرداختنی پرسنل (${run.periodLabel})` },
-    { accountCode: "1100", debit: 0, credit: totalNet, description: `واریز حقوق پرسنل از بانک (${run.periodLabel})` }
+    { accountCode: bankCode, debit: 0, credit: totalNet, description: `واریز حقوق پرسنل از بانک (${run.periodLabel})` }
   ];
 }
 

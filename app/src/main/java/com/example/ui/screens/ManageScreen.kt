@@ -486,6 +486,7 @@ private fun ClientEditorDialog(
     var post by remember { mutableStateOf(initial.post) }
     var addr by remember { mutableStateOf(initial.addr) }
     var contact by remember { mutableStateOf(initial.contact) }
+    var personType by remember { mutableStateOf(initial.personType.ifBlank { "LEGAL" }) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -496,6 +497,10 @@ private fun ClientEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام شرکت / کارفرما *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = personType == "LEGAL", onClick = { personType = "LEGAL" }, label = { Text("شخص حقوقی") })
+                    FilterChip(selected = personType == "NATURAL", onClick = { personType = "NATURAL" }, label = { Text("شخص حقیقی") })
+                }
                 OutlinedTextField(value = nid, onValueChange = { nid = it }, label = { Text("شناسه / کد ملی") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = eco, onValueChange = { eco = it }, label = { Text("کد اقتصادی") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = reg, onValueChange = { reg = it }, label = { Text("شماره ثبت") }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -511,6 +516,7 @@ private fun ClientEditorDialog(
                     onSave(
                         initial.copy(
                             name = name.trim(),
+                            personType = personType,
                             nid = nid.trim(),
                             eco = eco.trim(),
                             reg = reg.trim(),
@@ -1659,6 +1665,20 @@ private fun StaffEditorDialog(
     var childAllowanceStr by remember { mutableStateOf(if (initial.childAllowance > 0.0) initial.childAllowance.toLong().toString() else "0") }
     var annualLeaveDaysStr by remember { mutableStateOf(initial.annualLeaveDays.toString()) }
     var insured by remember { mutableStateOf(initial.insured) }
+    var fatherName by remember { mutableStateOf(initial.fatherName) }
+    var birthCertNo by remember { mutableStateOf(initial.birthCertNo) }
+    var birthDateShamsi by remember { mutableStateOf(initial.birthDateShamsi) }
+    var issuanceCity by remember { mutableStateOf(initial.issuanceCity) }
+    var gender by remember { mutableStateOf(initial.gender.ifBlank { "MALE" }) }
+    var nationality by remember { mutableStateOf(initial.nationality.ifBlank { "ایرانی" }) }
+    var married by remember { mutableStateOf(initial.married) }
+    var childrenCountStr by remember { mutableStateOf(initial.childrenCount.toString()) }
+    var ssoJobCode by remember { mutableStateOf(initial.ssoJobCode) }
+    var ssoJobTitle by remember { mutableStateOf(initial.ssoJobTitle) }
+    var endDateShamsi by remember { mutableStateOf(initial.endDateShamsi) }
+    var dailyWageMode by remember { mutableStateOf(initial.dailyWageMode) }
+    var maritalAllowanceStr by remember { mutableStateOf(if (initial.maritalAllowance > 0.0) initial.maritalAllowance.toLong().toString() else "0") }
+    var sanavatMonthlyReserveStr by remember { mutableStateOf(if (initial.sanavatMonthlyReserve > 0.0) initial.sanavatMonthlyReserve.toLong().toString() else "0") }
 
     val sigPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -1922,6 +1942,58 @@ private fun StaffEditorDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = maritalAllowanceStr,
+                        onValueChange = { maritalAllowanceStr = ShamsiCalendar.stripNumericSeparators(it) },
+                        label = { Text("حق تأهل ماهانه (ریال)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = sanavatMonthlyReserveStr,
+                        onValueChange = { sanavatMonthlyReserveStr = ShamsiCalendar.stripNumericSeparators(it) },
+                        label = { Text("ذخیره سنوات ماهانه (ریال)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        visualTransformation = ThousandSeparatorVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = fatherName, onValueChange = { fatherName = it }, label = { Text("نام پدر") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = birthCertNo, onValueChange = { birthCertNo = it }, label = { Text("شماره شناسنامه") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ShamsiDateField(value = birthDateShamsi, label = "تاریخ تولد", onDateSelected = { birthDateShamsi = it }, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = issuanceCity, onValueChange = { issuanceCity = it }, label = { Text("محل صدور") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(selected = gender == "MALE", onClick = { gender = "MALE" }, label = { Text("مرد") })
+                        FilterChip(selected = gender == "FEMALE", onClick = { gender = "FEMALE" }, label = { Text("زن") })
+                        OutlinedTextField(value = nationality, onValueChange = { nationality = it }, label = { Text("ملیت") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Switch(checked = married, onCheckedChange = { married = it })
+                            Spacer(Modifier.width(6.dp))
+                            Text("متأهل", style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedTextField(value = childrenCountStr, onValueChange = { childrenCountStr = it }, label = { Text("تعداد فرزند") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = ssoJobCode, onValueChange = { ssoJobCode = it }, label = { Text("کد شغل بیمه (۶ رقم)") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = ssoJobTitle, onValueChange = { ssoJobTitle = it }, label = { Text("عنوان شغلی لیست بیمه") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    ShamsiDateField(value = endDateShamsi, label = "تاریخ ترک کار (در صورت قطع همکاری)", onDateSelected = { endDateShamsi = it }, modifier = Modifier.fillMaxWidth())
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("محاسبه روزمزد (۲۹/۳۰/۳۱ روز واقعی)", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = dailyWageMode, onCheckedChange = { dailyWageMode = it })
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -2010,7 +2082,21 @@ private fun StaffEditorDialog(
                             foodAllowance = ShamsiCalendar.parseAmount(foodAllowanceStr),
                             childAllowance = ShamsiCalendar.parseAmount(childAllowanceStr),
                             annualLeaveDays = ShamsiCalendar.toLatinDigits(annualLeaveDaysStr).toIntOrNull()?.coerceIn(0, 60) ?: 26,
-                            insured = insured
+                            insured = insured,
+                            fatherName = fatherName.trim(),
+                            birthCertNo = birthCertNo.trim(),
+                            birthDateShamsi = birthDateShamsi.trim(),
+                            issuanceCity = issuanceCity.trim(),
+                            gender = gender,
+                            nationality = nationality.trim(),
+                            married = married,
+                            childrenCount = ShamsiCalendar.toLatinDigits(childrenCountStr).toIntOrNull()?.coerceIn(0, 20) ?: 0,
+                            ssoJobCode = ssoJobCode.trim(),
+                            ssoJobTitle = ssoJobTitle.trim(),
+                            endDateShamsi = endDateShamsi.trim(),
+                            dailyWageMode = dailyWageMode,
+                            maritalAllowance = ShamsiCalendar.parseAmount(maritalAllowanceStr),
+                            sanavatMonthlyReserve = ShamsiCalendar.parseAmount(sanavatMonthlyReserveStr)
                         ).withRoles(selectedRoles)
                     } else {
                         initial.copy(
@@ -2027,7 +2113,21 @@ private fun StaffEditorDialog(
                             foodAllowance = ShamsiCalendar.parseAmount(foodAllowanceStr),
                             childAllowance = ShamsiCalendar.parseAmount(childAllowanceStr),
                             annualLeaveDays = ShamsiCalendar.toLatinDigits(annualLeaveDaysStr).toIntOrNull()?.coerceIn(0, 60) ?: 26,
-                            insured = insured
+                            insured = insured,
+                            fatherName = fatherName.trim(),
+                            birthCertNo = birthCertNo.trim(),
+                            birthDateShamsi = birthDateShamsi.trim(),
+                            issuanceCity = issuanceCity.trim(),
+                            gender = gender,
+                            nationality = nationality.trim(),
+                            married = married,
+                            childrenCount = ShamsiCalendar.toLatinDigits(childrenCountStr).toIntOrNull()?.coerceIn(0, 20) ?: 0,
+                            ssoJobCode = ssoJobCode.trim(),
+                            ssoJobTitle = ssoJobTitle.trim(),
+                            endDateShamsi = endDateShamsi.trim(),
+                            dailyWageMode = dailyWageMode,
+                            maritalAllowance = ShamsiCalendar.parseAmount(maritalAllowanceStr),
+                            sanavatMonthlyReserve = ShamsiCalendar.parseAmount(sanavatMonthlyReserveStr)
                         ).withRoles(initial.roleEnums())
                     }
                     onSave(saved)
@@ -2162,6 +2262,8 @@ private fun ServiceBuilderDialog(
     var name by remember { mutableStateOf(initial.name) }
     var reportTitle by remember { mutableStateOf(initial.reportTitle) }
     var category by remember { mutableStateOf(initial.categoryEnum()) }
+    var moadianServiceId by remember { mutableStateOf(initial.moadianServiceId) }
+    var vatExempt by remember { mutableStateOf(initial.vatExempt) }
 
     val subItems = remember { mutableStateListOf<ServiceSubItem>().apply { addAll(initial.subItems) } }
     val tests = remember { mutableStateListOf<TestTemplateDef>().apply { addAll(initial.tests) } }
@@ -2207,6 +2309,8 @@ private fun ServiceBuilderDialog(
                                         name = name.trim(),
                                         reportTitle = reportTitle.ifBlank { "گزارش فنی $name" }.trim(),
                                         category = category.name,
+                                        moadianServiceId = moadianServiceId.trim(),
+                                        vatExempt = vatExempt,
                                         subItems = subItems.toList(),
                                         specFields = initial.specFields,
                                         tests = tests.toList(),
@@ -2234,6 +2338,11 @@ private fun ServiceBuilderDialog(
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("عنوان خدمت *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = code, onValueChange = { code = it }, label = { Text("کد یکتای خدمت *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = reportTitle, onValueChange = { reportTitle = it }, label = { Text("تیتر رسمی گزارش PDF") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = moadianServiceId, onValueChange = { moadianServiceId = it }, label = { Text("شناسه ۱۳ رقمی کالا/خدمت سامانه مؤدیان") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("خدمت معاف از مالیات ارزش افزوده", style = MaterialTheme.typography.bodySmall)
+                    Switch(checked = vatExempt, onCheckedChange = { vatExempt = it })
+                }
 
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -2456,6 +2565,7 @@ private fun CompanySettingsTab(
     var showRestoreSettingsConfirm by remember { mutableStateOf(false) }
     var showInvoiceLayoutEditor by remember { mutableStateOf(false) }
     var showReportLogosDialog by remember { mutableStateOf(false) }
+    var showFiscalConfigDialog by remember { mutableStateOf(false) }
     var pendingResetAction by remember { mutableStateOf<ResetActionType?>(null) }
 
     val fallbackTf = remember(context) {
@@ -2964,6 +3074,20 @@ private fun CompanySettingsTab(
                     }
                 }
 
+                if (viewModel.isAdmin || viewModel.canAccessAccounting || viewModel.canManagePayroll || viewModel.canManageServicesAndSettings) {
+                    val cfg = viewModel.fiscalConfig()
+                    OutlinedButton(
+                        onClick = { showFiscalConfigDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("manage_fiscal_config_button")
+                    ) {
+                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("تنظیم سال مالی ${cfg.fiscalYear}، نرخ بیمه، مالیات حقوق و مؤدیان")
+                    }
+                }
+
                 if (viewModel.isAdmin) {
                     Button(
                         onClick = {
@@ -3415,6 +3539,17 @@ private fun CompanySettingsTab(
                 }
             }
         }
+    }
+
+    if (showFiscalConfigDialog) {
+        FiscalYearConfigDialog(
+            initial = viewModel.fiscalConfig(),
+            onDismiss = { showFiscalConfigDialog = false },
+            onSave = { cfg ->
+                viewModel.saveFiscalConfig(cfg)
+                showFiscalConfigDialog = false
+            }
+        )
     }
 
     if (showRestoreSettingsConfirm) {

@@ -444,6 +444,9 @@ private fun MainWorkspaceShell(
     val officeLettersState by mainViewModel.officeLettersState.collectAsStateWithLifecycle()
     val leaveRequestsState by mainViewModel.leaveRequestsState.collectAsStateWithLifecycle()
     val payrollRunsState by mainViewModel.payrollRunsState.collectAsStateWithLifecycle()
+    val staffLoansState by mainViewModel.staffLoansState.collectAsStateWithLifecycle()
+    val bankAccountsState by mainViewModel.bankAccountsState.collectAsStateWithLifecycle()
+    val fixedAssetsState by mainViewModel.fixedAssetsState.collectAsStateWithLifecycle()
     val meetingMinutesState by mainViewModel.meetingMinutesState.collectAsStateWithLifecycle()
     val officeTasksState by mainViewModel.officeTasksState.collectAsStateWithLifecycle()
     val toastMessage by mainViewModel.toastMessage.collectAsStateWithLifecycle()
@@ -452,7 +455,8 @@ private fun MainWorkspaceShell(
 
     val streamErrorMsg = listOf(
         casesState, coursesState, clientsState, staffState, equipmentState, ncState, journalsState,
-        contractsState, officeLettersState, leaveRequestsState, payrollRunsState, meetingMinutesState, officeTasksState
+        contractsState, officeLettersState, leaveRequestsState, payrollRunsState, staffLoansState,
+        bankAccountsState, fixedAssetsState, meetingMinutesState, officeTasksState
     ).filterIsInstance<UiState.Error>().firstOrNull()?.message
 
     val clients = (clientsState as? UiState.Success)?.data ?: emptyList()
@@ -472,6 +476,9 @@ private fun MainWorkspaceShell(
     val officeLetters = (officeLettersState as? UiState.Success)?.data ?: emptyList()
     val leaveRequests = (leaveRequestsState as? UiState.Success)?.data ?: emptyList()
     val payrollRuns = (payrollRunsState as? UiState.Success)?.data ?: emptyList()
+    val staffLoans = (staffLoansState as? UiState.Success)?.data ?: emptyList()
+    val bankAccounts = (bankAccountsState as? UiState.Success)?.data ?: emptyList()
+    val fixedAssets = (fixedAssetsState as? UiState.Success)?.data ?: emptyList()
     val meetingMinutes = (meetingMinutesState as? UiState.Success)?.data ?: emptyList()
     val officeTasks = (officeTasksState as? UiState.Success)?.data ?: emptyList()
 
@@ -911,7 +918,9 @@ private fun MainWorkspaceShell(
                                 contracts = contracts,
                                 cases = cases,
                                 courses = courses,
-                                equipment = equipment
+                                equipment = equipment,
+                                bankAccounts = bankAccounts,
+                                staffLoans = staffLoans
                             )
                             selectedNavTab == 3 && mainViewModel.canViewPettyCash -> FinanceScreen(
                                 viewModel = mainViewModel,
@@ -924,7 +933,15 @@ private fun MainWorkspaceShell(
                                 cheques = cheques,
                                 suppliers = suppliers,
                                 purchases = purchases,
-                                contracts = contracts
+                                contracts = contracts,
+                                statementsMap = statementsMap,
+                                subcontractStatementsMap = subcontractStatementsMap,
+                                clients = clients,
+                                services = services,
+                                payrollRuns = payrollRuns,
+                                bankAccounts = bankAccounts,
+                                fixedAssets = fixedAssets,
+                                staffLoans = staffLoans
                             )
                             selectedNavTab == 4 && mainViewModel.canAccessManageScreen -> ManageScreen(
                                 viewModel = mainViewModel,

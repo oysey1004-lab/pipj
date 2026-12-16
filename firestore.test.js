@@ -2126,6 +2126,227 @@ test("Workspace reportSidebarLogos update allowed for Admin and CASE_FINANCE, re
   );
 });
 
+test("18. Tax compliance, Moadian, SSO, BankAccounts, StaffLoans, and FixedAssets strict isolation", async () => {
+  await seedWorkspaceWithTeam();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const ts = pastTs(10000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+  const financeUids = [ADMIN_UID, ACCOUNTANT_UID];
+
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).update({
+      fiscalConfigJson: JSON.stringify({ fiscalYear: 1405, vatPercent: 10, ssoMinDailyWageRial: 3463656 }),
+      updatedAt: pastTs(500),
+    })
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).update({
+      fiscalConfigJson: "{\"fiscalYear\":1405}",
+      updatedAt: pastTs(500),
+    })
+  );
+
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("bankAccounts").doc("bnk_1").set({
+      workspaceId: WS_ID,
+      financeUids,
+      createdByUid: ACCOUNTANT_UID,
+      accountCode: "1101",
+      bankName: "بانک ملت شعبه مرکزی",
+      branchName: "مرکزی اهواز",
+      branchCode: "3120",
+      accountNumber: "1234567890",
+      sheba: "IR120120000000001234567890",
+      cardNumber: "6104337700001111",
+      openingBalance: 150000000,
+      posTerminal: false,
+      active: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("bankAccounts")
+      .where("financeUids", "array-contains", ACCOUNTANT_UID).get()
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("bankAccounts").doc("bnk_1").get()
+  );
+  await assertFails(
+    acctDb.collection("workspaces").doc(WS_ID).collection("bankAccounts").doc("bnk_1").delete()
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("bankAccounts").doc("bnk_1").delete()
+  );
+
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("staffLoans").doc("lon_1").set({
+      workspaceId: WS_ID,
+      financeUids,
+      createdByUid: ACCOUNTANT_UID,
+      staffId: "st_insp_1",
+      staffName: "مهندس رضایی",
+      grantDateShamsi: "1405/01/15",
+      principalAmount: 120000000,
+      remainingAmount: 120000000,
+      installmentCount: 12,
+      paidInstallments: 0,
+      monthlyInstallment: 10000000,
+      startPeriodLabel: "1405/02",
+      bankAccountId: "bnk_1",
+      status: "ACTIVE",
+      note: "وام ضروری",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("staffLoans").doc("lon_1").update({
+      remainingAmount: 110000000,
+      paidInstallments: 1,
+      updatedAt: pastTs(300),
+    })
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("staffLoans").doc("lon_1").get()
+  );
+
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("fixedAssets").doc("ast_1").set({
+      workspaceId: WS_ID,
+      financeUids,
+      createdByUid: ACCOUNTANT_UID,
+      assetTag: "AST-1405-01",
+      name: "دستگاه تستر ارت کالیبره فلوک",
+      categoryCode: "1700",
+      purchaseDateShamsi: "1405/01/10",
+      purchaseCost: 450000000,
+      salvageValue: 50000000,
+      usefulLifeYears: 5,
+      depreciationMethod: "STRAIGHT_LINE",
+      annualRatePercent: 20,
+      accumulatedDepreciation: 0,
+      lastDepreciationYear: 0,
+      costCenter: "INSPECTION",
+      disposed: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("fixedAssets").doc("ast_1").update({
+      accumulatedDepreciation: 80000000,
+      lastDepreciationYear: 1405,
+      updatedAt: pastTs(200),
+    })
+  );
+  await assertFails(
+    outsiderDb.collection("workspaces").doc(WS_ID).collection("fixedAssets").doc("ast_1").get()
+  );
+
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("suppliers").doc("sup_1").set({
+      workspaceId: WS_ID,
+      financeUids,
+      createdByUid: ACCOUNTANT_UID,
+      name: "فروشگاه تجهیزات ایمنی جنوب",
+      phone: "06133334444",
+      personType: "LEGAL",
+      nid: "10860123456",
+      eco: "411122223333",
+      reg: "4500",
+      post: "6134611111",
+      addr: "اهواز",
+      vatSubject: true,
+      subcontractor: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("purchases").doc("pur_1").set({
+      workspaceId: WS_ID,
+      financeUids,
+      createdByUid: ACCOUNTANT_UID,
+      dateShamsi: "1405/01/20",
+      supplierId: "sup_1",
+      supplierName: "فروشگاه تجهیزات ایمنی جنوب",
+      invoiceNo: "INV-9001",
+      accountCode: "5100",
+      costCenter: "INSPECTION",
+      amount: 100000000,
+      vatAmount: 10000000,
+      paidAmount: 0,
+      officialInvoice: true,
+      vatCreditEligible: true,
+      moadianTaxId: "A123456789012345678901",
+      withholdingTaxAmount: 3000000,
+      bankAccountId: "bnk_1",
+      description: "خرید کپسول و تجهیزات تست",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("staff").doc("st_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      name: "حسین رضایی",
+      role: "INSPECTOR",
+      commissionMode: "PERCENT_GROSS",
+      commissionRate: 25,
+      active: true,
+      fatherName: "محمد",
+      birthCertNo: "1234",
+      birthDateShamsi: "1370/02/15",
+      issuanceCity: "اهواز",
+      gender: "MALE",
+      nationality: "IR",
+      married: true,
+      childrenCount: 2,
+      ssoJobCode: "214910",
+      ssoJobTitle: "بازرس فنی ایمنی",
+      dailyWageMode: false,
+      maritalAllowance: 5000000,
+      sanavatMonthlyReserve: 0,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("staff").doc("st_1").update({
+      ssoJobCode: "214911",
+      maritalAllowance: 6000000,
+      updatedAt: pastTs(100),
+    })
+  );
+
+  await assertSucceeds(
+    acctDb.collection("workspaces").doc(WS_ID).collection("contracts").doc("cnt_sso_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ACCOUNTANT_UID,
+      contractCode: "P-1405-99",
+      title: "پیمان بازرسی ایمنی مجتمع",
+      contractType: "LUMP_SUM",
+      serviceDomain: "INSPECTION",
+      costCenter: "INSPECTION",
+      status: "ACTIVE",
+      ssoWorkshopCode: "0123456789",
+      ssoContractRowCode: "001",
+      ssoCoefficient: 16.67,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+});
+
+
 
 
 

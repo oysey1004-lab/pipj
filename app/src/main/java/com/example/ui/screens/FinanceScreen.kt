@@ -66,21 +66,30 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.AccountingRepository
 import com.example.data.DefaultTemplates
+import com.example.model.BankAccount
 import com.example.model.ChequeDirection
 import com.example.model.ChequeItem
 import com.example.model.ChequeStatus
+import com.example.model.Client
 import com.example.model.ContractProject
 import com.example.model.CostCenter
+import com.example.model.FixedAsset
 import com.example.model.InspectionCase
 import com.example.model.JournalEntry
+import com.example.model.PayrollRun
 import com.example.model.PettyCashTx
 import com.example.model.PettyCashType
+import com.example.model.ProgressStatement
 import com.example.model.PurchaseInvoice
+import com.example.model.ServiceTemplate
+import com.example.model.StaffLoan
 import com.example.model.StaffMember
 import com.example.model.StaffSelector
+import com.example.model.SubcontractStatement
 import com.example.model.Supplier
 import com.example.model.TrainingCourse
 import com.example.model.Workspace
+import com.example.model.computePartySubLedgers
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.components.ShamsiDateField
 import com.example.ui.components.ThousandSeparatorVisualTransformation
@@ -104,7 +113,15 @@ fun FinanceScreen(
     cheques: List<ChequeItem>,
     suppliers: List<Supplier>,
     purchases: List<PurchaseInvoice>,
-    contracts: List<ContractProject> = emptyList()
+    contracts: List<ContractProject> = emptyList(),
+    statementsMap: Map<String, List<ProgressStatement>> = emptyMap(),
+    subcontractStatementsMap: Map<String, List<SubcontractStatement>> = emptyMap(),
+    clients: List<Client> = emptyList(),
+    services: List<ServiceTemplate> = emptyList(),
+    payrollRuns: List<PayrollRun> = emptyList(),
+    bankAccounts: List<BankAccount> = emptyList(),
+    fixedAssets: List<FixedAsset> = emptyList(),
+    staffLoans: List<StaffLoan> = emptyList()
 ) {
     if (!viewModel.canAccessAccounting) {
         FieldPettyCashOnlyView(
@@ -124,7 +141,8 @@ fun FinanceScreen(
         "چک‌ها",
         "تأمین‌کنندگان و خرید",
         "تنخواه و بستن سال",
-        "کارتکس اشخاص"
+        "کارتکس اشخاص",
+        "مالیاتی، بانک و انطباق"
     )
     val summary = remember(journals) { AccountingRepository.computeFinancialSummary(journals) }
     val trialBalance = remember(journals) { AccountingRepository.computeTrialBalance(journals) }
@@ -382,6 +400,13 @@ fun FinanceScreen(
                             }
                             Text("تاریخ: ${ShamsiCalendar.toPersianDigits(p.dateShamsi)} | حساب: ${DefaultTemplates.accountName(p.accountCode)} (${p.costCenter})")
                             Text("مبلغ: ${ShamsiCalendar.formatRial(p.amount)} + مالیات ورودی: ${ShamsiCalendar.formatRial(p.vatAmount)} = ${ShamsiCalendar.formatRial(p.totalAmount())}")
+                            val flags = buildList {
+                                add(if (p.officialInvoice) "فاکتور رسمی" else "غیررسمی")
+                                if (p.vatCreditEligible && p.vatAmount > 0.0) add("اعتبار مالیاتی ۱۴۰۰")
+                                if (p.withholdingTaxAmount > 0.0) add("تکلیفی ۲۳۲۰: ${ShamsiCalendar.formatRial(p.withholdingTaxAmount)}")
+                                if (p.description.isNotBlank()) add(p.description)
+                            }.joinToString(" • ")
+                            Text(flags, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -482,10 +507,34 @@ fun FinanceScreen(
                 onFilterChange = { subLedgerFilter = it },
                 cases = cases,
                 courses = courses,
+                contracts = contracts,
+                statementsMap = statementsMap,
+                subcontractStatementsMap = subcontractStatementsMap,
+                clients = clients,
                 staff = staff,
                 pettyCash = pettyCash,
                 suppliers = suppliers,
-                purchases = purchases
+                purchases = purchases,
+                payrollRuns = payrollRuns,
+                staffLoans = staffLoans
+            )
+
+            7 -> TaxAndComplianceTab(
+                viewModel = viewModel,
+                workspace = workspace,
+                cases = cases,
+                courses = courses,
+                contracts = contracts,
+                statementsMap = statementsMap,
+                clients = clients,
+                services = services,
+                suppliers = suppliers,
+                purchases = purchases,
+                staff = staff,
+                payrollRuns = payrollRuns,
+                journals = journals,
+                bankAccounts = bankAccounts,
+                fixedAssets = fixedAssets
             )
         }
     }
@@ -510,33 +559,39 @@ fun FinanceScreen(
         }
     }
     if (showNewSupplier) {
-        var name by remember { mutableStateOf("") }
-        var phone by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showNewSupplier = false },
-            title = { Text("تأمین‌کننده جدید") },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("نام تأمین‌کننده / فروشنده") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("شماره تماس") }, modifier = Modifier.fillMaxWidth())
-                }
-            },
-            confirmButton = {
-                Button(enabled = name.isNotBlank(), onClick = { viewModel.saveSupplier(name, phone); showNewSupplier = false }) { Text("ثبت") }
-            },
-            dismissButton = { OutlinedButton(onClick = { showNewSupplier = false }) { Text("انصراف") } }
+        SupplierTaxEditorDialog(
+            onDismiss = { showNewSupplier = false },
+            onSave = { sup ->
+                viewModel.saveSupplier(sup)
+                showNewSupplier = false
+            }
         )
     }
     if (showNewPurchase && suppliers.isNotEmpty()) {
         NewPurchaseDialog(
             suppliers = suppliers,
             contracts = contracts,
+            bankAccounts = bankAccounts,
             onDismiss = { showNewPurchase = false }
-        ) { sup, invNo, acc, cc, amt, vat, paid, contractId, contractCode ->
-            viewModel.recordPurchase(sup, invNo, acc, cc, amt, vat, paid, contractId, contractCode)
+        ) { sup, invNo, acc, cc, amt, vat, paid, contractId, contractCode, official, vatCred, moadianId, wht, bankId, bankCode, desc ->
+            viewModel.recordPurchase(
+                supplier = sup,
+                invoiceNo = invNo,
+                accountCode = acc,
+                costCenter = cc,
+                amount = amt,
+                vatAmount = vat,
+                paidNow = paid,
+                contractId = contractId,
+                contractCode = contractCode,
+                officialInvoice = official,
+                vatCreditEligible = vatCred,
+                moadianTaxId = moadianId,
+                withholdingTaxAmount = wht,
+                bankAccountId = bankId,
+                bankAccountCode = bankCode,
+                description = desc
+            )
             showNewPurchase = false
         }
     }
@@ -638,13 +693,38 @@ private fun SubLedgersTab(
     onFilterChange: (Int) -> Unit,
     cases: List<InspectionCase>,
     courses: List<TrainingCourse>,
+    contracts: List<ContractProject>,
+    statementsMap: Map<String, List<ProgressStatement>>,
+    subcontractStatementsMap: Map<String, List<SubcontractStatement>>,
+    clients: List<Client>,
     staff: List<StaffMember>,
     pettyCash: List<PettyCashTx>,
     suppliers: List<Supplier>,
-    purchases: List<PurchaseInvoice>
+    purchases: List<PurchaseInvoice>,
+    payrollRuns: List<PayrollRun>,
+    staffLoans: List<StaffLoan>
 ) {
     val deletedSummaries = remember(staff, cases, courses, pettyCash) {
         StaffSelector.collectDeletedStaffSummaries(staff, cases, courses, pettyCash)
+    }
+    val subLedgers = remember(
+        cases, courses, contracts, statementsMap, subcontractStatementsMap,
+        clients, suppliers, purchases, staff, pettyCash, payrollRuns, staffLoans
+    ) {
+        computePartySubLedgers(
+            cases = cases,
+            courses = courses,
+            contracts = contracts,
+            statementsByContract = statementsMap,
+            clients = clients,
+            suppliers = suppliers,
+            purchases = purchases,
+            subcontractStatements = subcontractStatementsMap.values.flatten(),
+            staff = staff,
+            pettyCash = pettyCash,
+            payrollRuns = payrollRuns,
+            staffLoans = staffLoans
+        )
     }
     LazyColumn(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 48.dp),
@@ -658,6 +738,7 @@ private fun SubLedgersTab(
                 FilterChip(selected = subLedgerFilter == 0, onClick = { onFilterChange(0) }, label = { Text("کارتکس کارفرمایان") })
                 FilterChip(selected = subLedgerFilter == 1, onClick = { onFilterChange(1) }, label = { Text("کارشناسان و مدرسین") })
                 FilterChip(selected = subLedgerFilter == 2, onClick = { onFilterChange(2) }, label = { Text("تأمین‌کنندگان") })
+                FilterChip(selected = subLedgerFilter == 3, onClick = { onFilterChange(3) }, label = { Text("تراز تفصیلی اشخاص (${subLedgers.size})") })
             }
         }
         when (subLedgerFilter) {
@@ -749,26 +830,54 @@ private fun SubLedgersTab(
                     }
                 }
             }
-            else -> {
+            2 -> {
                 if (suppliers.isEmpty()) {
                     item { EmptyStateCard(Icons.Default.People, "تأمین‌کننده‌ای ثبت نشده است", "از تب تأمین‌کنندگان و خرید، فروشندگان را ثبت کنید.") }
                 } else {
+                    val allSubStmts = subcontractStatementsMap.values.flatten()
                     items(suppliers, key = { "sup_${it.id}" }) { sup ->
                         val supPurchases = purchases.filter { it.supplierId == sup.id || it.supplierName == sup.name }
-                        val total = supPurchases.sumOf { it.totalAmount() }
-                        val paid = supPurchases.sumOf { it.paidAmount }
+                        val supSubStmts = allSubStmts.filter { it.supplierId == sup.id || it.supplierName == sup.name }
+                        val total = supPurchases.sumOf { it.totalAmount() } + supSubStmts.sumOf { it.netPayable }
+                        val paid = supPurchases.sumOf { it.paidAmount } + supSubStmts.sumOf { it.paidAmount }
                         val due = (total - paid).coerceAtLeast(0.0)
                         Card(shape = MaterialTheme.shapes.small) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text("${sup.name} (${sup.phone.ifBlank { "-" }})", fontWeight = FontWeight.Bold)
                                 Text(
-                                    ShamsiCalendar.toPersianDigits("تعداد فاکتور: ${supPurchases.size} | جمع خرید: ${ShamsiCalendar.formatRial(total)}"),
+                                    ShamsiCalendar.toPersianDigits("تعداد فاکتور/صورت‌وضعیت: ${supPurchases.size + supSubStmts.size} | جمع خرید/پیمان: ${ShamsiCalendar.formatRial(total)}"),
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(
                                     "پرداختی: ${ShamsiCalendar.formatRial(paid)} | مانده بستانکاری فروشنده: ${ShamsiCalendar.formatRial(due)}",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (due > 0) FailCrimson else PassEmerald
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            else -> {
+                if (subLedgers.isEmpty()) {
+                    item { EmptyStateCard(Icons.Default.People, "گردش تفصیلی اشخاص خالی است", "پس از صدور فاکتور، صورت‌وضعیت پیمانی، خرید یا وام پرسنلی، مانده تفصیلی اینجا نمایش داده می‌شود.") }
+                } else {
+                    items(subLedgers, key = { "${it.partyType}_${it.partyId}" }) { row ->
+                        Card(shape = MaterialTheme.shapes.small) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text("${row.partyName} (${row.partyType})", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                                    Text(row.nationalOrEcoCode, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(
+                                    "بدهکار: ${ShamsiCalendar.formatRial(row.totalDebit, "")} | بستانکار: ${ShamsiCalendar.formatRial(row.totalCredit, "")}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(
+                                    "${row.balanceLabelFa}: ${ShamsiCalendar.formatRial(kotlin.math.abs(row.netBalance))}",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (row.netBalance >= 0) MaterialTheme.colorScheme.primary else FailCrimson
                                 )
                             }
                         }
@@ -989,22 +1098,47 @@ private fun NewChequeDialog(
 private fun NewPurchaseDialog(
     suppliers: List<Supplier>,
     contracts: List<ContractProject>,
+    bankAccounts: List<BankAccount> = emptyList(),
     onDismiss: () -> Unit,
-    onSave: (Supplier, String, String, CostCenter, Double, Double, Boolean, String, String) -> Unit
+    onSave: (
+        supplier: Supplier,
+        invoiceNo: String,
+        accountCode: String,
+        costCenter: CostCenter,
+        amount: Double,
+        vatAmount: Double,
+        paidNow: Boolean,
+        contractId: String,
+        contractCode: String,
+        officialInvoice: Boolean,
+        vatCreditEligible: Boolean,
+        moadianTaxId: String,
+        withholdingTaxAmount: Double,
+        bankAccountId: String,
+        bankAccountCode: String,
+        description: String
+    ) -> Unit
 ) {
     var sup by remember { mutableStateOf(suppliers.first()) }
     var invNo by remember { mutableStateOf("") }
     var amtStr by remember { mutableStateOf("") }
     var vatStr by remember { mutableStateOf("0") }
+    var withholdingStr by remember { mutableStateOf("0") }
+    var officialInvoice by remember { mutableStateOf(true) }
+    var vatCreditEligible by remember { mutableStateOf(true) }
+    var moadianTaxId by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
     var cc by remember { mutableStateOf(CostCenter.GENERAL) }
     var accCode by remember { mutableStateOf("5300") }
     var selectedContractId by remember { mutableStateOf("") }
     var paidNow by remember { mutableStateOf(true) }
+    var selectedBank by remember(bankAccounts) { mutableStateOf(bankAccounts.firstOrNull { it.active }) }
     var expS by remember { mutableStateOf(false) }
     var expAcc by remember { mutableStateOf(false) }
     var expCnt by remember { mutableStateOf(false) }
+    var expBank by remember { mutableStateOf(false) }
     val expenseAccounts = remember {
-        DefaultTemplates.chartOfAccounts.filter { it.code.startsWith("5") || it.code == "1600" }
+        DefaultTemplates.chartOfAccounts.filter { it.code.startsWith("5") || it.code == "1600" || it.code == "1700" }
     }
 
     AlertDialog(
@@ -1022,6 +1156,7 @@ private fun NewPurchaseDialog(
                     }
                 }
                 OutlinedTextField(value = invNo, onValueChange = { invNo = it }, label = { Text("شماره فاکتور") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = description, onValueChange = { description = it }, label = { Text("شرح کالا / خدمت خریداری‌شده") }, modifier = Modifier.fillMaxWidth())
                 Text("مرکز هزینه:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1079,9 +1214,38 @@ private fun NewPurchaseDialog(
                 }
                 OutlinedTextField(value = amtStr, onValueChange = { amtStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مبلغ خالص (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = vatStr, onValueChange = { vatStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("مالیات ورودی (ریال)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = withholdingStr, onValueChange = { withholdingStr = ShamsiCalendar.stripNumericSeparators(it) }, label = { Text("کسور مالیات تکلیفی ماده ۱۰۴/۸۶ (۲۳۲۰)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), visualTransformation = ThousandSeparatorVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                    Text("صورتحساب رسمی مورد قبول دارایی", style = MaterialTheme.typography.bodySmall)
+                    Switch(checked = officialInvoice, onCheckedChange = { officialInvoice = it })
+                }
+                if (officialInvoice) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text("قابل تهاتر در اظهارنامه ارزش افزوده (۱۴۰۰)", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = vatCreditEligible, onCheckedChange = { vatCreditEligible = it })
+                    }
+                    OutlinedTextField(value = moadianTaxId, onValueChange = { moadianTaxId = it }, label = { Text("شماره مالیاتی مؤدیان فروشنده (اختیاری)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(checked = paidNow, onCheckedChange = { paidNow = it })
                     Text("پرداخت نقدی / بانکی در لحظه")
+                }
+                if (paidNow && bankAccounts.isNotEmpty()) {
+                    ExposedDropdownMenuBox(expanded = expBank, onExpandedChange = { expBank = it }) {
+                        OutlinedTextField(
+                            value = selectedBank?.displayTitle() ?: "بانک پیش‌فرض (۱۱۰۰)",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("حساب بانکی پرداخت") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expBank) },
+                            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                        )
+                        ExposedDropdownMenu(expanded = expBank, onDismissRequest = { expBank = false }) {
+                            bankAccounts.filter { it.active }.forEach { b ->
+                                DropdownMenuItem(text = { Text(b.displayTitle()) }, onClick = { selectedBank = b; expBank = false })
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -1093,7 +1257,11 @@ private fun NewPurchaseDialog(
                     onSave(
                         sup, invNo, accCode, cc,
                         ShamsiCalendar.parseAmount(amtStr), ShamsiCalendar.parseAmount(vatStr),
-                        paidNow, linked?.id.orEmpty(), linked?.contractCode.orEmpty()
+                        paidNow, linked?.id.orEmpty(), linked?.contractCode.orEmpty(),
+                        officialInvoice, vatCreditEligible, moadianTaxId.trim(),
+                        ShamsiCalendar.parseAmount(withholdingStr),
+                        selectedBank?.id.orEmpty(), selectedBank?.accountCode?.ifBlank { "1100" } ?: "1100",
+                        description.trim()
                     )
                 }
             ) { Text("ثبت") }

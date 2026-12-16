@@ -72,6 +72,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.model.BankAccount
 import com.example.model.Client
 import com.example.model.ContractProject
 import com.example.model.DocumentSealScope
@@ -88,6 +89,7 @@ import com.example.model.OfficeTaskStatus
 import com.example.model.PayrollRun
 import com.example.model.PayrollSlip
 import com.example.model.PayrollStatus
+import com.example.model.StaffLoan
 import com.example.model.StaffMember
 import com.example.model.Supplier
 import com.example.model.TrainingCourse
@@ -122,7 +124,9 @@ fun AdminOfficeScreen(
     contracts: List<ContractProject>,
     cases: List<InspectionCase>,
     courses: List<TrainingCourse>,
-    equipment: List<EquipmentItem>
+    equipment: List<EquipmentItem>,
+    bankAccounts: List<BankAccount> = emptyList(),
+    staffLoans: List<StaffLoan> = emptyList()
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -170,8 +174,10 @@ fun AdminOfficeScreen(
     var letterSearch by remember { mutableStateOf("") }
     var editingLetter by remember { mutableStateOf<OfficeLetter?>(null) }
     var showCreatePayroll by remember { mutableStateOf(false) }
+    var showNewStaffLoan by remember { mutableStateOf(false) }
     var editingSlipPair by remember { mutableStateOf<Pair<PayrollRun, Int>?>(null) }
     var finalizeConfirmRun by remember { mutableStateOf<PayrollRun?>(null) }
+    var disburseTargetRun by remember { mutableStateOf<PayrollRun?>(null) }
     var showNewLeaveDialog by remember { mutableStateOf(false) }
     var reviewLeaveTarget by remember { mutableStateOf<Pair<LeaveMissionRequest, Boolean>?>(null) }
     var adminSubTab by remember { mutableIntStateOf(availableSubTabs.firstOrNull() ?: 0) } // 0: Minutes, 1: Tasks, 2: Office Assets
@@ -351,13 +357,27 @@ fun AdminOfficeScreen(
             ) {
                 if (viewModel.canManagePayroll) {
                     item {
-                        Button(
-                            onClick = { showCreatePayroll = true },
-                            modifier = Modifier.fillMaxWidth().testTag("new_payroll_run_button")
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null)
-                            Spacer(Modifier.width(6.dp))
-                            Text("محاسبه لیست حقوق ماهانه جدید")
+                            Button(
+                                onClick = { showCreatePayroll = true },
+                                modifier = Modifier.weight(1f).testTag("new_payroll_run_button")
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("محاسبه لیست حقوق ماهانه")
+                            }
+                            OutlinedButton(
+                                onClick = { showNewStaffLoan = true },
+                                modifier = Modifier.weight(1f).testTag("new_staff_loan_button")
+                            ) {
+                                Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("ثبت وام پرسنلی")
+                            }
                         }
                         if (viewModel.canManageServicesAndSettings) {
                             OutlinedButton(
@@ -367,6 +387,40 @@ fun AdminOfficeScreen(
                                 Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("تنظیم محل مهر و امضای فیش و لیست حقوق")
+                            }
+                        }
+                    }
+                    if (staffLoans.isNotEmpty()) {
+                        item {
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits("وام‌های پرسنلی (${staffLoans.size} مورد)"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    staffLoans.forEach { ln ->
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    ShamsiCalendar.toPersianDigits("${ln.staffName} • ${ln.paidInstallments}/${ln.installmentCount} قسط (${if (ln.settled()) "تسویه" else "جاری"})"),
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    style = MaterialTheme.typography.bodySmall
+                                                )
+                                                Text(
+                                                    "مانده: ${ShamsiCalendar.formatRial(ln.remainingAmount)} | قسط: ${ShamsiCalendar.formatRial(ln.monthlyInstallment)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (viewModel.isAdmin) {
+                                                IconButton(onClick = { viewModel.deleteStaffLoan(ln.id) }) {
+                                                    Icon(Icons.Default.Delete, contentDescription = "حذف وام", tint = FailCrimson)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -463,7 +517,10 @@ fun AdminOfficeScreen(
                                                 ) { Text("حذف پیش‌نویس") }
                                             }
                                         } else if (!run.bankDisbursed) {
-                                            Button(onClick = { viewModel.disbursePayrollRun(run) }) {
+                                            Button(onClick = {
+                                                if (bankAccounts.isNotEmpty()) disburseTargetRun = run
+                                                else viewModel.disbursePayrollRun(run)
+                                            }) {
                                                 Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
                                                 Spacer(Modifier.width(4.dp))
                                                 Text("ثبت واریز بانکی (تسویه ۲۱۲۰)")
@@ -477,6 +534,12 @@ fun AdminOfficeScreen(
                                             Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(4.dp))
                                             Text("خلاصه لیست حقوق PDF")
+                                        }
+                                        OutlinedButton(onClick = { viewModel.exportTaminSso(context, run) }) {
+                                            Text("بیمه تأمین اجتماعی (DSKKAR/DSKWOR)")
+                                        }
+                                        OutlinedButton(onClick = { viewModel.exportSalaryTax(context, run) }) {
+                                            Text("مالیات حقوق (WP/WS)")
                                         }
                                     }
                                 }
@@ -816,6 +879,7 @@ fun AdminOfficeScreen(
                 slip = slip,
                 staffMember = staffObj,
                 settleCommissions = run.settleCommissionsInPayroll,
+                fiscalConfig = viewModel.fiscalConfig(),
                 onDismiss = { editingSlipPair = null },
                 onSave = { updatedSlip ->
                     val newSlips = run.slips.toMutableList().apply { set(idx, updatedSlip) }
@@ -826,28 +890,83 @@ fun AdminOfficeScreen(
         }
     }
 
+    if (showNewStaffLoan) {
+        StaffLoanEditorDialog(
+            staff = staff,
+            bankAccounts = bankAccounts,
+            defaultDate = viewModel.effectiveDateShamsi(),
+            onDismiss = { showNewStaffLoan = false },
+            onSave = { loan, postJournal, bankId, bankCode ->
+                viewModel.saveStaffLoan(loan, postJournal, bankId, bankCode)
+                showNewStaffLoan = false
+            }
+        )
+    }
+
     finalizeConfirmRun?.let { run ->
         var payDirectlyFromBank by remember(run.id) { mutableStateOf(false) }
+        var pickedBank by remember(run.id, bankAccounts) { mutableStateOf(bankAccounts.firstOrNull { it.active }) }
         AlertDialog(
             onDismissRequest = { finalizeConfirmRun = null },
             title = { Text("تأیید نهایی حقوق دوره ${run.periodLabel}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("با تأیید نهایی، سند هزینه حقوق (۵۱۱۰)، بیمه کارفرما (۵۱۲۰)، کسورات قانونی (۲۴۰۰)، کسر مساعده (۱۵۰۰) و حقوق پرداختنی در دفتر روزنامه ثبت می‌شود.")
+                    Text("با تأیید نهایی، سند هزینه حقوق (۵۱۱۰)، بیمه کارفرما (۵۱۲۰)، کسورات قانونی (۲۴۰۰)، کسر مساعده/وام (۱۵۰۰/۱۶۰۰) و حقوق پرداختنی در دفتر روزنامه ثبت می‌شود.")
                     Text("جمع خالص: ${ShamsiCalendar.formatRial(run.totalNetPayable())}", fontWeight = FontWeight.Bold)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = payDirectlyFromBank, onCheckedChange = { payDirectlyFromBank = it })
-                        Text("پرداخت مستقیم خالص از بانک (۱۱۰۰) به‌جای ثبت در حقوق پرداختنی (۲۱۲۰)")
+                        Text("پرداخت مستقیم خالص از بانک به‌جای ثبت در حقوق پرداختنی (۲۱۲۰)")
+                    }
+                    if (payDirectlyFromBank && bankAccounts.isNotEmpty()) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            bankAccounts.filter { it.active }.forEach { b ->
+                                FilterChip(selected = pickedBank?.id == b.id, onClick = { pickedBank = b }, label = { Text(b.displayTitle()) })
+                            }
+                        }
                     }
                 }
             },
             confirmButton = {
                 Button(onClick = {
-                    viewModel.finalizePayrollRun(run, payDirectlyFromBank)
+                    viewModel.finalizePayrollRun(
+                        run = run,
+                        payDirectlyFromBank = payDirectlyFromBank,
+                        bankAccountId = pickedBank?.id.orEmpty(),
+                        bankAccountCode = pickedBank?.accountCode?.ifBlank { "1100" } ?: "1100"
+                    )
                     finalizeConfirmRun = null
                 }) { Text("تأیید و ثبت سند حسابداری") }
             },
             dismissButton = { OutlinedButton(onClick = { finalizeConfirmRun = null }) { Text("انصراف") } }
+        )
+    }
+
+    disburseTargetRun?.let { run ->
+        var pickedBank by remember(run.id, bankAccounts) { mutableStateOf(bankAccounts.firstOrNull { it.active }) }
+        AlertDialog(
+            onDismissRequest = { disburseTargetRun = null },
+            title = { Text("انتخاب حساب بانکی واریز حقوق") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("جمع خالص پرداختنی: ${ShamsiCalendar.formatRial(run.totalNetPayable())}", fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        bankAccounts.filter { it.active }.forEach { b ->
+                            FilterChip(selected = pickedBank?.id == b.id, onClick = { pickedBank = b }, label = { Text(b.displayTitle()) })
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.disbursePayrollRun(
+                        run = run,
+                        bankAccountId = pickedBank?.id.orEmpty(),
+                        bankAccountCode = pickedBank?.accountCode?.ifBlank { "1100" } ?: "1100"
+                    )
+                    disburseTargetRun = null
+                }) { Text("ثبت پرداخت بانکی") }
+            },
+            dismissButton = { OutlinedButton(onClick = { disburseTargetRun = null }) { Text("انصراف") } }
         )
     }
 
