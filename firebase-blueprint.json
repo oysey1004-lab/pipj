@@ -297,6 +297,42 @@
       },
       "required": ["workspaceId", "memberUids", "createdByUid", "caseId", "itemKey", "capturedAtShamsi", "createdAt", "updatedAt"]
     },
+    "InspectionLicenseItem": {
+      "title": "InspectionLicenseItem",
+      "description": "Company inspection license or accreditation document attached to inspection reports",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "title": { "type": "string" },
+        "licenseNo": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "includeInReport": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "imageBase64", "includeInReport", "createdAt", "updatedAt"]
+    },
+    "CaseProjectPlan": {
+      "title": "CaseProjectPlan",
+      "description": "Project map, site plan, or layout drawing attached to an inspection case report",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "createdByUid": { "type": "string" },
+        "caseId": { "type": "string" },
+        "title": { "type": "string" },
+        "imageBase64": { "type": "string" },
+        "includeInReport": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["workspaceId", "memberUids", "createdByUid", "caseId", "imageBase64", "includeInReport", "createdAt", "updatedAt"]
+    },
     "TrainingCourse": {
       "title": "TrainingCourse",
       "description": "Multi-client public or corporate safety training course with attendance, dual grading, fee locking, and course P&L",
@@ -1028,6 +1064,10 @@
       "schema": { "$ref": "#/entities/EquipmentItem" },
       "description": "Calibrated test instruments, client QR-tagged assets, and office assets"
     },
+    "/workspaces/{workspaceId}/inspectionLicenses/{licenseId}": {
+      "schema": { "$ref": "#/entities/InspectionLicenseItem" },
+      "description": "Company official inspection licenses and accreditation attachments"
+    },
     "/workspaces/{workspaceId}/cases/{caseId}": {
       "schema": { "$ref": "#/entities/InspectionCase" },
       "description": "Inspection and service cases"
@@ -1035,6 +1075,10 @@
     "/workspaces/{workspaceId}/cases/{caseId}/photos/{photoId}": {
       "schema": { "$ref": "#/entities/CasePhoto" },
       "description": "Watermarked inspection photos"
+    },
+    "/workspaces/{workspaceId}/cases/{caseId}/projectPlans/{planId}": {
+      "schema": { "$ref": "#/entities/CaseProjectPlan" },
+      "description": "Attached project plans and technical maps for inspection reports"
     },
     "/workspaces/{workspaceId}/courses/{courseId}": {
       "schema": { "$ref": "#/entities/TrainingCourse" },

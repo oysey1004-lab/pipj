@@ -608,6 +608,30 @@ service cloud.firestore {
         isValidTs(d.createdAt) && isValidTs(d.updatedAt);
     }
 
+    function isValidInspectionLicense(d) {
+      return d.workspaceId is string && d.workspaceId.size() >= 1 && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128 &&
+        (!('title' in d) || (d.title is string && d.title.size() <= 240)) &&
+        (!('licenseNo' in d) || (d.licenseNo is string && d.licenseNo.size() <= 120)) &&
+        d.imageBase64 is string && d.imageBase64.size() >= 1 && d.imageBase64.size() <= 250000 &&
+        d.includeInReport is bool &&
+        (!('sortOrder' in d) || (d.sortOrder is int && d.sortOrder >= 0 && d.sortOrder <= 10000)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
+    function isValidCaseProjectPlan(d) {
+      return d.workspaceId is string && d.workspaceId.size() >= 1 && d.workspaceId.size() <= 128 &&
+        isStrList(d.memberUids, 100) &&
+        d.createdByUid is string && d.createdByUid.size() >= 1 && d.createdByUid.size() <= 128 &&
+        d.caseId is string && d.caseId.size() >= 1 && d.caseId.size() <= 128 &&
+        (!('title' in d) || (d.title is string && d.title.size() <= 240)) &&
+        d.imageBase64 is string && d.imageBase64.size() >= 1 && d.imageBase64.size() <= 250000 &&
+        d.includeInReport is bool &&
+        (!('sortOrder' in d) || (d.sortOrder is int && d.sortOrder >= 0 && d.sortOrder <= 10000)) &&
+        isValidTs(d.createdAt) && isValidTs(d.updatedAt);
+    }
+
     function isValidTrainingCourse(d) {
       return d.workspaceId is string && d.workspaceId.size() <= 128 &&
         isStrList(d.memberUids, 100) &&
@@ -1344,7 +1368,7 @@ service cloud.firestore {
           'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
           'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
           'techDirectorName', 'techDirectorSignatureBase64',
-          'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'fiscalConfigJson', 'reportSidebarLogos', 'examPortalBaseUrl', 'ownerUid', 'lastInviteId', 'memberUids',
+          'stampImageBase64', 'inspectionLicenseImageBase64', 'includeLicenseInInspectionReport', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson', 'fiscalConfigJson', 'reportSidebarLogos', 'examPortalBaseUrl', 'ownerUid', 'lastInviteId', 'memberUids',
           'adminUids', 'accountantUids', 'projectManagerUids', 'adminOfficerUids', 'inspectorUids', 'instructorUids', 'memberPermissions', 'createdAt', 'updatedAt'
         ]) &&
         isValidWorkspace(incoming());
@@ -1352,6 +1376,35 @@ service cloud.firestore {
       allow update: if isSignedIn() && isValidId(workspaceId) && canUpdateWorkspace(workspaceId);
 
       allow delete: if isSignedIn() && isValidId(workspaceId) && existing().ownerUid == request.auth.uid;
+
+      // ---- Company Inspection Licenses (multi-attachment) ----
+      match /inspectionLicenses/{licenseId} {
+        allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(licenseId) && (isWorkspaceMember(workspaceId) || (resource != null && isWsMemberData(existing())));
+        allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+        allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(licenseId) &&
+          incoming().workspaceId == workspaceId &&
+          incoming().createdByUid == request.auth.uid &&
+          request.auth.uid in incoming().memberUids &&
+          incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'imageBase64', 'includeInReport', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'title', 'licenseNo', 'imageBase64', 'includeInReport', 'sortOrder', 'createdAt', 'updatedAt']) &&
+          isValidInspectionLicense(incoming()) &&
+          isWorkspaceAdmin(workspaceId);
+
+        allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(licenseId) &&
+          isValidInspectionLicense(incoming()) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt && (
+            (isWorkspaceAdmin(workspaceId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'title', 'licenseNo', 'imageBase64', 'includeInReport', 'sortOrder', 'updatedAt'])) ||
+            (isWorkspaceMember(workspaceId) &&
+              incoming().memberUids == wsData(workspaceId).memberUids &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+          );
+
+        allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(licenseId) && isWorkspaceAdmin(workspaceId);
+      }
 
       // ---- Clients ----
       match /clients/{clientId} {
@@ -1508,6 +1561,7 @@ service cloud.firestore {
             'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
             'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
             'fieldExpenseAmount', 'caseExpenses', 'hoursWorked', 'inspectorSignature', 'clientSignature',
+            'projectPlanImageBase64', 'projectPlanTitle', 'includeProjectPlanInReport', 'includeCompanyLicenseInReport',
             'contractId', 'contractCode', 'contractTitle',
             'moadianInvoiceType', 'moadianSubject', 'moadianSettlement', 'moadianTaxId', 'moadianRefTaxId',
             'renewed', 'createdAt', 'updatedAt'
@@ -1545,6 +1599,40 @@ service cloud.firestore {
 
           allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(photoId) &&
             (isWorkspaceAdmin(workspaceId) || (isWorkspacePerm(workspaceId, 'CASE_FIELD', 'inspectorUids') && existing().createdByUid == request.auth.uid));
+        }
+
+        // ---- Case Project Plans & Maps (multi-attachment) ----
+        match /projectPlans/{planId} {
+          allow get: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(planId) && (isWorkspaceMember(workspaceId) || (resource != null && isWsMemberData(existing())));
+          allow list: if isSignedIn() && (request.auth.uid in resource.data.memberUids);
+
+          allow create: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(planId) &&
+            incoming().workspaceId == workspaceId &&
+            incoming().caseId == caseId &&
+            incoming().createdByUid == request.auth.uid &&
+            request.auth.uid in incoming().memberUids &&
+            incoming().keys().hasAll(['workspaceId', 'memberUids', 'createdByUid', 'caseId', 'imageBase64', 'includeInReport', 'createdAt', 'updatedAt']) &&
+            incoming().keys().hasOnly(['workspaceId', 'memberUids', 'createdByUid', 'caseId', 'title', 'imageBase64', 'includeInReport', 'sortOrder', 'createdAt', 'updatedAt']) &&
+            isValidCaseProjectPlan(incoming()) &&
+            (isWorkspacePerm(workspaceId, 'CASE_FIELD', 'inspectorUids') || isWorkspacePerm(workspaceId, 'CASE_FINANCE', 'accountantUids'));
+
+          allow update: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(planId) &&
+            isValidCaseProjectPlan(incoming()) &&
+            incoming().workspaceId == existing().workspaceId &&
+            incoming().caseId == existing().caseId &&
+            incoming().createdByUid == existing().createdByUid &&
+            incoming().createdAt == existing().createdAt && (
+              ((isWorkspacePerm(workspaceId, 'CASE_FIELD', 'inspectorUids') || isWorkspacePerm(workspaceId, 'CASE_FINANCE', 'accountantUids')) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'title', 'imageBase64', 'includeInReport', 'sortOrder', 'updatedAt'])) ||
+              (isWorkspaceMember(workspaceId) &&
+                incoming().memberUids == wsData(workspaceId).memberUids &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']))
+            );
+
+          allow delete: if isSignedIn() && isValidId(workspaceId) && isValidId(caseId) && isValidId(planId) &&
+            (isWorkspaceAdmin(workspaceId) ||
+             isWorkspacePerm(workspaceId, 'CASE_FINANCE', 'accountantUids') ||
+             isWorkspacePerm(workspaceId, 'CASE_FIELD', 'inspectorUids'));
         }
       }
 

@@ -486,6 +486,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
   const { services, equipment, staff, contracts, perm, workspace } = state;
   const template = resolveEffectiveService(caseItem.serviceCode, services);
   let photos = await actions.loadCasePhotos(caseItem.id);
+  let projectPlans = await actions.loadCaseProjectPlans(caseItem.id);
   const canField = Boolean(perm.canEditCaseField);
   const canFin = Boolean(perm.canEditCaseFinance);
   const canSeal = Boolean(perm.canCustomizeSeals);
@@ -1116,41 +1117,73 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       <div class="card" style="background:var(--surface-alt);border:1px solid var(--border);margin-bottom:10px;">
         <div class="section-header" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
           <div>
-            <strong>نقشه پروژه و پیوست مجوز شرکت بازرسی</strong>
+            <strong>نقشه‌های پروژه (${toPersianDigits(projectPlans.length + (draftPlanB64 ? 1 : 0))} مورد) و پیوست مجوزهای شرکت بازرسی</strong>
             <div class="muted" style="font-size:0.76rem;margin-top:2px;">
-              نقشه پروژه و مجوز شرکت بازرسی به‌صورت صفحات مستقل در انتهای گزارش فنی ارزیابی چاپ می‌شوند.
+              می‌توانید چند نقشه/پلان را هم‌زمان انتخاب کنید تا به‌صورت صفحات مستقل در انتهای گزارش فنی چاپ شوند.
             </div>
           </div>
           ${canField ? `
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-                ${draftPlanB64 ? "تغییر نقشه پروژه" : "+ پیوست نقشه پروژه"}
-                <input type="file" accept="image/*" id="cfPlanInput" style="display:none;" />
-              </label>
-              ${draftPlanB64 ? `<button type="button" class="btn btn-outline btn-sm" id="cfPlanDelBtn" style="color:var(--crimson);">حذف نقشه</button>` : ""}
-            </div>
+            <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+              + افزودن نقشه / پلان پروژه (تکی یا چندتایی)
+              <input type="file" accept="image/*" multiple id="cfPlanInput" style="display:none;" />
+            </label>
           ` : ""}
         </div>
-        <div class="field" style="margin-bottom:8px;">
-          <label>عنوان / توضیح نقشه پروژه (چاپ در بالای صفحه پیوست نقشه)</label>
-          <input class="input" id="cfPlanTitle" value="${escHtml(draftPlanTitle)}" placeholder="مثلاً: نقشه جانمایی چاه‌های ارت و مسیر کابل‌کشی کارگاه" ${roAttr} />
-        </div>
         ${draftPlanB64 ? `
-          <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center;margin-bottom:8px;">
-            <img src="${escHtml(imageDataUrlFromBase64(draftPlanB64, "image/jpeg"))}" alt="نقشه پروژه" style="max-height:220px;max-width:100%;object-fit:contain;border-radius:6px;" />
+          <div class="list-card" style="margin-bottom:8px;">
+            <div class="section-header" style="margin-bottom:6px;">
+              <strong>نقشه ثبت‌شده قبلی (پرونده)</strong>
+              ${canField ? `<button type="button" class="btn btn-outline btn-sm" id="cfPlanDelBtn" style="color:var(--crimson);">حذف نقشه</button>` : ""}
+            </div>
+            <div class="field" style="margin-bottom:8px;">
+              <label>عنوان / توضیح نقشه پروژه</label>
+              <input class="input" id="cfPlanTitle" value="${escHtml(draftPlanTitle)}" placeholder="مثلاً: نقشه جانمایی چاه‌های ارت و مسیر کابل‌کشی کارگاه" ${roAttr} />
+            </div>
+            <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center;">
+              <img src="${escHtml(imageDataUrlFromBase64(draftPlanB64, "image/jpeg"))}" alt="نقشه پروژه" style="max-height:200px;max-width:100%;object-fit:contain;border-radius:6px;" />
+            </div>
           </div>
-        ` : `<div class="muted" style="margin-bottom:8px;">هنوز نقشه پروژه‌ای برای این پرونده پیوست نشده است.</div>`}
+        ` : `<input type="hidden" id="cfPlanTitle" value="${escHtml(draftPlanTitle)}" />`}
+        ${projectPlans.map((pl, idx) => `
+          <div class="list-card" style="margin-bottom:8px;">
+            <div class="section-header" style="margin-bottom:6px;flex-wrap:wrap;gap:8px;">
+              <strong>نقشه ${toPersianDigits(idx + 1)}: ${escHtml(pl.title || "نقشه پروژه")}</strong>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <label class="chip" style="cursor:pointer;">
+                  <input type="checkbox" class="cf-plan-inc" data-plan-id="${escHtml(pl.id)}" ${pl.includeInReport !== false ? "checked" : ""} ${canField ? "" : "disabled"} />
+                  چاپ در گزارش
+                </label>
+                ${canField ? `<button type="button" class="btn btn-outline btn-sm cf-plan-save" data-plan-id="${escHtml(pl.id)}">ذخیره عنوان</button>` : ""}
+                ${canField ? `<button type="button" class="btn btn-outline btn-sm cf-plan-del" data-plan-id="${escHtml(pl.id)}" style="color:var(--crimson);">حذف</button>` : ""}
+              </div>
+            </div>
+            <div class="field" style="margin-bottom:8px;">
+              <label>عنوان / توضیح نقشه پروژه</label>
+              <input class="input cf-plan-title-item" data-plan-id="${escHtml(pl.id)}" value="${escHtml(pl.title || "")}" ${roAttr} />
+            </div>
+            ${pl.imageBase64 ? `
+              <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center;">
+                <img src="${escHtml(imageDataUrlFromBase64(pl.imageBase64, "image/jpeg"))}" alt="${escHtml(pl.title || "نقشه پروژه")}" style="max-height:200px;max-width:100%;object-fit:contain;border-radius:6px;" />
+              </div>
+            ` : ""}
+          </div>
+        `).join("")}
+        ${!draftPlanB64 && !projectPlans.length ? `<div class="muted" style="margin-bottom:8px;">هنوز نقشه پروژه‌ای برای این پرونده پیوست نشده است.</div>` : ""}
         <div class="chips-row" style="gap:8px;">
           <label class="chip" style="cursor:pointer;">
             <input type="checkbox" id="cfIncludePlan" ${draftIncludePlan ? "checked" : ""} ${canField ? "" : "disabled"} />
-            افزودن صفحه نقشه پروژه در انتهای گزارش فنی ارزیابی
+            افزودن صفحات نقشه پروژه در انتهای گزارش فنی ارزیابی
           </label>
           <label class="chip" style="cursor:pointer;">
             <input type="checkbox" id="cfIncludeLic" ${draftIncludeLic ? "checked" : ""} ${canField ? "" : "disabled"} />
-            افزودن مجوز شرکت بازرسی در انتهای گزارش فنی ارزیابی
-            ${workspace?.inspectionLicenseImageBase64
-              ? (workspace?.includeLicenseInInspectionReport === false ? " (در تنظیمات شرکت غیرفعال است)" : " ✓")
-              : " (در تنظیمات شرکت آپلود نشده)"}
+            افزودن مجوزهای شرکت بازرسی در انتهای گزارش فنی ارزیابی
+            ${(() => {
+              const activeLicCnt = (state.inspectionLicenses || []).filter((l) => l.includeInReport !== false && l.imageBase64).length +
+                (workspace?.inspectionLicenseImageBase64 ? 1 : 0);
+              if (activeLicCnt === 0) return " (در تنظیمات شرکت آپلود نشده)";
+              if (workspace?.includeLicenseInInspectionReport === false) return " (در تنظیمات شرکت غیرفعال است)";
+              return ` (${toPersianDigits(activeLicCnt)} مورد آماده ✓)`;
+            })()}
           </label>
         </div>
       </div>
@@ -1804,22 +1837,38 @@ export async function showCaseDetailModal(caseItem, state, actions) {
       const planInp = document.getElementById("cfPlanInput");
       if (planInp) {
         planInp.onchange = async (e) => {
-          const file = e.target.files?.[0];
-          if (!file) return;
-          try {
-            captureFieldDraft();
-            actions.toast("در حال آماده‌سازی تصویر نقشه پروژه...");
-            const { base64 } = await fileToCompressedPngOrJpegBase64(file, {
-              removeWhiteBg: false,
-              maxDim: 1280,
-              maxChars: 190000
-            });
-            draftPlanB64 = base64;
+          const files = Array.from(e.target.files || []);
+          e.target.value = "";
+          if (!files.length) return;
+          captureFieldDraft();
+          actions.toast("در حال پردازش و الصاق نقشه‌های پروژه...");
+          let added = 0;
+          const baseIdx = projectPlans.length;
+          for (let i = 0; i < files.length; i++) {
+            try {
+              const f = files[i];
+              const { base64 } = await fileToCompressedPngOrJpegBase64(f, {
+                removeWhiteBg: false,
+                maxDim: 1280,
+                maxChars: 190000
+              });
+              const rawName = String(f.name || "").replace(/\.[^.]+$/, "").trim();
+              await actions.addCaseProjectPlan(caseItem.id, {
+                title: rawName || `نقشه پروژه ${toPersianDigits(baseIdx + i + 1)}`,
+                imageBase64: base64,
+                sortOrder: baseIdx + i + 1,
+                includeInReport: true
+              });
+              added += 1;
+            } catch (_) {}
+          }
+          if (added > 0) {
             draftIncludePlan = true;
-            actions.toast("نقشه پروژه پیوست شد (برای ذخیره نهایی روی ثبت نتایج کلیک کنید).");
+            projectPlans = await actions.loadCaseProjectPlans(caseItem.id);
+            actions.toast(`${toPersianDigits(added)} نقشه به پرونده پیوست شد ✓`);
             renderModal();
-          } catch (err) {
-            actions.toast(err?.message || "خطا در پردازش فایل نقشه پروژه");
+          } else {
+            actions.toast("خطا در پردازش تصاویر نقشه پروژه");
           }
         };
       }
@@ -1831,6 +1880,37 @@ export async function showCaseDetailModal(caseItem, state, actions) {
           renderModal();
         };
       }
+      document.querySelectorAll(".cf-plan-save").forEach((b) => {
+        b.onclick = async () => {
+          captureFieldDraft();
+          const planId = b.dataset.planId;
+          const titleEl = document.querySelector(`.cf-plan-title-item[data-plan-id="${planId}"]`);
+          const incEl = document.querySelector(`.cf-plan-inc[data-plan-id="${planId}"]`);
+          await actions.updateCaseProjectPlan(caseItem.id, planId, {
+            title: titleEl?.value?.trim() || "نقشه پروژه",
+            includeInReport: incEl ? !!incEl.checked : true
+          });
+          projectPlans = await actions.loadCaseProjectPlans(caseItem.id);
+          actions.toast("عنوان نقشه ذخیره شد ✓");
+          renderModal();
+        };
+      });
+      document.querySelectorAll(".cf-plan-inc").forEach((chk) => {
+        chk.onchange = async () => {
+          captureFieldDraft();
+          const planId = chk.dataset.planId;
+          await actions.updateCaseProjectPlan(caseItem.id, planId, { includeInReport: !!chk.checked });
+          projectPlans = await actions.loadCaseProjectPlans(caseItem.id);
+        };
+      });
+      document.querySelectorAll(".cf-plan-del").forEach((b) => {
+        b.onclick = async () => {
+          captureFieldDraft();
+          await actions.deleteCaseProjectPlan(caseItem.id, b.dataset.planId);
+          projectPlans = await actions.loadCaseProjectPlans(caseItem.id);
+          renderModal();
+        };
+      });
 
       const fieldAddExpBtn = document.getElementById("cfFieldAddExpBtn");
       if (fieldAddExpBtn) {
@@ -1843,7 +1923,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
 
       document.getElementById("cfPrintFieldRepBtn").onclick = () => {
         captureFieldDraft();
-        printCaseInspectionReport(buildLiveDraftCase(), photos, state, actions, () => renderModal());
+        printCaseInspectionReport(buildLiveDraftCase(), photos, state, actions, () => renderModal(), projectPlans);
       };
       const sealFieldRepBtn = document.getElementById("cfSealFieldRepBtn");
       if (sealFieldRepBtn) {
@@ -2006,7 +2086,7 @@ export async function showCaseDetailModal(caseItem, state, actions) {
         sellerSignerName: state.workspace?.directorName || "",
         clientSignerName: caseItem.clientName || ""
       });
-      document.getElementById("cfPrintBtn").onclick = () => printCaseInspectionReport(buildLiveDraftCase(), photos, state, actions, renderModal);
+      document.getElementById("cfPrintBtn").onclick = () => printCaseInspectionReport(buildLiveDraftCase(), photos, state, actions, renderModal, projectPlans);
       const sealRepBtn = document.getElementById("cfSealRepBtn");
       if (sealRepBtn) {
         sealRepBtn.onclick = () => {

@@ -15,6 +15,7 @@ import com.example.model.AnnualTaxDossierSummary
 import com.example.model.BankAccount
 import com.example.model.CaseExpense
 import com.example.model.CasePhoto
+import com.example.model.CaseProjectPlan
 import com.example.model.ChequeDirection
 import com.example.model.ChequeItem
 import com.example.model.ChequeStatus
@@ -39,6 +40,7 @@ import com.example.model.ExamQuestion
 import com.example.model.FiscalYearConfig
 import com.example.model.FixedAsset
 import com.example.model.InspectionCase
+import com.example.model.InspectionLicenseItem
 import com.example.model.InspectionReportFilter
 import com.example.model.JournalEntry
 import com.example.model.JournalLine
@@ -466,6 +468,10 @@ class MainAppViewModel(
         val service = effectiveServicesState.value.items().firstOrNull { it.code == caseItem.serviceCode }
             ?: DefaultTemplates.resolveEffectiveService(null, caseItem.serviceCode, wsId, currentUserId)
         val photos = runCatching { opsRepo.fetchCasePhotosOnce(wsId, caseItem.id, currentUserId) }.getOrDefault(emptyList())
+        val plans = runCatching { opsRepo.fetchCaseProjectPlansOnce(wsId, caseItem.id, currentUserId) }.getOrDefault(emptyList())
+        val licenses = inspectionLicensesState.value.items().ifEmpty {
+            runCatching { opsRepo.fetchWorkspaceLicensesOnce(wsId, currentUserId) }.getOrDefault(emptyList())
+        }
         val tmpDir = File(ctx.cacheDir, "live_archive").apply { mkdirs() }
         val tmpFile = File(tmpDir, "rep_${caseItem.caseNo.replace("/", "-")}_${System.currentTimeMillis()}.pdf")
         return try {
@@ -477,6 +483,8 @@ class MainAppViewModel(
                 client = resolveClientForCase(caseItem),
                 equipment = equipmentState.value.items(),
                 photos = photos,
+                projectPlans = plans,
+                workspaceLicenses = licenses,
                 useDigitalStamp = true,
                 inspectorSigBase64 = resolveExpertSigForCase(caseItem),
                 silentOutputFile = tmpFile
@@ -894,6 +902,9 @@ class MainAppViewModel(
     val equipmentState: StateFlow<UiState<List<EquipmentItem>>> =
         opsRepo.observeEquipment(wsId, currentUserId).asSafeState("equipment")
 
+    val inspectionLicensesState: StateFlow<UiState<List<InspectionLicenseItem>>> =
+        opsRepo.observeWorkspaceLicenses(wsId, currentUserId).asSafeState("inspectionLicenses")
+
     val casesState: StateFlow<UiState<List<InspectionCase>>> =
         opsRepo.observeCases(wsId, currentUserId).asSafeState("cases")
 
@@ -1244,6 +1255,37 @@ class MainAppViewModel(
     fun observeCasePhotos(caseId: String): Flow<List<CasePhoto>> =
         syncRestartTrigger.flatMapLatest {
             opsRepo.observeCasePhotos(wsId, caseId, currentUserId)
+                .retryWhen { error, attempt ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) return@retryWhen false
+                    if (fsErr?.code == FirebaseFirestoreException.Code.UNAUTHENTICATED) {
+                        workspaceRepo.refreshAuthToken()
+                    }
+                    if (fsErr?.code == FirebaseFirestoreException.Code.PERMISSION_DENIED && attempt >= 1L) {
+                        return@retryWhen false
+                    }
+                    if (CloudSyncHelper.isRetryableFirestoreError(error) && attempt < 500L) {
+                        delay(CloudSyncHelper.computeSyncRetryDelayMs(attempt))
+                        true
+                    } else {
+                        false
+                    }
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    emit(emptyList())
+                }
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeCaseProjectPlans(caseId: String): Flow<List<CaseProjectPlan>> =
+        syncRestartTrigger.flatMapLatest {
+            opsRepo.observeCaseProjectPlans(wsId, caseId, currentUserId)
                 .retryWhen { error, attempt ->
                     val fsErr = generateSequence(error) { it.cause }
                         .filterIsInstance<FirebaseFirestoreException>()
@@ -2472,6 +2514,154 @@ class MainAppViewModel(
                     "تصویر مستند با واترمارک تاریخ و GPS ثبت شد."
                 }
             }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun addWorkspaceLicensesFromUris(
+        context: Context,
+        uris: List<Uri>,
+        onComplete: ((addedCount: Int, totalCount: Int) -> Unit)? = null
+    ) {
+        if (!isAdmin) {
+            _toastMessage.value = "مدیریت مجوزهای شرکت بازرسی فقط برای مدیرعامل / ادمین مجاز است."
+            onComplete?.invoke(0, uris.size)
+            return
+        }
+        if (uris.isEmpty()) {
+            onComplete?.invoke(0, 0)
+            return
+        }
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            var added = 0
+            val baseOrder = (inspectionLicensesState.value.items().maxOfOrNull { it.sortOrder } ?: 0) + 1
+            for ((idx, uri) in uris.withIndex()) {
+                val encoded = com.example.util.DigitalSealHelper.processDocumentImageFromUri(
+                    context = appCtx,
+                    uri = uri,
+                    maxDimPx = 1280,
+                    maxBase64Len = 190_000
+                ) ?: continue
+                val res = opsRepo.addWorkspaceLicense(
+                    wsId = wsId,
+                    memberUids = workspace.memberUids,
+                    item = InspectionLicenseItem(
+                        title = "",
+                        licenseNo = "",
+                        imageBase64 = encoded,
+                        includeInReport = true,
+                        sortOrder = baseOrder + idx
+                    )
+                )
+                if (res.isSuccess) added++
+            }
+            _toastMessage.value = if (added > 0) {
+                "${ShamsiCalendar.toPersianDigits(added.toString())} تصویر مجوز شرکت بازرسی اضافه شد."
+            } else {
+                "خطا در پردازش یا ذخیره تصویر مجوز انتخاب‌شده."
+            }
+            onComplete?.invoke(added, uris.size)
+        }
+    }
+
+    fun updateWorkspaceLicense(
+        licenseId: String,
+        title: String? = null,
+        licenseNo: String? = null,
+        includeInReport: Boolean? = null
+    ) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val fields = mutableMapOf<String, Any?>()
+            if (title != null) fields["title"] = title
+            if (licenseNo != null) fields["licenseNo"] = licenseNo
+            if (includeInReport != null) fields["includeInReport"] = includeInReport
+            if (fields.isEmpty()) return@launch
+            val res = opsRepo.updateWorkspaceLicense(wsId, licenseId, fields)
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteWorkspaceLicense(licenseId: String) {
+        if (!isAdmin) return
+        viewModelScope.launch {
+            val res = opsRepo.deleteWorkspaceLicense(wsId, licenseId)
+            res.onSuccess { _toastMessage.value = "مجوز از فهرست حذف شد." }
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun addCaseProjectPlansFromUris(
+        context: Context,
+        caseId: String,
+        uris: List<Uri>,
+        onComplete: ((addedCount: Int, totalCount: Int) -> Unit)? = null
+    ) {
+        if (!canEditCaseFieldInspection && !canManageCaseFinance) {
+            _toastMessage.value = "افزودن نقشه پروژه نیازمند دسترسی کارشناسی یا مالی پرونده است."
+            onComplete?.invoke(0, uris.size)
+            return
+        }
+        if (uris.isEmpty()) {
+            onComplete?.invoke(0, 0)
+            return
+        }
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            var added = 0
+            val existingCount = runCatching { opsRepo.fetchCaseProjectPlansOnce(wsId, caseId, currentUserId).size }.getOrDefault(0)
+            for ((idx, uri) in uris.withIndex()) {
+                val encoded = com.example.util.DigitalSealHelper.processDocumentImageFromUri(
+                    context = appCtx,
+                    uri = uri,
+                    maxDimPx = 1280,
+                    maxBase64Len = 190_000
+                ) ?: continue
+                val res = opsRepo.addCaseProjectPlan(
+                    wsId = wsId,
+                    memberUids = workspace.memberUids,
+                    plan = CaseProjectPlan(
+                        caseId = caseId,
+                        title = "",
+                        imageBase64 = encoded,
+                        includeInReport = true,
+                        sortOrder = existingCount + idx + 1
+                    )
+                )
+                if (res.isSuccess) added++
+            }
+            _toastMessage.value = if (added > 0) {
+                "${ShamsiCalendar.toPersianDigits(added.toString())} نقشه به پرونده الصاق شد."
+            } else {
+                "خطا در پردازش یا ذخیره تصویر نقشه انتخاب‌شده."
+            }
+            onComplete?.invoke(added, uris.size)
+        }
+    }
+
+    fun updateCaseProjectPlan(
+        caseId: String,
+        planId: String,
+        title: String? = null,
+        includeInReport: Boolean? = null
+    ) {
+        if (!canEditCaseFieldInspection && !canManageCaseFinance) return
+        viewModelScope.launch {
+            val fields = mutableMapOf<String, Any?>()
+            if (title != null) fields["title"] = title
+            if (includeInReport != null) fields["includeInReport"] = includeInReport
+            if (fields.isEmpty()) return@launch
+            val res = opsRepo.updateCaseProjectPlan(wsId, caseId, planId, fields)
+            res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+        }
+    }
+
+    fun deleteCaseProjectPlan(caseId: String, planId: String) {
+        if (!canEditCaseFieldInspection && !canManageCaseFinance) return
+        viewModelScope.launch {
+            val res = opsRepo.deleteCaseProjectPlan(wsId, caseId, planId)
+            res.onSuccess { _toastMessage.value = "نقشه پروژه حذف شد." }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -5453,6 +5643,7 @@ class MainAppViewModel(
                 opsRepo.clearSubcollection(wsId, "nonConformities"),
                 opsRepo.clearSubcollection(wsId, "courses"),
                 opsRepo.clearSubcollection(wsId, "equipment"),
+                opsRepo.clearSubcollection(wsId, "inspectionLicenses"),
                 opsRepo.clearSubcollection(wsId, "clients"),
                 opsRepo.clearSubcollection(wsId, "pettyCash"),
                 acctRepo.voidAllActiveJournals(wsId),
@@ -5561,6 +5752,7 @@ class MainAppViewModel(
             )
             try {
                 val photosMap = HashMap<String, List<CasePhoto>>()
+                val plansMap = HashMap<String, List<CaseProjectPlan>>()
                 allCases.forEachIndexed { idx, cs ->
                     _archiveExportState.value = ArchiveExportUiState.Running(
                         FullArchiveProgress(
@@ -5571,6 +5763,11 @@ class MainAppViewModel(
                     )
                     val photos = opsRepo.fetchCasePhotosOnce(wsId, cs.id, currentUserId)
                     if (photos.isNotEmpty()) photosMap[cs.id] = photos
+                    val plans = opsRepo.fetchCaseProjectPlansOnce(wsId, cs.id, currentUserId)
+                    if (plans.isNotEmpty()) plansMap[cs.id] = plans
+                }
+                val allLicenses = inspectionLicensesState.value.items().ifEmpty {
+                    runCatching { opsRepo.fetchWorkspaceLicensesOnce(wsId, currentUserId) }.getOrDefault(emptyList())
                 }
                 val allSubMap = HashMap<String, List<SubcontractAgreement>>()
                 val allLogsMap = HashMap<String, List<DailySiteLog>>()
@@ -5601,6 +5798,8 @@ class MainAppViewModel(
                         suppliers = allSuppliers,
                         purchases = allPurchases,
                         casePhotosMap = photosMap,
+                        caseProjectPlansMap = plansMap,
+                        workspaceLicenses = allLicenses,
                         useDigitalStamp = useDigitalStamp,
                         includeTimeSuffix = includeTimeSuffix,
                         contracts = allContracts,
@@ -5632,6 +5831,8 @@ class MainAppViewModel(
                         suppliers = allSuppliers,
                         purchases = allPurchases,
                         casePhotosMap = photosMap,
+                        caseProjectPlansMap = plansMap,
+                        workspaceLicenses = allLicenses,
                         useDigitalStamp = useDigitalStamp,
                         includeTimeSuffix = includeTimeSuffix,
                         contracts = allContracts,
@@ -5705,6 +5906,7 @@ class MainAppViewModel(
             )
             try {
                 val photosMap = HashMap<String, List<CasePhoto>>()
+                val plansMap = HashMap<String, List<CaseProjectPlan>>()
                 allCases.forEachIndexed { idx, cs ->
                     _archiveExportState.value = ArchiveExportUiState.Running(
                         FullArchiveProgress(
@@ -5715,6 +5917,11 @@ class MainAppViewModel(
                     )
                     val photos = opsRepo.fetchCasePhotosOnce(wsId, cs.id, currentUserId)
                     if (photos.isNotEmpty()) photosMap[cs.id] = photos
+                    val plans = opsRepo.fetchCaseProjectPlansOnce(wsId, cs.id, currentUserId)
+                    if (plans.isNotEmpty()) plansMap[cs.id] = plans
+                }
+                val allLicenses = inspectionLicensesState.value.items().ifEmpty {
+                    runCatching { opsRepo.fetchWorkspaceLicensesOnce(wsId, currentUserId) }.getOrDefault(emptyList())
                 }
                 val allSubMap = HashMap<String, List<SubcontractAgreement>>()
                 val allLogsMap = HashMap<String, List<DailySiteLog>>()
@@ -5742,6 +5949,8 @@ class MainAppViewModel(
                     suppliers = allSuppliers,
                     purchases = allPurchases,
                     casePhotosMap = photosMap,
+                    caseProjectPlansMap = plansMap,
+                    workspaceLicenses = allLicenses,
                     useDigitalStamp = useDigitalStamp,
                     contracts = allContracts,
                     contractStatementsMap = allStmtMap,

@@ -83,6 +83,7 @@ import {
   permissionsForUid,
   remainingAnnualLeaveDays,
   resolveAutoSignerNames,
+  resolveInspectionAppendicesList,
   resolveSealConfig,
   resolveSingleActiveWorkspace,
   resolveUnifiedInspectionSlots,
@@ -1618,6 +1619,54 @@ test("imageDataUrlFromBase64 sniffs JPEG, PNG, WEBP, GIF and preserves existing 
   assert.equal(imageDataUrlFromBase64("R0lGODlhAQABAIAAAP"), "data:image/gif;base64,R0lGODlhAQABAIAAAP");
   assert.equal(imageDataUrlFromBase64("unknownStub", "image/jpeg"), "data:image/jpeg;base64,unknownStub");
 });
+
+test("resolveInspectionAppendicesList orders multiple plans and licenses and respects per-item and master toggles", () => {
+  const workspace = {
+    name: "شرکت بازرسی پرهام",
+    lic: "3006",
+    inspectionLicenseImageBase64: "bGVnYWN5X2xpYw==",
+    includeLicenseInInspectionReport: true
+  };
+  const caseItem = {
+    caseNo: "P-1405-55",
+    projectPlanImageBase64: "bGVnYWN5X3BsYW4=",
+    projectPlanTitle: "پلان اصلی",
+    includeProjectPlanInReport: true,
+    includeCompanyLicenseInReport: true
+  };
+  const projectPlans = [
+    { id: "pl_2", title: "نقشه زون ۲", imageBase64: "cDI=", sortOrder: 2, includeInReport: true },
+    { id: "pl_off", title: "نقشه مخفی", imageBase64: "cG9mZg==", sortOrder: 0, includeInReport: false },
+    { id: "pl_1", title: "نقشه زون ۱", imageBase64: "cDE=", sortOrder: 1, includeInReport: true }
+  ];
+  const workspaceLicenses = [
+    { id: "lc_2", title: "گواهینامه ایزو ۱۷۰۲۰", licenseNo: "ISO-22", imageBase64: "bDI=", sortOrder: 2, includeInReport: true },
+    { id: "lc_off", title: "مجوز غیرفعال", imageBase64: "bG9mZg==", sortOrder: 0, includeInReport: false },
+    { id: "lc_1", title: "مجوز اداره کار", licenseNo: "3006-W", imageBase64: "bDE=", sortOrder: 1, includeInReport: true }
+  ];
+
+  const out = resolveInspectionAppendicesList({ workspace, caseItem, projectPlans, workspaceLicenses });
+  assert.equal(out.plans.length, 3);
+  assert.equal(out.plans[0].title, "پلان اصلی");
+  assert.equal(out.plans[1].title, "نقشه زون ۱");
+  assert.equal(out.plans[2].title, "نقشه زون ۲");
+
+  assert.equal(out.licenses.length, 3);
+  assert.ok(out.licenses[0].heading.includes("۱ از ۳"));
+  assert.equal(out.licenses[1].title, "مجوز اداره کار");
+  assert.equal(out.licenses[1].licenseNo, "3006-W");
+  assert.equal(out.licenses[2].title, "گواهینامه ایزو ۱۷۰۲۰");
+
+  const offAll = resolveInspectionAppendicesList({
+    workspace: { ...workspace, includeLicenseInInspectionReport: false },
+    caseItem: { ...caseItem, includeProjectPlanInReport: false },
+    projectPlans,
+    workspaceLicenses
+  });
+  assert.equal(offAll.plans.length, 0);
+  assert.equal(offAll.licenses.length, 0);
+});
+
 
 
 

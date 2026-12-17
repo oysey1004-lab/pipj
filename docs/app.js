@@ -194,6 +194,7 @@ const state = {
   staffLoans: [],
   fixedAssets: [],
   tafziliParties: [],
+  inspectionLicenses: [],
   invites: [],
   publicSite: null,
   contractSubCache: {},
@@ -502,6 +503,7 @@ async function joinWorkspaceByInvite(rawCode) {
 function clearSubcollections() {
   unsubscribers.forEach((u) => { try { u(); } catch (_) {} });
   unsubscribers = [];
+  state.inspectionLicenses = [];
   if (state.syncMeta?.snapshots) {
     const next = {};
     if (state.syncMeta.snapshots.workspaces) next.workspaces = state.syncMeta.snapshots.workspaces;
@@ -582,6 +584,7 @@ function subscribeWorkspaceData() {
   listenMemberCol("leaveRequests", "leaveRequests");
   listenMemberCol("meetingMinutes", "meetingMinutes");
   listenMemberCol("officeTasks", "officeTasks");
+  listenMemberCol("inspectionLicenses", "inspectionLicenses");
 
   if (perm.canAccessAccounting) {
     listenFinanceCol("journalEntries", "journals");
@@ -1273,7 +1276,17 @@ const actions = {
   },
 
   async deleteCase(caseId) {
-    await deleteDoc(doc(db, "workspaces", state.workspace.id, "cases", caseId));
+    const wsId = state.workspace.id;
+    const uid = state.uid;
+    try {
+      const phSnap = await getDocs(query(collection(db, "workspaces", wsId, "cases", caseId, "photos"), where("memberUids", "array-contains", uid)));
+      await Promise.all(phSnap.docs.map((d) => deleteDoc(d.ref)));
+    } catch (_) {}
+    try {
+      const plSnap = await getDocs(query(collection(db, "workspaces", wsId, "cases", caseId, "projectPlans"), where("memberUids", "array-contains", uid)));
+      await Promise.all(plSnap.docs.map((d) => deleteDoc(d.ref)));
+    } catch (_) {}
+    await deleteDoc(doc(db, "workspaces", wsId, "cases", caseId));
     toast("پرونده حذف شد.");
   },
 
@@ -1859,6 +1872,80 @@ const actions = {
   async deleteCasePhoto(caseId, photoId) {
     await deleteDoc(doc(db, "workspaces", state.workspace.id, "cases", caseId, "photos", photoId));
     toast("تصویر حذف شد.");
+  },
+
+  async loadCaseProjectPlans(caseId) {
+    const q = query(
+      collection(db, "workspaces", state.workspace.id, "cases", caseId, "projectPlans"),
+      where("memberUids", "array-contains", state.uid)
+    );
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) || String(a.id || "").localeCompare(String(b.id || "")));
+  },
+
+  async addCaseProjectPlan(caseId, plan) {
+    const ws = state.workspace;
+    const id = newDocId("pln");
+    await setDoc(doc(db, "workspaces", ws.id, "cases", caseId, "projectPlans", id), {
+      workspaceId: ws.id,
+      memberUids: memberUidsOf(ws),
+      createdByUid: state.uid,
+      caseId,
+      title: String(plan?.title || "نقشه / پلان پروژه").trim().slice(0, 240),
+      imageBase64: String(plan?.imageBase64 || "").slice(0, 250000),
+      sortOrder: Math.max(0, Math.floor(Number(plan?.sortOrder) || 0)),
+      includeInReport: plan?.includeInReport !== false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    return id;
+  },
+
+  async updateCaseProjectPlan(caseId, planId, upd) {
+    const payload = { updatedAt: serverTimestamp() };
+    if (upd.title !== undefined) payload.title = String(upd.title || "").trim().slice(0, 240);
+    if (upd.includeInReport !== undefined) payload.includeInReport = Boolean(upd.includeInReport);
+    if (upd.sortOrder !== undefined) payload.sortOrder = Math.max(0, Math.floor(Number(upd.sortOrder) || 0));
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "cases", caseId, "projectPlans", planId), payload);
+  },
+
+  async deleteCaseProjectPlan(caseId, planId) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "cases", caseId, "projectPlans", planId));
+    toast("نقشه پروژه حذف شد.");
+  },
+
+  async addWorkspaceLicense(item) {
+    const ws = state.workspace;
+    const id = newDocId("lic");
+    await setDoc(doc(db, "workspaces", ws.id, "inspectionLicenses", id), {
+      workspaceId: ws.id,
+      memberUids: memberUidsOf(ws),
+      createdByUid: state.uid,
+      title: String(item?.title || "مجوز شرکت بازرسی").trim().slice(0, 240),
+      licenseNo: String(item?.licenseNo || "").trim().slice(0, 120),
+      imageBase64: String(item?.imageBase64 || "").slice(0, 250000),
+      sortOrder: Math.max(0, Math.floor(Number(item?.sortOrder) || 0)),
+      includeInReport: item?.includeInReport !== false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp()
+    });
+    return id;
+  },
+
+  async updateWorkspaceLicense(licenseId, upd) {
+    const payload = { updatedAt: serverTimestamp() };
+    if (upd.title !== undefined) payload.title = String(upd.title || "").trim().slice(0, 240);
+    if (upd.licenseNo !== undefined) payload.licenseNo = String(upd.licenseNo || "").trim().slice(0, 120);
+    if (upd.includeInReport !== undefined) payload.includeInReport = Boolean(upd.includeInReport);
+    if (upd.sortOrder !== undefined) payload.sortOrder = Math.max(0, Math.floor(Number(upd.sortOrder) || 0));
+    await updateDoc(doc(db, "workspaces", state.workspace.id, "inspectionLicenses", licenseId), payload);
+  },
+
+  async deleteWorkspaceLicense(licenseId) {
+    await deleteDoc(doc(db, "workspaces", state.workspace.id, "inspectionLicenses", licenseId));
+    toast("مجوز شرکت بازرسی حذف شد.");
   },
 
   // ---- Contracting & Subcontracts ----
@@ -3542,6 +3629,8 @@ const actions = {
       for (const cDoc of casesSnap.docs) {
         const phSnap = await getDocs(query(collection(db, "workspaces", wsId, "cases", cDoc.id, "photos"), where("memberUids", "array-contains", uid)));
         await deleteDocsSnap(phSnap);
+        const plSnap = await getDocs(query(collection(db, "workspaces", wsId, "cases", cDoc.id, "projectPlans"), where("memberUids", "array-contains", uid)));
+        await deleteDocsSnap(plSnap);
       }
       await deleteDocsSnap(casesSnap);
 
@@ -3557,7 +3646,7 @@ const actions = {
       const memberCols = [
         "clients", "staff", "services", "equipment", "courses",
         "nonConformities", "pettyCash", "officeLetters",
-        "leaveRequests", "meetingMinutes", "officeTasks"
+        "leaveRequests", "meetingMinutes", "officeTasks", "inspectionLicenses"
       ];
       for (const col of memberCols) {
         const snap = await getDocs(query(collection(db, "workspaces", wsId, col), where("memberUids", "array-contains", uid)));
@@ -4991,19 +5080,35 @@ function bindMainViewEvents() {
   const wsLicInp = document.getElementById("wsUploadCompanyLic");
   if (wsLicInp) {
     wsLicInp.onchange = async (e) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      try {
-        const { base64 } = await fileToCompressedPngOrJpegBase64(f, {
-          removeWhiteBg: false,
-          maxDim: 1280,
-          maxChars: 190000
-        });
-        await actions.updateWorkspaceAdmin({ inspectionLicenseImageBase64: base64 });
-        toast("تصویر مجوز شرکت بازرسی ذخیره شد ✓");
+      const files = Array.from(e.target.files || []);
+      e.target.value = "";
+      if (!files.length) return;
+      let added = 0;
+      const baseIdx = (state.inspectionLicenses || []).length;
+      for (let i = 0; i < files.length; i++) {
+        try {
+          const f = files[i];
+          const { base64 } = await fileToCompressedPngOrJpegBase64(f, {
+            removeWhiteBg: false,
+            maxDim: 1280,
+            maxChars: 190000
+          });
+          const rawName = String(f.name || "").replace(/\.[^.]+$/, "").trim();
+          await actions.addWorkspaceLicense({
+            title: rawName || `مجوز شرکت بازرسی ${toPersianDigits(baseIdx + i + 1)}`,
+            licenseNo: "",
+            imageBase64: base64,
+            sortOrder: baseIdx + i + 1,
+            includeInReport: true
+          });
+          added += 1;
+        } catch (_) {}
+      }
+      if (added > 0) {
+        toast(`${toPersianDigits(added)} مجوز شرکت بازرسی اضافه شد ✓`);
         renderApp();
-      } catch (err) {
-        toast(err?.message || "خطا در پردازش تصویر مجوز");
+      } else {
+        toast("خطا در پردازش تصاویر مجوز شرکت بازرسی");
       }
     };
   }
@@ -5011,10 +5116,37 @@ function bindMainViewEvents() {
   if (wsRemLicBtn) {
     wsRemLicBtn.onclick = async () => {
       await actions.updateWorkspaceAdmin({ inspectionLicenseImageBase64: "" });
-      toast("تصویر مجوز شرکت بازرسی حذف شد.");
+      toast("تصویر مجوز قدیمی شرکت بازرسی حذف شد.");
       renderApp();
     };
   }
+  document.querySelectorAll("[data-save-ws-lic]").forEach((b) => {
+    b.onclick = async () => {
+      const licId = b.dataset.saveWsLic;
+      const titleEl = document.querySelector(`.ws-lic-title[data-ws-lic-id="${licId}"]`);
+      const noEl = document.querySelector(`.ws-lic-no[data-ws-lic-id="${licId}"]`);
+      const chkEl = document.querySelector(`[data-toggle-ws-lic="${licId}"]`);
+      await actions.updateWorkspaceLicense(licId, {
+        title: titleEl?.value?.trim() || "مجوز شرکت بازرسی",
+        licenseNo: noEl?.value?.trim() || "",
+        includeInReport: chkEl ? !!chkEl.checked : true
+      });
+      toast("مشخصات مجوز ذخیره شد ✓");
+    };
+  });
+  document.querySelectorAll("[data-toggle-ws-lic]").forEach((chk) => {
+    chk.onchange = async () => {
+      const licId = chk.dataset.toggleWsLic;
+      await actions.updateWorkspaceLicense(licId, { includeInReport: !!chk.checked });
+      toast(chk.checked ? "مجوز در گزارش فنی درج می‌شود." : "مجوز از گزارش فنی پنهان شد.");
+    };
+  });
+  document.querySelectorAll("[data-del-ws-lic]").forEach((b) => {
+    b.onclick = async () => {
+      if (!confirm("آیا از حذف این مجوز اطمینان دارید؟")) return;
+      await actions.deleteWorkspaceLicense(b.dataset.delWsLic);
+    };
+  });
 
   // Inline row actions
   document.querySelectorAll("[data-open-letter]").forEach((b) => {

@@ -2502,6 +2502,171 @@ test("15. Inspection report Project Plan & Company Inspection License fields enf
   );
 });
 
+test("16. Multiple inspectionLicenses & case projectPlans subcollections enforce RBAC, 250KB caps, and case create allowlist", async () => {
+  await seedWorkspaceWithTeam();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
+  const instDb = testEnv.authenticatedContext(INSTRUCTOR_UID).firestore();
+  const outsiderDb = testEnv.authenticatedContext(OUTSIDER_UID).firestore();
+  const ts = pastTs(9000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+
+  // Admin creates, updates, and deletes multiple company licenses under inspectionLicenses
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("inspectionLicenses").doc("lic_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      title: "پروانه تأیید صلاحیت اداره کار",
+      licenseNo: "3006-1",
+      imageBase64: "/9j/lic1",
+      sortOrder: 1,
+      includeInReport: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("inspectionLicenses").doc("lic_2").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      title: "گواهینامه ISO/IEC 17020",
+      licenseNo: "17020-2",
+      imageBase64: "/9j/lic2",
+      sortOrder: 2,
+      includeInReport: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  // Team member can read; outsider cannot
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("inspectionLicenses").doc("lic_1").get()
+  );
+  await assertFails(
+    outsiderDb.collection("workspaces").doc(WS_ID).collection("inspectionLicenses").doc("lic_1").get()
+  );
+  // Non-admin cannot create/update/delete inspectionLicenses
+  await assertFails(
+    acctDb.collection("workspaces").doc(WS_ID).collection("inspectionLicenses").doc("lic_3").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ACCOUNTANT_UID,
+      title: "مجوز غیرمجاز",
+      imageBase64: "/9j/bad",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("inspectionLicenses").doc("lic_1").update({
+      title: "هک",
+      updatedAt: pastTs(400),
+    })
+  );
+  // Oversized (>250KB) fails
+  await assertFails(
+    adminDb.collection("workspaces").doc(WS_ID).collection("inspectionLicenses").doc("lic_big").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      title: "بزرگ",
+      imageBase64: "a".repeat(250001),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("inspectionLicenses").doc("lic_2").update({
+      includeInReport: true,
+      updatedAt: pastTs(350),
+    })
+  );
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("inspectionLicenses").doc("lic_2").delete()
+  );
+
+  // Creating a case WITH plan & license fields included succeeds
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_multi_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      caseNo: "P-1405-555",
+      clientId: "cli_1",
+      clientName: "پالایشگاه فجر",
+      serviceCode: "earthing",
+      serviceName: "ارتینگ",
+      costCenter: "INSPECTION",
+      stage: 1,
+      dateShamsi: "1405/03/01",
+      netAmount: 15000000,
+      vatAmount: 1500000,
+      paidAmount: 0,
+      projectPlanTitle: "نقشه کلی",
+      includeProjectPlanInReport: true,
+      includeCompanyLicenseInReport: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Inspector creates, updates, toggles, and deletes multiple projectPlans under the case
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_multi_1").collection("projectPlans").doc("pln_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSPECTOR_UID,
+      caseId: "case_multi_1",
+      title: "نقشه زون A",
+      imageBase64: "/9j/plan1",
+      sortOrder: 1,
+      includeInReport: true,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_multi_1").collection("projectPlans").doc("pln_1").update({
+      title: "نقشه زون A ویرایش‌شده",
+      includeInReport: false,
+      updatedAt: pastTs(300),
+    })
+  );
+  // Instructor lacks CASE_FIELD / CASE_FINANCE / ADMIN permission -> cannot write projectPlans
+  await assertFails(
+    instDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_multi_1").collection("projectPlans").doc("pln_bad").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSTRUCTOR_UID,
+      caseId: "case_multi_1",
+      title: "غیرمجاز",
+      imageBase64: "/9j/x",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  // Oversized plan (>250KB) fails
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_multi_1").collection("projectPlans").doc("pln_big").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: INSPECTOR_UID,
+      caseId: "case_multi_1",
+      title: "نقشه حجیم",
+      imageBase64: "b".repeat(250001),
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_multi_1").collection("projectPlans").doc("pln_1").delete()
+  );
+});
+
+
 
 
 

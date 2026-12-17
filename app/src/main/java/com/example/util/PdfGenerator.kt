@@ -1244,6 +1244,8 @@ object PdfGenerator {
         client: Client? = null,
         equipment: List<EquipmentItem> = emptyList(),
         photos: List<CasePhoto> = emptyList(),
+        projectPlans: List<com.example.model.CaseProjectPlan> = emptyList(),
+        workspaceLicenses: List<com.example.model.InspectionLicenseItem> = emptyList(),
         useDigitalStamp: Boolean = true,
         inspectorSigBase64: String = "",
         silentOutputFile: File? = null
@@ -1552,7 +1554,13 @@ object PdfGenerator {
             stampFallbackColor = primaryCol
         )
 
-        val appendices = resolveInspectionReportAppendices(workspace, caseItem, client)
+        val appendices = resolveInspectionReportAppendices(
+            workspace = workspace,
+            caseItem = caseItem,
+            client = client,
+            projectPlans = projectPlans,
+            workspaceLicenses = workspaceLicenses
+        )
         appendices.forEach { appx ->
             val bmp = WatermarkedPhotoHelper.decodeBase64Bitmap(appx.imageBase64, useCache = false)
                 ?: DigitalSealHelper.decodeSealBitmap(appx.imageBase64)
@@ -1990,33 +1998,85 @@ object PdfGenerator {
     internal fun resolveInspectionReportAppendices(
         workspace: Workspace,
         caseItem: InspectionCase,
-        client: Client? = null
+        client: Client? = null,
+        projectPlans: List<com.example.model.CaseProjectPlan> = emptyList(),
+        workspaceLicenses: List<com.example.model.InspectionLicenseItem> = emptyList()
     ): List<ReportAppendixPage> {
         val list = mutableListOf<ReportAppendixPage>()
-        if (caseItem.includeProjectPlanInReport && caseItem.projectPlanImageBase64.isNotBlank()) {
-            val planTitle = caseItem.projectPlanTitle.trim().ifBlank { "پیوست: نقشه پروژه و پلان اجرایی" }
+        if (caseItem.includeProjectPlanInReport) {
             val planSub = "شماره پرونده: ${caseItem.caseNo}   |   کارفرما: ${caseItem.clientName.ifBlank { client?.name.orEmpty() }}"
-            list += ReportAppendixPage(
-                heading = planTitle,
-                subtitle = planSub,
-                imageBase64 = caseItem.projectPlanImageBase64
-            )
-        }
-        if (workspace.includeLicenseInInspectionReport &&
-            caseItem.includeCompanyLicenseInReport &&
-            workspace.inspectionLicenseImageBase64.isNotBlank()
-        ) {
-            val licSub = buildString {
-                append(workspace.name.ifBlank { "شرکت بازرسی فنی" })
-                if (workspace.lic.isNotBlank()) {
-                    append("   |   شماره پروانه / گواهینامه صلاحیت: ${workspace.lic}")
+            val combinedPlans = buildList {
+                if (caseItem.projectPlanImageBase64.isNotBlank()) {
+                    add(caseItem.projectPlanTitle.trim() to caseItem.projectPlanImageBase64)
                 }
+                projectPlans
+                    .filter { it.includeInReport && it.imageBase64.isNotBlank() }
+                    .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+                    .forEach { add(it.title.trim() to it.imageBase64) }
             }
-            list += ReportAppendixPage(
-                heading = "پیوست: مجوز فعالیت و گواهینامه صلاحیت شرکت بازرسی",
-                subtitle = licSub,
-                imageBase64 = workspace.inspectionLicenseImageBase64
-            )
+            combinedPlans.forEachIndexed { idx, (rawTitle, b64) ->
+                val heading = if (combinedPlans.size == 1) {
+                    rawTitle.ifBlank { "پیوست: نقشه پروژه و پلان اجرایی" }
+                } else {
+                    val idxFa = ShamsiCalendar.toPersianDigits((idx + 1).toString())
+                    if (rawTitle.isNotBlank()) "پیوست $idxFa: $rawTitle" else "پیوست $idxFa: نقشه پروژه و پلان اجرایی"
+                }
+                list += ReportAppendixPage(
+                    heading = heading,
+                    subtitle = planSub,
+                    imageBase64 = b64
+                )
+            }
+        }
+        if (workspace.includeLicenseInInspectionReport && caseItem.includeCompanyLicenseInReport) {
+            val combinedLicenses = buildList {
+                if (workspace.inspectionLicenseImageBase64.isNotBlank()) {
+                    add(
+                        Triple(
+                            "",
+                            workspace.lic,
+                            workspace.inspectionLicenseImageBase64
+                        )
+                    )
+                }
+                workspaceLicenses
+                    .filter { it.includeInReport && it.imageBase64.isNotBlank() }
+                    .sortedWith(compareBy({ it.sortOrder }, { it.id }))
+                    .forEach {
+                        add(
+                            Triple(
+                                it.title.trim(),
+                                it.licenseNo.trim().ifBlank { workspace.lic },
+                                it.imageBase64
+                            )
+                        )
+                    }
+            }
+            combinedLicenses.forEachIndexed { idx, (rawTitle, licNo, b64) ->
+                val heading = when {
+                    combinedLicenses.size == 1 && rawTitle.isBlank() ->
+                        "پیوست: مجوز فعالیت و گواهینامه صلاحیت شرکت بازرسی"
+                    combinedLicenses.size == 1 ->
+                        "پیوست: $rawTitle"
+                    else -> {
+                        val idxFa = ShamsiCalendar.toPersianDigits((idx + 1).toString())
+                        val totFa = ShamsiCalendar.toPersianDigits(combinedLicenses.size.toString())
+                        val label = rawTitle.ifBlank { "مجوز فعالیت و گواهینامه صلاحیت شرکت بازرسی" }
+                        "پیوست پایانی ($idxFa از $totFa): $label"
+                    }
+                }
+                val licSub = buildString {
+                    append(workspace.name.ifBlank { "شرکت بازرسی فنی" })
+                    if (licNo.isNotBlank()) {
+                        append("   |   شماره پروانه / گواهینامه صلاحیت: $licNo")
+                    }
+                }
+                list += ReportAppendixPage(
+                    heading = heading,
+                    subtitle = licSub,
+                    imageBase64 = b64
+                )
+            }
         }
         return list
     }

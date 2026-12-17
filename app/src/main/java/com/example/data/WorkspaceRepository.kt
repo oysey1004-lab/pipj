@@ -556,6 +556,11 @@ class WorkspaceRepository(
                     .get()
                     .await()
                 deleteDocRefs(photosSnap.documents.map { it.reference })
+                val plansSnap = cDoc.reference.collection("projectPlans")
+                    .whereArrayContains("memberUids", uid)
+                    .get()
+                    .await()
+                deleteDocRefs(plansSnap.documents.map { it.reference })
             }
             deleteDocRefs(casesSnap.documents.map { it.reference })
 
@@ -576,7 +581,7 @@ class WorkspaceRepository(
             deleteDocRefs(contractsSnap.documents.map { it.reference })
 
             val memberCols = listOf(
-                "clients", "staff", "services", "equipment", "courses",
+                "clients", "staff", "services", "equipment", "inspectionLicenses", "courses",
                 "nonConformities", "pettyCash", "officeLetters",
                 "leaveRequests", "meetingMinutes", "officeTasks"
             )
@@ -943,7 +948,7 @@ class WorkspaceRepository(
             val targetMemberSet = targetMembers.toSet()
 
             val memberCols = listOf(
-                "clients", "staff", "services", "equipment", "cases", "courses",
+                "clients", "staff", "services", "equipment", "inspectionLicenses", "cases", "courses",
                 "nonConformities", "pettyCash", "contracts",
                 "officeLetters", "leaveRequests", "meetingMinutes", "officeTasks"
             )
@@ -965,20 +970,22 @@ class WorkspaceRepository(
                 }
                 if (col == "cases") {
                     for (caseDoc in docs.documents) {
-                        val photosSnap = caseDoc.reference.collection("photos")
-                            .whereArrayContains("memberUids", uid)
-                            .get()
-                            .await()
-                        val stalePhotos = photosSnap.documents.filter { photoDoc ->
-                            val current = (photoDoc.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
-                            current.toSet() != targetMemberSet
-                        }
-                        for (chunk in stalePhotos.chunked(400)) {
-                            val batch = db.batch()
-                            chunk.forEach { photoDoc ->
-                                batch.update(photoDoc.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
+                        for (caseSub in listOf("photos", "projectPlans")) {
+                            val subSnap = caseDoc.reference.collection(caseSub)
+                                .whereArrayContains("memberUids", uid)
+                                .get()
+                                .await()
+                            val staleSubDocs = subSnap.documents.filter { d ->
+                                val current = (d.get("memberUids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+                                current.toSet() != targetMemberSet
                             }
-                            awaitWrite(batch.commit())
+                            for (chunk in staleSubDocs.chunked(400)) {
+                                val batch = db.batch()
+                                chunk.forEach { d ->
+                                    batch.update(d.reference, mapOf("memberUids" to targetMembers, "updatedAt" to FieldValue.serverTimestamp()))
+                                }
+                                awaitWrite(batch.commit())
+                            }
                         }
                     }
                 } else if (col == "contracts") {

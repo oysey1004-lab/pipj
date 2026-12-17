@@ -3491,3 +3491,77 @@ export function buildOpeningBalanceJournalLines(items = []) {
   return lines;
 }
 
+export function resolveInspectionAppendicesList({
+  workspace = {},
+  caseItem = {},
+  projectPlans = [],
+  workspaceLicenses = []
+} = {}) {
+  const plans = [];
+  if (caseItem?.includeProjectPlanInReport !== false) {
+    const rawPlans = [];
+    if (String(caseItem?.projectPlanImageBase64 || "").trim()) {
+      rawPlans.push({
+        title: String(caseItem.projectPlanTitle || "").trim(),
+        imageBase64: String(caseItem.projectPlanImageBase64).trim()
+      });
+    }
+    const sortedPlans = [...(projectPlans || [])]
+      .filter((p) => p && p.includeInReport !== false && String(p.imageBase64 || "").trim())
+      .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) || String(a.id || "").localeCompare(String(b.id || "")));
+    for (const p of sortedPlans) {
+      rawPlans.push({
+        title: String(p.title || "").trim(),
+        imageBase64: String(p.imageBase64).trim()
+      });
+    }
+    rawPlans.forEach((p, idx) => {
+      const heading = rawPlans.length === 1
+        ? `پیوست ۱: نقشه پروژه${p.title ? ` — ${p.title}` : ""}`
+        : `پیوست ${toPersianDigits(idx + 1)}: ${p.title || "نقشه پروژه"}`;
+      plans.push({
+        heading,
+        title: p.title || "نقشه پروژه",
+        imageBase64: p.imageBase64
+      });
+    });
+  }
+
+  const licenses = [];
+  if (workspace?.includeLicenseInInspectionReport !== false && caseItem?.includeCompanyLicenseInReport !== false) {
+    const rawLicenses = [];
+    if (String(workspace?.inspectionLicenseImageBase64 || "").trim()) {
+      rawLicenses.push({
+        title: "",
+        licenseNo: String(workspace?.lic || "").trim(),
+        imageBase64: String(workspace.inspectionLicenseImageBase64).trim()
+      });
+    }
+    const sortedLicenses = [...(workspaceLicenses || [])]
+      .filter((l) => l && l.includeInReport !== false && String(l.imageBase64 || "").trim())
+      .sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) || String(a.id || "").localeCompare(String(b.id || "")));
+    for (const l of sortedLicenses) {
+      rawLicenses.push({
+        title: String(l.title || "").trim(),
+        licenseNo: String(l.licenseNo || "").trim() || String(workspace?.lic || "").trim(),
+        imageBase64: String(l.imageBase64).trim()
+      });
+    }
+    rawLicenses.forEach((l, idx) => {
+      const wsSuffix = workspace?.name ? ` (${workspace.name})` : "";
+      const heading = rawLicenses.length === 1
+        ? (l.title ? `پیوست پایانی: ${l.title}` : `پیوست پایانی: مجوز رسمی شرکت بازرسی${wsSuffix}`)
+        : `پیوست پایانی (${toPersianDigits(idx + 1)} از ${toPersianDigits(rawLicenses.length)}): ${l.title || "مجوز رسمی شرکت بازرسی"}`;
+      licenses.push({
+        heading,
+        title: l.title || "مجوز رسمی شرکت بازرسی",
+        licenseNo: l.licenseNo,
+        imageBase64: l.imageBase64
+      });
+    });
+  }
+
+  return { plans, licenses };
+}
+
+

@@ -1294,6 +1294,38 @@ data class CasePhoto(
 
 @Keep
 @IgnoreExtraProperties
+data class InspectionLicenseItem(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val title: String = "",
+    val licenseNo: String = "",
+    val imageBase64: String = "",
+    val includeInReport: Boolean = true,
+    val sortOrder: Int = 0,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class CaseProjectPlan(
+    @DocumentId val id: String = "",
+    val workspaceId: String = "",
+    val memberUids: List<String> = emptyList(),
+    val createdByUid: String = "",
+    val caseId: String = "",
+    val title: String = "",
+    val imageBase64: String = "",
+    val includeInReport: Boolean = true,
+    val sortOrder: Int = 0,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
 data class CoursePartyInvoice(
     val id: String = "",
     val partyType: String = "CLIENT", // CLIENT | ATTENDEE | CUSTOM

@@ -25,6 +25,7 @@ import {
   parseSealLayouts,
   resolveAccountName,
   resolveAutoSignerNames,
+  resolveInspectionAppendicesList,
   resolveSealConfig,
   resolveUnifiedSlots,
   serializeSealLayouts,
@@ -1327,7 +1328,7 @@ export function printContractProject(contract, state, actions, backCb = null) {
   );
 }
 
-export function printCaseInspectionReport(caseItem, photos = [], state, actions, backCb = null) {
+export function printCaseInspectionReport(caseItem, photos = [], state, actions, backCb = null, projectPlans = []) {
   const { workspace, services, equipment } = state;
   const tpl = resolveEffectiveService(caseItem.serviceCode, services);
   const specEntries = Object.entries(caseItem.specs || {}).filter(([, v]) => String(v || "").trim());
@@ -1567,35 +1568,43 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
             });
           })()}
 
-          ${caseItem.includeProjectPlanInReport !== false && caseItem.projectPlanImageBase64 ? `
-            <section class="cert-appendix-page" aria-label="پیوست نقشه پروژه">
-              <div class="cert-appendix-head">
-                <div>
-                  <strong>پیوست ۱: نقشه پروژه${caseItem.projectPlanTitle ? ` — ${escHtml(caseItem.projectPlanTitle)}` : ""}</strong>
-                  <div class="muted" style="font-size:0.78rem;">پرونده ${escHtml(caseItem.caseNo || "-")} • کارفرما: ${escHtml(caseItem.clientName || "-")}</div>
+          ${(() => {
+            const appendices = resolveInspectionAppendicesList({
+              workspace: currentWs,
+              caseItem,
+              projectPlans,
+              workspaceLicenses: state?.inspectionLicenses || []
+            });
+            const planHtml = appendices.plans.map((plan) => `
+              <section class="cert-appendix-page" aria-label="پیوست نقشه پروژه">
+                <div class="cert-appendix-head">
+                  <div>
+                    <strong>${escHtml(plan.heading)}</strong>
+                    <div class="muted" style="font-size:0.78rem;">پرونده ${escHtml(caseItem.caseNo || "-")} • کارفرما: ${escHtml(caseItem.clientName || "-")}</div>
+                  </div>
+                  <span class="badge badge-teal">نقشه فنی پروژه</span>
                 </div>
-                <span class="badge badge-teal">نقشه فنی پروژه</span>
-              </div>
-              <div class="cert-appendix-frame">
-                <img src="${escHtml(imgSrcFromBase64(caseItem.projectPlanImageBase64, "image/jpeg"))}" alt="${escHtml(caseItem.projectPlanTitle || "نقشه پروژه")}" />
-              </div>
-            </section>
-          ` : ""}
-
-          ${currentWs?.includeLicenseInInspectionReport !== false && caseItem.includeCompanyLicenseInReport !== false && currentWs?.inspectionLicenseImageBase64 ? `
-            <section class="cert-appendix-page" aria-label="پیوست مجوز رسمی شرکت بازرسی">
-              <div class="cert-appendix-head">
-                <div>
-                  <strong>پیوست پایانی: مجوز رسمی شرکت بازرسی${currentWs?.name ? ` (${escHtml(currentWs.name)})` : ""}</strong>
-                  ${currentWs?.lic ? `<div class="muted" style="font-size:0.78rem;">شماره گواهینامه صلاحیت: ${toPersianDigits(escHtml(currentWs.lic))}</div>` : ""}
+                <div class="cert-appendix-frame">
+                  <img src="${escHtml(imgSrcFromBase64(plan.imageBase64, "image/jpeg"))}" alt="${escHtml(plan.title)}" />
                 </div>
-                <span class="badge badge-amber">مجوز شرکت بازرسی</span>
-              </div>
-              <div class="cert-appendix-frame">
-                <img src="${escHtml(imgSrcFromBase64(currentWs.inspectionLicenseImageBase64, "image/jpeg"))}" alt="مجوز رسمی شرکت بازرسی" />
-              </div>
-            </section>
-          ` : ""}
+              </section>
+            `).join("");
+            const licHtml = appendices.licenses.map((lic) => `
+              <section class="cert-appendix-page" aria-label="پیوست مجوز رسمی شرکت بازرسی">
+                <div class="cert-appendix-head">
+                  <div>
+                    <strong>${escHtml(lic.heading)}</strong>
+                    ${lic.licenseNo ? `<div class="muted" style="font-size:0.78rem;">شماره گواهینامه صلاحیت: ${toPersianDigits(escHtml(lic.licenseNo))}</div>` : ""}
+                  </div>
+                  <span class="badge badge-amber">مجوز شرکت بازرسی</span>
+                </div>
+                <div class="cert-appendix-frame">
+                  <img src="${escHtml(imgSrcFromBase64(lic.imageBase64, "image/jpeg"))}" alt="${escHtml(lic.title)}" />
+                </div>
+              </section>
+            `).join("");
+            return planHtml + licHtml;
+          })()}
         `;
 
         return `

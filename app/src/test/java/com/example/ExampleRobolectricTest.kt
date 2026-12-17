@@ -595,4 +595,83 @@ class ExampleRobolectricTest {
     )
     assertTrue(none.isEmpty())
   }
+
+  @Test
+  fun `resolveInspectionReportAppendices supports multiple plans and licenses with sortOrder and per-item toggles`() {
+    val ws = Workspace(
+      name = "پرهام ایمن پرداز جنوب",
+      lic = "3006",
+      inspectionLicenseImageBase64 = "bGVnYWN5X2xpYw==",
+      includeLicenseInInspectionReport = true
+    )
+    val caseBase = InspectionCase(
+      caseNo = "P-1405-888",
+      clientName = "فولاد جنوب",
+      projectPlanImageBase64 = "bGVnYWN5X3BsYW4=",
+      projectPlanTitle = "پلان سایت قدیم",
+      includeProjectPlanInReport = true,
+      includeCompanyLicenseInReport = true
+    )
+    val plans = listOf(
+      com.example.model.CaseProjectPlan(
+        id = "p2",
+        title = "نقشه طبقه دوم",
+        imageBase64 = "cGxhbjI=",
+        sortOrder = 2,
+        includeInReport = true
+      ),
+      com.example.model.CaseProjectPlan(
+        id = "p_hidden",
+        title = "نقشه پیش‌نویس مخفی",
+        imageBase64 = "cGxhbl9oaWRkZW4=",
+        sortOrder = 0,
+        includeInReport = false
+      ),
+      com.example.model.CaseProjectPlan(
+        id = "p1",
+        title = "نقشه طبقه اول",
+        imageBase64 = "cGxhbjE=",
+        sortOrder = 1,
+        includeInReport = true
+      )
+    )
+    val licenses = listOf(
+      com.example.model.InspectionLicenseItem(
+        id = "l2",
+        title = "گواهینامه تایید صلاحیت ۱۷۰۲۰",
+        licenseNo = "17020-A",
+        imageBase64 = "bGljMg==",
+        sortOrder = 2,
+        includeInReport = true
+      ),
+      com.example.model.InspectionLicenseItem(
+        id = "l_off",
+        title = "مجوز منقضی",
+        imageBase64 = "bGljX29mZg==",
+        sortOrder = 0,
+        includeInReport = false
+      ),
+      com.example.model.InspectionLicenseItem(
+        id = "l1",
+        title = "پروانه بازرسی اداره کار",
+        licenseNo = "9901",
+        imageBase64 = "bGljMQ==",
+        sortOrder = 1,
+        includeInReport = true
+      )
+    )
+
+    val pages = PdfGenerator.resolveInspectionReportAppendices(ws, caseBase, null, plans, licenses)
+    assertEquals(6, pages.size)
+    // 3 plans first: legacy + sortOrder 1 + sortOrder 2
+    assertTrue(pages[0].heading.contains("۱") && pages[0].heading.contains("پلان سایت قدیم"))
+    assertTrue(pages[1].heading.contains("۲") && pages[1].heading.contains("نقشه طبقه اول"))
+    assertTrue(pages[2].heading.contains("۳") && pages[2].heading.contains("نقشه طبقه دوم"))
+    // 3 licenses after: legacy + sortOrder 1 + sortOrder 2
+    assertTrue(pages[3].heading.contains("۱ از ۳"))
+    assertTrue(pages[4].heading.contains("۲ از ۳") && pages[4].heading.contains("اداره کار"))
+    assertTrue(pages[4].subtitle.contains("9901"))
+    assertTrue(pages[5].heading.contains("۳ از ۳") && pages[5].heading.contains("۱۷۰۲۰"))
+  }
 }
+

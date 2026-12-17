@@ -12,6 +12,7 @@ import android.util.Base64
 import android.util.Log
 import androidx.annotation.RequiresApi
 import com.example.model.CasePhoto
+import com.example.model.CaseProjectPlan
 import com.example.model.ChequeItem
 import com.example.model.Client
 import com.example.model.ContractProject
@@ -19,6 +20,7 @@ import com.example.model.DailySiteLog
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
+import com.example.model.InspectionLicenseItem
 import com.example.model.JournalEntry
 import com.example.model.LeaveMissionRequest
 import com.example.model.MeetingMinutes
@@ -915,6 +917,8 @@ object FullArchiveExporter {
         suppliers: List<Supplier>,
         purchases: List<PurchaseInvoice>,
         casePhotosMap: Map<String, List<CasePhoto>>,
+        caseProjectPlansMap: Map<String, List<CaseProjectPlan>> = emptyMap(),
+        workspaceLicenses: List<InspectionLicenseItem> = emptyList(),
         useDigitalStamp: Boolean = true,
         includeTimeSuffix: Boolean = true,
         contracts: List<ContractProject> = emptyList(),
@@ -954,6 +958,8 @@ object FullArchiveExporter {
             suppliers = suppliers,
             purchases = purchases,
             casePhotosMap = casePhotosMap,
+            caseProjectPlansMap = caseProjectPlansMap,
+            workspaceLicenses = workspaceLicenses,
             useDigitalStamp = useDigitalStamp,
             contracts = contracts,
             contractStatementsMap = contractStatementsMap,
@@ -1004,6 +1010,8 @@ object FullArchiveExporter {
         suppliers: List<Supplier>,
         purchases: List<PurchaseInvoice>,
         casePhotosMap: Map<String, List<CasePhoto>>,
+        caseProjectPlansMap: Map<String, List<CaseProjectPlan>> = emptyMap(),
+        workspaceLicenses: List<InspectionLicenseItem> = emptyList(),
         useDigitalStamp: Boolean = true,
         includeTimeSuffix: Boolean = false,
         contracts: List<ContractProject> = emptyList(),
@@ -1047,6 +1055,8 @@ object FullArchiveExporter {
             suppliers = suppliers,
             purchases = purchases,
             casePhotosMap = casePhotosMap,
+            caseProjectPlansMap = caseProjectPlansMap,
+            workspaceLicenses = workspaceLicenses,
             useDigitalStamp = useDigitalStamp,
             contracts = contracts,
             contractStatementsMap = contractStatementsMap,
@@ -1099,6 +1109,8 @@ object FullArchiveExporter {
         suppliers: List<Supplier>,
         purchases: List<PurchaseInvoice>,
         casePhotosMap: Map<String, List<CasePhoto>>,
+        caseProjectPlansMap: Map<String, List<CaseProjectPlan>> = emptyMap(),
+        workspaceLicenses: List<InspectionLicenseItem> = emptyList(),
         useDigitalStamp: Boolean = true,
         contracts: List<ContractProject> = emptyList(),
         contractStatementsMap: Map<String, List<ProgressStatement>> = emptyMap(),
@@ -1157,6 +1169,8 @@ object FullArchiveExporter {
             suppliers = suppliers,
             purchases = purchases,
             casePhotosMap = casePhotosMap,
+            caseProjectPlansMap = caseProjectPlansMap,
+            workspaceLicenses = workspaceLicenses,
             useDigitalStamp = useDigitalStamp,
             contracts = contracts,
             contractStatementsMap = contractStatementsMap,
@@ -1205,6 +1219,8 @@ object FullArchiveExporter {
         suppliers: List<Supplier>,
         purchases: List<PurchaseInvoice>,
         casePhotosMap: Map<String, List<CasePhoto>>,
+        caseProjectPlansMap: Map<String, List<CaseProjectPlan>> = emptyMap(),
+        workspaceLicenses: List<InspectionLicenseItem> = emptyList(),
         useDigitalStamp: Boolean,
         contracts: List<ContractProject> = emptyList(),
         contractStatementsMap: Map<String, List<ProgressStatement>> = emptyMap(),
@@ -1313,6 +1329,7 @@ object FullArchiveExporter {
                 val client = clientById[c.clientId] ?: clientByName[c.clientName.trim().lowercase()]
                 val service = serviceByCode[c.serviceCode]
                 val photos = casePhotosMap[c.id].orEmpty()
+                val plans = caseProjectPlansMap[c.id].orEmpty()
                 val caseNcs = nonConformities.filter { it.caseId == c.id }
                 val inspectorSig = staffById[c.expertId]?.signatureImageBase64.orEmpty()
 
@@ -1325,7 +1342,9 @@ object FullArchiveExporter {
                     c.trackingCode.isNotBlank() ||
                     c.testResults.any { it.hasEnteredValue() } ||
                     c.checklistAnswers.isNotEmpty() ||
-                    photos.isNotEmpty()
+                    photos.isNotEmpty() ||
+                    plans.isNotEmpty() ||
+                    (c.includeProjectPlanInReport && c.projectPlanImageBase64.isNotBlank())
                 if (hasTechnicalContent) {
                     val tmpReport = File(tempDir, "rep_${c.id.ifBlank { c.caseNo }}.pdf")
                     PdfGenerator.exportInspectionReportPdf(
@@ -1336,6 +1355,8 @@ object FullArchiveExporter {
                         client = client,
                         equipment = equipment,
                         photos = photos,
+                        projectPlans = plans,
+                        workspaceLicenses = workspaceLicenses,
                         useDigitalStamp = useDigitalStamp,
                         inspectorSigBase64 = inspectorSig,
                         silentOutputFile = tmpReport

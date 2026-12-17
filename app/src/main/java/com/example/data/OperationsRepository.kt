@@ -1,10 +1,12 @@
 package com.example.data
 
 import com.example.model.CasePhoto
+import com.example.model.CaseProjectPlan
 import com.example.model.Client
 import com.example.model.CourseAttendee
 import com.example.model.EquipmentItem
 import com.example.model.InspectionCase
+import com.example.model.InspectionLicenseItem
 import com.example.model.NonConformity
 import com.example.model.PettyCashTx
 import com.example.model.PublicCertificate
@@ -150,6 +152,61 @@ class OperationsRepository(
                 .whereArrayContains("memberUids", uid)
             val snap = withTimeoutOrNull(1_500L) { query.get().await() } ?: query.get(Source.CACHE).await()
             snap.toObjects(CasePhoto::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun observeWorkspaceLicenses(wsId: String, uid: String): Flow<List<InspectionLicenseItem>> =
+        observeWorkspaceCollection(wsId, "inspectionLicenses", uid)
+
+    suspend fun fetchWorkspaceLicensesOnce(wsId: String, uid: String): List<InspectionLicenseItem> {
+        return try {
+            val query = wsRef(wsId).collection("inspectionLicenses")
+                .whereArrayContains("memberUids", uid)
+            val snap = withTimeoutOrNull(1_500L) { query.get().await() } ?: query.get(Source.CACHE).await()
+            snap.toObjects(InspectionLicenseItem::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedWith(compareBy({ it.sortOrder }, { it.createdAt?.seconds ?: 0L }, { it.id }))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun observeCaseProjectPlans(wsId: String, caseId: String, uid: String): Flow<List<CaseProjectPlan>> = flow {
+        val path = "workspaces/$wsId/cases/$caseId/projectPlans"
+        val streamKey = "casePlans:$caseId"
+        emitAll(
+            wsRef(wsId).collection("cases").document(caseId).collection("projectPlans")
+                .whereArrayContains("memberUids", uid)
+                .snapshots(MetadataChanges.INCLUDE)
+                .map { snap ->
+                    syncTracker?.reportSnapshot(streamKey, snap.metadata.isFromCache, snap.metadata.hasPendingWrites())
+                    snap.toObjects(CaseProjectPlan::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                        .sortedWith(compareBy({ it.sortOrder }, { it.createdAt?.seconds ?: 0L }, { it.id }))
+                }
+                .catch { error ->
+                    val fsErr = generateSequence(error) { it.cause }.filterIsInstance<FirebaseFirestoreException>().firstOrNull()
+                    if (fsErr == null && error is CancellationException) throw error
+                    if (auth.currentUser?.uid == uid) {
+                        syncTracker?.reportStreamError(streamKey, fsErr ?: error)
+                        handleFirestoreError(fsErr ?: error, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun fetchCaseProjectPlansOnce(wsId: String, caseId: String, uid: String): List<CaseProjectPlan> {
+        return try {
+            val query = wsRef(wsId).collection("cases").document(caseId).collection("projectPlans")
+                .whereArrayContains("memberUids", uid)
+            val snap = withTimeoutOrNull(1_500L) { query.get().await() } ?: query.get(Source.CACHE).await()
+            snap.toObjects(CaseProjectPlan::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedWith(compareBy({ it.sortOrder }, { it.createdAt?.seconds ?: 0L }, { it.id }))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -687,6 +744,131 @@ class OperationsRepository(
         }
     }
 
+    suspend fun addWorkspaceLicense(wsId: String, memberUids: List<String>, item: InspectionLicenseItem): Result<String> {
+        val id = newDocId("lic")
+        val path = "workspaces/$wsId/inspectionLicenses/$id"
+        return try {
+            val uid = requireUserId()
+            require(item.imageBase64.isNotBlank()) { "تصویر مجوز الزامی است." }
+            awaitWrite(
+                wsRef(wsId).collection("inspectionLicenses").document(id).set(
+                    mapOf(
+                        "workspaceId" to wsId,
+                        "memberUids" to safeMemberUids(memberUids, uid),
+                        "createdByUid" to uid,
+                        "title" to item.title.trim().take(240),
+                        "licenseNo" to item.licenseNo.trim().take(120),
+                        "imageBase64" to item.imageBase64.take(250000),
+                        "includeInReport" to item.includeInReport,
+                        "sortOrder" to item.sortOrder.coerceIn(0, 10000),
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            )
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateWorkspaceLicense(wsId: String, licenseId: String, fields: Map<String, Any?>): Result<Unit> {
+        val path = "workspaces/$wsId/inspectionLicenses/$licenseId"
+        return try {
+            requireUserId()
+            val clean = fields.filterValues { it != null }.toMutableMap()
+            (clean["title"] as? String)?.let { clean["title"] = it.trim().take(240) }
+            (clean["licenseNo"] as? String)?.let { clean["licenseNo"] = it.trim().take(120) }
+            (clean["imageBase64"] as? String)?.let { clean["imageBase64"] = it.take(250000) }
+            (clean["sortOrder"] as? Int)?.let { clean["sortOrder"] = it.coerceIn(0, 10000) }
+            clean["updatedAt"] = FieldValue.serverTimestamp()
+            awaitWrite(wsRef(wsId).collection("inspectionLicenses").document(licenseId).update(clean))
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteWorkspaceLicense(wsId: String, licenseId: String): Result<Unit> =
+        deleteSimpleDoc(wsId, "inspectionLicenses", licenseId)
+
+    suspend fun addCaseProjectPlan(wsId: String, memberUids: List<String>, plan: CaseProjectPlan): Result<String> {
+        val id = newDocId("pln")
+        val path = "workspaces/$wsId/cases/${plan.caseId}/projectPlans/$id"
+        return try {
+            val uid = requireUserId()
+            require(plan.imageBase64.isNotBlank()) { "تصویر نقشه پروژه الزامی است." }
+            awaitWrite(
+                wsRef(wsId).collection("cases").document(plan.caseId)
+                    .collection("projectPlans").document(id).set(
+                        mapOf(
+                            "workspaceId" to wsId,
+                            "memberUids" to safeMemberUids(memberUids, uid),
+                            "createdByUid" to uid,
+                            "caseId" to plan.caseId,
+                            "title" to plan.title.trim().take(240),
+                            "imageBase64" to plan.imageBase64.take(250000),
+                            "includeInReport" to plan.includeInReport,
+                            "sortOrder" to plan.sortOrder.coerceIn(0, 10000),
+                            "createdAt" to FieldValue.serverTimestamp(),
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+            )
+            Result.success(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateCaseProjectPlan(wsId: String, caseId: String, planId: String, fields: Map<String, Any?>): Result<Unit> {
+        val path = "workspaces/$wsId/cases/$caseId/projectPlans/$planId"
+        return try {
+            requireUserId()
+            val clean = fields.filterValues { it != null }.toMutableMap()
+            (clean["title"] as? String)?.let { clean["title"] = it.trim().take(240) }
+            (clean["imageBase64"] as? String)?.let { clean["imageBase64"] = it.take(250000) }
+            (clean["sortOrder"] as? Int)?.let { clean["sortOrder"] = it.coerceIn(0, 10000) }
+            clean["updatedAt"] = FieldValue.serverTimestamp()
+            awaitWrite(
+                wsRef(wsId).collection("cases").document(caseId)
+                    .collection("projectPlans").document(planId).update(clean)
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteCaseProjectPlan(wsId: String, caseId: String, planId: String): Result<Unit> {
+        val path = "workspaces/$wsId/cases/$caseId/projectPlans/$planId"
+        return try {
+            requireUserId()
+            awaitWrite(
+                wsRef(wsId).collection("cases").document(caseId)
+                    .collection("projectPlans").document(planId).delete()
+            )
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
     suspend fun saveCourse(wsId: String, memberUids: List<String>, course: TrainingCourse): Result<String> {
         val id = course.id.ifBlank { newDocId("crs") }
         val path = "workspaces/$wsId/courses/$id"
@@ -945,6 +1127,13 @@ class OperationsRepository(
                 chunk.forEach { batch.delete(it.reference) }
                 awaitWrite(batch.commit())
             }
+            val plQuery = caseRef.collection("projectPlans").whereArrayContains("memberUids", uid)
+            val plansSnap = withTimeoutOrNull(1_500L) { plQuery.get().await() } ?: plQuery.get(Source.CACHE).await()
+            for (chunk in plansSnap.documents.chunked(400)) {
+                val batch = db.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                awaitWrite(batch.commit())
+            }
             awaitWrite(caseRef.delete())
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -1002,6 +1191,14 @@ class OperationsRepository(
                     for (pChunk in photosSnap.documents.chunked(400)) {
                         val b = db.batch()
                         pChunk.forEach { b.delete(it.reference) }
+                        awaitWrite(b.commit())
+                    }
+                    val plq = caseDoc.reference.collection("projectPlans")
+                        .whereArrayContains("memberUids", uid)
+                    val plansSnap = withTimeoutOrNull(1_500L) { plq.get().await() } ?: plq.get(Source.CACHE).await()
+                    for (plChunk in plansSnap.documents.chunked(400)) {
+                        val b = db.batch()
+                        plChunk.forEach { b.delete(it.reference) }
                         awaitWrite(b.commit())
                     }
                 }

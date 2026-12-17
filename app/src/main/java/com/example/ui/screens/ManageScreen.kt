@@ -135,6 +135,7 @@ import com.example.model.EmploymentType
 import com.example.model.EquipmentItem
 import com.example.model.EquipmentKind
 import com.example.model.InspectionCase
+import com.example.model.InspectionLicenseItem
 import com.example.model.JournalEntry
 import com.example.model.LeaveMissionRequest
 import com.example.model.MeetingMinutes
@@ -175,6 +176,7 @@ import com.example.util.ShamsiCalendar
 import com.example.util.WatermarkedPhotoHelper
 import com.example.viewmodel.MainAppViewModel
 import com.example.viewmodel.SessionViewModel
+import com.example.viewmodel.UiState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -2564,6 +2566,8 @@ private fun CompanySettingsTab(
     var includeLicenseInInspectionReport by remember(workspace.id, workspace.includeLicenseInInspectionReport) {
         mutableStateOf(workspace.includeLicenseInInspectionReport)
     }
+    val licensesState by viewModel.inspectionLicensesState.collectAsStateWithLifecycle()
+    val multiLicenses = (licensesState as? UiState.Success)?.data.orEmpty()
     var examPortalBaseUrl by remember(workspace.id, workspace.examPortalBaseUrl) { mutableStateOf(workspace.effectiveExamPortalBaseUrl()) }
     var autoRemoveWhiteBg by remember { mutableStateOf(true) }
     var isProcessingSeal by remember { mutableStateOf(false) }
@@ -2642,22 +2646,15 @@ private fun CompanySettingsTab(
         }
     }
 
-    val licensePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) {
+    val licensePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+        if (uris.isNotEmpty()) {
             isProcessingSeal = true
-            scope.launch {
-                val encoded = DigitalSealHelper.processDocumentImageFromUri(
-                    context = context,
-                    uri = uri,
-                    maxDimPx = 1280,
-                    maxBase64Len = 190_000
-                )
+            viewModel.addWorkspaceLicensesFromUris(context, uris) { okCount, totalCount ->
                 isProcessingSeal = false
-                if (encoded != null) {
-                    inspectionLicenseImageBase64 = encoded
-                    onShowMessage("تصویر مجوز شرکت بازرسی بارگذاری شد. برای ذخیره نهایی دکمه «ذخیره تنظیمات شرکت» را بزنید.")
-                } else {
-                    Toast.makeText(context, "خطا در پردازش تصویر مجوز شرکت بازرسی", Toast.LENGTH_SHORT).show()
+                if (okCount > 0) {
+                    onShowMessage("${ShamsiCalendar.toPersianDigits(okCount.toString())} مجوز شرکت بازرسی اضافه شد.")
+                } else if (totalCount > 0) {
+                    Toast.makeText(context, "خطا در پردازش تصاویر مجوز شرکت بازرسی", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -3078,54 +3075,175 @@ private fun CompanySettingsTab(
                     }
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                    Text("مجوز شرکت بازرسی (ضمیمه انتهای گزارش فنی ارزیابی)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    val licenseBmp = remember(inspectionLicenseImageBase64) {
-                        WatermarkedPhotoHelper.decodeBase64Bitmap(inspectionLicenseImageBase64, useCache = false)
-                            ?: DigitalSealHelper.decodeSealBitmap(inspectionLicenseImageBase64)
-                    }
-                    if (licenseBmp != null) {
-                        Surface(
-                            color = androidx.compose.ui.graphics.Color.White,
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Image(
-                                bitmap = licenseBmp.asImageBitmap(),
-                                contentDescription = "تصویر مجوز شرکت بازرسی",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.fillMaxWidth().height(120.dp).padding(6.dp)
-                            )
-                        }
-                    } else {
+                    val totalLicCount = multiLicenses.size + if (inspectionLicenseImageBase64.isNotBlank()) 1 else 0
+                    Text(
+                        "مجوزهای شرکت بازرسی (ضمیمه انتهای گزارش فنی — ${ShamsiCalendar.toPersianDigits(totalLicCount.toString())} مورد)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (inspectionLicenseImageBase64.isBlank() && multiLicenses.isEmpty()) {
                         Text(
-                            "هنوز تصویر مجوز فعالیت یا گواهینامه صلاحیت شرکت بازرسی بارگذاری نشده است.",
+                            "هنوز تصویر مجوز فعالیت یا گواهینامه صلاحیت شرکت بازرسی بارگذاری نشده است. می‌توانید یک یا چند مجوز را هم‌زمان انتخاب کنید.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedButton(
-                            onClick = { licensePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                            enabled = !isProcessingSeal,
-                            modifier = Modifier.weight(1f).widthIn(min = 145.dp).testTag("upload_company_license_button")
-                        ) {
-                            Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (inspectionLicenseImageBase64.isBlank()) "بارگذاری مجوز شرکت بازرسی" else "تغییر تصویر مجوز")
+                    if (inspectionLicenseImageBase64.isNotBlank()) {
+                        val legacyLicBmp = remember(inspectionLicenseImageBase64) {
+                            WatermarkedPhotoHelper.decodeBase64Bitmap(inspectionLicenseImageBase64, useCache = false)
+                                ?: DigitalSealHelper.decodeSealBitmap(inspectionLicenseImageBase64)
                         }
-                        if (inspectionLicenseImageBase64.isNotBlank()) {
-                            TextButton(
-                                onClick = { inspectionLicenseImageBase64 = "" },
-                                modifier = Modifier.testTag("remove_company_license_button")
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("حذف مجوز", color = FailCrimson)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "مجوز ثبت‌شده قبلی (تنظیمات شرکت)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    TextButton(
+                                        onClick = { inspectionLicenseImageBase64 = "" },
+                                        modifier = Modifier.testTag("remove_company_license_button")
+                                    ) {
+                                        Text("حذف مجوز", color = FailCrimson)
+                                    }
+                                }
+                                if (legacyLicBmp != null) {
+                                    Surface(color = androidx.compose.ui.graphics.Color.White, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Image(
+                                            bitmap = legacyLicBmp.asImageBitmap(),
+                                            contentDescription = "تصویر مجوز شرکت بازرسی",
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxWidth().height(110.dp).padding(4.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
+                    }
+                    multiLicenses.forEachIndexed { idx, licItem ->
+                        var editTitle by remember(licItem.id, licItem.title) { mutableStateOf(licItem.title) }
+                        var editNo by remember(licItem.id, licItem.licenseNo) { mutableStateOf(licItem.licenseNo) }
+                        val itemBmp = remember(licItem.id, licItem.imageBase64) {
+                            WatermarkedPhotoHelper.decodeBase64Bitmap(licItem.imageBase64, useCache = false)
+                                ?: DigitalSealHelper.decodeSealBitmap(licItem.imageBase64)
+                        }
+                        val isDirty = editTitle.trim() != licItem.title || editNo.trim() != licItem.licenseNo
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth().testTag("workspace_license_card_${licItem.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "مجوز ${ShamsiCalendar.toPersianDigits((idx + 1).toString())}: ${licItem.title.ifBlank { "مجوز شرکت بازرسی" }}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Switch(
+                                        checked = licItem.includeInReport,
+                                        onCheckedChange = { checked ->
+                                            viewModel.updateWorkspaceLicense(
+                                                licenseId = licItem.id,
+                                                title = editTitle.trim().ifBlank { "مجوز شرکت بازرسی" },
+                                                licenseNo = editNo.trim(),
+                                                includeInReport = checked
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("toggle_workspace_license_item_${licItem.id}")
+                                    )
+                                    IconButton(
+                                        onClick = { viewModel.deleteWorkspaceLicense(licItem.id) },
+                                        modifier = Modifier.testTag("delete_workspace_license_item_${licItem.id}")
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "حذف مجوز",
+                                            tint = FailCrimson,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                if (itemBmp != null) {
+                                    Surface(color = androidx.compose.ui.graphics.Color.White, shape = RoundedCornerShape(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Image(
+                                            bitmap = itemBmp.asImageBitmap(),
+                                            contentDescription = licItem.title.ifBlank { "مجوز شرکت بازرسی" },
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxWidth().height(110.dp).padding(4.dp)
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedTextField(
+                                        value = editTitle,
+                                        onValueChange = { editTitle = it },
+                                        label = { Text("عنوان مجوز") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1.3f)
+                                    )
+                                    OutlinedTextField(
+                                        value = editNo,
+                                        onValueChange = { editNo = it },
+                                        label = { Text("شماره مجوز") },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                                if (isDirty) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            viewModel.updateWorkspaceLicense(
+                                                licenseId = licItem.id,
+                                                title = editTitle.trim().ifBlank { "مجوز شرکت بازرسی" },
+                                                licenseNo = editNo.trim(),
+                                                includeInReport = licItem.includeInReport
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth().testTag("save_workspace_license_item_${licItem.id}")
+                                    ) {
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("ذخیره تغییرات مجوز")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { licensePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        enabled = !isProcessingSeal,
+                        modifier = Modifier.fillMaxWidth().testTag("upload_company_license_button")
+                    ) {
+                        Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("افزودن مجوز(های) شرکت بازرسی (تکی یا چندتایی)")
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -3133,7 +3251,7 @@ private fun CompanySettingsTab(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            "افزودن خودکار مجوز شرکت به انتهای گزارش‌های فنی ارزیابی",
+                            "افزودن خودکار مجوزهای شرکت به انتهای گزارش‌های فنی ارزیابی",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f)
                         )

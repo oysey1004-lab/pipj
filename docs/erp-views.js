@@ -1479,7 +1479,10 @@ export function renderAccountingView(state) {
 // ==================== MANAGEMENT VIEW (CLIENTS, EQUIPMENT, NC, TEMPLATES, SETTINGS & TEAM) ====================
 
 export function renderManageView(state) {
-  const { clients, equipment, nonConformities, services, staff, invites, workspace, perm, ui, uid } = state;
+  const { clients, equipment, nonConformities, services, staff, invites, workspace, perm, ui, uid, inspectionLicenses = [] } = state;
+  const sortedWsLicenses = [...(inspectionLicenses || [])].sort(
+    (a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) || String(a.id || "").localeCompare(String(b.id || ""))
+  );
 
   const tabs = [];
   if (perm.canManageClients) tabs.push(["CLIENTS", "کارفرمایان"]);
@@ -1744,25 +1747,59 @@ export function renderManageView(state) {
           <div class="card" style="margin-top:12px;background:var(--surface-alt);border:1px solid var(--border);">
             <div class="section-header" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
               <div>
-                <strong>مجوز رسمی شرکت بازرسی (ضمیمه انتهای گزارش فنی ارزیابی)</strong>
-                <div class="muted" style="font-size:0.78rem;">در صورت بارگذاری، به‌عنوان صفحه پیوست پایانی در گزارش‌های فنی ارزیابی درج می‌شود.</div>
+                <strong>مجوزهای رسمی شرکت بازرسی (${toPersianDigits(sortedWsLicenses.length + (workspace.inspectionLicenseImageBase64 ? 1 : 0))} مورد — ضمیمه انتهای گزارش فنی)</strong>
+                <div class="muted" style="font-size:0.78rem;">می‌توانید یک یا چند تصویر مجوز صلاحیت را هم‌زمان انتخاب کنید تا به‌عنوان صفحات پیوست پایانی در گزارش‌های فنی چاپ شوند.</div>
               </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                <label class="btn btn-outline btn-sm" style="cursor:pointer;">
-                  ${workspace.inspectionLicenseImageBase64 ? "تغییر تصویر مجوز" : "آپلود تصویر مجوز"}
-                  <input type="file" accept="image/*" id="wsUploadCompanyLic" style="display:none;" />
-                </label>
-                ${workspace.inspectionLicenseImageBase64 ? `<button type="button" class="btn btn-outline btn-sm" id="wsRemoveCompanyLic" style="color:var(--crimson);">حذف مجوز</button>` : ""}
-              </div>
+              <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+                + افزودن مجوز(های) شرکت (تکی یا چندتایی)
+                <input type="file" accept="image/*" multiple id="wsUploadCompanyLic" style="display:none;" />
+              </label>
             </div>
             ${workspace.inspectionLicenseImageBase64 ? `
-              <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center;margin-bottom:8px;">
-                <img src="${escHtml(imageDataUrlFromBase64(workspace.inspectionLicenseImageBase64, "image/jpeg"))}" alt="مجوز شرکت بازرسی" style="max-height:220px;max-width:100%;object-fit:contain;border-radius:6px;" />
+              <div class="list-card" style="margin-bottom:8px;">
+                <div class="section-header" style="margin-bottom:6px;">
+                  <strong>مجوز ثبت‌شده قبلی (تنظیمات شرکت)</strong>
+                  <button type="button" class="btn btn-outline btn-sm" id="wsRemoveCompanyLic" style="color:var(--crimson);">حذف مجوز قدیمی</button>
+                </div>
+                <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center;">
+                  <img src="${escHtml(imageDataUrlFromBase64(workspace.inspectionLicenseImageBase64, "image/jpeg"))}" alt="مجوز شرکت بازرسی" style="max-height:190px;max-width:100%;object-fit:contain;border-radius:6px;" />
+                </div>
               </div>
-            ` : `<div class="muted" style="margin-bottom:8px;">هنوز تصویر مجوز شرکت بازرسی بارگذاری نشده است.</div>`}
+            ` : ""}
+            ${sortedWsLicenses.map((lic, idx) => `
+              <div class="list-card" style="margin-bottom:8px;">
+                <div class="section-header" style="margin-bottom:6px;flex-wrap:wrap;gap:8px;">
+                  <strong>مجوز ${toPersianDigits(idx + 1)}: ${escHtml(lic.title || "مجوز شرکت بازرسی")}</strong>
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <label class="chip" style="cursor:pointer;">
+                      <input type="checkbox" data-toggle-ws-lic="${escHtml(lic.id)}" ${lic.includeInReport !== false ? "checked" : ""} />
+                      درج در گزارش
+                    </label>
+                    <button type="button" class="btn btn-outline btn-sm" data-save-ws-lic="${escHtml(lic.id)}">ذخیره مشخصات</button>
+                    <button type="button" class="btn btn-outline btn-sm" data-del-ws-lic="${escHtml(lic.id)}" style="color:var(--crimson);">حذف</button>
+                  </div>
+                </div>
+                <div class="grid-2" style="margin-bottom:8px;">
+                  <div class="field" style="margin:0;">
+                    <label>عنوان مجوز / گواهینامه</label>
+                    <input class="input ws-lic-title" data-ws-lic-id="${escHtml(lic.id)}" value="${escHtml(lic.title || "")}" placeholder="مثلاً: پروانه تأیید صلاحیت اداره کار" />
+                  </div>
+                  <div class="field" style="margin:0;">
+                    <label>شماره مجوز (اختیاری)</label>
+                    <input class="input ws-lic-no" data-ws-lic-id="${escHtml(lic.id)}" value="${escHtml(lic.licenseNo || "")}" />
+                  </div>
+                </div>
+                ${lic.imageBase64 ? `
+                  <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center;">
+                    <img src="${escHtml(imageDataUrlFromBase64(lic.imageBase64, "image/jpeg"))}" alt="${escHtml(lic.title || "مجوز شرکت بازرسی")}" style="max-height:190px;max-width:100%;object-fit:contain;border-radius:6px;" />
+                  </div>
+                ` : ""}
+              </div>
+            `).join("")}
+            ${!workspace.inspectionLicenseImageBase64 && !sortedWsLicenses.length ? `<div class="muted" style="margin-bottom:8px;">هنوز تصویر مجوز شرکت بازرسی بارگذاری نشده است.</div>` : ""}
             <label class="chip" style="cursor:pointer;">
               <input type="checkbox" id="wsIncludeLicReport" ${workspace.includeLicenseInInspectionReport !== false ? "checked" : ""} />
-              افزودن خودکار مجوز شرکت بازرسی به انتهای گزارش‌های فنی ارزیابی
+              افزودن خودکار مجوزهای شرکت بازرسی به انتهای گزارش‌های فنی ارزیابی
             </label>
           </div>
         </div>
