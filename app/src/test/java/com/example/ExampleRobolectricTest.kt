@@ -673,5 +673,24 @@ class ExampleRobolectricTest {
     assertTrue(pages[4].subtitle.contains("9901"))
     assertTrue(pages[5].heading.contains("۳ از ۳") && pages[5].heading.contains("۱۷۰۲۰"))
   }
+
+  @Test
+  fun `qr helper normalizes persian digits urls and fallback case tracking codes`() {
+    assertEquals("PIP-P-1405-112", com.example.util.QrHelper.normalizeCertDocId("PIP-P-1405-112"))
+    assertEquals("PIP-P-1405-112", com.example.util.QrHelper.normalizeCertDocId("pip-p-۱۴۰۵-۱۱۲"))
+    assertEquals(
+      "PIP-P-1405-112",
+      com.example.util.QrHelper.normalizeCertDocId("https://oysey1004-lab.github.io/pipj/?verify=pip-p-1405-112")
+    )
+    assertEquals(
+      "PIP-1405-404",
+      com.example.util.QrHelper.normalizeCertDocId("PARHAM-CERT|pip/۱۴۰۵-۴۰۴|P-1405-101")
+    )
+    val url = com.example.util.QrHelper.buildCertificateVerifyPayload(
+      trackingCode = "pip-p-۱۴۰۵-۱۱۲",
+      caseOrCourseNo = "P-1405-112"
+    )
+    assertEquals("https://oysey1004-lab.github.io/pipj/?verify=PIP-P-1405-112", url)
+  }
 }
 

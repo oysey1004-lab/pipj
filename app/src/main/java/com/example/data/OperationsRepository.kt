@@ -19,8 +19,10 @@ import com.example.model.TrainingCourse
 import com.example.util.CloudSyncHelper
 import com.example.util.CloudSyncTracker
 import com.example.util.ExamMessagingHelper
+import com.example.util.FirestoreWriteOutcome
 import com.example.util.OperationType
 import com.example.util.QrHelper
+import com.example.util.ShamsiCalendar
 import com.example.util.handleFirestoreError
 import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
@@ -1229,57 +1231,112 @@ class OperationsRepository(
         data class Error(val message: String, val isConnectionError: Boolean = true) : PublicCertificateLookupResult()
     }
 
-    suspend fun publishPublicCertificate(cert: PublicCertificate): Result<Unit> {
+    data class PublicCertificateBatchResult(
+        val total: Int,
+        val serverConfirmedCount: Int,
+        val queuedOfflineCount: Int,
+        val failedCount: Int,
+        val firstErrorMessage: String? = null
+    ) {
+        val succeededCount: Int get() = serverConfirmedCount + queuedOfflineCount
+    }
+
+    suspend fun publishPublicCertificate(
+        cert: PublicCertificate,
+        confirmTimeoutMs: Long = 8_000L
+    ): Result<Boolean> {
         val docId = QrHelper.normalizeCertDocId(cert.certCode)
         if (docId.isBlank()) return Result.failure(IllegalArgumentException("شماره سریال گواهینامه معتبر نیست."))
+        val safeWorkspaceId = cert.workspaceId.trim().take(128)
+        if (safeWorkspaceId.isBlank()) {
+            return Result.failure(IllegalArgumentException("شناسه شرکت برای ثبت گواهینامه نامعتبر است."))
+        }
         val path = "publicCertificates/$docId"
         return try {
             val uid = requireUserId()
+            val safeCertType = if (cert.certType.trim().equals("TRAINING", ignoreCase = true)) "TRAINING" else "INSPECTION"
+            val safeWorkspaceName = cert.workspaceName.trim().ifBlank { "شرکت بازرسی فنی" }.take(160)
+            val safeClientName = cert.clientName.trim().take(200)
+            val safeHolderName = cert.holderName.trim()
+                .ifBlank { safeClientName }
+                .ifBlank { "دارنده گواهینامه" }
+                .take(200)
+            val safeTitle = cert.title.trim()
+                .ifBlank {
+                    if (safeCertType == "TRAINING") "گواهینامه دوره آموزشی" else "گزارش بازرسی فنی و گواهی ایمنی"
+                }
+                .take(240)
+            val safeIssuedDate = cert.issuedDateShamsi.trim()
+                .ifBlank { ShamsiCalendar.todayShamsi() }
+                .take(24)
+            val safeValidUntil = cert.validUntilShamsi.trim().take(24)
+            val safeScoreOrResult = cert.scoreOrResult.trim().take(120)
+            val safeDurationOrRef = cert.durationOrRef.trim().take(120)
+
+            val mutableFields = mapOf(
+                "certCode" to docId,
+                "certType" to safeCertType,
+                "workspaceName" to safeWorkspaceName,
+                "holderName" to safeHolderName,
+                "clientName" to safeClientName,
+                "title" to safeTitle,
+                "issuedDateShamsi" to safeIssuedDate,
+                "validUntilShamsi" to safeValidUntil,
+                "scoreOrResult" to safeScoreOrResult,
+                "durationOrRef" to safeDurationOrRef,
+                "revoked" to cert.revoked,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            val createFields = mutableFields + mapOf(
+                "workspaceId" to safeWorkspaceId,
+                "createdByUid" to uid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+
             val ref = db.collection("publicCertificates").document(docId)
-            val existing = ref.get().await()
-            if (existing.exists()) {
-                awaitWrite(
-                    ref.update(
-                        mapOf(
-                            "certCode" to cert.certCode.take(128),
-                            "certType" to cert.certType.take(24),
-                            "workspaceName" to cert.workspaceName.take(200),
-                            "holderName" to cert.holderName.take(200),
-                            "clientName" to cert.clientName.take(200),
-                            "title" to cert.title.take(240),
-                            "issuedDateShamsi" to cert.issuedDateShamsi.take(30),
-                            "validUntilShamsi" to cert.validUntilShamsi.take(30),
-                            "scoreOrResult" to cert.scoreOrResult.take(120),
-                            "durationOrRef" to cert.durationOrRef.take(120),
-                            "revoked" to cert.revoked,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                )
+            val cacheSnap = runCatching { ref.get(Source.CACHE).await() }.getOrNull()
+            val outcome: FirestoreWriteOutcome = if (cacheSnap?.exists() == true) {
+                try {
+                    awaitWrite(ref.update(mutableFields), timeoutMs = confirmTimeoutMs)
+                } catch (updateErr: FirebaseFirestoreException) {
+                    if (updateErr.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                        awaitWrite(ref.set(createFields), timeoutMs = confirmTimeoutMs)
+                    } else {
+                        throw updateErr
+                    }
+                }
             } else {
-                awaitWrite(
-                    ref.set(
-                        mapOf(
-                            "certCode" to cert.certCode.take(128),
-                            "certType" to cert.certType.take(24),
-                            "workspaceId" to cert.workspaceId,
-                            "workspaceName" to cert.workspaceName.take(200),
-                            "holderName" to cert.holderName.take(200),
-                            "clientName" to cert.clientName.take(200),
-                            "title" to cert.title.take(240),
-                            "issuedDateShamsi" to cert.issuedDateShamsi.take(30),
-                            "validUntilShamsi" to cert.validUntilShamsi.take(30),
-                            "scoreOrResult" to cert.scoreOrResult.take(120),
-                            "durationOrRef" to cert.durationOrRef.take(120),
-                            "revoked" to cert.revoked,
-                            "createdByUid" to uid,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
+                var serverExists: Boolean? = null
+                var readFailure: Throwable? = null
+                if (confirmTimeoutMs > 1_000L) {
+                    try {
+                        val serverSnap = CloudSyncHelper.awaitServerRead(
+                            ref.get(Source.SERVER),
+                            timeoutMs = minOf(confirmTimeoutMs, 6_000L)
                         )
-                    )
-                )
+                        serverExists = serverSnap.exists()
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (err: Exception) {
+                        readFailure = err
+                    }
+                }
+                when (serverExists) {
+                    true -> awaitWrite(ref.update(mutableFields), timeoutMs = confirmTimeoutMs)
+                    false -> awaitWrite(ref.set(createFields), timeoutMs = confirmTimeoutMs)
+                    null -> {
+                        val fsErr = readFailure as? FirebaseFirestoreException
+                        if (fsErr != null && fsErr.code != FirebaseFirestoreException.Code.UNAVAILABLE &&
+                            fsErr.code != FirebaseFirestoreException.Code.DEADLINE_EXCEEDED
+                        ) {
+                            throw fsErr
+                        }
+                        // Offline or unreachable: queue set() locally instead of dropping the write
+                        awaitWrite(ref.set(createFields), timeoutMs = minOf(confirmTimeoutMs, 400L))
+                    }
+                }
             }
-            Result.success(Unit)
+            Result.success(outcome == FirestoreWriteOutcome.SyncedToServer)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1288,14 +1345,39 @@ class OperationsRepository(
         }
     }
 
-    suspend fun publishPublicCertificatesBatch(certs: List<PublicCertificate>): Int {
-        var successCount = 0
+    suspend fun publishPublicCertificatesBatch(
+        certs: List<PublicCertificate>,
+        confirmTimeoutMs: Long = 8_000L
+    ): PublicCertificateBatchResult {
+        var serverConfirmed = 0
+        var queuedOffline = 0
+        var failed = 0
+        var firstError: String? = null
+        var effectiveTimeout = confirmTimeoutMs
         for (cert in certs) {
-            if (publishPublicCertificate(cert).isSuccess) {
-                successCount++
+            val res = publishPublicCertificate(cert, confirmTimeoutMs = effectiveTimeout)
+            res.onSuccess { syncedToServer ->
+                if (syncedToServer) {
+                    serverConfirmed++
+                } else {
+                    queuedOffline++
+                    // Avoid blocking subsequent items for seconds when server is offline/blocked
+                    effectiveTimeout = 350L
+                }
+            }.onFailure { err ->
+                failed++
+                if (firstError == null) {
+                    firstError = err.localizedMessage?.takeIf { it.isNotBlank() } ?: "خطا در ثبت گواهینامه"
+                }
             }
         }
-        return successCount
+        return PublicCertificateBatchResult(
+            total = certs.size,
+            serverConfirmedCount = serverConfirmed,
+            queuedOfflineCount = queuedOffline,
+            failedCount = failed,
+            firstErrorMessage = firstError
+        )
     }
 
     suspend fun verifyPublicCertificateOnline(rawInput: String): PublicCertificateLookupResult {

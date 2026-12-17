@@ -1655,7 +1655,7 @@
           return (
             '<div class="alert alert-crimson">' +
               '<div style="font-weight:800;">گواهینامه یافت نشد ✕</div>' +
-              '<div style="font-size:0.84rem;margin-top:4px;">شماره سریال بررسی‌شده: <strong style="direction:ltr;display:inline-block;">' + escHtml(toFa(result.searchedCode || normCode)) + '</strong> — مدرکی با این کد در سامانه ثبت نشده است.</div>' +
+              '<div style="font-size:0.84rem;margin-top:4px;">شماره سریال بررسی‌شده: <strong style="direction:ltr;unicode-bidi:bidi-override;display:inline-block;">' + escHtml(normCode || toLatinDigits(result.searchedCode || "")) + '</strong> — مدرکی با این کد در سامانه ثبت نشده است.</div>' +
             '</div>'
           );
         }
@@ -1693,7 +1693,7 @@
               '</div>' +
               '<div class="alert ' + statusBannerClass + '" style="font-weight:700;padding:8px 10px;font-size:0.84rem;">' + escHtml(statusTitle) + '</div>' +
               '<div class="meta-grid">' +
-                '<div class="meta-box"><span class="meta-label">شماره سریال</span><span class="meta-val" style="direction:ltr;display:inline-block;">' + escHtml(toFa(c.certCode || result.docId)) + '</span></div>' +
+                '<div class="meta-box"><span class="meta-label">شماره سریال</span><span class="meta-val" style="direction:ltr;unicode-bidi:bidi-override;display:inline-block;">' + escHtml(toLatinDigits(c.certCode || result.docId)) + '</span></div>' +
                 '<div class="meta-box"><span class="meta-label">' + (isTraining ? "نام فراگیر" : "بهره‌بردار") + '</span><span class="meta-val">' + escHtml(c.holderName || "-") + '</span></div>' +
                 (c.clientName ? '<div class="meta-box"><span class="meta-label">کارفرما</span><span class="meta-val">' + escHtml(c.clientName) + '</span></div>' : '') +
                 '<div class="meta-box"><span class="meta-label">' + (isTraining ? "عنوان دوره" : "نوع ارزیابی") + '</span><span class="meta-val">' + escHtml(c.title || "-") + '</span></div>' +
@@ -1785,7 +1785,7 @@
           '<div class="card center-card">' +
             '<div class="spinner"></div>' +
             '<div style="font-size:1.1rem;font-weight:700;">در حال استعلام اصالت گواهینامه...</div>' +
-            '<div class="muted" style="direction:ltr;">' + escHtml(toFa(cleaned)) + '</div>' +
+            '<div class="muted" style="direction:ltr;unicode-bidi:bidi-override;">' + escHtml(toLatinDigits(cleaned)) + '</div>' +
           '</div>';
         try {
           const res = await fetchPublicCertificate(cleaned);

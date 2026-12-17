@@ -714,6 +714,35 @@ test("7. PublicCertificates allow single-doc exact lookup, block listing, and re
       updatedAt: pastTs(1000),
     })
   );
+
+  // Admin can create and re-sync fallback inspection certificate code like PIP-P-1405-112
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  await assertSucceeds(
+    adminDb.collection("publicCertificates").doc("PIP-P-1405-112").set({
+      certCode: "PIP-P-1405-112",
+      certType: "INSPECTION",
+      workspaceId: WS_ID,
+      workspaceName: "پرهام ایمن پرداز جنوب",
+      createdByUid: ADMIN_UID,
+      holderName: "پتروشیمی جم",
+      clientName: "پتروشیمی جم",
+      title: "بازرسی فنی جرثقیل",
+      issuedDateShamsi: "1405/09/15",
+      validUntilShamsi: "1406/09/15",
+      scoreOrResult: "تأیید و منطبق با استاندارد",
+      durationOrRef: "پرونده P-1405-112",
+      revoked: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    acctDb.collection("publicCertificates").doc("PIP-P-1405-112").update({
+      validUntilShamsi: "1406/10/01",
+      updatedAt: pastTs(1000),
+    })
+  );
+  await assertSucceeds(unauthDb.collection("publicCertificates").doc("PIP-P-1405-112").get());
 });
 
 test("8. PublicExams allow single-token lookup, single-use student submission, and block tampering/scraping", async () => {

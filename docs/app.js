@@ -1724,19 +1724,26 @@ const actions = {
     if (!code || code.length < 3) {
       throw new Error("کد گواهینامه برای ثبت استعلام آنلاین معتبر نیست.");
     }
+    const certType = payload.certType === "TRAINING" ? "TRAINING" : "INSPECTION";
+    const workspaceName = (String(payload.workspaceName || state.workspace?.name || "").trim() || "شرکت بازرسی فنی").slice(0, 160);
+    const clientName = String(payload.clientName || "").trim().slice(0, 200);
+    const holderName = (String(payload.holderName || "").trim() || clientName || "دارنده گواهینامه").slice(0, 200);
+    const title = (String(payload.title || "").trim() || (certType === "TRAINING" ? "گواهینامه دوره آموزشی" : "گزارش بازرسی فنی و گواهی ایمنی")).slice(0, 240);
+    const issuedDateShamsi = (String(payload.issuedDateShamsi || "").trim() || todayShamsi()).slice(0, 24);
+    const validUntilShamsi = String(payload.validUntilShamsi || "").trim().slice(0, 24);
     const pubRef = doc(db, "publicCertificates", code);
     const existing = await getDoc(pubRef);
     const mutableFields = {
       certCode: code,
-      certType: payload.certType === "TRAINING" ? "TRAINING" : "INSPECTION",
-      workspaceName: String(payload.workspaceName || state.workspace?.name || "").slice(0, 200),
-      holderName: String(payload.holderName || "").slice(0, 200),
-      clientName: String(payload.clientName || "").slice(0, 200),
-      title: String(payload.title || "").slice(0, 240),
-      issuedDateShamsi: String(payload.issuedDateShamsi || todayShamsi()).slice(0, 24),
-      validUntilShamsi: String(payload.validUntilShamsi || "").slice(0, 24),
-      scoreOrResult: String(payload.scoreOrResult || "").slice(0, 80),
-      durationOrRef: String(payload.durationOrRef || "").slice(0, 120),
+      certType,
+      workspaceName,
+      holderName,
+      clientName,
+      title,
+      issuedDateShamsi,
+      validUntilShamsi,
+      scoreOrResult: String(payload.scoreOrResult || "").trim().slice(0, 120),
+      durationOrRef: String(payload.durationOrRef || "").trim().slice(0, 120),
       revoked: Boolean(payload.revoked),
       updatedAt: serverTimestamp()
     };

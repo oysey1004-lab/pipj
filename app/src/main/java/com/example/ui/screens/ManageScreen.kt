@@ -3342,20 +3342,22 @@ private fun CompanySettingsTab(
                         Text("ذخیره تنظیمات شرکت")
                     }
                     OutlinedButton(
-                        onClick = { viewModel.syncAllCertificatesOnline() },
-                        modifier = Modifier.fillMaxWidth().testTag("sync_public_certs_button")
-                    ) {
-                        Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("همگام‌سازی گواهینامه‌های صادرشده در استعلام آنلاین")
-                    }
-                    OutlinedButton(
                         onClick = { showRestoreSettingsConfirm = true },
                         modifier = Modifier.fillMaxWidth().testTag("restore_default_settings_button")
                     ) {
                         Icon(Icons.Default.RestorePage, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("بازگردانی تنظیمات به پیش‌فرض کارخانه")
+                    }
+                }
+                if (viewModel.isAdmin || viewModel.canManageCaseFinance || viewModel.canCreateOrManageCourses) {
+                    OutlinedButton(
+                        onClick = { viewModel.syncAllCertificatesOnline() },
+                        modifier = Modifier.fillMaxWidth().testTag("sync_public_certs_button")
+                    ) {
+                        Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("همگام‌سازی گواهینامه‌های صادرشده در استعلام آنلاین")
                     }
                 }
             }

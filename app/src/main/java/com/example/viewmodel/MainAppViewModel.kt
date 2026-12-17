@@ -169,6 +169,8 @@ class MainAppViewModel(
 
     private val syncRestartTrigger = MutableStateFlow(0)
     private var networkObserverJob: Job? = null
+    private var certAutoSyncJob: Job? = null
+    private val inMemorySyncedCertSigs = mutableSetOf<String>()
 
     fun hasPerm(perm: StaffPermission): Boolean = workspace.hasPermission(currentUserId, perm)
 
@@ -236,7 +238,8 @@ class MainAppViewModel(
         val appCtx = context.applicationContext
         attachedAppContext = appCtx
         FullArchiveExporter.refreshPinnedLabel(appCtx, workspace.name)
-        activeSyncTracker.updateNetworkStatus(CloudSyncHelper.inspectNetworkStatus(appCtx))
+        val initialNet = CloudSyncHelper.inspectNetworkStatus(appCtx)
+        activeSyncTracker.updateNetworkStatus(initialNet)
         if (networkObserverJob == null) {
             networkObserverJob = viewModelScope.launch {
                 var initialized = false
@@ -256,10 +259,16 @@ class MainAppViewModel(
                         prevVpn = net.isVpnActive
                         if (recoveredConnectivity || vpnSwitched) {
                             workspaceRepo.nudgeNetworkEnable()
+                            if (isOnlineNow) {
+                                schedulePendingCertificateAutoSync(initialDelayMs = 1_500L)
+                            }
                         }
                     }
                 }
             }
+        }
+        if (initialNet.isOnline) {
+            schedulePendingCertificateAutoSync(initialDelayMs = 2_800L)
         }
     }
 
@@ -290,6 +299,7 @@ class MainAppViewModel(
                 memberUids = workspace.memberUids,
                 financeUids = workspace.financeUids()
             )
+            schedulePendingCertificateAutoSync(initialDelayMs = 400L)
         }
         if (!silent) {
             _toastMessage.value = when (probe) {
@@ -2079,13 +2089,17 @@ class MainAppViewModel(
                 else -> caseItem.fieldExpenseAmount
             }
 
+            var certNumberOfflineFallback = false
             if (canIssueCert) {
                 targetStage = 4
                 issuedDate = caseItem.issuedDateShamsi.ifBlank { today }
                 if (validUntil.isBlank()) validUntil = ShamsiCalendar.addMonthsShamsi(issuedDate, 12)
                 if (trackingCode.isBlank()) {
-                    trackingCode = workspaceRepo.allocateNextCertNumber(workspace).getOrNull()
-                        ?: "${workspace.certPrefix}-${caseItem.caseNo}"
+                    val allocRes = workspaceRepo.allocateNextCertNumber(workspace)
+                    trackingCode = allocRes.getOrNull() ?: run {
+                        certNumberOfflineFallback = true
+                        "${workspace.certPrefix}-${caseItem.caseNo}"
+                    }
                 }
             }
 
@@ -2298,23 +2312,29 @@ class MainAppViewModel(
                 }
 
                 // Publish to public certificate registry for online verification
-                if ((canIssueCert || targetStage >= 4) && canManageCaseFinance && trackingCode.isNotBlank()) {
-                    opsRepo.publishPublicCertificate(
-                        PublicCertificate(
-                            certCode = trackingCode,
-                            certType = "INSPECTION",
-                            workspaceId = wsId,
-                            workspaceName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
-                            holderName = caseItem.clientName,
-                            clientName = caseItem.clientName,
-                            title = caseItem.serviceName,
-                            issuedDateShamsi = issuedDate,
-                            validUntilShamsi = validUntil,
-                            scoreOrResult = resultStr,
-                            durationOrRef = "پرونده ${caseItem.caseNo}",
-                            revoked = false
-                        )
+                var pubResult: Result<Boolean>? = null
+                if ((canIssueCert || targetStage >= 4 || trackingCode.isNotBlank()) &&
+                    canManageCaseFinance &&
+                    trackingCode.isNotBlank()
+                ) {
+                    val pubCert = PublicCertificate(
+                        certCode = trackingCode,
+                        certType = "INSPECTION",
+                        workspaceId = wsId,
+                        workspaceName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+                        holderName = caseItem.clientName.ifBlank { caseItem.serviceName },
+                        clientName = caseItem.clientName,
+                        title = caseItem.serviceName.ifBlank { "گزارش بازرسی فنی و گواهی ایمنی" },
+                        issuedDateShamsi = issuedDate.ifBlank { caseItem.dateShamsi.ifBlank { today } },
+                        validUntilShamsi = validUntil,
+                        scoreOrResult = resultStr,
+                        durationOrRef = "پرونده ${caseItem.caseNo}",
+                        revoked = false
                     )
+                    pubResult = opsRepo.publishPublicCertificate(pubCert, confirmTimeoutMs = 8_000L)
+                    if (pubResult.getOrNull() == true) {
+                        recordCertSyncedOnServer(pubCert)
+                    }
                 }
 
                 if (canIssueCert || targetStage >= 3 ||
@@ -2348,7 +2368,23 @@ class MainAppViewModel(
                 }
 
                 _toastMessage.value = if (canIssueCert) {
-                    "گزارش نهایی و مدرک ($trackingCode) صادر، در بایگانی ذخیره و در استعلام آنلاین ثبت شد."
+                    when {
+                        pubResult == null -> "گزارش نهایی و مدرک ($trackingCode) صادر و در بایگانی ذخیره شد."
+                        pubResult.getOrNull() == true ->
+                            "گزارش نهایی و مدرک ($trackingCode) صادر، در بایگانی ذخیره و در استعلام آنلاین ثبت شد."
+                        pubResult.getOrNull() == false -> {
+                            val prefix = if (certNumberOfflineFallback) {
+                                "گواهینامه به‌صورت آفلاین با شماره $trackingCode صادر شد؛"
+                            } else {
+                                "گزارش و مدرک ($trackingCode) ذخیره شد؛"
+                            }
+                            "$prefix سرور استعلام آنلاین فعلاً در دسترس نیست (اینترنت/VPN را بررسی کنید). ثبت آنلاین در صف خودکار قرار گرفت."
+                        }
+                        else -> {
+                            val errMsg = pubResult.exceptionOrNull()?.toPersianFirestoreMessage() ?: "خطای نامشخص"
+                            "گزارش و مدرک ($trackingCode) ذخیره شد، اما ثبت در استعلام آنلاین ناموفق بود: $errMsg"
+                        }
+                    }
                 } else {
                     "گزارش بازرسی میدانی ذخیره شد."
                 }
@@ -2380,23 +2416,26 @@ class MainAppViewModel(
             )
             val res = opsRepo.updateCaseFields(wsId, caseItem.id, fields)
             if (res.isSuccess) {
-                if (caseItem.stage >= 4 && caseItem.trackingCode.isNotBlank()) {
-                    opsRepo.publishPublicCertificate(
-                        PublicCertificate(
-                            certCode = caseItem.trackingCode,
-                            certType = "INSPECTION",
-                            workspaceId = wsId,
-                            workspaceName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
-                            holderName = caseItem.clientName,
-                            clientName = caseItem.clientName,
-                            title = caseItem.serviceName,
-                            issuedDateShamsi = caseItem.issuedDateShamsi.ifBlank { caseItem.dateShamsi },
-                            validUntilShamsi = cleanValidUntil,
-                            scoreOrResult = caseItem.overallResult.ifBlank { "تأیید و منطبق با استاندارد" },
-                            durationOrRef = "پرونده ${caseItem.caseNo}",
-                            revoked = false
-                        )
+                var pubResult: Result<Boolean>? = null
+                if ((caseItem.stage >= 4 || caseItem.trackingCode.isNotBlank()) && caseItem.trackingCode.isNotBlank()) {
+                    val pubCert = PublicCertificate(
+                        certCode = caseItem.trackingCode,
+                        certType = "INSPECTION",
+                        workspaceId = wsId,
+                        workspaceName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+                        holderName = caseItem.clientName.ifBlank { caseItem.serviceName },
+                        clientName = caseItem.clientName,
+                        title = caseItem.serviceName.ifBlank { "گزارش بازرسی فنی و گواهی ایمنی" },
+                        issuedDateShamsi = caseItem.issuedDateShamsi.ifBlank { caseItem.dateShamsi.ifBlank { effectiveDateShamsi() } },
+                        validUntilShamsi = cleanValidUntil,
+                        scoreOrResult = caseItem.overallResult.ifBlank { "تأیید و منطبق با استاندارد" },
+                        durationOrRef = "پرونده ${caseItem.caseNo}",
+                        revoked = false
                     )
+                    pubResult = opsRepo.publishPublicCertificate(pubCert, confirmTimeoutMs = 8_000L)
+                    if (pubResult.getOrNull() == true) {
+                        recordCertSyncedOnServer(pubCert)
+                    }
                 }
                 if (caseItem.stage >= 3 || caseItem.trackingCode.isNotBlank() ||
                     caseItem.testResults.any { it.hasEnteredValue() } ||
@@ -2405,7 +2444,13 @@ class MainAppViewModel(
                     val updatedCase = caseItem.copy(validUntilShamsi = cleanValidUntil, projectAddress = resolvedAddr)
                     launchLiveArchive { ctx -> archiveCaseReportPdf(ctx, updatedCase) }
                 }
-                _toastMessage.value = "مشخصات اعتبار و نشانی پروژه گواهینامه به‌روزرسانی شد."
+                _toastMessage.value = when {
+                    pubResult?.isFailure == true ->
+                        "مشخصات در پرونده ذخیره شد، اما همگام‌سازی استعلام آنلاین ناموفق بود: ${pubResult.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                    pubResult?.getOrNull() == false ->
+                        "مشخصات در پرونده ذخیره شد و همگام‌سازی استعلام آنلاین در صف انتظار قرار گرفت (اتصال اینترنت/VPN را بررسی کنید)."
+                    else -> "مشخصات اعتبار و نشانی پروژه گواهینامه به‌روزرسانی شد."
+                }
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
             }
@@ -2784,25 +2829,34 @@ class MainAppViewModel(
                 }
                 val att = issuedAttendee
                 if (att != null) {
-                    opsRepo.publishPublicCertificate(
-                        PublicCertificate(
-                            certCode = att.certNo,
-                            certType = "TRAINING",
-                            workspaceId = wsId,
-                            workspaceName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
-                            holderName = att.name,
-                            clientName = att.clientName.ifBlank { "متقاضی آزاد" },
-                            title = liveCourse.title,
-                            issuedDateShamsi = att.issuedDateShamsi,
-                            validUntilShamsi = ShamsiCalendar.addMonthsShamsi(att.issuedDateShamsi, liveCourse.validMonths),
-                            scoreOrResult = "${ShamsiCalendar.formatPlainNumber(att.totalScore())} از ۱۰۰",
-                            durationOrRef = "${ShamsiCalendar.formatPlainNumber(liveCourse.durationHours)} ساعت (کد ${liveCourse.courseCode})",
-                            revoked = false
-                        )
+                    val pubCert = PublicCertificate(
+                        certCode = att.certNo,
+                        certType = "TRAINING",
+                        workspaceId = wsId,
+                        workspaceName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+                        holderName = att.name.ifBlank { "فراگیر" },
+                        clientName = att.clientName.ifBlank { "متقاضی آزاد" },
+                        title = liveCourse.title.ifBlank { "گواهینامه دوره آموزشی" },
+                        issuedDateShamsi = att.issuedDateShamsi.ifBlank { effectiveDateShamsi() },
+                        validUntilShamsi = ShamsiCalendar.addMonthsShamsi(att.issuedDateShamsi, liveCourse.validMonths),
+                        scoreOrResult = "${ShamsiCalendar.formatPlainNumber(att.totalScore())} از ۱۰۰",
+                        durationOrRef = "${ShamsiCalendar.formatPlainNumber(liveCourse.durationHours)} ساعت (کد ${liveCourse.courseCode})",
+                        revoked = false
                     )
+                    val pubRes = opsRepo.publishPublicCertificate(pubCert, confirmTimeoutMs = 8_000L)
+                    if (pubRes.getOrNull() == true) {
+                        recordCertSyncedOnServer(pubCert)
+                    }
                     val updatedCourse = liveCourse.copy(attendees = finalList)
                     launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, listOf(att)) }
-                    _toastMessage.value = "گواهینامه ${att.name} با سریال ${att.certNo} صادر، در بایگانی ذخیره و در سامانه استعلام ثبت شد."
+                    _toastMessage.value = when {
+                        pubRes.getOrNull() == true ->
+                            "گواهینامه ${att.name} با سریال ${att.certNo} صادر، در بایگانی ذخیره و در سامانه استعلام ثبت شد."
+                        pubRes.getOrNull() == false ->
+                            "گواهینامه ${att.name} با سریال ${att.certNo} صادر شد؛ ثبت در استعلام آنلاین در صف انتظار است (اینترنت/VPN را بررسی کنید)."
+                        else ->
+                            "گواهینامه ${att.name} (${att.certNo}) صادر شد، اما ثبت استعلام آنلاین ناموفق بود: ${pubRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                    }
                 } else {
                     val updatedCourse = liveCourse.copy(attendees = finalList)
                     launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, emptyList()) }
@@ -2941,12 +2995,22 @@ class MainAppViewModel(
             }
             val res = opsRepo.updateCourseFields(wsId, liveCourse.id, mapOf("attendees" to updatedList.map { it.toMap() }))
             res.onSuccess {
-                opsRepo.publishPublicCertificatesBatch(toPublish)
+                val batchRes = opsRepo.publishPublicCertificatesBatch(toPublish, confirmTimeoutMs = 8_000L)
+                if (batchRes.serverConfirmedCount > 0) {
+                    toPublish.forEach { recordCertSyncedOnServer(it) }
+                }
                 val updatedCourse = liveCourse.copy(attendees = updatedList)
                 val newlyIssued = eligibleIndices.map { updatedList[it] }
                 launchLiveArchive { ctx -> archiveCourseCertsAndRoster(ctx, updatedCourse, newlyIssued) }
                 val skipMsg = if (skippedIneligible > 0) " ($skippedIneligible نفر فاقد شرایط یا بدهکار رد شدند)" else ""
-                _toastMessage.value = "${eligibleIndices.size} گواهینامه صادر، در بایگانی ذخیره و در استعلام آنلاین ثبت شد$skipMsg."
+                _toastMessage.value = when {
+                    batchRes.failedCount > 0 ->
+                        "${eligibleIndices.size} گواهینامه صادر شد، اما ${batchRes.failedCount} مورد در استعلام آنلاین خطا داد: ${batchRes.firstErrorMessage}$skipMsg."
+                    batchRes.queuedOfflineCount > 0 ->
+                        "${eligibleIndices.size} گواهینامه صادر شد (${batchRes.serverConfirmedCount} تایید آنلاین، ${batchRes.queuedOfflineCount} در صف همگام‌سازی)$skipMsg."
+                    else ->
+                        "${eligibleIndices.size} گواهینامه صادر، در بایگانی ذخیره و در استعلام آنلاین ثبت شد$skipMsg."
+                }
             }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
@@ -3036,13 +3100,67 @@ class MainAppViewModel(
         }
     }
 
-    fun syncAllCertificatesOnline() {
-        if (!canManageCaseFinance && !canCreateOrManageCourses) {
-            _toastMessage.value = "همگام‌سازی گواهینامه‌ها فقط برای مدیران بازرسی یا آموزش مجاز است."
-            return
+    private fun certSyncSignature(cert: PublicCertificate): String = listOf(
+        QrHelper.normalizeCertDocId(cert.certCode),
+        cert.holderName.trim(),
+        cert.title.trim(),
+        cert.issuedDateShamsi.trim(),
+        cert.validUntilShamsi.trim(),
+        cert.scoreOrResult.trim(),
+        cert.revoked.toString()
+    ).joinToString("|")
+
+    private fun loadSyncedCertSigs(): MutableSet<String> {
+        val ctx = attachedAppContext
+        if (ctx != null) {
+            val prefs = ctx.getSharedPreferences("parham_cert_sync_v1", Context.MODE_PRIVATE)
+            val saved = prefs.getStringSet("synced_$wsId", emptySet()).orEmpty()
+            synchronized(inMemorySyncedCertSigs) {
+                inMemorySyncedCertSigs.addAll(saved)
+                return inMemorySyncedCertSigs.toMutableSet()
+            }
         }
-        viewModelScope.launch {
-            val certs = mutableListOf<PublicCertificate>()
+        return synchronized(inMemorySyncedCertSigs) { inMemorySyncedCertSigs.toMutableSet() }
+    }
+
+    private fun recordCertSyncedOnServer(cert: PublicCertificate) {
+        val sig = certSyncSignature(cert)
+        if (sig.isBlank()) return
+        synchronized(inMemorySyncedCertSigs) {
+            inMemorySyncedCertSigs.add(sig)
+            val copy = inMemorySyncedCertSigs.toSet()
+            attachedAppContext?.getSharedPreferences("parham_cert_sync_v1", Context.MODE_PRIVATE)
+                ?.edit()
+                ?.putStringSet("synced_$wsId", copy)
+                ?.apply()
+        }
+    }
+
+    private fun buildPublicCertificateForCase(c: InspectionCase): PublicCertificate? {
+        if (c.stage < 4 && c.trackingCode.isBlank()) return null
+        val rawCode = c.trackingCode.trim().ifBlank { c.caseNo.trim() }
+        if (QrHelper.normalizeCertDocId(rawCode).isBlank()) return null
+        val iss = c.issuedDateShamsi.ifBlank { c.dateShamsi.ifBlank { effectiveDateShamsi() } }
+        val validUntil = c.validUntilShamsi.ifBlank { ShamsiCalendar.addMonthsShamsi(iss, 12) }
+        return PublicCertificate(
+            certCode = rawCode,
+            certType = "INSPECTION",
+            workspaceId = wsId,
+            workspaceName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
+            holderName = c.clientName.ifBlank { c.serviceName },
+            clientName = c.clientName,
+            title = c.serviceName.ifBlank { "گزارش بازرسی فنی و گواهی ایمنی" },
+            issuedDateShamsi = iss,
+            validUntilShamsi = validUntil,
+            scoreOrResult = c.overallResult.ifBlank { "تأیید و منطبق با استاندارد" },
+            durationOrRef = "پرونده ${c.caseNo}",
+            revoked = false
+        )
+    }
+
+    private fun collectAllIssuedPublicCertificates(): List<PublicCertificate> {
+        val certs = mutableListOf<PublicCertificate>()
+        if (canCreateOrManageCourses) {
             coursesState.value.items().forEach { crs ->
                 crs.attendees.filter { it.certNo.isNotBlank() }.forEach { att ->
                     val iss = att.issuedDateShamsi.ifBlank { crs.periodShamsi.ifBlank { ShamsiCalendar.todayShamsi() } }
@@ -3051,9 +3169,9 @@ class MainAppViewModel(
                         certType = "TRAINING",
                         workspaceId = wsId,
                         workspaceName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
-                        holderName = att.name,
+                        holderName = att.name.ifBlank { "فراگیر" },
                         clientName = att.clientName.ifBlank { "متقاضی آزاد" },
-                        title = crs.title,
+                        title = crs.title.ifBlank { "گواهینامه دوره آموزشی" },
                         issuedDateShamsi = iss,
                         validUntilShamsi = ShamsiCalendar.addMonthsShamsi(iss, crs.validMonths),
                         scoreOrResult = "${ShamsiCalendar.formatPlainNumber(att.totalScore())} از ۱۰۰",
@@ -3062,28 +3180,105 @@ class MainAppViewModel(
                     )
                 }
             }
-            casesState.value.items().filter { it.stage >= 4 && it.trackingCode.isNotBlank() }.forEach { c ->
-                certs += PublicCertificate(
-                    certCode = c.trackingCode,
-                    certType = "INSPECTION",
-                    workspaceId = wsId,
-                    workspaceName = workspace.name.ifBlank { "پرهام ایمن پرداز جنوب" },
-                    holderName = c.clientName,
-                    clientName = c.clientName,
-                    title = c.serviceName,
-                    issuedDateShamsi = c.issuedDateShamsi.ifBlank { c.dateShamsi },
-                    validUntilShamsi = c.validUntilShamsi,
-                    scoreOrResult = c.overallResult.ifBlank { "تأیید و منطبق" },
-                    durationOrRef = "پرونده ${c.caseNo}",
-                    revoked = false
-                )
+        }
+        if (canManageCaseFinance) {
+            casesState.value.items().forEach { c ->
+                buildPublicCertificateForCase(c)?.let { certs += it }
             }
+        }
+        return certs
+    }
+
+    private fun schedulePendingCertificateAutoSync(initialDelayMs: Long = 1_500L) {
+        if (!canManageCaseFinance && !canCreateOrManageCourses) return
+        if (certAutoSyncJob?.isActive == true) return
+        certAutoSyncJob = viewModelScope.launch {
+            delay(initialDelayMs)
+            val allCerts = collectAllIssuedPublicCertificates()
+            if (allCerts.isEmpty()) return@launch
+            val syncedSigs = loadSyncedCertSigs()
+            val pending = allCerts.filter { certSyncSignature(it) !in syncedSigs }
+            if (pending.isEmpty()) return@launch
+            for (cert in pending) {
+                val res = opsRepo.publishPublicCertificate(cert, confirmTimeoutMs = 6_000L)
+                if (res.getOrNull() == true) {
+                    recordCertSyncedOnServer(cert)
+                } else if (res.getOrNull() == false) {
+                    // Server offline or blocked; stop background sweep and retry on next connectivity recovery
+                    break
+                }
+            }
+        }
+    }
+
+    fun publishSingleCaseCertificateOnline(caseItem: InspectionCase) {
+        if (!canManageCaseFinance) {
+            _toastMessage.value = "ثبت یا همگام‌سازی گواهینامه در استعلام آنلاین نیازمند دسترسی امور مالی بازرسی است."
+            return
+        }
+        val cert = buildPublicCertificateForCase(caseItem)
+        if (cert == null) {
+            _toastMessage.value = "ابتدا گواهینامه پرونده را در تب اجرا صادر کنید تا کد رهگیری ایجاد شود."
+            return
+        }
+        viewModelScope.launch {
+            val res = opsRepo.publishPublicCertificate(cert, confirmTimeoutMs = 10_000L)
+            res.onSuccess { confirmedOnServer ->
+                if (confirmedOnServer) {
+                    recordCertSyncedOnServer(cert)
+                    _toastMessage.value = "گواهینامه (${cert.certCode}) در سرور استعلام آنلاین با موفقیت ثبت و تأیید شد ✓"
+                } else {
+                    _toastMessage.value = "سرور استعلام آنلاین فعلاً در دسترس نیست (اینترنت/VPN را بررسی کنید)؛ گواهینامه در صف ثبت خودکار قرار گرفت."
+                }
+            }.onFailure { err ->
+                _toastMessage.value = "خطا در ثبت آنلاین گواهینامه: ${err.toPersianFirestoreMessage()}"
+            }
+        }
+    }
+
+    fun syncAllCertificatesOnline() {
+        if (!canManageCaseFinance && !canCreateOrManageCourses) {
+            _toastMessage.value = "همگام‌سازی گواهینامه‌ها فقط برای مدیران بازرسی یا آموزش مجاز است."
+            return
+        }
+        viewModelScope.launch {
+            val certs = collectAllIssuedPublicCertificates()
             if (certs.isEmpty()) {
                 _toastMessage.value = "گواهینامه صادرشده‌ای برای همگام‌سازی یافت نشد."
                 return@launch
             }
-            val synced = opsRepo.publishPublicCertificatesBatch(certs)
-            _toastMessage.value = "$synced گواهینامه در سامانه استعلام آنلاین همگام‌سازی شد."
+            var confirmed = 0
+            var queuedOffline = 0
+            var failed = 0
+            var firstErr: String? = null
+            var effectiveTimeout = 10_000L
+            for (cert in certs) {
+                val res = opsRepo.publishPublicCertificate(cert, confirmTimeoutMs = effectiveTimeout)
+                res.onSuccess { serverConfirmed ->
+                    if (serverConfirmed) {
+                        confirmed++
+                        recordCertSyncedOnServer(cert)
+                    } else {
+                        queuedOffline++
+                        effectiveTimeout = 350L
+                    }
+                }.onFailure { err ->
+                    failed++
+                    if (firstErr == null) firstErr = err.toPersianFirestoreMessage()
+                }
+            }
+            _toastMessage.value = when {
+                confirmed == certs.size ->
+                    "همه ${ShamsiCalendar.toPersianDigits(confirmed.toString())} گواهینامه در سرور استعلام آنلاین با موفقیت ثبت و تأیید شد ✓"
+                queuedOffline > 0 && confirmed == 0 && failed == 0 ->
+                    "سرور استعلام در دسترس نیست (VPN/اینترنت را بررسی کنید)؛ ${ShamsiCalendar.toPersianDigits(queuedOffline.toString())} گواهینامه در صف همگام‌سازی قرار گرفت."
+                else -> buildString {
+                    append("${ShamsiCalendar.toPersianDigits(confirmed.toString())} مورد در سرور ثبت شد")
+                    if (queuedOffline > 0) append("، ${ShamsiCalendar.toPersianDigits(queuedOffline.toString())} مورد در صف آفلاین")
+                    if (failed > 0) append("، ${ShamsiCalendar.toPersianDigits(failed.toString())} مورد با خطا مواجه شد: ${firstErr.orEmpty()}")
+                    append(".")
+                }
+            }
         }
     }
 

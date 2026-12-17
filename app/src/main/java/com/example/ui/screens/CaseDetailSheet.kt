@@ -72,6 +72,7 @@ import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -1005,6 +1006,16 @@ fun CaseDetailSheet(
                                                 Icon(Icons.Default.QrCode2, contentDescription = "QR")
                                                 Spacer(Modifier.width(4.dp))
                                                 Text("QR اصالت")
+                                            }
+                                        }
+                                        if ((caseItem.trackingCode.isNotBlank() || caseItem.stage >= 4) && viewModel.canManageCaseFinance) {
+                                            OutlinedButton(
+                                                onClick = { viewModel.publishSingleCaseCertificateOnline(caseItem) },
+                                                modifier = Modifier.testTag("sync_case_cert_online_button")
+                                            ) {
+                                                Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text("ثبت استعلام آنلاین")
                                             }
                                         }
                                     }

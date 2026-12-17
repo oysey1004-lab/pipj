@@ -71,8 +71,17 @@ object QrHelper {
 
     fun normalizeCertDocId(rawCode: String): String {
         val extracted = extractCertCodeFromScan(rawCode)
-        val clean = extracted.trim()
-            .replace("PARHAM-CERT|", "")
+        val normalizedDigits = buildString(extracted.length) {
+            for (ch in extracted) {
+                when (ch) {
+                    in '۰'..'۹' -> append(('0'.code + (ch - '۰')).toChar())
+                    in '٠'..'٩' -> append(('0'.code + (ch - '٠')).toChar())
+                    else -> append(ch)
+                }
+            }
+        }
+        val clean = normalizedDigits.trim()
+            .replace("PARHAM-CERT|", "", ignoreCase = true)
             .substringBefore("|")
             .trim()
             .uppercase()
