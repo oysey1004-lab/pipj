@@ -55,6 +55,7 @@ import {
   generateQrSvg,
   gregorianToJalali,
   hasEnteredTestValue,
+  imageDataUrlFromBase64,
   isBankAccountCode,
   isJournalBalanced,
   isPrintableChecklistAnswer,
@@ -1606,6 +1607,16 @@ test("Floating Sub-Ledger (تفصیلی شناور): COA preservation, unified p
   assert.ok(csv.includes("50000000"));
   assert.ok(csv.includes("35000000"));
   assert.ok(csv.includes("بدهکار"));
+});
+
+test("imageDataUrlFromBase64 sniffs JPEG, PNG, WEBP, GIF and preserves existing data URIs", () => {
+  assert.equal(imageDataUrlFromBase64(""), "");
+  assert.equal(imageDataUrlFromBase64("data:image/jpeg;base64,ABC"), "data:image/jpeg;base64,ABC");
+  assert.equal(imageDataUrlFromBase64("/9j/4AAQSkZJRg=="), "data:image/jpeg;base64,/9j/4AAQSkZJRg==");
+  assert.equal(imageDataUrlFromBase64("iVBORw0KGgoAAAANS"), "data:image/png;base64,iVBORw0KGgoAAAANS");
+  assert.equal(imageDataUrlFromBase64("UklGRh4AAABXRUJQ"), "data:image/webp;base64,UklGRh4AAABXRUJQ");
+  assert.equal(imageDataUrlFromBase64("R0lGODlhAQABAIAAAP"), "data:image/gif;base64,R0lGODlhAQABAIAAAP");
+  assert.equal(imageDataUrlFromBase64("unknownStub", "image/jpeg"), "data:image/jpeg;base64,unknownStub");
 });
 
 

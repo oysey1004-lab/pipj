@@ -2419,6 +2419,89 @@ test("18. Tax compliance, Moadian, SSO, BankAccounts, StaffLoans, and FixedAsset
   );
 });
 
+test("15. Inspection report Project Plan & Company Inspection License fields enforce RBAC and caps", async () => {
+  await seedWorkspaceWithTeam();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID).firestore();
+  const inspDb = testEnv.authenticatedContext(INSPECTOR_UID).firestore();
+  const acctDb = testEnv.authenticatedContext(ACCOUNTANT_UID).firestore();
+  const ts = pastTs(10000);
+  const memberUids = [ADMIN_UID, ACCOUNTANT_UID, INSPECTOR_UID, INSTRUCTOR_UID];
+
+  // Admin uploads company inspection license and toggles auto-append
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).update({
+      inspectionLicenseImageBase64: "/9j/licenseStubBase64",
+      includeLicenseInInspectionReport: true,
+      updatedAt: pastTs(500),
+    })
+  );
+
+  // Oversized license (> 250,000 chars) fails
+  await assertFails(
+    adminDb.collection("workspaces").doc(WS_ID).update({
+      inspectionLicenseImageBase64: "x".repeat(250001),
+      updatedAt: pastTs(450),
+    })
+  );
+
+  // Non-admin (accountant / inspector) cannot update workspace license
+  await assertFails(
+    acctDb.collection("workspaces").doc(WS_ID).update({
+      inspectionLicenseImageBase64: "/9j/hack",
+      updatedAt: pastTs(400),
+    })
+  );
+
+  await assertSucceeds(
+    adminDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_plan_1").set({
+      workspaceId: WS_ID,
+      memberUids,
+      createdByUid: ADMIN_UID,
+      caseNo: "P-1405-099",
+      clientId: "cli_1",
+      clientName: "پالایشگاه آبادان",
+      serviceCode: "earthing",
+      serviceName: "ارتینگ",
+      costCenter: "INSPECTION",
+      stage: 2,
+      dateShamsi: "1405/02/01",
+      netAmount: 10000000,
+      vatAmount: 1000000,
+      paidAmount: 0,
+      expertId: "staff_insp_1",
+      expertUid: INSPECTOR_UID,
+      expertName: "مهندس رضایی",
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Inspector attaches project plan & configures appendix toggles
+  await assertSucceeds(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_plan_1").update({
+      projectPlanImageBase64: "/9j/projectPlanStubBase64",
+      projectPlanTitle: "نقشه جانمایی چاه‌های ارت",
+      includeProjectPlanInReport: true,
+      includeCompanyLicenseInReport: true,
+      updatedAt: pastTs(300),
+    })
+  );
+
+  // Oversized project plan (> 250,000 chars) or non-boolean toggle fails
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_plan_1").update({
+      projectPlanImageBase64: "y".repeat(250001),
+      updatedAt: pastTs(250),
+    })
+  );
+  await assertFails(
+    inspDb.collection("workspaces").doc(WS_ID).collection("cases").doc("case_plan_1").update({
+      includeProjectPlanInReport: "yes",
+      updatedAt: pastTs(250),
+    })
+  );
+});
+
 
 
 

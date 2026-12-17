@@ -475,19 +475,26 @@ object PdfGenerator {
         fun usableBodyHeight(): Float =
             (PAGE_H - MARGIN - footerReserveH - 4f - pageBodyStartY()).coerceAtLeast(100f)
 
+        fun remainingBodyBottom(): Float =
+            PAGE_H - MARGIN - footerReserveH - 6f
+
+        fun startNewPage() {
+            drawFooter()
+            doc.finishPage(page)
+            pageNum++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
+            canvas = page.canvas
+            y = MARGIN
+            protectedQrRect = null
+            if (dottedBackground) drawDottedPatternBackground()
+            if (repeatFullHeader) drawFullPageHeader() else drawContinuationHeader()
+            if (showRightSidebar) drawRightSidebar()
+        }
+
         fun ensureSpace(needed: Float) {
             val bodyStart = pageBodyStartY()
             if (y > bodyStart + 1f && y + needed > PAGE_H - MARGIN - footerReserveH - 4f) {
-                drawFooter()
-                doc.finishPage(page)
-                pageNum++
-                page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_W, PAGE_H, pageNum).create())
-                canvas = page.canvas
-                y = MARGIN
-                protectedQrRect = null
-                if (dottedBackground) drawDottedPatternBackground()
-                if (repeatFullHeader) drawFullPageHeader() else drawContinuationHeader()
-                if (showRightSidebar) drawRightSidebar()
+                startNewPage()
             }
         }
 
@@ -1545,6 +1552,43 @@ object PdfGenerator {
             stampFallbackColor = primaryCol
         )
 
+        val appendices = resolveInspectionReportAppendices(workspace, caseItem, client)
+        appendices.forEach { appx ->
+            val bmp = WatermarkedPhotoHelper.decodeBase64Bitmap(appx.imageBase64, useCache = false)
+                ?: DigitalSealHelper.decodeSealBitmap(appx.imageBase64)
+                ?: return@forEach
+            try {
+                w.startNewPage()
+                w.drawSectionHeading(appx.heading)
+                if (appx.subtitle.isNotBlank()) {
+                    val subH = w.drawStaticRtl(appx.subtitle, w.mutedPaint, w.contentWidth, w.contentLeft, w.y)
+                    w.y += subH + 6f
+                }
+                val bottomLimit = w.remainingBodyBottom()
+                if (bottomLimit - w.y >= 80f) {
+                    val frameRect = RectF(w.contentLeft, w.y, w.contentRight, bottomLimit)
+                    w.canvas.drawRoundRect(frameRect, 6f, 6f, w.lightBgPaint)
+                    w.canvas.drawRoundRect(frameRect, 6f, 6f, w.borderPaint)
+                    val innerBounds = RectF(
+                        frameRect.left + 8f,
+                        frameRect.top + 8f,
+                        frameRect.right - 8f,
+                        frameRect.bottom - 8f
+                    )
+                    val dest = fitBitmapRect(bmp.width, bmp.height, innerBounds)
+                    w.canvas.drawBitmap(
+                        bmp,
+                        null,
+                        dest,
+                        Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                    )
+                    w.y = bottomLimit
+                }
+            } finally {
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+        }
+
         val fileName = "report_${caseItem.caseNo.replace("/", "-")}.pdf"
         val file = w.finishAndSave(context, fileName, silentOutputFile)
         if (silentOutputFile == null) {
@@ -1935,5 +1979,45 @@ object PdfGenerator {
             )
         }
         return outFile
+    }
+
+    internal data class ReportAppendixPage(
+        val heading: String,
+        val subtitle: String,
+        val imageBase64: String
+    )
+
+    internal fun resolveInspectionReportAppendices(
+        workspace: Workspace,
+        caseItem: InspectionCase,
+        client: Client? = null
+    ): List<ReportAppendixPage> {
+        val list = mutableListOf<ReportAppendixPage>()
+        if (caseItem.includeProjectPlanInReport && caseItem.projectPlanImageBase64.isNotBlank()) {
+            val planTitle = caseItem.projectPlanTitle.trim().ifBlank { "پیوست: نقشه پروژه و پلان اجرایی" }
+            val planSub = "شماره پرونده: ${caseItem.caseNo}   |   کارفرما: ${caseItem.clientName.ifBlank { client?.name.orEmpty() }}"
+            list += ReportAppendixPage(
+                heading = planTitle,
+                subtitle = planSub,
+                imageBase64 = caseItem.projectPlanImageBase64
+            )
+        }
+        if (workspace.includeLicenseInInspectionReport &&
+            caseItem.includeCompanyLicenseInReport &&
+            workspace.inspectionLicenseImageBase64.isNotBlank()
+        ) {
+            val licSub = buildString {
+                append(workspace.name.ifBlank { "شرکت بازرسی فنی" })
+                if (workspace.lic.isNotBlank()) {
+                    append("   |   شماره پروانه / گواهینامه صلاحیت: ${workspace.lic}")
+                }
+            }
+            list += ReportAppendixPage(
+                heading = "پیوست: مجوز فعالیت و گواهینامه صلاحیت شرکت بازرسی",
+                subtitle = licSub,
+                imageBase64 = workspace.inspectionLicenseImageBase64
+            )
+        }
+        return list
     }
 }

@@ -14,6 +14,7 @@ import {
   formatRial,
   generateQrSvg,
   hasEnteredTestValue,
+  imageDataUrlFromBase64,
   isPrintableChecklistAnswer,
   moveReportSidebarLogo,
   normalizeChecklistAnswer,
@@ -92,10 +93,8 @@ export function fileToCompressedPngOrJpegBase64(file, { removeWhiteBg = false, m
   });
 }
 
-function imgSrcFromBase64(b64) {
-  if (!b64) return "";
-  if (b64.startsWith("data:image")) return b64;
-  return `data:image/png;base64,${b64}`;
+function imgSrcFromBase64(b64, defaultMime = "image/png") {
+  return imageDataUrlFromBase64(b64, defaultMime);
 }
 
 function openStudioModal(title, bodyHtml, footerHtml = "", wide = true) {
@@ -1567,6 +1566,36 @@ export function printCaseInspectionReport(caseItem, photos = [], state, actions,
               allowStamp: certCfg?.stampAttachment !== "CERTIFICATE"
             });
           })()}
+
+          ${caseItem.includeProjectPlanInReport !== false && caseItem.projectPlanImageBase64 ? `
+            <section class="cert-appendix-page" aria-label="پیوست نقشه پروژه">
+              <div class="cert-appendix-head">
+                <div>
+                  <strong>پیوست ۱: نقشه پروژه${caseItem.projectPlanTitle ? ` — ${escHtml(caseItem.projectPlanTitle)}` : ""}</strong>
+                  <div class="muted" style="font-size:0.78rem;">پرونده ${escHtml(caseItem.caseNo || "-")} • کارفرما: ${escHtml(caseItem.clientName || "-")}</div>
+                </div>
+                <span class="badge badge-teal">نقشه فنی پروژه</span>
+              </div>
+              <div class="cert-appendix-frame">
+                <img src="${escHtml(imgSrcFromBase64(caseItem.projectPlanImageBase64, "image/jpeg"))}" alt="${escHtml(caseItem.projectPlanTitle || "نقشه پروژه")}" />
+              </div>
+            </section>
+          ` : ""}
+
+          ${currentWs?.includeLicenseInInspectionReport !== false && caseItem.includeCompanyLicenseInReport !== false && currentWs?.inspectionLicenseImageBase64 ? `
+            <section class="cert-appendix-page" aria-label="پیوست مجوز رسمی شرکت بازرسی">
+              <div class="cert-appendix-head">
+                <div>
+                  <strong>پیوست پایانی: مجوز رسمی شرکت بازرسی${currentWs?.name ? ` (${escHtml(currentWs.name)})` : ""}</strong>
+                  ${currentWs?.lic ? `<div class="muted" style="font-size:0.78rem;">شماره گواهینامه صلاحیت: ${toPersianDigits(escHtml(currentWs.lic))}</div>` : ""}
+                </div>
+                <span class="badge badge-amber">مجوز شرکت بازرسی</span>
+              </div>
+              <div class="cert-appendix-frame">
+                <img src="${escHtml(imgSrcFromBase64(currentWs.inspectionLicenseImageBase64, "image/jpeg"))}" alt="مجوز رسمی شرکت بازرسی" />
+              </div>
+            </section>
+          ` : ""}
         `;
 
         return `

@@ -44,6 +44,18 @@ export function escHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+export function imageDataUrlFromBase64(b64, defaultMime = "image/png") {
+  const s = String(b64 || "").trim();
+  if (!s) return "";
+  if (s.startsWith("data:")) return s;
+  let mime = defaultMime;
+  if (s.startsWith("/9j/")) mime = "image/jpeg";
+  else if (s.startsWith("iVBORw0")) mime = "image/png";
+  else if (s.startsWith("UklGR")) mime = "image/webp";
+  else if (s.startsWith("R0lGOD")) mime = "image/gif";
+  return `data:${mime};base64,${s}`;
+}
+
 export function gregorianToJalali(gy, gm, gd) {
   const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
   const gy2 = gm > 2 ? gy + 1 : gy;

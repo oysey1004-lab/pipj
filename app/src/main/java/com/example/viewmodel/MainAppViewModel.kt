@@ -1982,7 +1982,11 @@ class MainAppViewModel(
         clientSig: String,
         issueCertificate: Boolean,
         validUntilShamsi: String = caseItem.validUntilShamsi,
-        projectAddress: String = caseItem.projectAddress
+        projectAddress: String = caseItem.projectAddress,
+        projectPlanImageBase64: String = caseItem.projectPlanImageBase64,
+        projectPlanTitle: String = caseItem.projectPlanTitle,
+        includeProjectPlanInReport: Boolean = caseItem.includeProjectPlanInReport,
+        includeCompanyLicenseInReport: Boolean = caseItem.includeCompanyLicenseInReport
     ) {
         if (!canEditCaseFieldInspection) {
             _toastMessage.value = "دسترسی ثبت گزارش بازرسی میدانی فعال نیست."
@@ -2058,7 +2062,11 @@ class MainAppViewModel(
                 "overallResult" to resultStr,
                 "hoursWorked" to hoursWorked,
                 "inspectorSignature" to inspectorSig,
-                "clientSignature" to clientSig
+                "clientSignature" to clientSig,
+                "projectPlanImageBase64" to projectPlanImageBase64.take(250000),
+                "projectPlanTitle" to projectPlanTitle.trim().take(240),
+                "includeProjectPlanInReport" to includeProjectPlanInReport,
+                "includeCompanyLicenseInReport" to includeCompanyLicenseInReport
             )
 
             val expert = staffState.value.items().firstOrNull { it.id == caseItem.expertId }

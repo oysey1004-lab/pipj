@@ -1485,6 +1485,52 @@ tr:last-child td {
   page-break-inside: avoid;
 }
 
+.cert-appendix-page {
+  margin-top: 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.96);
+  padding: 10px 12px;
+  box-sizing: border-box;
+  page-break-before: always;
+  break-before: page;
+  page-break-inside: avoid;
+  break-inside: avoid;
+}
+
+.cert-appendix-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid #e2e8f0;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+}
+
+.cert-appendix-frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 260px;
+  max-height: 620px;
+  padding: 6px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.cert-appendix-frame img {
+  max-width: 100%;
+  max-height: 600px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+
 .cert-unified-sig-stage {
   position: relative;
   width: 100%;
@@ -1828,6 +1874,28 @@ tr:last-child td {
     box-sizing: border-box;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  body.printing-cert-report .cert-appendix-page {
+    margin-top: 0 !important;
+    padding: 4mm !important;
+    border-radius: 6px !important;
+    page-break-before: always;
+    break-before: page;
+    page-break-inside: avoid;
+    break-inside: avoid;
+  }
+
+  body.printing-cert-report .cert-appendix-frame {
+    height: 212mm;
+    max-height: 212mm;
+    min-height: 180mm;
+    padding: 3mm;
+  }
+
+  body.printing-cert-report .cert-appendix-frame img {
+    max-width: 100%;
+    max-height: 204mm;
   }
 }
 

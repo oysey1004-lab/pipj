@@ -650,6 +650,7 @@ const WS_ADMIN_UPDATABLE_KEYS = [
   "bankInfo", "terms", "vatPercent", "defaultCommPercent", "certPrefix", "certNextSeq",
   "certIncludeYear", "lockDateShamsi", "directorName", "directorSignatureBase64",
   "techDirectorName", "techDirectorSignatureBase64", "stampImageBase64",
+  "inspectionLicenseImageBase64", "includeLicenseInInspectionReport",
   "useDigitalStampOnPdf", "defaultCertLayoutJson", "invoiceLayoutJson", "fiscalConfigJson",
   "reportSidebarLogos", "examPortalBaseUrl"
 ];
@@ -668,7 +669,8 @@ const CASE_FINANCE_ONLY_KEYS = [
 const CASE_INSPECTOR_UPDATABLE_KEYS = [
   "visitDateShamsi", "gpsCoords", "equipTypeFilter", "equipmentId",
   "specs", "instrumentIds", "testResults", "checklistAnswers", "checklistNotes",
-  "inspectorNote", "overallResult", "hoursWorked", "inspectorSignature", "clientSignature"
+  "inspectorNote", "overallResult", "hoursWorked", "inspectorSignature", "clientSignature",
+  "projectPlanImageBase64", "projectPlanTitle", "includeProjectPlanInReport", "includeCompanyLicenseInReport"
 ];
 
 const CASE_FINANCE_UPDATABLE_KEYS = Array.from(new Set([...CASE_FINANCE_ONLY_KEYS, ...CASE_INSPECTOR_UPDATABLE_KEYS]));
@@ -755,6 +757,12 @@ const actions = {
     }
     if (clean.techDirectorSignatureBase64 !== undefined) {
       clean.techDirectorSignatureBase64 = String(clean.techDirectorSignatureBase64 || "").slice(0, 250000);
+    }
+    if (clean.inspectionLicenseImageBase64 !== undefined) {
+      clean.inspectionLicenseImageBase64 = String(clean.inspectionLicenseImageBase64 || "").slice(0, 250000);
+    }
+    if (clean.includeLicenseInInspectionReport !== undefined) {
+      clean.includeLicenseInInspectionReport = Boolean(clean.includeLicenseInInspectionReport);
     }
     await updateDoc(doc(db, "workspaces", state.workspace.id), {
       ...stripUndefined(clean),
@@ -849,6 +857,10 @@ const actions = {
       specs: c.specs || {},
       instrumentIds: c.instrumentIds || [],
       testResults: (c.testResults || []).slice(0, 200),
+      projectPlanImageBase64: String(c.projectPlanImageBase64 || "").slice(0, 250000),
+      projectPlanTitle: String(c.projectPlanTitle || "").trim().slice(0, 240),
+      includeProjectPlanInReport: c.includeProjectPlanInReport !== false,
+      includeCompanyLicenseInReport: c.includeCompanyLicenseInReport !== false,
       renewed: false,
       contractId: c.contractId || "",
       contractCode: c.contractCode || "",
@@ -920,6 +932,18 @@ const actions = {
             : String(cleanPayload.overallResult || ""));
     } else {
       cleanPayload.overallResult = "مشروط به رفع نقص";
+    }
+    if (cleanPayload.projectPlanImageBase64 !== undefined) {
+      cleanPayload.projectPlanImageBase64 = String(cleanPayload.projectPlanImageBase64 || "").slice(0, 250000);
+    }
+    if (cleanPayload.projectPlanTitle !== undefined) {
+      cleanPayload.projectPlanTitle = String(cleanPayload.projectPlanTitle || "").trim().slice(0, 240);
+    }
+    if (cleanPayload.includeProjectPlanInReport !== undefined) {
+      cleanPayload.includeProjectPlanInReport = Boolean(cleanPayload.includeProjectPlanInReport);
+    }
+    if (cleanPayload.includeCompanyLicenseInReport !== undefined) {
+      cleanPayload.includeCompanyLicenseInReport = Boolean(cleanPayload.includeCompanyLicenseInReport);
     }
 
     const allowedStage = Number(originalCase.stage) < 3 ? 3 : Number(originalCase.stage);
@@ -4536,6 +4560,7 @@ function bindMainViewEvents() {
             directorName: document.getElementById("wsDirName")?.value?.trim() || "",
             techDirectorName: document.getElementById("wsTechName")?.value?.trim() || "",
             certIncludeYear: !!document.getElementById("wsCertYear")?.checked,
+            includeLicenseInInspectionReport: document.getElementById("wsIncludeLicReport") ? !!document.getElementById("wsIncludeLicReport").checked : (state.workspace.includeLicenseInInspectionReport !== false),
             useDigitalStampOnPdf: true
           };
           await actions.updateWorkspaceAdmin(wsFields);
@@ -4963,6 +4988,33 @@ function bindMainViewEvents() {
   bindWsImgUpload("wsUploadStamp", "stampImageBase64", "تصویر مهر شرکت");
   bindWsImgUpload("wsUploadDirSig", "directorSignatureBase64", "امضای مدیرعامل");
   bindWsImgUpload("wsUploadTechSig", "techDirectorSignatureBase64", "امضای مدیر فنی");
+  const wsLicInp = document.getElementById("wsUploadCompanyLic");
+  if (wsLicInp) {
+    wsLicInp.onchange = async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      try {
+        const { base64 } = await fileToCompressedPngOrJpegBase64(f, {
+          removeWhiteBg: false,
+          maxDim: 1280,
+          maxChars: 190000
+        });
+        await actions.updateWorkspaceAdmin({ inspectionLicenseImageBase64: base64 });
+        toast("تصویر مجوز شرکت بازرسی ذخیره شد ✓");
+        renderApp();
+      } catch (err) {
+        toast(err?.message || "خطا در پردازش تصویر مجوز");
+      }
+    };
+  }
+  const wsRemLicBtn = document.getElementById("wsRemoveCompanyLic");
+  if (wsRemLicBtn) {
+    wsRemLicBtn.onclick = async () => {
+      await actions.updateWorkspaceAdmin({ inspectionLicenseImageBase64: "" });
+      toast("تصویر مجوز شرکت بازرسی حذف شد.");
+      renderApp();
+    };
+  }
 
   // Inline row actions
   document.querySelectorAll("[data-open-letter]").forEach((b) => {

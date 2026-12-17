@@ -2558,6 +2558,12 @@ private fun CompanySettingsTab(
     var techDirectorName by remember(workspace.id, workspace.techDirectorName) { mutableStateOf(workspace.techDirectorName) }
     var techDirectorSignatureBase64 by remember(workspace.id, workspace.techDirectorSignatureBase64) { mutableStateOf(workspace.techDirectorSignatureBase64) }
     var stampImageBase64 by remember(workspace.id, workspace.stampImageBase64) { mutableStateOf(workspace.stampImageBase64) }
+    var inspectionLicenseImageBase64 by remember(workspace.id, workspace.inspectionLicenseImageBase64) {
+        mutableStateOf(workspace.inspectionLicenseImageBase64)
+    }
+    var includeLicenseInInspectionReport by remember(workspace.id, workspace.includeLicenseInInspectionReport) {
+        mutableStateOf(workspace.includeLicenseInInspectionReport)
+    }
     var examPortalBaseUrl by remember(workspace.id, workspace.examPortalBaseUrl) { mutableStateOf(workspace.effectiveExamPortalBaseUrl()) }
     var autoRemoveWhiteBg by remember { mutableStateOf(true) }
     var isProcessingSeal by remember { mutableStateOf(false) }
@@ -2631,6 +2637,27 @@ private fun CompanySettingsTab(
                     onShowMessage("تصویر امضای مدیر فنی بارگذاری شد. برای ذخیره نهایی دکمه «ذخیره تنظیمات شرکت» را بزنید.")
                 } else {
                     Toast.makeText(context, "خطا در پردازش تصویر امضای مدیر فنی", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val licensePickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            isProcessingSeal = true
+            scope.launch {
+                val encoded = DigitalSealHelper.processDocumentImageFromUri(
+                    context = context,
+                    uri = uri,
+                    maxDimPx = 1280,
+                    maxBase64Len = 190_000
+                )
+                isProcessingSeal = false
+                if (encoded != null) {
+                    inspectionLicenseImageBase64 = encoded
+                    onShowMessage("تصویر مجوز شرکت بازرسی بارگذاری شد. برای ذخیره نهایی دکمه «ذخیره تنظیمات شرکت» را بزنید.")
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر مجوز شرکت بازرسی", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -3049,6 +3076,73 @@ private fun CompanySettingsTab(
                             }
                         }
                     }
+
+                    HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text("مجوز شرکت بازرسی (ضمیمه انتهای گزارش فنی ارزیابی)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    val licenseBmp = remember(inspectionLicenseImageBase64) {
+                        WatermarkedPhotoHelper.decodeBase64Bitmap(inspectionLicenseImageBase64, useCache = false)
+                            ?: DigitalSealHelper.decodeSealBitmap(inspectionLicenseImageBase64)
+                    }
+                    if (licenseBmp != null) {
+                        Surface(
+                            color = androidx.compose.ui.graphics.Color.White,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Image(
+                                bitmap = licenseBmp.asImageBitmap(),
+                                contentDescription = "تصویر مجوز شرکت بازرسی",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.fillMaxWidth().height(120.dp).padding(6.dp)
+                            )
+                        }
+                    } else {
+                        Text(
+                            "هنوز تصویر مجوز فعالیت یا گواهینامه صلاحیت شرکت بازرسی بارگذاری نشده است.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedButton(
+                            onClick = { licensePickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                            enabled = !isProcessingSeal,
+                            modifier = Modifier.weight(1f).widthIn(min = 145.dp).testTag("upload_company_license_button")
+                        ) {
+                            Icon(Icons.Default.VerifiedUser, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (inspectionLicenseImageBase64.isBlank()) "بارگذاری مجوز شرکت بازرسی" else "تغییر تصویر مجوز")
+                        }
+                        if (inspectionLicenseImageBase64.isNotBlank()) {
+                            TextButton(
+                                onClick = { inspectionLicenseImageBase64 = "" },
+                                modifier = Modifier.testTag("remove_company_license_button")
+                            ) {
+                                Text("حذف مجوز", color = FailCrimson)
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "افزودن خودکار مجوز شرکت به انتهای گزارش‌های فنی ارزیابی",
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = includeLicenseInInspectionReport,
+                            onCheckedChange = { includeLicenseInInspectionReport = it },
+                            modifier = Modifier.testTag("toggle_include_license_in_report_switch")
+                        )
+                    }
                 }
 
                 if (viewModel.canManageServicesAndSettings) {
@@ -3112,6 +3206,8 @@ private fun CompanySettingsTab(
                                     "techDirectorName" to techDirectorName.trim(),
                                     "techDirectorSignatureBase64" to techDirectorSignatureBase64,
                                     "stampImageBase64" to stampImageBase64,
+                                    "inspectionLicenseImageBase64" to inspectionLicenseImageBase64,
+                                    "includeLicenseInInspectionReport" to includeLicenseInInspectionReport,
                                     "useDigitalStampOnPdf" to true,
                                     "examPortalBaseUrl" to examPortalBaseUrl.trim().ifBlank { Workspace.DEFAULT_EXAM_PORTAL_URL }
                                 )

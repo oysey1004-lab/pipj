@@ -13,6 +13,7 @@ import {
   estimatePublicSiteBytes,
   formatPlainNumber,
   formatRial,
+  imageDataUrlFromBase64,
   isBankAccountCode,
   normalizePublicSitePayload,
   normalizeReportSidebarLogos,
@@ -1739,6 +1740,30 @@ export function renderManageView(state) {
               ${workspace.techDirectorSignatureBase64 ? `<img src="${workspace.techDirectorSignatureBase64.startsWith("data:") ? escHtml(workspace.techDirectorSignatureBase64) : `data:image/png;base64,${escHtml(workspace.techDirectorSignatureBase64)}`}" style="max-height:70px;object-fit:contain;" />` : `<div class="muted">آپلود نشده</div>`}
               <label class="btn btn-outline btn-sm" style="cursor:pointer;">آپلود امضای مدیر فنی<input type="file" accept="image/*" id="wsUploadTechSig" style="display:none;" /></label>
             </div>
+          </div>
+          <div class="card" style="margin-top:12px;background:var(--surface-alt);border:1px solid var(--border);">
+            <div class="section-header" style="margin-bottom:8px;flex-wrap:wrap;gap:8px;">
+              <div>
+                <strong>مجوز رسمی شرکت بازرسی (ضمیمه انتهای گزارش فنی ارزیابی)</strong>
+                <div class="muted" style="font-size:0.78rem;">در صورت بارگذاری، به‌عنوان صفحه پیوست پایانی در گزارش‌های فنی ارزیابی درج می‌شود.</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+                  ${workspace.inspectionLicenseImageBase64 ? "تغییر تصویر مجوز" : "آپلود تصویر مجوز"}
+                  <input type="file" accept="image/*" id="wsUploadCompanyLic" style="display:none;" />
+                </label>
+                ${workspace.inspectionLicenseImageBase64 ? `<button type="button" class="btn btn-outline btn-sm" id="wsRemoveCompanyLic" style="color:var(--crimson);">حذف مجوز</button>` : ""}
+              </div>
+            </div>
+            ${workspace.inspectionLicenseImageBase64 ? `
+              <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px;text-align:center;margin-bottom:8px;">
+                <img src="${escHtml(imageDataUrlFromBase64(workspace.inspectionLicenseImageBase64, "image/jpeg"))}" alt="مجوز شرکت بازرسی" style="max-height:220px;max-width:100%;object-fit:contain;border-radius:6px;" />
+              </div>
+            ` : `<div class="muted" style="margin-bottom:8px;">هنوز تصویر مجوز شرکت بازرسی بارگذاری نشده است.</div>`}
+            <label class="chip" style="cursor:pointer;">
+              <input type="checkbox" id="wsIncludeLicReport" ${workspace.includeLicenseInInspectionReport !== false ? "checked" : ""} />
+              افزودن خودکار مجوز شرکت بازرسی به انتهای گزارش‌های فنی ارزیابی
+            </label>
           </div>
         </div>
 

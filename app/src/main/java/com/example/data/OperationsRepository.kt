@@ -593,6 +593,15 @@ class OperationsRepository(
             if (cleanProjectAddress.isNotEmpty()) {
                 payload["projectAddress"] = cleanProjectAddress
             }
+            if (c.projectPlanImageBase64.isNotBlank()) {
+                payload["projectPlanImageBase64"] = c.projectPlanImageBase64.take(250000)
+            }
+            val cleanPlanTitle = c.projectPlanTitle.trim().take(240)
+            if (cleanPlanTitle.isNotEmpty()) {
+                payload["projectPlanTitle"] = cleanPlanTitle
+            }
+            payload["includeProjectPlanInReport"] = c.includeProjectPlanInReport
+            payload["includeCompanyLicenseInReport"] = c.includeCompanyLicenseInReport
             awaitWrite(wsRef(wsId).collection("cases").document(id).set(payload))
             Result.success(id)
         } catch (e: CancellationException) {
@@ -616,6 +625,8 @@ class OperationsRepository(
             (clean["description"] as? String)?.let { clean["description"] = it.trim().take(1000) }
             (clean["inspectorSignature"] as? String)?.let { clean["inspectorSignature"] = it.take(50000) }
             (clean["clientSignature"] as? String)?.let { clean["clientSignature"] = it.take(50000) }
+            (clean["projectPlanImageBase64"] as? String)?.let { clean["projectPlanImageBase64"] = it.take(250000) }
+            (clean["projectPlanTitle"] as? String)?.let { clean["projectPlanTitle"] = it.trim().take(240) }
             (clean["contractId"] as? String)?.let { clean["contractId"] = it.trim().take(128) }
             (clean["contractCode"] as? String)?.let { clean["contractCode"] = it.trim().take(60) }
             (clean["contractTitle"] as? String)?.let { clean["contractTitle"] = it.trim().take(240) }

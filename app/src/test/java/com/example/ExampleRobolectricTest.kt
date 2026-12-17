@@ -538,4 +538,61 @@ class ExampleRobolectricTest {
     )
     assertFalse(migrated.spec(InvoiceSealElementKey.SELLER_BOX).showSignature)
   }
+
+  @Test
+  fun `resolveInspectionReportAppendices orders project plan before company license and respects toggles`() {
+    val sampleBmp = android.graphics.Bitmap.createBitmap(120, 80, android.graphics.Bitmap.Config.ARGB_8888)
+    sampleBmp.eraseColor(android.graphics.Color.rgb(20, 90, 160))
+    val baos = java.io.ByteArrayOutputStream()
+    sampleBmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, baos)
+    val sampleJpegB64 = android.util.Base64.encodeToString(baos.toByteArray(), android.util.Base64.NO_WRAP)
+
+    val ws = Workspace(
+      name = "پرهام ایمن پرداز جنوب",
+      lic = "3006",
+      inspectionLicenseImageBase64 = sampleJpegB64,
+      includeLicenseInInspectionReport = true
+    )
+    val caseBase = InspectionCase(
+      caseNo = "P-1405-777",
+      clientName = "پتروشیمی الف",
+      serviceName = "بازرسی ارتینگ",
+      overallResult = "تأیید و منطبق با استاندارد",
+      projectPlanImageBase64 = sampleJpegB64,
+      projectPlanTitle = "نقشه جانمایی چاه ارت",
+      includeProjectPlanInReport = true,
+      includeCompanyLicenseInReport = true
+    )
+
+    val both = PdfGenerator.resolveInspectionReportAppendices(ws, caseBase)
+    assertEquals(2, both.size)
+    assertEquals("نقشه جانمایی چاه ارت", both[0].heading)
+    assertTrue(both[0].subtitle.contains("P-1405-777"))
+    assertTrue(both[1].heading.contains("مجوز فعالیت"))
+    assertTrue(both[1].subtitle.contains("3006"))
+
+    val decodedPlan = com.example.util.WatermarkedPhotoHelper.decodeBase64Bitmap(both[0].imageBase64, useCache = false)
+    assertTrue(decodedPlan != null && decodedPlan.width == 120 && decodedPlan.height == 80)
+
+    val defaultHeading = PdfGenerator.resolveInspectionReportAppendices(ws, caseBase.copy(projectPlanTitle = ""))
+    assertEquals("پیوست: نقشه پروژه و پلان اجرایی", defaultHeading[0].heading)
+
+    val planDisabled = PdfGenerator.resolveInspectionReportAppendices(ws, caseBase.copy(includeProjectPlanInReport = false))
+    assertEquals(1, planDisabled.size)
+    assertTrue(planDisabled[0].heading.contains("مجوز فعالیت"))
+
+    val wsLicDisabled = PdfGenerator.resolveInspectionReportAppendices(ws.copy(includeLicenseInInspectionReport = false), caseBase)
+    assertEquals(1, wsLicDisabled.size)
+    assertEquals("نقشه جانمایی چاه ارت", wsLicDisabled[0].heading)
+
+    val caseLicDisabled = PdfGenerator.resolveInspectionReportAppendices(ws, caseBase.copy(includeCompanyLicenseInReport = false))
+    assertEquals(1, caseLicDisabled.size)
+    assertEquals("نقشه جانمایی چاه ارت", caseLicDisabled[0].heading)
+
+    val none = PdfGenerator.resolveInspectionReportAppendices(
+      ws.copy(includeLicenseInInspectionReport = false),
+      caseBase.copy(includeProjectPlanInReport = false)
+    )
+    assertTrue(none.isEmpty())
+  }
 }

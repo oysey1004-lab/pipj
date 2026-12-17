@@ -245,7 +245,8 @@ service cloud.firestore {
             'bankInfo', 'terms', 'vatPercent', 'defaultCommPercent', 'certPrefix', 'certNextSeq',
             'certIncludeYear', 'lockDateShamsi', 'directorName', 'directorSignatureBase64',
             'techDirectorName', 'techDirectorSignatureBase64',
-            'stampImageBase64', 'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson',
+            'stampImageBase64', 'inspectionLicenseImageBase64', 'includeLicenseInInspectionReport',
+            'useDigitalStampOnPdf', 'defaultCertLayoutJson', 'invoiceLayoutJson',
             'fiscalConfigJson', 'reportSidebarLogos', 'examPortalBaseUrl', 'memberUids', 'adminUids',
             'accountantUids', 'projectManagerUids', 'adminOfficerUids', 'inspectorUids',
             'instructorUids', 'memberPermissions', 'updatedAt'
@@ -357,6 +358,7 @@ service cloud.firestore {
                   'checklistAnswers', 'checklistNotes', 'inspectorNote', 'overallResult',
                   'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
                   'fieldExpenseAmount', 'caseExpenses', 'hoursWorked', 'inspectorSignature', 'clientSignature',
+                  'projectPlanImageBase64', 'projectPlanTitle', 'includeProjectPlanInReport', 'includeCompanyLicenseInReport',
                   'contractId', 'contractCode', 'contractTitle',
                   'moadianInvoiceType', 'moadianSubject', 'moadianSettlement', 'moadianTaxId', 'moadianRefTaxId',
                   'renewed', 'updatedAt'
@@ -368,7 +370,9 @@ service cloud.firestore {
                   'subTotal', 'netAmount', 'vatAmount', 'paidAmount', 'payments', 'expertId',
                   'expertUid', 'expertName', 'visitDateShamsi', 'projectAddress', 'kind',
                   'trackingCode', 'issuedDateShamsi', 'validUntilShamsi', 'commissionAmount',
-                  'fieldExpenseAmount', 'caseExpenses', 'contractId', 'contractCode', 'contractTitle',
+                  'fieldExpenseAmount', 'caseExpenses',
+                  'projectPlanImageBase64', 'projectPlanTitle', 'includeProjectPlanInReport', 'includeCompanyLicenseInReport',
+                  'contractId', 'contractCode', 'contractTitle',
                   'moadianInvoiceType', 'moadianSubject', 'moadianSettlement', 'moadianTaxId', 'moadianRefTaxId',
                   'renewed', 'updatedAt'
                 ]))
@@ -378,7 +382,8 @@ service cloud.firestore {
                 'stage', 'visitDateShamsi', 'gpsCoords', 'equipTypeFilter', 'equipmentId',
                 'specs', 'instrumentIds', 'testResults', 'checklistAnswers', 'checklistNotes',
                 'inspectorNote', 'overallResult', 'hoursWorked', 'inspectorSignature',
-                'clientSignature', 'updatedAt'
+                'clientSignature', 'projectPlanImageBase64', 'projectPlanTitle',
+                'includeProjectPlanInReport', 'includeCompanyLicenseInReport', 'updatedAt'
               ]))
         ) &&
         isValidInspectionCase(inc);
@@ -446,6 +451,8 @@ service cloud.firestore {
         (!('techDirectorName' in d) || (d.techDirectorName is string && d.techDirectorName.size() <= 160)) &&
         (!('techDirectorSignatureBase64' in d) || (d.techDirectorSignatureBase64 is string && d.techDirectorSignatureBase64.size() <= 250000)) &&
         (!('stampImageBase64' in d) || (d.stampImageBase64 is string && d.stampImageBase64.size() <= 250000)) &&
+        (!('inspectionLicenseImageBase64' in d) || (d.inspectionLicenseImageBase64 is string && d.inspectionLicenseImageBase64.size() <= 250000)) &&
+        (!('includeLicenseInInspectionReport' in d) || d.includeLicenseInInspectionReport is bool) &&
         (!('useDigitalStampOnPdf' in d) || d.useDigitalStampOnPdf is bool) &&
         (!('defaultCertLayoutJson' in d) || (d.defaultCertLayoutJson is string && d.defaultCertLayoutJson.size() <= 16000)) &&
         (!('invoiceLayoutJson' in d) || (d.invoiceLayoutJson is string && d.invoiceLayoutJson.size() <= 16000)) &&
@@ -574,6 +581,10 @@ service cloud.firestore {
         (!('projectAddress' in d) || (d.projectAddress is string && d.projectAddress.size() <= 500)) &&
         (!('inspectorSignature' in d) || (d.inspectorSignature is string && d.inspectorSignature.size() <= 50000)) &&
         (!('clientSignature' in d) || (d.clientSignature is string && d.clientSignature.size() <= 50000)) &&
+        (!('projectPlanImageBase64' in d) || (d.projectPlanImageBase64 is string && d.projectPlanImageBase64.size() <= 250000)) &&
+        (!('projectPlanTitle' in d) || (d.projectPlanTitle is string && d.projectPlanTitle.size() <= 240)) &&
+        (!('includeProjectPlanInReport' in d) || d.includeProjectPlanInReport is bool) &&
+        (!('includeCompanyLicenseInReport' in d) || d.includeCompanyLicenseInReport is bool) &&
         (!('contractId' in d) || (d.contractId is string && d.contractId.size() <= 128)) &&
         (!('contractCode' in d) || (d.contractCode is string && d.contractCode.size() <= 60)) &&
         (!('contractTitle' in d) || (d.contractTitle is string && d.contractTitle.size() <= 240)) &&

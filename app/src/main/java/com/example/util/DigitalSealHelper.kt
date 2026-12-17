@@ -192,6 +192,101 @@ object DigitalSealHelper {
         }
     }
 
+    /**
+     * Compresses full-page document/map images (project plans, company licenses) into high-clarity JPEG Base64
+     * safely bounded under maxBase64Len (default 190KB) while keeping white background intact.
+     */
+    suspend fun processDocumentImageFromUri(
+        context: Context,
+        uri: Uri,
+        maxDimPx: Int = 1280,
+        maxBase64Len: Int = 190_000
+    ): String? = withContext(Dispatchers.IO) {
+        try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+
+            var sampleSize = 1
+            while (max(bounds.outWidth / sampleSize, bounds.outHeight / sampleSize) > maxDimPx * 2) {
+                sampleSize *= 2
+            }
+
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return@withContext null
+
+            val rotation = try {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    val exif = ExifInterface(stream)
+                    when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
+                        ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                        ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                        ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                        else -> 0f
+                    }
+                } ?: 0f
+            } catch (_: Exception) {
+                0f
+            }
+
+            val rotated = if (rotation != 0f) {
+                val matrix = Matrix().apply { postRotate(rotation) }
+                val res = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+                if (res !== raw) raw.recycle()
+                res
+            } else raw
+
+            val scale = (maxDimPx.toFloat() / max(rotated.width, rotated.height)).coerceAtMost(1f)
+            val targetW = (rotated.width * scale).roundToInt().coerceAtLeast(1)
+            val targetH = (rotated.height * scale).roundToInt().coerceAtLeast(1)
+            val scaled = if (scale < 0.99f) {
+                val s = Bitmap.createScaledBitmap(rotated, targetW, targetH, true)
+                if (s !== rotated) rotated.recycle()
+                s
+            } else rotated
+
+            // Composite over white background so transparent PNGs/CAD exports do not turn black in JPEG
+            val whiteCanvasBmp = Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888).also { out ->
+                val c = android.graphics.Canvas(out)
+                c.drawColor(android.graphics.Color.WHITE)
+                c.drawBitmap(scaled, 0f, 0f, null)
+            }
+            if (whiteCanvasBmp !== scaled) scaled.recycle()
+
+            var current = whiteCanvasBmp
+            var encoded = compressJpegBase64(current, 84)
+            for (q in intArrayOf(74, 62, 50)) {
+                if (encoded.length <= maxBase64Len) break
+                encoded = compressJpegBase64(current, q)
+            }
+            var factor = 0.8f
+            while (encoded.length > maxBase64Len && max(current.width, current.height) > 360) {
+                val nw = (current.width * factor).roundToInt().coerceAtLeast(240)
+                val nh = (current.height * factor).roundToInt().coerceAtLeast(240)
+                val smaller = Bitmap.createScaledBitmap(current, nw, nh, true)
+                if (smaller !== current) current.recycle()
+                current = smaller
+                encoded = compressJpegBase64(current, 64)
+                if (encoded.length > maxBase64Len) {
+                    encoded = compressJpegBase64(current, 50)
+                }
+                factor = 0.78f
+            }
+            current.recycle()
+
+            if (encoded.length <= maxBase64Len) encoded else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun compressJpegBase64(bmp: Bitmap, quality: Int): String {
         val baos = ByteArrayOutputStream()
         bmp.compress(Bitmap.CompressFormat.JPEG, quality.coerceIn(30, 95), baos)

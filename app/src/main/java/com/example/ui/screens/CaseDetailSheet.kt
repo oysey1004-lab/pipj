@@ -162,6 +162,7 @@ import com.example.ui.components.ThousandSeparatorVisualTransformation
 import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
+import com.example.util.DigitalSealHelper
 import com.example.util.PdfGenerator
 import com.example.util.QrHelper
 import com.example.util.ShamsiCalendar
@@ -243,6 +244,11 @@ fun CaseDetailSheet(
     var fieldExpenseStr by remember(caseItem.id, caseItem.fieldExpenseAmount) { mutableStateOf(if (caseItem.fieldExpenseAmount > 0) caseItem.fieldExpenseAmount.toLong().toString() else "0") }
     var inspectorSig by remember(caseItem.id) { mutableStateOf(caseItem.inspectorSignature) }
     var clientSig by remember(caseItem.id) { mutableStateOf(caseItem.clientSignature) }
+    var projectPlanBase64 by remember(caseItem.id, caseItem.projectPlanImageBase64) { mutableStateOf(caseItem.projectPlanImageBase64) }
+    var projectPlanTitle by remember(caseItem.id, caseItem.projectPlanTitle) { mutableStateOf(caseItem.projectPlanTitle) }
+    var includeProjectPlanInReport by remember(caseItem.id, caseItem.includeProjectPlanInReport) { mutableStateOf(caseItem.includeProjectPlanInReport) }
+    var includeCompanyLicenseInReport by remember(caseItem.id, caseItem.includeCompanyLicenseInReport) { mutableStateOf(caseItem.includeCompanyLicenseInReport) }
+    var isProcessingPlan by remember { mutableStateOf(false) }
     var validUntilShamsi by remember(caseItem.id, caseItem.validUntilShamsi) {
         mutableStateOf(
             caseItem.validUntilShamsi.ifBlank {
@@ -311,6 +317,10 @@ fun CaseDetailSheet(
             validUntilShamsi = validUntilShamsi.trim().ifBlank { caseItem.validUntilShamsi },
             inspectorSignature = inspectorSig,
             clientSignature = clientSig,
+            projectPlanImageBase64 = projectPlanBase64,
+            projectPlanTitle = projectPlanTitle.trim(),
+            includeProjectPlanInReport = includeProjectPlanInReport,
+            includeCompanyLicenseInReport = includeCompanyLicenseInReport,
             overallResult = liveOverall
         )
     }
@@ -351,6 +361,27 @@ fun CaseDetailSheet(
                     )
                 } else {
                     Toast.makeText(context, "خطا در پردازش یا خواندن تصویر انتخاب‌شده", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val projectPlanPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            isProcessingPlan = true
+            scope.launch {
+                val encoded = DigitalSealHelper.processDocumentImageFromUri(
+                    context = context,
+                    uri = uri,
+                    maxDimPx = 1280,
+                    maxBase64Len = 190_000
+                )
+                isProcessingPlan = false
+                if (encoded != null) {
+                    projectPlanBase64 = encoded
+                    Toast.makeText(context, "نقشه پروژه الصاق شد؛ برای ذخیره نهایی دکمه ذخیره را بزنید.", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, "خطا در پردازش تصویر نقشه پروژه", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -1947,6 +1978,122 @@ fun CaseDetailSheet(
                             }
                         }
 
+                        // Project Map / Plan Attachment & Company License Appendix Controls
+                        item {
+                            Card(shape = MaterialTheme.shapes.medium) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("نقشه پروژه و پیوست مجوز شرکت بازرسی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                    if (isProcessingPlan) {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                        Text("در حال پردازش و فشرده‌سازی نقشه پروژه...", style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    OutlinedTextField(
+                                        value = projectPlanTitle,
+                                        onValueChange = { if (canEditField) projectPlanTitle = it },
+                                        enabled = canEditField,
+                                        label = { Text("عنوان نقشه / پلان موقعیت (اختیاری)") },
+                                        placeholder = { Text("مثلاً: نقشه جانمایی چاه ارت / پلان تأسیسات") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth().testTag("case_project_plan_title_input")
+                                    )
+                                    val planBmp = remember(projectPlanBase64) {
+                                        WatermarkedPhotoHelper.decodeBase64Bitmap(projectPlanBase64, useCache = false)
+                                            ?: DigitalSealHelper.decodeSealBitmap(projectPlanBase64)
+                                    }
+                                    if (planBmp != null) {
+                                        Surface(
+                                            color = androidx.compose.ui.graphics.Color.White,
+                                            shape = RoundedCornerShape(8.dp),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Image(
+                                                bitmap = planBmp.asImageBitmap(),
+                                                contentDescription = projectPlanTitle.ifBlank { "نقشه پروژه" },
+                                                contentScale = ContentScale.Fit,
+                                                modifier = Modifier.fillMaxWidth().height(160.dp).padding(6.dp)
+                                            )
+                                        }
+                                    } else {
+                                        Text(
+                                            "هنوز نقشه پروژه یا پلان سایت برای این پرونده الصاق نشده است.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { projectPlanPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                            enabled = canEditField && !isProcessingPlan,
+                                            modifier = Modifier.weight(1f).widthIn(min = 150.dp).testTag("case_upload_project_plan_button")
+                                        ) {
+                                            Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(if (projectPlanBase64.isBlank()) "الصاق نقشه پروژه" else "تغییر نقشه پروژه")
+                                        }
+                                        if (projectPlanBase64.isNotBlank() && canEditField) {
+                                            TextButton(
+                                                onClick = { projectPlanBase64 = "" },
+                                                modifier = Modifier.testTag("case_remove_project_plan_button")
+                                            ) {
+                                                Text("حذف نقشه", color = FailCrimson)
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "درج نقشه پروژه در انتهای گزارش فنی ارزیابی",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Switch(
+                                            checked = includeProjectPlanInReport,
+                                            onCheckedChange = { if (canEditField) includeProjectPlanInReport = it },
+                                            enabled = canEditField,
+                                            modifier = Modifier.testTag("case_include_project_plan_switch")
+                                        )
+                                    }
+                                    HorizontalDivider()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                "افزودن مجوز شرکت بازرسی به انتهای گزارش فنی",
+                                                style = MaterialTheme.typography.bodySmall
+                                            )
+                                            val licStatusText = when {
+                                                workspace.inspectionLicenseImageBase64.isBlank() -> "مجوز در تنظیمات شرکت بارگذاری نشده است"
+                                                !workspace.includeLicenseInInspectionReport -> "درج خودکار در تنظیمات شرکت غیرفعال است"
+                                                else -> "تصویر مجوز شرکت آماده پیوست ✓"
+                                            }
+                                            Text(
+                                                licStatusText,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (workspace.inspectionLicenseImageBase64.isNotBlank() && workspace.includeLicenseInInspectionReport) PassEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        Switch(
+                                            checked = includeCompanyLicenseInReport,
+                                            onCheckedChange = { if (canEditField) includeCompanyLicenseInReport = it },
+                                            enabled = canEditField,
+                                            modifier = Modifier.testTag("case_include_company_license_switch")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         // Notes, Hours, Signatures & Final Save / Issue
                         item {
                             Card(shape = MaterialTheme.shapes.medium) {
@@ -2239,7 +2386,11 @@ fun CaseDetailSheet(
                                                         clientSig = clientSig,
                                                         issueCertificate = false,
                                                         validUntilShamsi = validUntilShamsi,
-                                                        projectAddress = projectAddress
+                                                        projectAddress = projectAddress,
+                                                        projectPlanImageBase64 = projectPlanBase64,
+                                                        projectPlanTitle = projectPlanTitle,
+                                                        includeProjectPlanInReport = includeProjectPlanInReport,
+                                                        includeCompanyLicenseInReport = includeCompanyLicenseInReport
                                                     )
                                                 },
                                                 modifier = Modifier.weight(1f).widthIn(min = 135.dp)
@@ -2264,7 +2415,11 @@ fun CaseDetailSheet(
                                                         clientSig = clientSig,
                                                         issueCertificate = true,
                                                         validUntilShamsi = validUntilShamsi,
-                                                        projectAddress = projectAddress
+                                                        projectAddress = projectAddress,
+                                                        projectPlanImageBase64 = projectPlanBase64,
+                                                        projectPlanTitle = projectPlanTitle,
+                                                        includeProjectPlanInReport = includeProjectPlanInReport,
+                                                        includeCompanyLicenseInReport = includeCompanyLicenseInReport
                                                     )
                                                 },
                                                 modifier = Modifier.weight(1f).widthIn(min = 135.dp).testTag("issue_certificate_button")
@@ -2289,7 +2444,11 @@ fun CaseDetailSheet(
                                                         clientSig = clientSig,
                                                         issueCertificate = false,
                                                         validUntilShamsi = caseItem.validUntilShamsi,
-                                                        projectAddress = caseItem.projectAddress
+                                                        projectAddress = caseItem.projectAddress,
+                                                        projectPlanImageBase64 = projectPlanBase64,
+                                                        projectPlanTitle = projectPlanTitle,
+                                                        includeProjectPlanInReport = includeProjectPlanInReport,
+                                                        includeCompanyLicenseInReport = includeCompanyLicenseInReport
                                                     )
                                                 },
                                                 modifier = Modifier.fillMaxWidth().testTag("save_field_inspection_button")
