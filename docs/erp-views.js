@@ -947,7 +947,7 @@ export function renderAccountingView(state) {
                 ${fs.assets.map((r) => `<tr><td>[دارایی] ${escHtml(r.name)}</td><td>${formatRial(r.netBalance, "")}</td></tr>`).join("")}
                 <tr style="background:#eef4fc;"><td><strong>جمع دارایی‌ها</strong></td><td><strong>${formatRial(fs.totalAssets)}</strong></td></tr>
                 ${fs.liabilities.map((r) => `<tr><td>[بدهی] ${escHtml(r.name)}</td><td>${formatRial(r.netBalance, "")}</td></tr>`).join("")}
-                ${fs.equities.map((r) => `<tr><td>[سرمایه] ${escHtml(r.name)}</td><td>${formatRial(r.code === "3200" ? -r.netBalance : r.netBalance, "")}</td></tr>`).join("")}
+                ${fs.equities.map((r) => `<tr><td>[سرمایه] ${escHtml(r.name)}</td><td>${formatRial(r.netBalance, "")}</td></tr>`).join("")}
                 <tr><td>[سرمایه] سود (زیان) دوره جاری</td><td>${formatRial(fs.netProfit, "")}</td></tr>
                 <tr style="background:#f8fafc;"><td><strong>جمع بدهی و حقوق مالکانه</strong></td><td><strong>${formatRial(fs.totalLiabilities + fs.totalEquity)}</strong></td></tr>
               </tbody>

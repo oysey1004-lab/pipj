@@ -147,6 +147,7 @@ import com.example.model.StaffMember
 import com.example.model.StaffSelector
 import com.example.model.TestResultItem
 import com.example.model.Workspace
+import com.example.model.hasActiveCaseInvoiceJournal
 import com.example.ui.components.DraftLineItem
 import com.example.ui.components.FullScreenModalDialog
 import com.example.ui.components.InvoiceLayoutEditorDialog
@@ -209,6 +210,11 @@ fun CaseDetailSheet(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val workspaceLicensesState by viewModel.inspectionLicensesState.collectAsStateWithLifecycle()
     val workspaceLicenses = (workspaceLicensesState as? UiState.Success)?.data.orEmpty()
+    val journalsState by viewModel.journalsState.collectAsStateWithLifecycle()
+    val allJournals = (journalsState as? UiState.Success)?.data.orEmpty()
+    val isMissingInvoiceJournal = remember(caseItem, allJournals) {
+        caseItem.stage >= 1 && caseItem.totalAmount() > 0.0 && !hasActiveCaseInvoiceJournal(allJournals, caseItem)
+    }
 
     // Mutable field execution state
     var equipTypeFilter by remember(caseItem.id) {
@@ -517,6 +523,16 @@ fun CaseDetailSheet(
                                                 Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                                 Spacer(Modifier.width(6.dp))
                                                 Text("تأیید و صدور فاکتور")
+                                            }
+                                        } else if (isMissingInvoiceJournal && viewModel.canAccessAccounting) {
+                                            Button(
+                                                onClick = { viewModel.repairMissingCaseInvoiceJournals(listOf(caseItem)) },
+                                                colors = ButtonDefaults.buttonColors(containerColor = AmberSecondary),
+                                                modifier = Modifier.weight(1f).widthIn(min = 155.dp).testTag("post_missing_invoice_journal_button")
+                                            ) {
+                                                Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(6.dp))
+                                                Text("ثبت سند فاکتور جامانده")
                                             }
                                         }
                                         if (caseItem.stage <= 2 || viewModel.canManageCaseFinance) {

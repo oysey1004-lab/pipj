@@ -1143,7 +1143,7 @@ export function computeFinancialSummary(journals = []) {
   const totalAssets = tb.filter((r) => r.nature === "ASSET").reduce((s, r) => s + r.netBalance, 0);
   const totalLiabilities = tb.filter((r) => r.nature === "LIABILITY").reduce((s, r) => s + r.netBalance, 0);
   const netProfit = totalRevenue - totalExpenses;
-  const totalEquity = bal("3100") + bal("3300") + bal("3400") - bal("3200") + netProfit;
+  const totalEquity = bal("3100") + bal("3300") + bal("3400") + bal("3200") + netProfit;
 
   const bankAgg = tb.filter((r) => isBankAccountCode(r.code)).reduce((s, r) => s + r.netBalance, 0);
 
@@ -2178,7 +2178,7 @@ export function computeFinancialStatements(journals = []) {
   const netProfit = totalRevenue - totalExpense;
   const totalAssets = assets.reduce((s, r) => s + r.netBalance, 0);
   const totalLiabilities = liabilities.reduce((s, r) => s + r.netBalance, 0);
-  const baseEquity = equities.reduce((s, r) => s + (r.code === "3200" ? -r.netBalance : r.netBalance), 0);
+  const baseEquity = equities.reduce((s, r) => s + r.netBalance, 0);
   return {
     revenues,
     expenses,
@@ -3563,5 +3563,83 @@ export function resolveInspectionAppendicesList({
 
   return { plans, licenses };
 }
+
+function escapeRegExp(str) {
+  return String(str || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function buildCaseInvoiceJournalLines(caseItem, resolvedCostCenter) {
+  if (!caseItem) return [];
+  const net = Math.max(0, Number(caseItem.netAmount) || 0);
+  const vat = Math.max(0, Number(caseItem.vatAmount) || 0);
+  const total = net + vat;
+  if (total <= 0) return [];
+  const cc = String(resolvedCostCenter || caseItem.costCenter || "INSPECTION").toUpperCase();
+  const revAcc = cc === "TRAINING" ? "4200" : cc === "CONTRACTING" ? "4300" : "4100";
+  const cliTaf = caseItem.clientId
+    ? { tafziliId: caseItem.clientId, tafziliType: "CLIENT", tafziliName: caseItem.clientName || "" }
+    : {};
+  const lines = [
+    {
+      accountCode: "1200",
+      debit: total,
+      credit: 0,
+      description: `بدهکار کارفرما: ${caseItem.clientName || ""}`,
+      ...cliTaf
+    }
+  ];
+  if (net > 0) {
+    lines.push({
+      accountCode: revAcc,
+      debit: 0,
+      credit: net,
+      description: `درآمد ${caseItem.serviceName || caseItem.caseNo || ""}`
+    });
+  }
+  if (vat > 0) {
+    lines.push({
+      accountCode: "2300",
+      debit: 0,
+      credit: vat,
+      description: "مالیات ارزش افزوده"
+    });
+  }
+  return lines.length >= 2 ? lines : [];
+}
+
+export function hasActiveCaseInvoiceJournal(journals = [], caseItem) {
+  const cleanNo = String(caseItem?.caseNo || "").trim();
+  if (!cleanNo) return false;
+  const memoRe = new RegExp(`(^|[^A-Za-z0-9-])${escapeRegExp(cleanNo)}($|[^A-Za-z0-9-])`);
+  let netInvoiceCount = 0;
+  for (const j of journals || []) {
+    if (!j || j.voided) continue;
+    const matchesCase = String(j.refNo || "").trim() === cleanNo || memoRe.test(String(j.memo || ""));
+    if (!matchesCase) continue;
+    const lines = j.lines || [];
+    const hasArDebit = lines.some((l) => l.accountCode === "1200" && Number(l.debit) > 0);
+    const hasRevCredit = lines.some((l) => (l.accountCode === "4100" || l.accountCode === "4200" || l.accountCode === "4300") && Number(l.credit) > 0);
+    const hasArCredit = lines.some((l) => l.accountCode === "1200" && Number(l.credit) > 0);
+    const hasRevDebit = lines.some((l) => (l.accountCode === "4100" || l.accountCode === "4200" || l.accountCode === "4300") && Number(l.debit) > 0);
+    if (hasArDebit && hasRevCredit) {
+      netInvoiceCount += 1;
+    } else if (hasArCredit && hasRevDebit) {
+      netInvoiceCount -= 1;
+    }
+  }
+  return netInvoiceCount > 0;
+}
+
+export function findCasesMissingInvoiceJournal(cases = [], journals = []) {
+  return (cases || [])
+    .filter((c) => {
+      if (!c) return false;
+      const total = Math.max(0, Number(c.netAmount) || 0) + Math.max(0, Number(c.vatAmount) || 0);
+      const progressed = (Number(c.stage) || 0) >= 1 || (Number(c.paidAmount) || 0) > 0;
+      return progressed && total > 0 && !hasActiveCaseInvoiceJournal(journals, c);
+    })
+    .sort((a, b) => String(b.caseNo || "").localeCompare(String(a.caseNo || "")));
+}
+
 
 

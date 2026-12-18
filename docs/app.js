@@ -12,6 +12,7 @@ import {
   GOOGLE_WEB_CLIENT_ID,
   addDaysShamsi,
   addMonthsShamsi,
+  buildCaseInvoiceJournalLines,
   buildPayrollDisbursementJournalLines,
   buildPayrollJournalLines,
   buildOpeningBalanceJournalLines,
@@ -35,6 +36,7 @@ import {
   evaluateTestItem,
   exportTableToCsv,
   extractCertCodeFromScan,
+  hasActiveCaseInvoiceJournal,
   isJournalBalanced,
   isValidFirestoreId,
   newDocId,
@@ -1654,22 +1656,14 @@ const actions = {
     try {
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
-      const net = Math.max(0, Number(caseItem.netAmount) || 0);
-      const vat = Math.max(0, Number(caseItem.vatAmount) || 0);
-      const total = net + vat;
-      const cliTaf = caseItem.clientId
-        ? { tafziliId: caseItem.clientId, tafziliType: "CLIENT", tafziliName: caseItem.clientName || "" }
-        : {};
-      if (total > 0 && !caseItem.contractId) {
-        const lines = [
-          { accountCode: "1200", debit: total, credit: 0, description: `مطالبات پرونده ${caseItem.caseNo} (${caseItem.clientName})`, ...cliTaf }
-        ];
-        if (net > 0) lines.push({ accountCode: "4100", debit: 0, credit: net, description: `درآمد خدمات بازرسی ${caseItem.caseNo}` });
-        if (vat > 0) lines.push({ accountCode: "2300", debit: 0, credit: vat, description: `ارزش افزوده پرونده ${caseItem.caseNo}` });
+      const linkedContract = caseItem.contractId ? (state.contracts || []).find((ct) => ct.id === caseItem.contractId) : null;
+      const resolvedCc = linkedContract?.costCenter || caseItem.costCenter || "INSPECTION";
+      const lines = buildCaseInvoiceJournalLines(caseItem, resolvedCc);
+      if (lines.length >= 2 && !hasActiveCaseInvoiceJournal(state.journals || [], caseItem)) {
         await actions.postJournalEntry({
           dateShamsi: today,
           memo: `تأیید و صدور فاکتور پرونده ${caseItem.caseNo} - ${caseItem.clientName}`,
-          costCenter: caseItem.costCenter || "INSPECTION",
+          costCenter: resolvedCc,
           lines,
           refNo: caseItem.caseNo,
           contractId: caseItem.contractId || "",
@@ -1678,7 +1672,7 @@ const actions = {
       }
       await updateDoc(doc(db, "workspaces", state.workspace.id, "cases", caseItem.id), {
         stage: Math.max(1, Number(caseItem.stage) || 1),
-        invoiceDateShamsi: today,
+        invoiceDateShamsi: caseItem.invoiceDateShamsi || today,
         updatedAt: serverTimestamp()
       });
       toast("پیش‌فاکتور تأیید و فاکتور صادر شد.");
@@ -1689,31 +1683,57 @@ const actions = {
 
   async recordCasePayment(caseItem, amount, method, refNo = "") {
     try {
+      const payAmt = Number(amount) || 0;
+      if (payAmt <= 0) {
+        toast("مبلغ دریافتی باید بیشتر از صفر باشد.");
+        return;
+      }
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
+      const linkedContract = caseItem.contractId ? (state.contracts || []).find((ct) => ct.id === caseItem.contractId) : null;
+      const resolvedCc = linkedContract?.costCenter || caseItem.costCenter || "INSPECTION";
+      const invoiceLines = buildCaseInvoiceJournalLines(caseItem, resolvedCc);
+      let autoInvoiced = false;
+      if (invoiceLines.length >= 2 && !hasActiveCaseInvoiceJournal(state.journals || [], caseItem)) {
+        await actions.postJournalEntry({
+          dateShamsi: caseItem.invoiceDateShamsi || caseItem.dateShamsi || today,
+          memo: `تأیید و صدور فاکتور پرونده ${caseItem.caseNo} - ${caseItem.clientName}`,
+          costCenter: resolvedCc,
+          lines: invoiceLines,
+          refNo: caseItem.caseNo,
+          contractId: caseItem.contractId || "",
+          contractCode: caseItem.contractCode || ""
+        });
+        autoInvoiced = true;
+      }
       const cliTaf = caseItem.clientId
         ? { tafziliId: caseItem.clientId, tafziliType: "CLIENT", tafziliName: caseItem.clientName || "" }
         : {};
       await actions.postJournalEntry({
         dateShamsi: today,
         memo: `دریافت وجه پرونده ${caseItem.caseNo} (${method})`,
-        costCenter: caseItem.costCenter || "INSPECTION",
+        costCenter: resolvedCc,
         lines: [
-          { accountCode: "1100", debit: amount, credit: 0, description: `واریز به بانک بابت ${caseItem.caseNo}` },
-          { accountCode: "1200", debit: 0, credit: amount, description: `تسویه بدهی ${caseItem.clientName}`, ...cliTaf }
+          { accountCode: "1100", debit: payAmt, credit: 0, description: `واریز به بانک بابت ${caseItem.caseNo}` },
+          { accountCode: "1200", debit: 0, credit: payAmt, description: `تسویه بدهی ${caseItem.clientName}`, ...cliTaf }
         ],
         refNo: caseItem.caseNo,
         contractId: caseItem.contractId || "",
         contractCode: caseItem.contractCode || ""
       });
-      const nextPaid = (Number(caseItem.paidAmount) || 0) + amount;
-      const payments = [...(caseItem.payments || []), { amount, dateShamsi: today, method, refNo: String(refNo || "").slice(0, 80) }];
-      await updateDoc(doc(db, "workspaces", state.workspace.id, "cases", caseItem.id), {
+      const nextPaid = (Number(caseItem.paidAmount) || 0) + payAmt;
+      const payments = [...(caseItem.payments || []), { amount: payAmt, dateShamsi: today, method, refNo: String(refNo || "").slice(0, 80) }];
+      const patch = {
         paidAmount: nextPaid,
         payments,
         updatedAt: serverTimestamp()
-      });
-      toast("دریافت وجه و سند بانکی ثبت شد.");
+      };
+      if (autoInvoiced) {
+        patch.stage = Math.max(1, Number(caseItem.stage) || 1);
+        patch.invoiceDateShamsi = caseItem.invoiceDateShamsi || today;
+      }
+      await updateDoc(doc(db, "workspaces", state.workspace.id, "cases", caseItem.id), patch);
+      toast(autoInvoiced ? "سند فاکتور جامانده و دریافت وجه با موفقیت ثبت شد." : "دریافت وجه و سند بانکی ثبت شد.");
     } catch (e) {
       toast(e.message);
     }
@@ -2072,13 +2092,16 @@ const actions = {
     try {
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
+      const cliTaf = contract.clientId
+        ? { tafziliId: contract.clientId, tafziliType: "CLIENT", tafziliName: contract.clientName || "" }
+        : {};
       await actions.postJournalEntry({
         dateShamsi: today,
         memo: `دریافت وجه صورت‌وضعیت #${stmt.statementNo} پیمان ${contract.contractCode}`,
         costCenter: contract.costCenter || "CONTRACTING",
         lines: [
           { accountCode: "1100", debit: amount, credit: 0, description: `واریز وجه صورت‌وضعیت ${stmt.statementCode}` },
-          { accountCode: "1200", debit: 0, credit: amount, description: `تسویه مطالبات ${contract.clientName}` }
+          { accountCode: "1200", debit: 0, credit: amount, description: `تسویه مطالبات ${contract.clientName}`, ...cliTaf }
         ],
         refNo: stmt.statementCode || contract.contractCode,
         contractId: contract.id,
@@ -2672,6 +2695,10 @@ const actions = {
 
   async finalizePayrollRun(pr, bankAccountCode = "1100", bankAccountId = "") {
     try {
+      if (pr.status === "FINALIZED") {
+        toast("این لیست حقوق قبلاً نهایی شده است.");
+        return;
+      }
       const today = todayShamsi();
       ensurePeriodUnlocked(today);
       const lines = buildPayrollJournalLines(pr, false, bankAccountCode || "1100");
@@ -2829,36 +2856,44 @@ const actions = {
   async updateChequeStatus(chqId, status) {
     try {
       const chq = state.cheques.find((c) => c.id === chqId);
+      if (!chq) return;
+      if (chq.status !== "PENDING" || status === "PENDING") {
+        toast("تغییر وضعیت فقط برای چک‌های در جریان مجاز است.");
+        return;
+      }
       const today = todayShamsi();
-      if (chq && chq.status === "PENDING") {
-        ensurePeriodUnlocked(today);
-        const amt = Number(chq.amount) || 0;
-        let lines = [];
-        if (chq.direction === "IN" && status === "CASHED") {
-          lines = [
-            { accountCode: "1100", debit: amt, credit: 0, description: `وصول چک #${chq.chequeNo}` },
-            { accountCode: "1300", debit: 0, credit: amt, description: `تسویه اسناد دریافتنی #${chq.chequeNo}` }
-          ];
-        } else if (chq.direction === "IN" && status === "BOUNCED") {
-          lines = [
-            { accountCode: "1200", debit: amt, credit: 0, description: `برگشت چک #${chq.chequeNo}` },
-            { accountCode: "1300", debit: 0, credit: amt, description: `خروج از اسناد دریافتنی #${chq.chequeNo}` }
-          ];
-        } else if (chq.direction === "OUT" && status === "CASHED") {
-          lines = [
-            { accountCode: "2500", debit: amt, credit: 0, description: `پاس شدن چک پرداختی #${chq.chequeNo}` },
-            { accountCode: "1100", debit: 0, credit: amt, description: `برداشت از بانک بابت چک #${chq.chequeNo}` }
-          ];
-        }
-        if (lines.length === 2 && amt > 0) {
-          await actions.postJournalEntry({
-            dateShamsi: today,
-            memo: `تغییر وضعیت چک #${chq.chequeNo} به ${status}`,
-            costCenter: "GENERAL",
-            lines,
-            refNo: `CHQ-${chq.chequeNo}`
-          });
-        }
+      ensurePeriodUnlocked(today);
+      const amt = Number(chq.amount) || 0;
+      let lines = [];
+      if (chq.direction === "IN" && status === "CASHED") {
+        lines = [
+          { accountCode: "1100", debit: amt, credit: 0, description: `وصول چک #${chq.chequeNo}` },
+          { accountCode: "1300", debit: 0, credit: amt, description: `تسویه اسناد دریافتنی #${chq.chequeNo}` }
+        ];
+      } else if (chq.direction === "IN" && (status === "BOUNCED" || status === "VOID")) {
+        lines = [
+          { accountCode: "1200", debit: amt, credit: 0, description: `${status === "VOID" ? "ابطال" : "برگشت"} چک #${chq.chequeNo}` },
+          { accountCode: "1300", debit: 0, credit: amt, description: `خروج از اسناد دریافتنی #${chq.chequeNo}` }
+        ];
+      } else if (chq.direction === "OUT" && status === "CASHED") {
+        lines = [
+          { accountCode: "2500", debit: amt, credit: 0, description: `پاس شدن چک پرداختی #${chq.chequeNo}` },
+          { accountCode: "1100", debit: 0, credit: amt, description: `برداشت از بانک بابت چک #${chq.chequeNo}` }
+        ];
+      } else if (chq.direction === "OUT" && status === "VOID") {
+        lines = [
+          { accountCode: "2500", debit: amt, credit: 0, description: `ابطال چک پرداختی #${chq.chequeNo}` },
+          { accountCode: "2200", debit: 0, credit: amt, description: `برگشت به حساب‌های پرداختنی #${chq.chequeNo}` }
+        ];
+      }
+      if (lines.length === 2 && amt > 0) {
+        await actions.postJournalEntry({
+          dateShamsi: today,
+          memo: `تغییر وضعیت چک #${chq.chequeNo} به ${status}`,
+          costCenter: "GENERAL",
+          lines,
+          refNo: `CHQ-${chq.chequeNo}`
+        });
       }
       await updateDoc(doc(db, "workspaces", state.workspace.id, "cheques", chqId), {
         status,
@@ -3017,7 +3052,7 @@ const actions = {
       }
       await updateDoc(doc(db, "workspaces", state.workspace.id, "purchases", purId), {
         financeUids: financeUidsOf(state.workspace),
-        paidAmount: tot,
+        paidAmount: Math.min(tot, (Number(p.paidAmount) || 0) + payAmt),
         updatedAt: serverTimestamp()
       });
       toast("تسویه فاکتور خرید و سند بانکی ثبت شد.");

@@ -162,17 +162,24 @@ fun computeTafziliLedgers(
 
     journals.filter { !it.voided }.forEach { j ->
         j.lines.forEach { l ->
-            val tid = l.tafziliId.trim()
+            val resolvedFallbackId = resolveLegacyLineTafziliId(j, l)
+            val tid = l.tafziliId.trim().ifBlank { resolvedFallbackId }
             if (tid.isEmpty()) return@forEach
             if (cleanAcctFilter.isNotEmpty() && l.accountCode != cleanAcctFilter) return@forEach
 
             val opt = optionById[tid]
-            val resolvedType = l.tafziliType.ifBlank { opt?.type ?: TafziliPartyType.OTHER.name }
+            val resolvedFallbackType = when {
+                l.tafziliType.isNotBlank() -> l.tafziliType
+                opt != null -> opt.type
+                j.staffId == tid && tid.isNotBlank() -> TafziliPartyType.STAFF.name
+                j.supplierId == tid && tid.isNotBlank() -> TafziliPartyType.SUPPLIER.name
+                else -> TafziliPartyType.OTHER.name
+            }
             val resolvedName = l.tafziliName.ifBlank { opt?.name ?: tid }
 
-            val acc = map.getOrPut(tid) { Acc(type = resolvedType, name = resolvedName) }
+            val acc = map.getOrPut(tid) { Acc(type = resolvedFallbackType, name = resolvedName) }
             if (acc.name.isBlank() && resolvedName.isNotBlank()) acc.name = resolvedName
-            if (acc.type.isBlank() && resolvedType.isNotBlank()) acc.type = resolvedType
+            if (acc.type.isBlank() && resolvedFallbackType.isNotBlank()) acc.type = resolvedFallbackType
             acc.debit += l.debit.coerceAtLeast(0.0)
             acc.credit += l.credit.coerceAtLeast(0.0)
             acc.count += 1
@@ -199,6 +206,15 @@ fun computeTafziliLedgers(
         }
         .filter { cleanTypeFilter.isEmpty() || it.tafziliType.equals(cleanTypeFilter, ignoreCase = true) }
         .sortedByDescending { abs(it.netBalance) }
+}
+
+private fun resolveLegacyLineTafziliId(j: JournalEntry, l: JournalLine): String {
+    if (l.tafziliId.isNotBlank()) return l.tafziliId.trim()
+    return when (l.accountCode.trim()) {
+        "1500", "1600", "2100", "2120" -> j.staffId.trim()
+        "2200", "2250", "5150", "2400" -> j.supplierId.trim()
+        else -> ""
+    }
 }
 
 fun computeTafziliStatement(
@@ -230,7 +246,8 @@ fun computeTafziliStatement(
         if (cleanTo.isNotEmpty() && jDate > cleanTo) continue
 
         for (l in j.lines) {
-            if (l.tafziliId.trim() != cleanId) continue
+            val effectiveTid = l.tafziliId.trim().ifBlank { resolveLegacyLineTafziliId(j, l) }
+            if (effectiveTid != cleanId) continue
             if (cleanAcctFilter.isNotEmpty() && l.accountCode != cleanAcctFilter) continue
             val d = l.debit.coerceAtLeast(0.0)
             val c = l.credit.coerceAtLeast(0.0)
@@ -251,6 +268,81 @@ fun computeTafziliStatement(
     }
     return rows
 }
+
+/**
+ * Builds balanced invoice-accrual journal lines for an inspection case (single source of truth).
+ */
+fun buildCaseInvoiceJournalLines(
+    caseItem: InspectionCase,
+    resolvedCostCenter: CostCenter = caseItem.costCenterEnum()
+): List<JournalLine> {
+    val total = caseItem.totalAmount()
+    if (total <= 0.0) return emptyList()
+    val revAcc = when (resolvedCostCenter) {
+        CostCenter.TRAINING -> "4200"
+        CostCenter.CONTRACTING -> "4300"
+        else -> "4100"
+    }
+    val cliType = if (caseItem.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
+    val lines = mutableListOf(
+        JournalLine(
+            accountCode = "1200",
+            debit = total,
+            credit = 0.0,
+            description = "بدهکار کارفرما: ${caseItem.clientName}",
+            tafziliId = caseItem.clientId,
+            tafziliType = cliType,
+            tafziliName = caseItem.clientName
+        )
+    )
+    if (caseItem.netAmount > 0.0) {
+        lines += JournalLine(revAcc, 0.0, caseItem.netAmount, "درآمد ${caseItem.serviceName}")
+    }
+    if (caseItem.vatAmount > 0.0) {
+        lines += JournalLine("2300", 0.0, caseItem.vatAmount, "مالیات ارزش افزوده")
+    }
+    return if (lines.size >= 2) lines else emptyList()
+}
+
+/**
+ * Returns true if an active (non-voided) invoice-accrual journal entry already exists for the case
+ * (recognizing both new tafzili-tagged entries and legacy untagged entries matching caseNo).
+ * Note: subtracts any active reversal entries (invoice reverted to proforma).
+ */
+fun hasActiveCaseInvoiceJournal(journals: List<JournalEntry>, caseItem: InspectionCase): Boolean {
+    val cleanNo = caseItem.caseNo.trim()
+    if (cleanNo.isEmpty()) return false
+    val memoRegex = Regex("(^|[^A-Za-z0-9-])${Regex.escape(cleanNo)}($|[^A-Za-z0-9-])")
+    var netInvoiceCount = 0
+    for (j in journals) {
+        if (j.voided) continue
+        val matchesCase = j.refNo.trim() == cleanNo || memoRegex.containsMatchIn(j.memo)
+        if (!matchesCase) continue
+        val hasArDebit = j.lines.any { it.accountCode == "1200" && it.debit > 0.0 }
+        val hasRevCredit = j.lines.any { (it.accountCode == "4100" || it.accountCode == "4200" || it.accountCode == "4300") && it.credit > 0.0 }
+        val hasArCredit = j.lines.any { it.accountCode == "1200" && it.credit > 0.0 }
+        val hasRevDebit = j.lines.any { (it.accountCode == "4100" || it.accountCode == "4200" || it.accountCode == "4300") && it.debit > 0.0 }
+        if (hasArDebit && hasRevCredit) {
+            netInvoiceCount += 1
+        } else if (hasArCredit && hasRevDebit) {
+            netInvoiceCount -= 1
+        }
+    }
+    return netInvoiceCount > 0
+}
+
+/**
+ * Finds confirmed / active / paid cases (stage >= 1 or paidAmount > 0) whose invoice accrual
+ * journal (1200 debit / 4100-4300 credit) is missing from the general ledger.
+ */
+fun findCasesMissingInvoiceJournal(
+    cases: List<InspectionCase>,
+    journals: List<JournalEntry>
+): List<InspectionCase> = cases.filter { c ->
+    (c.stage >= 1 || c.paidAmount > 0.0) &&
+        c.totalAmount() > 0.0 &&
+        !hasActiveCaseInvoiceJournal(journals, c)
+}.sortedByDescending { it.caseNo }
 
 /**
  * Builds a balanced compound opening-balance journal entry for 1 or more persons

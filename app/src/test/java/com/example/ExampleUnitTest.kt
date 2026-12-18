@@ -2063,4 +2063,141 @@ class ExampleUnitTest {
     )
     assertEquals("https://oysey1004-lab.github.io/pipj/?verify=PIP-P-1405-112", url)
   }
+
+  @Test
+  fun `partner withdrawal 3200 preserves balance sheet equation without double negation`() {
+    val journals = listOf(
+      JournalEntry(
+        id = "j1", entryNo = 1, dateShamsi = "1405/01/01", memo = "سرمایه اولیه",
+        lines = listOf(
+          JournalLine("1100", 2_000_000_000.0, 0.0),
+          JournalLine("3100", 0.0, 2_000_000_000.0)
+        )
+      ),
+      JournalEntry(
+        id = "j2", entryNo = 2, dateShamsi = "1405/09/25", memo = "برداشت شریک ۱۰۰ میلیون تومان",
+        lines = listOf(
+          JournalLine("3200", 1_000_000_000.0, 0.0, tafziliId = "st_1", tafziliType = "PARTNER", tafziliName = "شریک الف"),
+          JournalLine("1100", 0.0, 1_000_000_000.0)
+        )
+      )
+    )
+    val summary = AccountingRepository.computeFinancialSummary(journals)
+    assertEquals(1_000_000_000.0, summary.totalAssets, 0.01)
+    assertEquals(0.0, summary.totalLiabilities, 0.01)
+    assertEquals(1_000_000_000.0, summary.totalEquity, 0.01)
+    assertEquals(summary.totalAssets, summary.totalLiabilities + summary.totalEquity, 0.01)
+  }
+
+  @Test
+  fun `missing case invoice accrual detection matches Panah Sanat Part scenario and settles to zero after repair`() {
+    val c108 = InspectionCase(
+      id = "c108", caseNo = "P-1405-108", clientId = "cli_panah", clientName = "پناه صنعت پارت",
+      serviceName = "ارزیابی ایمنی", costCenter = "INSPECTION", stage = 4,
+      netAmount = 440_956_818.0, vatAmount = 44_095_682.0, paidAmount = 485_052_500.0
+    )
+    val c110 = InspectionCase(
+      id = "c110", caseNo = "P-1405-110", clientId = "cli_panah", clientName = "پناه صنعت پارت",
+      serviceName = "ارزیابی ایمنی", costCenter = "INSPECTION", stage = 4,
+      netAmount = 258_500_000.0, vatAmount = 25_850_000.0, paidAmount = 284_350_000.0
+    )
+    val c1 = InspectionCase(
+      id = "c1", caseNo = "P-1405-1", clientId = "cli_other", clientName = "مشتری دیگر",
+      stage = 1, netAmount = 10_000_000.0
+    )
+    val c10 = InspectionCase(
+      id = "c10", caseNo = "P-1405-10", clientId = "cli_other", clientName = "مشتری دیگر",
+      stage = 1, netAmount = 20_000_000.0
+    )
+    val onlyReceipts = listOf(
+      JournalEntry(
+        id = "j83", entryNo = 83, dateShamsi = "1405/09/25",
+        memo = "دریافت وجه بابت پرونده P-1405-108 (واریز بانکی) — پناه صنعت پارت", refNo = "P-1405-108",
+        lines = listOf(
+          JournalLine("1100", 485_052_500.0, 0.0),
+          JournalLine("1200", 0.0, 485_052_500.0, tafziliId = "cli_panah", tafziliType = "CLIENT", tafziliName = "پناه صنعت پارت")
+        )
+      ),
+      JournalEntry(
+        id = "j84", entryNo = 84, dateShamsi = "1405/09/25",
+        memo = "دریافت وجه بابت پرونده P-1405-110 (واریز بانکی) — پناه صنعت پارت", refNo = "P-1405-110",
+        lines = listOf(
+          JournalLine("1100", 284_350_000.0, 0.0),
+          JournalLine("1200", 0.0, 284_350_000.0, tafziliId = "cli_panah", tafziliType = "CLIENT", tafziliName = "پناه صنعت پارت")
+        )
+      ),
+      // Accrual for P-1405-10 must NOT false-match P-1405-1
+      JournalEntry(
+        id = "j90", entryNo = 90, dateShamsi = "1405/09/25",
+        memo = "تأیید و صدور فاکتور پرونده P-1405-10", refNo = "",
+        lines = listOf(
+          JournalLine("1200", 20_000_000.0, 0.0),
+          JournalLine("4100", 0.0, 20_000_000.0)
+        )
+      )
+    )
+
+    // Before repair: P-1405-108, P-1405-110, and P-1405-1 are flagged; P-1405-10 is not
+    val missing = com.example.model.findCasesMissingInvoiceJournal(listOf(c108, c110, c1, c10), onlyReceipts)
+    assertEquals(listOf("P-1405-110", "P-1405-108", "P-1405-1"), missing.map { it.caseNo })
+
+    // Reversed invoice is detected as missing again
+    val withReversal = onlyReceipts + JournalEntry(
+      id = "j91", entryNo = 91, dateShamsi = "1405/09/26", memo = "ابطال فاکتور P-1405-10", refNo = "P-1405-10",
+      lines = listOf(
+        JournalLine("4100", 20_000_000.0, 0.0),
+        JournalLine("1200", 0.0, 20_000_000.0)
+      )
+    )
+    assertFalse(com.example.model.hasActiveCaseInvoiceJournal(withReversal, c10))
+
+    // Client starts at -769,402,500 (creditor)
+    val stmtBefore = com.example.model.computeTafziliStatement(onlyReceipts, "cli_panah")
+    assertEquals(-769_402_500.0, stmtBefore.last().runningBalance, 0.01)
+
+    // After repairing with buildCaseInvoiceJournalLines, client settles to 0
+    val repairedJournals = onlyReceipts + listOf(
+      JournalEntry(
+        id = "j_fix_108", entryNo = 92, dateShamsi = "1405/09/25",
+        memo = "تأیید و صدور فاکتور پرونده P-1405-108", refNo = "P-1405-108",
+        lines = com.example.model.buildCaseInvoiceJournalLines(c108, CostCenter.INSPECTION)
+      ),
+      JournalEntry(
+        id = "j_fix_110", entryNo = 93, dateShamsi = "1405/09/25",
+        memo = "تأیید و صدور فاکتور پرونده P-1405-110", refNo = "P-1405-110",
+        lines = com.example.model.buildCaseInvoiceJournalLines(c110, CostCenter.INSPECTION)
+      )
+    )
+    assertTrue(com.example.model.hasActiveCaseInvoiceJournal(repairedJournals, c108))
+    assertTrue(com.example.model.hasActiveCaseInvoiceJournal(repairedJournals, c110))
+    val stmtAfter = com.example.model.computeTafziliStatement(repairedJournals, "cli_panah")
+    assertEquals(0.0, stmtAfter.last().runningBalance, 0.01)
+  }
+
+  @Test
+  fun `tafzili statement falls back to legacy staffId and supplierId journal headers`() {
+    val journals = listOf(
+      JournalEntry(
+        id = "j_staff", entryNo = 1, dateShamsi = "1405/09/01", memo = "پرداخت تنخواه قدیمی", staffId = "st_legacy",
+        lines = listOf(
+          JournalLine("1500", 5_000_000.0, 0.0),
+          JournalLine("1100", 0.0, 5_000_000.0)
+        )
+      ),
+      JournalEntry(
+        id = "j_sup", entryNo = 2, dateShamsi = "1405/09/02", memo = "خرید قدیمی", supplierId = "sup_legacy",
+        lines = listOf(
+          JournalLine("5100", 8_000_000.0, 0.0),
+          JournalLine("2200", 0.0, 8_000_000.0)
+        )
+      )
+    )
+    val staffStmt = com.example.model.computeTafziliStatement(journals, "st_legacy")
+    assertEquals(1, staffStmt.size)
+    assertEquals(5_000_000.0, staffStmt.first().runningBalance, 0.01)
+
+    val supStmt = com.example.model.computeTafziliStatement(journals, "sup_legacy")
+    assertEquals(1, supStmt.size)
+    assertEquals(-8_000_000.0, supStmt.first().runningBalance, 0.01)
+  }
 }

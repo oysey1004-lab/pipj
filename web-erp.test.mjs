@@ -10,6 +10,7 @@ import {
   ROLE_DEFAULT_PERMISSIONS,
   SEAL_ELEMENT_KEYS,
   addMonthsShamsi,
+  buildCaseInvoiceJournalLines,
   buildCertificateVerifyUrl,
   buildCsvContent,
   buildOpeningBalanceJournalLines,
@@ -48,12 +49,14 @@ import {
   evaluateTestValue,
   expandEquipmentIdentifiers,
   extractCertCodeFromScan,
+  findCasesMissingInvoiceJournal,
   formatGroupedNumericInput,
   formatInspectionReportFooter,
   formatPlainNumber,
   formatRial,
   generateQrSvg,
   gregorianToJalali,
+  hasActiveCaseInvoiceJournal,
   hasEnteredTestValue,
   imageDataUrlFromBase64,
   isBankAccountCode,
@@ -1666,6 +1669,87 @@ test("resolveInspectionAppendicesList orders multiple plans and licenses and res
   assert.equal(offAll.plans.length, 0);
   assert.equal(offAll.licenses.length, 0);
 });
+
+test("Partner withdrawal 3200 preserves Balance Sheet equation in both computeFinancialSummary and computeFinancialStatements", () => {
+  const journals = [
+    {
+      id: "j1", entryNo: 1, dateShamsi: "1405/01/01", voided: false,
+      lines: [
+        { accountCode: "1100", debit: 2000000000, credit: 0 },
+        { accountCode: "3100", debit: 0, credit: 2000000000 }
+      ]
+    },
+    {
+      id: "j2", entryNo: 2, dateShamsi: "1405/09/25", voided: false,
+      lines: [
+        { accountCode: "3200", debit: 1000000000, credit: 0 },
+        { accountCode: "1100", debit: 0, credit: 1000000000 }
+      ]
+    }
+  ];
+  const summary = computeFinancialSummary(journals);
+  assert.equal(summary.totalAssets, 1000000000);
+  assert.equal(summary.totalLiabilities, 0);
+  assert.equal(summary.totalEquity, 1000000000);
+  assert.equal(summary.totalAssets, summary.totalLiabilities + summary.totalEquity);
+
+  const fsRes = computeFinancialStatements(journals);
+  assert.equal(fsRes.totalAssets, 1000000000);
+  assert.equal(fsRes.totalEquity, 1000000000);
+  assert.equal(fsRes.totalAssets, fsRes.totalLiabilities + fsRes.totalEquity);
+});
+
+test("Case invoice accrual helpers detect missing journals with word boundaries, reversal netting, and settle tafzili to zero", () => {
+  const c108 = {
+    id: "c108", caseNo: "P-1405-108", clientId: "cli_panah", clientName: "پناه صنعت پارت",
+    serviceName: "ارزیابی ایمنی", costCenter: "INSPECTION", stage: 4,
+    netAmount: 440956818, vatAmount: 44095682, paidAmount: 485052500
+  };
+  const c1 = { id: "c1", caseNo: "P-1405-1", clientId: "cli_other", stage: 1, netAmount: 10000000, vatAmount: 0 };
+  const c10 = { id: "c10", caseNo: "P-1405-10", clientId: "cli_other", stage: 1, netAmount: 20000000, vatAmount: 0 };
+
+  const journals = [
+    {
+      id: "j83", entryNo: 83, dateShamsi: "1405/09/25", voided: false,
+      memo: "دریافت وجه پرونده P-1405-108", refNo: "P-1405-108",
+      lines: [
+        { accountCode: "1100", debit: 485052500, credit: 0 },
+        { accountCode: "1200", debit: 0, credit: 485052500, tafziliId: "cli_panah", tafziliType: "CLIENT", tafziliName: "پناه صنعت پارت" }
+      ]
+    },
+    {
+      id: "j90", entryNo: 90, dateShamsi: "1405/09/25", voided: false,
+      memo: "تأیید فاکتور پرونده P-1405-10", refNo: "",
+      lines: [
+        { accountCode: "1200", debit: 20000000, credit: 0 },
+        { accountCode: "4100", debit: 0, credit: 20000000 }
+      ]
+    }
+  ];
+
+  const missing = findCasesMissingInvoiceJournal([c108, c1, c10], journals);
+  assert.deepEqual(missing.map((c) => c.caseNo), ["P-1405-108", "P-1405-1"]);
+
+  const fixLines = buildCaseInvoiceJournalLines(c108, "INSPECTION");
+  assert.equal(isJournalBalanced(fixLines), true);
+  assert.equal(fixLines[0].tafziliId, "cli_panah");
+
+  const repaired = [...journals, { id: "j_fix", entryNo: 91, dateShamsi: "1405/09/25", voided: false, memo: "فاکتور P-1405-108", refNo: "P-1405-108", lines: fixLines }];
+  assert.equal(hasActiveCaseInvoiceJournal(repaired, c108), true);
+  const stmt = computeTafziliStatement({ journals: repaired, tafziliId: "cli_panah" });
+  assert.equal(stmt[stmt.length - 1].runningBalance, 0);
+
+  // Reversal entry reduces net accrual count to 0
+  const reversed = [...repaired, {
+    id: "j_rev", entryNo: 92, dateShamsi: "1405/09/26", voided: false, memo: "ابطال P-1405-108", refNo: "P-1405-108",
+    lines: [
+      { accountCode: "4100", debit: 440956818, credit: 0 },
+      { accountCode: "1200", debit: 0, credit: 440956818 }
+    ]
+  }];
+  assert.equal(hasActiveCaseInvoiceJournal(reversed, c108), false);
+});
+
 
 
 

@@ -784,6 +784,7 @@ private fun SubLedgersTab(
                         clients = clients,
                         suppliers = suppliers,
                         staff = staff,
+                        cases = cases,
                         defaultDate = defaultDate
                     )
                 }

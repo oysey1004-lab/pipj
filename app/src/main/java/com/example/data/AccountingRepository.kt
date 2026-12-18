@@ -841,7 +841,7 @@ class AccountingRepository(
             val assets = tb.filter { it.nature == AccountNature.ASSET }.sumOf { it.netBalance }
             val liabilities = tb.filter { it.nature == AccountNature.LIABILITY }.sumOf { it.netBalance }
             val netProfit = revTotal - expTotal
-            val equity = (bal("3100") + bal("3300") + bal("3400") - bal("3200")) + netProfit
+            val equity = (bal("3100") + bal("3300") + bal("3400") + bal("3200")) + netProfit
             val vatNet = bal("2300") - bal("1400")
 
             return FinancialSummary(

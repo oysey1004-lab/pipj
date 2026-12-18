@@ -85,6 +85,7 @@ import com.example.model.TestResultItem
 import com.example.model.TrainingCourse
 import com.example.model.UserRole
 import com.example.model.Workspace
+import com.example.model.buildCaseInvoiceJournalLines
 import com.example.model.buildDepreciationJournalLines
 import com.example.model.buildOpeningBalanceJournalLines
 import com.example.model.buildMoadianInvoiceRows
@@ -103,6 +104,8 @@ import com.example.model.computeAssetAnnualDepreciation
 import com.example.model.computeContractPnl
 import com.example.model.computeMultiColumnTrialBalance
 import com.example.model.computePayrollSlip
+import com.example.model.findCasesMissingInvoiceJournal
+import com.example.model.hasActiveCaseInvoiceJournal
 import com.example.model.nextCaseSequence
 import com.example.model.nextContractCode
 import com.example.model.nextMinuteNumber
@@ -1492,64 +1495,143 @@ class MainAppViewModel(
         }
     }
 
+    private fun resolveCaseCostCenter(caseItem: InspectionCase): CostCenter =
+        if (caseItem.contractId.isNotBlank()) {
+            contractsState.value.items().firstOrNull { it.id == caseItem.contractId }?.costCenterEnum()
+                ?: caseItem.costCenterEnum()
+        } else caseItem.costCenterEnum()
+
     fun confirmAndInvoiceCase(caseItem: InspectionCase) {
         if (!canManageCaseFinance) {
             _toastMessage.value = "صدور فاکتور قطعی نیازمند دسترسی مالی پرونده است."
             return
         }
         val liveCase = casesState.value.items().firstOrNull { it.id == caseItem.id } ?: caseItem
-        if (liveCase.stage >= 1) return
+        val alreadyHasJournal = hasActiveCaseInvoiceJournal(journalsState.value.items(), liveCase)
+        if (liveCase.stage >= 1 && alreadyHasJournal) return
         val today = effectiveDateShamsi()
-        if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
+        val invoiceDate = liveCase.invoiceDateShamsi.ifBlank { today }
+        if (workspace.lockDateShamsi.isNotBlank() && invoiceDate <= workspace.lockDateShamsi) {
             _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است و صدور فاکتور در آن مجاز نیست."
             return
         }
         viewModelScope.launch {
-            val due = liveCase.invoiceDueShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(today, 30) }
+            val due = liveCase.invoiceDueShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(invoiceDate, 30) }
+            val newStage = maxOf(liveCase.stage, 1)
+            val lines = if (!alreadyHasJournal) {
+                buildCaseInvoiceJournalLines(liveCase, resolveCaseCostCenter(liveCase))
+            } else emptyList()
+            var journalFailedMsg: String? = null
+            if (lines.size >= 2) {
+                val jRes = acctRepo.postJournalEntry(
+                    wsId = wsId,
+                    financeUids = workspace.financeUids(),
+                    lockDateShamsi = workspace.lockDateShamsi,
+                    entryNo = nextJournalNo(),
+                    dateShamsi = invoiceDate,
+                    memo = "صدور فاکتور پرونده ${liveCase.caseNo} (${liveCase.clientName})",
+                    costCenter = resolveCaseCostCenter(liveCase),
+                    lines = lines,
+                    refNo = liveCase.caseNo,
+                    contractId = liveCase.contractId,
+                    contractCode = liveCase.contractCode
+                )
+                if (jRes.isFailure) {
+                    journalFailedMsg = jRes.exceptionOrNull()?.toPersianFirestoreMessage()
+                }
+            }
+            if (journalFailedMsg != null) {
+                _toastMessage.value = "ثبت سند فاکتور در دفتر روزنامه ناموفق بود: $journalFailedMsg"
+                return@launch
+            }
             val res = opsRepo.updateCaseFields(
                 wsId,
                 liveCase.id,
                 mapOf(
-                    "stage" to 1,
-                    "invoiceDateShamsi" to today,
+                    "stage" to newStage,
+                    "invoiceDateShamsi" to invoiceDate,
                     "invoiceDueShamsi" to due
                 )
             )
             if (res.isSuccess) {
-                if (liveCase.totalAmount() > 0.0) {
-                    val revAcc = if (liveCase.costCenterEnum() == CostCenter.TRAINING) "4200" else "4100"
-                    val cliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
-                    val lines = mutableListOf(
-                        JournalLine("1200", liveCase.totalAmount(), 0.0, "بدهکار کارفرما: ${liveCase.clientName}", tafziliId = liveCase.clientId, tafziliType = cliType, tafziliName = liveCase.clientName)
-                    )
-                    if (liveCase.netAmount > 0.0) {
-                        lines += JournalLine(revAcc, 0.0, liveCase.netAmount, "درآمد ${liveCase.serviceName}")
-                    }
-                    if (liveCase.vatAmount > 0.0) {
-                        lines += JournalLine("2300", 0.0, liveCase.vatAmount, "مالیات ارزش افزوده")
-                    }
-                    if (lines.size >= 2) {
-                        acctRepo.postJournalEntry(
-                            wsId = wsId,
-                            financeUids = workspace.financeUids(),
-                            lockDateShamsi = workspace.lockDateShamsi,
-                            entryNo = nextJournalNo(),
-                            dateShamsi = today,
-                            memo = "صدور فاکتور پرونده ${liveCase.caseNo} (${liveCase.clientName})",
-                            costCenter = liveCase.costCenterEnum(),
-                            lines = lines,
-                            refNo = liveCase.caseNo,
-                            contractId = liveCase.contractId,
-                            contractCode = liveCase.contractCode
-                        )
-                    }
-                }
-                val updatedCase = liveCase.copy(stage = 1, invoiceDateShamsi = today, invoiceDueShamsi = due)
+                val updatedCase = liveCase.copy(stage = newStage, invoiceDateShamsi = invoiceDate, invoiceDueShamsi = due)
                 launchLiveArchive { ctx -> archiveCaseFinancialAndContractPdf(ctx, updatedCase) }
                 _toastMessage.value = "پرونده تأیید، فاکتور رسمی در بایگانی ذخیره و سند فروش ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
             }
+        }
+    }
+
+    fun repairMissingCaseInvoiceJournals(targetCases: List<InspectionCase>? = null) {
+        if (!canAccessAccounting) {
+            _toastMessage.value = "اصلاح اسناد فاکتور نیازمند دسترسی حسابداری است."
+            return
+        }
+        val missing = (targetCases ?: findCasesMissingInvoiceJournal(
+            casesState.value.items(),
+            journalsState.value.items()
+        )).filter { c ->
+            (c.stage >= 1 || c.paidAmount > 0.0) &&
+                c.totalAmount() > 0.0 &&
+                !hasActiveCaseInvoiceJournal(journalsState.value.items(), c)
+        }
+        if (missing.isEmpty()) {
+            _toastMessage.value = "هیچ پرونده تأییدشده یا پرداخت‌شده‌ای بدون سند فاکتور یافت نشد."
+            return
+        }
+        val today = effectiveDateShamsi()
+        viewModelScope.launch {
+            var nextNo = nextJournalNo()
+            var fixed = 0
+            var failed = 0
+            var skippedLocked = 0
+            for (c in missing) {
+                val invDate = c.invoiceDateShamsi.ifBlank { c.dateShamsi.ifBlank { today } }
+                val effectiveDate = if (workspace.lockDateShamsi.isNotBlank() && invDate <= workspace.lockDateShamsi) {
+                    if (today > workspace.lockDateShamsi) today else {
+                        skippedLocked++
+                        continue
+                    }
+                } else invDate
+                val cc = resolveCaseCostCenter(c)
+                val lines = buildCaseInvoiceJournalLines(c, cc)
+                if (lines.size < 2) continue
+                val jRes = acctRepo.postJournalEntry(
+                    wsId = wsId,
+                    financeUids = workspace.financeUids(),
+                    lockDateShamsi = workspace.lockDateShamsi,
+                    entryNo = nextNo++,
+                    dateShamsi = effectiveDate,
+                    memo = "صدور فاکتور پرونده ${c.caseNo} (${c.clientName})",
+                    costCenter = cc,
+                    lines = lines,
+                    refNo = c.caseNo,
+                    contractId = c.contractId,
+                    contractCode = c.contractCode
+                )
+                if (jRes.isSuccess) {
+                    fixed++
+                    if (c.invoiceDateShamsi.isBlank()) {
+                        opsRepo.updateCaseFields(
+                            wsId,
+                            c.id,
+                            mapOf(
+                                "stage" to maxOf(c.stage, 1),
+                                "invoiceDateShamsi" to effectiveDate,
+                                "invoiceDueShamsi" to c.invoiceDueShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(effectiveDate, 30) }
+                            )
+                        )
+                    }
+                } else {
+                    failed++
+                }
+            }
+            _toastMessage.value = buildString {
+                if (fixed > 0) append(ShamsiCalendar.toPersianDigits("سند فاکتور $fixed پرونده با موفقیت ثبت و کارتکس اشخاص اصلاح شد."))
+                if (skippedLocked > 0) append(ShamsiCalendar.toPersianDigits(" ($skippedLocked پرونده به دلیل قفل بودن دوره مالی رد شد.)"))
+                if (failed > 0) append(ShamsiCalendar.toPersianDigits(" ($failed مورد با خطا مواجه شد.)"))
+            }.ifBlank { "عملیات اصلاح انجام نشد." }
         }
     }
 
@@ -1573,46 +1655,88 @@ class MainAppViewModel(
             return
         }
         viewModelScope.launch {
+            // Safety: if stage jumped from 0 -> 2/3/4 without posting invoice accrual, post it first so client AR nets properly.
+            var entryNo = nextJournalNo()
+            val needsInvoiceAccrual = liveCase.totalAmount() > 0.0 &&
+                !hasActiveCaseInvoiceJournal(journalsState.value.items(), liveCase)
+            var invDate = liveCase.invoiceDateShamsi
+            if (needsInvoiceAccrual) {
+                invDate = liveCase.invoiceDateShamsi.ifBlank { today }
+                val cc = resolveCaseCostCenter(liveCase)
+                val invLines = buildCaseInvoiceJournalLines(liveCase, cc)
+                if (invLines.size >= 2) {
+                    val invRes = acctRepo.postJournalEntry(
+                        wsId = wsId,
+                        financeUids = workspace.financeUids(),
+                        lockDateShamsi = workspace.lockDateShamsi,
+                        entryNo = entryNo++,
+                        dateShamsi = invDate,
+                        memo = "صدور فاکتور پرونده ${liveCase.caseNo} (${liveCase.clientName})",
+                        costCenter = cc,
+                        lines = invLines,
+                        refNo = liveCase.caseNo,
+                        contractId = liveCase.contractId,
+                        contractCode = liveCase.contractCode
+                    )
+                    if (invRes.isFailure) {
+                        _toastMessage.value = "ثبت خودکار سند فاکتور پیش از دریافت ناموفق بود: ${invRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                        return@launch
+                    }
+                }
+            }
+            val payJournalRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = entryNo,
+                dateShamsi = today,
+                memo = "دریافت وجه بابت پرونده ${liveCase.caseNo} ($method)",
+                costCenter = resolveCaseCostCenter(liveCase),
+                lines = listOf(
+                    JournalLine("1100", amount, 0.0, method),
+                    JournalLine(
+                        "1200",
+                        0.0,
+                        amount,
+                        liveCase.clientName,
+                        tafziliId = liveCase.clientId,
+                        tafziliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else "",
+                        tafziliName = liveCase.clientName
+                    )
+                ),
+                refNo = refNo.ifBlank { liveCase.caseNo },
+                contractId = liveCase.contractId,
+                contractCode = liveCase.contractCode
+            )
+            if (payJournalRes.isFailure) {
+                _toastMessage.value = "ثبت سند دریافت در دفتر روزنامه ناموفق بود: ${payJournalRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                return@launch
+            }
             val newPayments = liveCase.payments + PaymentRecord(today, amount, method, refNo)
             val newPaid = liveCase.paidAmount + amount
-            val res = opsRepo.updateCaseFields(
-                wsId,
-                liveCase.id,
-                mapOf(
-                    "paidAmount" to newPaid,
-                    "payments" to newPayments.map { it.toMap() }
-                )
+            val caseUpdates = mutableMapOf<String, Any?>(
+                "paidAmount" to newPaid,
+                "payments" to newPayments.map { it.toMap() }
             )
+            if (needsInvoiceAccrual && liveCase.invoiceDateShamsi.isBlank()) {
+                caseUpdates["invoiceDateShamsi"] = invDate
+                caseUpdates["invoiceDueShamsi"] = liveCase.invoiceDueShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(invDate, 30) }
+            }
+            val res = opsRepo.updateCaseFields(wsId, liveCase.id, caseUpdates)
             if (res.isSuccess) {
-                acctRepo.postJournalEntry(
-                    wsId = wsId,
-                    financeUids = workspace.financeUids(),
-                    lockDateShamsi = workspace.lockDateShamsi,
-                    entryNo = nextJournalNo(),
-                    dateShamsi = today,
-                    memo = "دریافت وجه بابت پرونده ${liveCase.caseNo} ($method)",
-                    costCenter = liveCase.costCenterEnum(),
-                    lines = listOf(
-                        JournalLine("1100", amount, 0.0, method),
-                        JournalLine(
-                            "1200",
-                            0.0,
-                            amount,
-                            liveCase.clientName,
-                            tafziliId = liveCase.clientId,
-                            tafziliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else "",
-                            tafziliName = liveCase.clientName
-                        )
-                    ),
-                    refNo = refNo.ifBlank { liveCase.caseNo },
-                    contractId = liveCase.contractId,
-                    contractCode = liveCase.contractCode
+                val updatedCase = liveCase.copy(
+                    paidAmount = newPaid,
+                    payments = newPayments,
+                    invoiceDateShamsi = invDate.ifBlank { liveCase.invoiceDateShamsi }
                 )
-                val updatedCase = liveCase.copy(paidAmount = newPaid, payments = newPayments)
                 launchLiveArchive { ctx -> archiveCaseFinancialPdf(ctx, updatedCase) }
-                _toastMessage.value = "دریافت مبلغ ${ShamsiCalendar.formatRial(amount)} ثبت شد."
+                _toastMessage.value = if (needsInvoiceAccrual) {
+                    "سند فاکتور و دریافت مبلغ ${ShamsiCalendar.formatRial(amount)} هر دو با موفقیت ثبت شدند."
+                } else {
+                    "دریافت مبلغ ${ShamsiCalendar.formatRial(amount)} ثبت شد."
+                }
             } else {
-                res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
+                res.onFailure { _toastMessage.value = "سند حسابداری ثبت شد اما به‌روزرسانی پرونده ناموفق بود: ${it.toPersianFirestoreMessage()}" }
             }
         }
     }
@@ -1630,6 +1754,34 @@ class MainAppViewModel(
         val liveCase = casesState.value.items().firstOrNull { it.id == caseItem.id } ?: caseItem
         val target = liveCase.payments.getOrNull(paymentIndex) ?: return
         viewModelScope.launch {
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = today,
+                memo = "ابطال دریافت وجه پرونده ${liveCase.caseNo} (${target.method})",
+                costCenter = resolveCaseCostCenter(liveCase),
+                lines = listOf(
+                    JournalLine(
+                        "1200",
+                        target.amount,
+                        0.0,
+                        "برگشت بدهی ${liveCase.clientName}",
+                        tafziliId = liveCase.clientId,
+                        tafziliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else "",
+                        tafziliName = liveCase.clientName
+                    ),
+                    JournalLine("1100", 0.0, target.amount, "برگشت از بانک/صندوق")
+                ),
+                refNo = target.refNo.ifBlank { liveCase.caseNo },
+                contractId = liveCase.contractId,
+                contractCode = liveCase.contractCode
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = "ثبت سند برگشت دریافت ناموفق بود: ${jRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                return@launch
+            }
             val updatedPayments = liveCase.payments.toMutableList().apply { removeAt(paymentIndex) }
             val updatedPaid = (liveCase.paidAmount - target.amount).coerceAtLeast(0.0)
             val res = opsRepo.updateCaseFields(
@@ -1641,30 +1793,6 @@ class MainAppViewModel(
                 )
             )
             if (res.isSuccess) {
-                acctRepo.postJournalEntry(
-                    wsId = wsId,
-                    financeUids = workspace.financeUids(),
-                    lockDateShamsi = workspace.lockDateShamsi,
-                    entryNo = nextJournalNo(),
-                    dateShamsi = today,
-                    memo = "ابطال دریافت وجه پرونده ${liveCase.caseNo} (${target.method})",
-                    costCenter = liveCase.costCenterEnum(),
-                    lines = listOf(
-                        JournalLine(
-                            "1200",
-                            target.amount,
-                            0.0,
-                            "برگشت بدهی ${liveCase.clientName}",
-                            tafziliId = liveCase.clientId,
-                            tafziliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else "",
-                            tafziliName = liveCase.clientName
-                        ),
-                        JournalLine("1100", 0.0, target.amount, "برگشت از بانک/صندوق")
-                    ),
-                    refNo = target.refNo.ifBlank { liveCase.caseNo },
-                    contractId = liveCase.contractId,
-                    contractCode = liveCase.contractCode
-                )
                 val updatedCase = liveCase.copy(paidAmount = updatedPaid, payments = updatedPayments)
                 launchLiveArchive { ctx -> archiveCaseFinancialPdf(ctx, updatedCase) }
                 _toastMessage.value = "دریافت مبلغ ${ShamsiCalendar.formatRial(target.amount)} ابطال و سند برگشتی ثبت شد."
@@ -1691,6 +1819,50 @@ class MainAppViewModel(
             return
         }
         viewModelScope.launch {
+            val hasInvoiceAccrual = hasActiveCaseInvoiceJournal(journalsState.value.items(), liveCase)
+            if (hasInvoiceAccrual && liveCase.totalAmount() > 0.0) {
+                val cc = resolveCaseCostCenter(liveCase)
+                val revAcc = when (cc) {
+                    CostCenter.TRAINING -> "4200"
+                    CostCenter.CONTRACTING -> "4300"
+                    else -> "4100"
+                }
+                val lines = mutableListOf<JournalLine>()
+                if (liveCase.netAmount > 0.0) {
+                    lines += JournalLine(revAcc, liveCase.netAmount, 0.0, "برگشت درآمد فاکتور ${liveCase.caseNo}")
+                }
+                if (liveCase.vatAmount > 0.0) {
+                    lines += JournalLine("2300", liveCase.vatAmount, 0.0, "برگشت مالیات ارزش افزوده")
+                }
+                lines += JournalLine(
+                    "1200",
+                    0.0,
+                    liveCase.totalAmount(),
+                    "برگشت بدهی کارفرما ${liveCase.clientName}",
+                    tafziliId = liveCase.clientId,
+                    tafziliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else "",
+                    tafziliName = liveCase.clientName
+                )
+                if (lines.size >= 2) {
+                    val jRes = acctRepo.postJournalEntry(
+                        wsId = wsId,
+                        financeUids = workspace.financeUids(),
+                        lockDateShamsi = workspace.lockDateShamsi,
+                        entryNo = nextJournalNo(),
+                        dateShamsi = today,
+                        memo = "ابطال و برگشت فاکتور پرونده ${liveCase.caseNo} به پیش‌فاکتور",
+                        costCenter = cc,
+                        lines = lines,
+                        refNo = liveCase.caseNo,
+                        contractId = liveCase.contractId,
+                        contractCode = liveCase.contractCode
+                    )
+                    if (jRes.isFailure) {
+                        _toastMessage.value = "ثبت سند برگشت فاکتور ناموفق بود: ${jRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                        return@launch
+                    }
+                }
+            }
             val res = opsRepo.updateCaseFields(
                 wsId,
                 liveCase.id,
@@ -1701,43 +1873,13 @@ class MainAppViewModel(
                 )
             )
             if (res.isSuccess) {
-                if (liveCase.totalAmount() > 0.0) {
-                    val revAcc = if (liveCase.costCenterEnum() == CostCenter.TRAINING) "4200" else "4100"
-                    val lines = mutableListOf<JournalLine>()
-                    if (liveCase.netAmount > 0.0) {
-                        lines += JournalLine(revAcc, liveCase.netAmount, 0.0, "برگشت درآمد فاکتور ${liveCase.caseNo}")
-                    }
-                    if (liveCase.vatAmount > 0.0) {
-                        lines += JournalLine("2300", liveCase.vatAmount, 0.0, "برگشت مالیات ارزش افزوده")
-                    }
-                    lines += JournalLine(
-                        "1200",
-                        0.0,
-                        liveCase.totalAmount(),
-                        "برگشت بدهی کارفرما ${liveCase.clientName}",
-                        tafziliId = liveCase.clientId,
-                        tafziliType = if (liveCase.clientId.isNotBlank()) TafziliPartyType.CLIENT.name else "",
-                        tafziliName = liveCase.clientName
-                    )
-                    if (lines.size >= 2) {
-                        acctRepo.postJournalEntry(
-                            wsId = wsId,
-                            financeUids = workspace.financeUids(),
-                            lockDateShamsi = workspace.lockDateShamsi,
-                            entryNo = nextJournalNo(),
-                            dateShamsi = today,
-                            memo = "ابطال و برگشت فاکتور پرونده ${liveCase.caseNo} به پیش‌فاکتور",
-                            costCenter = liveCase.costCenterEnum(),
-                            lines = lines,
-                            refNo = liveCase.caseNo,
-                            contractId = liveCase.contractId,
-                            contractCode = liveCase.contractCode
-                        )
-                    }
-                }
                 val updatedCase = liveCase.copy(stage = 0, invoiceDateShamsi = "", invoiceDueShamsi = "")
                 launchLiveArchive { ctx -> archiveCaseFinancialAndContractPdf(ctx, updatedCase) }
-                _toastMessage.value = "فاکتور پرونده با ثبت سند برگشتی به مرحله پیش‌فاکتور بازگشت."
+                _toastMessage.value = if (hasInvoiceAccrual) {
+                    "فاکتور پرونده با ثبت سند برگشتی به مرحله پیش‌فاکتور بازگشت."
+                } else {
+                    "پرونده به مرحله پیش‌فاکتور بازگشت (سند فروش فعالی برای برگشت وجود نداشت)."
+                }
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
             }
@@ -1826,6 +1968,29 @@ class MainAppViewModel(
                 dateShamsi = expDate
             )
             val newTotal = newExpenses.sumOf { it.amount.coerceAtLeast(0.0) }
+            if (canAccessAccounting) {
+                val resolvedCostCenter = resolveCaseCostCenter(liveCase)
+                val jRes = acctRepo.postJournalEntry(
+                    wsId = wsId,
+                    financeUids = workspace.financeUids(),
+                    lockDateShamsi = workspace.lockDateShamsi,
+                    entryNo = nextJournalNo(),
+                    dateShamsi = expDate,
+                    memo = "هزینه پروژه پرونده ${liveCase.caseNo}: $cleanTitle",
+                    costCenter = resolvedCostCenter,
+                    lines = listOf(
+                        JournalLine("5300", amount, 0.0, cleanTitle),
+                        JournalLine("1100", 0.0, amount, "پرداخت از بانک/صندوق (${liveCase.caseNo})")
+                    ),
+                    refNo = liveCase.caseNo,
+                    contractId = liveCase.contractId,
+                    contractCode = liveCase.contractCode
+                )
+                if (jRes.isFailure) {
+                    jRes.onFailure { _toastMessage.value = "ثبت سند هزینه پروژه انجام نشد: ${it.toPersianFirestoreMessage()}" }
+                    return@launch
+                }
+            }
             val res = opsRepo.updateCaseFields(
                 wsId,
                 liveCase.id,
@@ -1835,29 +2000,7 @@ class MainAppViewModel(
                 )
             )
             if (res.isSuccess) {
-                if (canAccessAccounting) {
-                    val resolvedCostCenter = if (liveCase.contractId.isNotBlank()) {
-                        contractsState.value.items().firstOrNull { it.id == liveCase.contractId }?.costCenterEnum()
-                            ?: liveCase.costCenterEnum()
-                    } else liveCase.costCenterEnum()
-                    acctRepo.postJournalEntry(
-                        wsId = wsId,
-                        financeUids = workspace.financeUids(),
-                        lockDateShamsi = workspace.lockDateShamsi,
-                        entryNo = nextJournalNo(),
-                        dateShamsi = expDate,
-                        memo = "هزینه پروژه پرونده ${liveCase.caseNo}: $cleanTitle",
-                        costCenter = resolvedCostCenter,
-                        lines = listOf(
-                            JournalLine("5300", amount, 0.0, cleanTitle),
-                            JournalLine("1100", 0.0, amount, "پرداخت از بانک/صندوق (${liveCase.caseNo})")
-                        ),
-                        refNo = liveCase.caseNo,
-                        contractId = liveCase.contractId,
-                        contractCode = liveCase.contractCode
-                    )
-                }
-                _toastMessage.value = "هزینه پروژه در پرونده و دفتر کل ثبت شد."
+                _toastMessage.value = if (canAccessAccounting) "هزینه پروژه در پرونده و دفتر کل ثبت شد." else "هزینه پروژه در پرونده ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
             }
@@ -1881,6 +2024,29 @@ class MainAppViewModel(
         viewModelScope.launch {
             val newExpenses = liveCase.caseExpenses.filterIndexed { idx, _ -> idx != index }
             val newTotal = newExpenses.sumOf { it.amount.coerceAtLeast(0.0) }
+            if (canAccessAccounting && target.amount > 0.0) {
+                val resolvedCostCenter = resolveCaseCostCenter(liveCase)
+                val jRes = acctRepo.postJournalEntry(
+                    wsId = wsId,
+                    financeUids = workspace.financeUids(),
+                    lockDateShamsi = workspace.lockDateShamsi,
+                    entryNo = nextJournalNo(),
+                    dateShamsi = today,
+                    memo = "برگشت/حذف هزینه پروژه پرونده ${liveCase.caseNo}: ${target.title}",
+                    costCenter = resolvedCostCenter,
+                    lines = listOf(
+                        JournalLine("1100", target.amount, 0.0, "برگشت هزینه ${liveCase.caseNo}"),
+                        JournalLine("5300", 0.0, target.amount, target.title)
+                    ),
+                    refNo = liveCase.caseNo,
+                    contractId = liveCase.contractId,
+                    contractCode = liveCase.contractCode
+                )
+                if (jRes.isFailure) {
+                    jRes.onFailure { _toastMessage.value = "ثبت سند برگشتی هزینه انجام نشد: ${it.toPersianFirestoreMessage()}" }
+                    return@launch
+                }
+            }
             val res = opsRepo.updateCaseFields(
                 wsId,
                 liveCase.id,
@@ -1890,29 +2056,7 @@ class MainAppViewModel(
                 )
             )
             if (res.isSuccess) {
-                if (canAccessAccounting && target.amount > 0.0) {
-                    val resolvedCostCenter = if (liveCase.contractId.isNotBlank()) {
-                        contractsState.value.items().firstOrNull { it.id == liveCase.contractId }?.costCenterEnum()
-                            ?: liveCase.costCenterEnum()
-                    } else liveCase.costCenterEnum()
-                    acctRepo.postJournalEntry(
-                        wsId = wsId,
-                        financeUids = workspace.financeUids(),
-                        lockDateShamsi = workspace.lockDateShamsi,
-                        entryNo = nextJournalNo(),
-                        dateShamsi = today,
-                        memo = "برگشت/حذف هزینه پروژه پرونده ${liveCase.caseNo}: ${target.title}",
-                        costCenter = resolvedCostCenter,
-                        lines = listOf(
-                            JournalLine("1100", target.amount, 0.0, "برگشت هزینه ${liveCase.caseNo}"),
-                            JournalLine("5300", 0.0, target.amount, target.title)
-                        ),
-                        refNo = liveCase.caseNo,
-                        contractId = liveCase.contractId,
-                        contractCode = liveCase.contractCode
-                    )
-                }
-                _toastMessage.value = "هزینه پروژه حذف و سند برگشتی ثبت شد."
+                _toastMessage.value = if (canAccessAccounting && target.amount > 0.0) "هزینه پروژه حذف و سند برگشتی ثبت شد." else "هزینه پروژه حذف شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
             }
@@ -4128,32 +4272,36 @@ class MainAppViewModel(
         val liveCourse = coursesState.value.items().firstOrNull { it.id == course.id } ?: course
         viewModelScope.launch {
             val newExpenses = liveCourse.courseExpenses + CourseExpense(title.trim(), amount, today)
+            val resolvedCostCenter = if (liveCourse.contractId.isNotBlank()) {
+                contractsState.value.items().firstOrNull { it.id == liveCourse.contractId }?.costCenterEnum()
+                    ?: CostCenter.TRAINING
+            } else CostCenter.TRAINING
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = today,
+                memo = "هزینه دوره ${liveCourse.title}: ${title.trim()}",
+                costCenter = resolvedCostCenter,
+                lines = listOf(
+                    JournalLine("5300", amount, 0.0, title.trim()),
+                    JournalLine("1100", 0.0, amount, "پرداخت از بانک/صندوق")
+                ),
+                refNo = liveCourse.courseCode,
+                contractId = liveCourse.contractId,
+                contractCode = liveCourse.contractCode
+            )
+            if (jRes.isFailure) {
+                jRes.onFailure { _toastMessage.value = "ثبت سند هزینه دوره انجام نشد: ${it.toPersianFirestoreMessage()}" }
+                return@launch
+            }
             val res = opsRepo.updateCourseFields(
                 wsId,
                 liveCourse.id,
                 mapOf("courseExpenses" to newExpenses.map { it.toMap() })
             )
             if (res.isSuccess) {
-                val resolvedCostCenter = if (liveCourse.contractId.isNotBlank()) {
-                    contractsState.value.items().firstOrNull { it.id == liveCourse.contractId }?.costCenterEnum()
-                        ?: CostCenter.TRAINING
-                } else CostCenter.TRAINING
-                acctRepo.postJournalEntry(
-                    wsId = wsId,
-                    financeUids = workspace.financeUids(),
-                    lockDateShamsi = workspace.lockDateShamsi,
-                    entryNo = nextJournalNo(),
-                    dateShamsi = today,
-                    memo = "هزینه دوره ${liveCourse.title}: ${title.trim()}",
-                    costCenter = resolvedCostCenter,
-                    lines = listOf(
-                        JournalLine("5300", amount, 0.0, title.trim()),
-                        JournalLine("1100", 0.0, amount, "پرداخت از بانک/صندوق")
-                    ),
-                    refNo = liveCourse.courseCode,
-                    contractId = liveCourse.contractId,
-                    contractCode = liveCourse.contractCode
-                )
                 _toastMessage.value = "هزینه دوره در سود و زیان دوره و دفتر کل ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -4468,6 +4616,34 @@ class MainAppViewModel(
             val invNo = inv.invoiceNo.ifBlank { liveCourse.nextPartyInvoiceNo() }
             val due = inv.invoiceDueShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(today, 30) }
             val party = inv.partyName.ifBlank { "فراگیران دوره ${liveCourse.title}" }
+            val tId = inv.clientId.ifBlank { inv.attendeeId }
+            val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
+            val lines = mutableListOf(
+                JournalLine("1200", inv.totalAmount(), 0.0, "بدهکار: $party", tafziliId = tId, tafziliType = tType, tafziliName = party)
+            )
+            if (inv.netAmount > 0.0) {
+                lines += JournalLine("4200", 0.0, inv.netAmount, "درآمد آموزش ${liveCourse.title} ($party)")
+            }
+            if (inv.vatAmount > 0.0) {
+                lines += JournalLine("2300", 0.0, inv.vatAmount, "مالیات ارزش افزوده آموزش")
+            }
+            if (lines.size >= 2) {
+                val jRes = acctRepo.postJournalEntry(
+                    wsId = wsId,
+                    financeUids = workspace.financeUids(),
+                    lockDateShamsi = workspace.lockDateShamsi,
+                    entryNo = nextJournalNo(),
+                    dateShamsi = today,
+                    memo = "صدور فاکتور دوره $invNo ($party)",
+                    costCenter = CostCenter.TRAINING,
+                    lines = lines,
+                    refNo = invNo
+                )
+                if (jRes.isFailure) {
+                    _toastMessage.value = "ثبت سند فاکتور دوره ناموفق بود: ${jRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                    return@launch
+                }
+            }
             list[idx] = inv.copy(
                 invoiceNo = invNo,
                 invoiceStage = 1,
@@ -4480,30 +4656,6 @@ class MainAppViewModel(
                 buildCourseInvoicesSummaryUpdate(list, liveCourse)
             )
             if (res.isSuccess) {
-                val tId = inv.clientId.ifBlank { inv.attendeeId }
-                val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
-                val lines = mutableListOf(
-                    JournalLine("1200", inv.totalAmount(), 0.0, "بدهکار: $party", tafziliId = tId, tafziliType = tType, tafziliName = party)
-                )
-                if (inv.netAmount > 0.0) {
-                    lines += JournalLine("4200", 0.0, inv.netAmount, "درآمد آموزش ${liveCourse.title} ($party)")
-                }
-                if (inv.vatAmount > 0.0) {
-                    lines += JournalLine("2300", 0.0, inv.vatAmount, "مالیات ارزش افزوده آموزش")
-                }
-                if (lines.size >= 2) {
-                    acctRepo.postJournalEntry(
-                        wsId = wsId,
-                        financeUids = workspace.financeUids(),
-                        lockDateShamsi = workspace.lockDateShamsi,
-                        entryNo = nextJournalNo(),
-                        dateShamsi = today,
-                        memo = "صدور فاکتور دوره $invNo ($party)",
-                        costCenter = CostCenter.TRAINING,
-                        lines = lines,
-                        refNo = invNo
-                    )
-                }
                 val updatedCourse = liveCourse.copy(courseInvoices = list)
                 val updatedInv = list[idx]
                 launchLiveArchive { ctx -> archiveCourseInvoices(ctx, updatedCourse, listOf(updatedInv)) }
@@ -4533,8 +4685,10 @@ class MainAppViewModel(
         }
         viewModelScope.launch {
             val confirmedOnes = mutableListOf<CoursePartyInvoice>()
+            var entrySeq = nextJournalNo()
+            var failedCount = 0
             for ((idx, inv) in drafts) {
-                val invNo = inv.invoiceNo.ifBlank { liveCourse.nextPartyInvoiceNo() }
+                val invNo = inv.invoiceNo.ifBlank { liveCourse.copy(courseInvoices = list).nextPartyInvoiceNo() }
                 val due = inv.invoiceDueShamsi.ifBlank { ShamsiCalendar.addDaysShamsi(today, 30) }
                 val updated = inv.copy(
                     invoiceNo = invNo,
@@ -4542,8 +4696,41 @@ class MainAppViewModel(
                     invoiceDateShamsi = today,
                     invoiceDueShamsi = due
                 )
+                val party = updated.partyName.ifBlank { liveCourse.title }
+                val tId = updated.clientId.ifBlank { updated.attendeeId }
+                val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
+                val lines = mutableListOf(
+                    JournalLine("1200", updated.totalAmount(), 0.0, "بدهکار: $party", tafziliId = tId, tafziliType = tType, tafziliName = party)
+                )
+                if (updated.netAmount > 0.0) {
+                    lines += JournalLine("4200", 0.0, updated.netAmount, "درآمد آموزش ${liveCourse.title} ($party)")
+                }
+                if (updated.vatAmount > 0.0) {
+                    lines += JournalLine("2300", 0.0, updated.vatAmount, "مالیات ارزش افزوده آموزش")
+                }
+                if (lines.size >= 2) {
+                    val jRes = acctRepo.postJournalEntry(
+                        wsId = wsId,
+                        financeUids = workspace.financeUids(),
+                        lockDateShamsi = workspace.lockDateShamsi,
+                        entryNo = entrySeq++,
+                        dateShamsi = today,
+                        memo = "صدور فاکتور دوره ${updated.invoiceNo} ($party)",
+                        costCenter = CostCenter.TRAINING,
+                        lines = lines,
+                        refNo = updated.invoiceNo
+                    )
+                    if (jRes.isFailure) {
+                        failedCount += 1
+                        continue
+                    }
+                }
                 list[idx] = updated
                 confirmedOnes += updated
+            }
+            if (confirmedOnes.isEmpty()) {
+                _toastMessage.value = "ثبت سند فاکتورهای دوره انجام نشد. لطفاً دسترسی یا وضعیت دوره مالی را بررسی کنید."
+                return@launch
             }
             val res = opsRepo.updateCourseFields(
                 wsId,
@@ -4551,37 +4738,10 @@ class MainAppViewModel(
                 buildCourseInvoicesSummaryUpdate(list, liveCourse)
             )
             if (res.isSuccess) {
-                var entrySeq = nextJournalNo()
-                for (inv in confirmedOnes) {
-                    val party = inv.partyName.ifBlank { liveCourse.title }
-                    val tId = inv.clientId.ifBlank { inv.attendeeId }
-                    val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
-                    val lines = mutableListOf(
-                        JournalLine("1200", inv.totalAmount(), 0.0, "بدهکار: $party", tafziliId = tId, tafziliType = tType, tafziliName = party)
-                    )
-                    if (inv.netAmount > 0.0) {
-                        lines += JournalLine("4200", 0.0, inv.netAmount, "درآمد آموزش ${liveCourse.title} ($party)")
-                    }
-                    if (inv.vatAmount > 0.0) {
-                        lines += JournalLine("2300", 0.0, inv.vatAmount, "مالیات ارزش افزوده آموزش")
-                    }
-                    if (lines.size >= 2) {
-                        acctRepo.postJournalEntry(
-                            wsId = wsId,
-                            financeUids = workspace.financeUids(),
-                            lockDateShamsi = workspace.lockDateShamsi,
-                            entryNo = entrySeq++,
-                            dateShamsi = today,
-                            memo = "صدور فاکتور دوره ${inv.invoiceNo} ($party)",
-                            costCenter = CostCenter.TRAINING,
-                            lines = lines,
-                            refNo = inv.invoiceNo
-                        )
-                    }
-                }
                 val updatedCourse = liveCourse.copy(courseInvoices = list)
                 launchLiveArchive { ctx -> archiveCourseInvoices(ctx, updatedCourse, confirmedOnes) }
-                _toastMessage.value = ShamsiCalendar.toPersianDigits("${confirmedOnes.size} فاکتور رسمی دوره صادر، در بایگانی ذخیره و در دفتر روزنامه ثبت شد.")
+                val failNote = if (failedCount > 0) " ($failedCount مورد ناموفق)" else ""
+                _toastMessage.value = ShamsiCalendar.toPersianDigits("${confirmedOnes.size} فاکتور رسمی دوره صادر، در بایگانی ذخیره و در دفتر روزنامه ثبت شد.$failNote")
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
             }
@@ -4623,6 +4783,26 @@ class MainAppViewModel(
             val newPaid = inv.paidAmount + amount
             val invNo = inv.invoiceNo.ifBlank { liveCourse.courseCode }
             val party = inv.partyName.ifBlank { liveCourse.title }
+            val tId = inv.clientId.ifBlank { inv.attendeeId }
+            val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = today,
+                memo = "دریافت وجه فاکتور دوره $invNo — $party ($method)",
+                costCenter = CostCenter.TRAINING,
+                lines = listOf(
+                    JournalLine("1100", amount, 0.0, method),
+                    JournalLine("1200", 0.0, amount, party, tafziliId = tId, tafziliType = tType, tafziliName = party)
+                ),
+                refNo = refNo.ifBlank { invNo }
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = "ثبت سند دریافت دوره ناموفق بود: ${jRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                return@launch
+            }
             val updatedInv = inv.copy(paidAmount = newPaid, payments = newPayments)
             list[idx] = updatedInv
 
@@ -4642,22 +4822,6 @@ class MainAppViewModel(
 
             val res = opsRepo.updateCourseFields(wsId, liveCourse.id, updatePayload)
             if (res.isSuccess) {
-                    val tId = inv.clientId.ifBlank { inv.attendeeId }
-                    val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
-                    acctRepo.postJournalEntry(
-                        wsId = wsId,
-                        financeUids = workspace.financeUids(),
-                        lockDateShamsi = workspace.lockDateShamsi,
-                        entryNo = nextJournalNo(),
-                        dateShamsi = today,
-                        memo = "دریافت وجه فاکتور دوره $invNo — $party ($method)",
-                        costCenter = CostCenter.TRAINING,
-                        lines = listOf(
-                            JournalLine("1100", amount, 0.0, method),
-                            JournalLine("1200", 0.0, amount, party, tafziliId = tId, tafziliType = tType, tafziliName = party)
-                        ),
-                        refNo = refNo.ifBlank { invNo }
-                    )
                 val updatedCourse = liveCourse.copy(courseInvoices = list)
                 launchLiveArchive { ctx -> archiveCourseInvoices(ctx, updatedCourse, listOf(updatedInv)) }
                 _toastMessage.value = "دریافت ${ShamsiCalendar.formatRial(amount)} برای «$party» ثبت شد."
@@ -4699,28 +4863,32 @@ class MainAppViewModel(
                 updatePayload["attendees"] = updatedAttendees.map { it.toMap() }
             }
 
+            val tId = inv.clientId.ifBlank { inv.attendeeId }
+            val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = today,
+                memo = "ابطال دریافت وجه فاکتور $invNo — $party (${target.method})",
+                costCenter = CostCenter.TRAINING,
+                lines = listOf(
+                    JournalLine("1200", target.amount, 0.0, "برگشت بدهی $party", tafziliId = tId, tafziliType = tType, tafziliName = party),
+                    JournalLine("1100", 0.0, target.amount, "برگشت از بانک/صندوق")
+                ),
+                refNo = target.refNo.ifBlank { invNo }
+            )
+            if (jRes.isFailure) {
+                jRes.onFailure { _toastMessage.value = "ثبت سند برگشتی ابطال دریافت انجام نشد: ${it.toPersianFirestoreMessage()}" }
+                return@launch
+            }
             val res = opsRepo.updateCourseFields(
                 wsId,
                 liveCourse.id,
                 updatePayload
             )
             if (res.isSuccess) {
-                val tId = inv.clientId.ifBlank { inv.attendeeId }
-                val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
-                acctRepo.postJournalEntry(
-                    wsId = wsId,
-                    financeUids = workspace.financeUids(),
-                    lockDateShamsi = workspace.lockDateShamsi,
-                    entryNo = nextJournalNo(),
-                    dateShamsi = today,
-                    memo = "ابطال دریافت وجه فاکتور $invNo — $party (${target.method})",
-                    costCenter = CostCenter.TRAINING,
-                    lines = listOf(
-                        JournalLine("1200", target.amount, 0.0, "برگشت بدهی $party", tafziliId = tId, tafziliType = tType, tafziliName = party),
-                        JournalLine("1100", 0.0, target.amount, "برگشت از بانک/صندوق")
-                    ),
-                    refNo = target.refNo.ifBlank { invNo }
-                )
                 val updatedCourse = liveCourse.copy(courseInvoices = list)
                 launchLiveArchive { ctx -> archiveCourseInvoices(ctx, updatedCourse, listOf(updatedInv)) }
                 _toastMessage.value = "دریافت مبلغ ${ShamsiCalendar.formatRial(target.amount)} ابطال و سند برگشتی ثبت شد."
@@ -4754,39 +4922,43 @@ class MainAppViewModel(
                 invoiceDueShamsi = ""
             )
             list[idx] = revertedInv
+            if (inv.totalAmount() > 0.0) {
+                val invNo = inv.invoiceNo.ifBlank { liveCourse.courseCode }
+                val party = inv.partyName.ifBlank { liveCourse.title }
+                val lines = mutableListOf<JournalLine>()
+                if (inv.netAmount > 0.0) {
+                    lines += JournalLine("4200", inv.netAmount, 0.0, "برگشت درآمد فاکتور دوره $invNo")
+                }
+                if (inv.vatAmount > 0.0) {
+                    lines += JournalLine("2300", inv.vatAmount, 0.0, "برگشت مالیات ارزش افزوده آموزش")
+                }
+                val tId = inv.clientId.ifBlank { inv.attendeeId }
+                val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
+                lines += JournalLine("1200", 0.0, inv.totalAmount(), "برگشت بدهی $party", tafziliId = tId, tafziliType = tType, tafziliName = party)
+                if (lines.size >= 2) {
+                    val jRes = acctRepo.postJournalEntry(
+                        wsId = wsId,
+                        financeUids = workspace.financeUids(),
+                        lockDateShamsi = workspace.lockDateShamsi,
+                        entryNo = nextJournalNo(),
+                        dateShamsi = today,
+                        memo = "ابطال و برگشت فاکتور $invNo ($party) به پیش‌فاکتور",
+                        costCenter = CostCenter.TRAINING,
+                        lines = lines,
+                        refNo = invNo
+                    )
+                    if (jRes.isFailure) {
+                        jRes.onFailure { _toastMessage.value = "ثبت سند برگشت فاکتور دوره انجام نشد: ${it.toPersianFirestoreMessage()}" }
+                        return@launch
+                    }
+                }
+            }
             val res = opsRepo.updateCourseFields(
                 wsId,
                 liveCourse.id,
                 buildCourseInvoicesSummaryUpdate(list, liveCourse)
             )
             if (res.isSuccess) {
-                if (inv.totalAmount() > 0.0) {
-                    val invNo = inv.invoiceNo.ifBlank { liveCourse.courseCode }
-                    val party = inv.partyName.ifBlank { liveCourse.title }
-                    val lines = mutableListOf<JournalLine>()
-                    if (inv.netAmount > 0.0) {
-                        lines += JournalLine("4200", inv.netAmount, 0.0, "برگشت درآمد فاکتور دوره $invNo")
-                    }
-                    if (inv.vatAmount > 0.0) {
-                        lines += JournalLine("2300", inv.vatAmount, 0.0, "برگشت مالیات ارزش افزوده آموزش")
-                    }
-                    val tId = inv.clientId.ifBlank { inv.attendeeId }
-                    val tType = if (tId.isNotBlank()) TafziliPartyType.CLIENT.name else ""
-                    lines += JournalLine("1200", 0.0, inv.totalAmount(), "برگشت بدهی $party", tafziliId = tId, tafziliType = tType, tafziliName = party)
-                    if (lines.size >= 2) {
-                        acctRepo.postJournalEntry(
-                            wsId = wsId,
-                            financeUids = workspace.financeUids(),
-                            lockDateShamsi = workspace.lockDateShamsi,
-                            entryNo = nextJournalNo(),
-                            dateShamsi = today,
-                            memo = "ابطال و برگشت فاکتور $invNo ($party) به پیش‌فاکتور",
-                            costCenter = CostCenter.TRAINING,
-                            lines = lines,
-                            refNo = invNo
-                        )
-                    }
-                }
                 val updatedCourse = liveCourse.copy(courseInvoices = list)
                 launchLiveArchive { ctx -> archiveCourseInvoices(ctx, updatedCourse, listOf(revertedInv)) }
                 _toastMessage.value = "فاکتور «${inv.partyName}» با سند برگشتی به پیش‌فاکتور بازگشت."
@@ -5070,6 +5242,29 @@ class MainAppViewModel(
             return
         }
         viewModelScope.launch {
+            if (autoApproved && canAccessAccounting) {
+                val lines = when (txType) {
+                    PettyCashType.ADVANCE -> listOf(
+                        JournalLine("1500", amount, 0.0, "تنخواه ${staff.name}", tafziliId = staff.id, tafziliType = TafziliPartyType.STAFF.name, tafziliName = staff.name),
+                        JournalLine("1100", 0.0, amount, "پرداخت از بانک")
+                    )
+                    PettyCashType.SETTLEMENT -> listOf(
+                        JournalLine("1100", amount, 0.0, "عودت تنخواه ${staff.name}"),
+                        JournalLine("1500", 0.0, amount, "تسویه تنخواه", tafziliId = staff.id, tafziliType = TafziliPartyType.STAFF.name, tafziliName = staff.name)
+                    )
+                    PettyCashType.EXPENSE -> emptyList()
+                }
+                if (lines.isNotEmpty()) {
+                    val jRes = acctRepo.postJournalEntry(
+                        wsId, workspace.financeUids(), workspace.lockDateShamsi,
+                        nextJournalNo(), today, "${txType.labelFa}: ${staff.name}", CostCenter.GENERAL, lines, staffId = staff.id
+                    )
+                    if (jRes.isFailure) {
+                        jRes.onFailure { _toastMessage.value = "ثبت سند تنخواه انجام نشد: ${it.toPersianFirestoreMessage()}" }
+                        return@launch
+                    }
+                }
+            }
             val res = opsRepo.createPettyCashTx(
                 wsId,
                 workspace.memberUids,
@@ -5084,25 +5279,6 @@ class MainAppViewModel(
                     approved = autoApproved
                 )
             )
-            if (res.isSuccess && autoApproved && canAccessAccounting) {
-                val lines = when (txType) {
-                    PettyCashType.ADVANCE -> listOf(
-                        JournalLine("1500", amount, 0.0, "تنخواه ${staff.name}", tafziliId = staff.id, tafziliType = TafziliPartyType.STAFF.name, tafziliName = staff.name),
-                        JournalLine("1100", 0.0, amount, "پرداخت از بانک")
-                    )
-                    PettyCashType.SETTLEMENT -> listOf(
-                        JournalLine("1100", amount, 0.0, "عودت تنخواه ${staff.name}"),
-                        JournalLine("1500", 0.0, amount, "تسویه تنخواه", tafziliId = staff.id, tafziliType = TafziliPartyType.STAFF.name, tafziliName = staff.name)
-                    )
-                    PettyCashType.EXPENSE -> emptyList()
-                }
-                if (lines.isNotEmpty()) {
-                    acctRepo.postJournalEntry(
-                        wsId, workspace.financeUids(), workspace.lockDateShamsi,
-                        nextJournalNo(), today, "${txType.labelFa}: ${staff.name}", CostCenter.GENERAL, lines, staffId = staff.id
-                    )
-                }
-            }
             res.onSuccess { _toastMessage.value = if (autoApproved) "تراکنش تنخواه ثبت و سند صادر شد." else "درخواست هزینه تنخواه برای تأیید مالی ارسال شد." }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
@@ -5115,19 +5291,23 @@ class MainAppViewModel(
             return
         }
         viewModelScope.launch {
+            val jRes = acctRepo.postJournalEntry(
+                wsId, workspace.financeUids(), workspace.lockDateShamsi,
+                nextJournalNo(), tx.dateShamsi,
+                "تأیید هزینه تنخواه ${tx.staffName}: ${tx.description}",
+                CostCenter.INSPECTION,
+                listOf(
+                    JournalLine("5500", tx.amount, 0.0, tx.description),
+                    JournalLine("1500", 0.0, tx.amount, "کسر از تنخواه ${tx.staffName}", tafziliId = tx.staffId, tafziliType = if (tx.staffId.isNotBlank()) TafziliPartyType.STAFF.name else "", tafziliName = tx.staffName)
+                ),
+                staffId = tx.staffId
+            )
+            if (jRes.isFailure) {
+                jRes.onFailure { _toastMessage.value = "ثبت سند هزینه تنخواه انجام نشد: ${it.toPersianFirestoreMessage()}" }
+                return@launch
+            }
             val res = opsRepo.updatePettyCashTx(wsId, tx.id, true)
             if (res.isSuccess) {
-                acctRepo.postJournalEntry(
-                    wsId, workspace.financeUids(), workspace.lockDateShamsi,
-                    nextJournalNo(), tx.dateShamsi,
-                    "تأیید هزینه تنخواه ${tx.staffName}: ${tx.description}",
-                    CostCenter.INSPECTION,
-                    listOf(
-                        JournalLine("5500", tx.amount, 0.0, tx.description),
-                        JournalLine("1500", 0.0, tx.amount, "کسر از تنخواه ${tx.staffName}", tafziliId = tx.staffId, tafziliType = if (tx.staffId.isNotBlank()) TafziliPartyType.STAFF.name else "", tafziliName = tx.staffName)
-                    ),
-                    staffId = tx.staffId
-                )
                 _toastMessage.value = "هزینه تنخواه تأیید و سند حسابداری ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -5305,6 +5485,25 @@ class MainAppViewModel(
             return
         }
         viewModelScope.launch {
+            val lines = if (direction == ChequeDirection.IN) {
+                listOf(
+                    JournalLine("1300", amount, 0.0, "چک دریافتی ${chequeNo.trim()}"),
+                    JournalLine("1200", 0.0, amount, partyName.trim())
+                )
+            } else {
+                listOf(
+                    JournalLine("2200", amount, 0.0, partyName.trim()),
+                    JournalLine("2500", 0.0, amount, "چک پرداختی ${chequeNo.trim()}")
+                )
+            }
+            val jRes = acctRepo.postJournalEntry(
+                wsId, workspace.financeUids(), workspace.lockDateShamsi,
+                nextJournalNo(), today, "ثبت چک ${direction.labelFa} شماره ${chequeNo.trim()}", CostCenter.GENERAL, lines, refNo = chequeNo.trim()
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = "ثبت سند چک ناموفق بود: ${jRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                return@launch
+            }
             val res = acctRepo.createCheque(
                 wsId, workspace.financeUids(),
                 ChequeItem(
@@ -5317,21 +5516,6 @@ class MainAppViewModel(
                 )
             )
             if (res.isSuccess) {
-                val lines = if (direction == ChequeDirection.IN) {
-                    listOf(
-                        JournalLine("1300", amount, 0.0, "چک دریافتی ${chequeNo.trim()}"),
-                        JournalLine("1200", 0.0, amount, partyName.trim())
-                    )
-                } else {
-                    listOf(
-                        JournalLine("2200", amount, 0.0, partyName.trim()),
-                        JournalLine("2500", 0.0, amount, "چک پرداختی ${chequeNo.trim()}")
-                    )
-                }
-                acctRepo.postJournalEntry(
-                    wsId, workspace.financeUids(), workspace.lockDateShamsi,
-                    nextJournalNo(), today, "ثبت چک ${direction.labelFa} شماره ${chequeNo.trim()}", CostCenter.GENERAL, lines, refNo = chequeNo.trim()
-                )
                 _toastMessage.value = "چک ثبت و در حساب اسناد دریافتنی/پرداختنی منظور شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -5344,6 +5528,11 @@ class MainAppViewModel(
             _toastMessage.value = "تغییر وضعیت چک فقط برای حسابداری و مدیر مجاز است."
             return
         }
+        if (chq.statusEnum() != ChequeStatus.PENDING) {
+            _toastMessage.value = "فقط چک‌های در انتظار وصول (در جریان) قابل تغییر وضعیت هستند."
+            return
+        }
+        if (newStatus == ChequeStatus.PENDING) return
         val today = effectiveDateShamsi()
         val lines = when {
             chq.directionEnum() == ChequeDirection.IN && newStatus == ChequeStatus.CASHED -> listOf(
@@ -5369,15 +5558,19 @@ class MainAppViewModel(
             return
         }
         viewModelScope.launch {
+            if (lines.isNotEmpty()) {
+                val jRes = acctRepo.postJournalEntry(
+                    wsId, workspace.financeUids(), workspace.lockDateShamsi,
+                    nextJournalNo(), today, "تغییر وضعیت چک ${chq.chequeNo} به ${newStatus.labelFa}",
+                    CostCenter.GENERAL, lines, refNo = chq.chequeNo
+                )
+                if (jRes.isFailure) {
+                    _toastMessage.value = "ثبت سند تغییر وضعیت چک ناموفق بود: ${jRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                    return@launch
+                }
+            }
             val res = acctRepo.updateChequeStatus(wsId, chq.id, newStatus, endorsedTo)
             if (res.isSuccess) {
-                if (lines.isNotEmpty()) {
-                    acctRepo.postJournalEntry(
-                        wsId, workspace.financeUids(), workspace.lockDateShamsi,
-                        nextJournalNo(), today, "تغییر وضعیت چک ${chq.chequeNo} به ${newStatus.labelFa}",
-                        CostCenter.GENERAL, lines, refNo = chq.chequeNo
-                    )
-                }
                 _toastMessage.value = "وضعیت چک به «${newStatus.labelFa}» تغییر یافت."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -5440,6 +5633,43 @@ class MainAppViewModel(
             val netPayable = (amount + vatAmount - withholdingTaxAmount).coerceAtLeast(0.0)
             val effBankCode = if (paidNow) bankAccountCode.ifBlank { "1100" } else "2200"
             val canClaimVat = officialInvoice && vatCreditEligible && vatAmount > 0.0
+            val baseDebit = amount + (if (canClaimVat) 0.0 else vatAmount)
+            val supType = if (supplier.id.isNotBlank()) TafziliPartyType.SUPPLIER.name else ""
+            val lines = mutableListOf(
+                JournalLine(accountCode, baseDebit, 0.0, "فاکتور خرید $invoiceNo".trim(), tafziliId = supplier.id, tafziliType = supType, tafziliName = supplier.name),
+                JournalLine(
+                    effBankCode,
+                    0.0,
+                    netPayable,
+                    supplier.name,
+                    tafziliId = if (!paidNow) supplier.id else "",
+                    tafziliType = if (!paidNow) supType else "",
+                    tafziliName = if (!paidNow) supplier.name else ""
+                )
+            )
+            if (canClaimVat) lines += JournalLine("1400", vatAmount, 0.0, "مالیات ارزش افزوده خرید")
+            if (withholdingTaxAmount > 0.0) {
+                lines += JournalLine("2320", 0.0, withholdingTaxAmount, "مالیات تکلیفی ماده ۱۰۴ (${supplier.name})", tafziliId = supplier.id, tafziliType = supType, tafziliName = supplier.name)
+            }
+            val jRes = acctRepo.postJournalEntry(
+                wsId = wsId,
+                financeUids = workspace.financeUids(),
+                lockDateShamsi = workspace.lockDateShamsi,
+                entryNo = nextJournalNo(),
+                dateShamsi = today,
+                memo = "ثبت فاکتور خرید از ${supplier.name}",
+                costCenter = costCenter,
+                lines = lines,
+                refNo = if (invoiceNo.isNotBlank()) "PUR-$invoiceNo" else "PUR",
+                supplierId = supplier.id,
+                contractId = contractId,
+                contractCode = contractCode,
+                bankAccountId = if (paidNow) bankAccountId else ""
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = "ثبت سند فاکتور خرید ناموفق بود: ${jRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                return@launch
+            }
             val res = acctRepo.createPurchase(
                 wsId, workspace.financeUids(),
                 PurchaseInvoice(
@@ -5463,39 +5693,6 @@ class MainAppViewModel(
                 )
             )
             if (res.isSuccess) {
-                val baseDebit = amount + (if (canClaimVat) 0.0 else vatAmount)
-                val supType = if (supplier.id.isNotBlank()) TafziliPartyType.SUPPLIER.name else ""
-                val lines = mutableListOf(
-                    JournalLine(accountCode, baseDebit, 0.0, "فاکتور خرید $invoiceNo".trim(), tafziliId = supplier.id, tafziliType = supType, tafziliName = supplier.name),
-                    JournalLine(
-                        effBankCode,
-                        0.0,
-                        netPayable,
-                        supplier.name,
-                        tafziliId = if (!paidNow) supplier.id else "",
-                        tafziliType = if (!paidNow) supType else "",
-                        tafziliName = if (!paidNow) supplier.name else ""
-                    )
-                )
-                if (canClaimVat) lines += JournalLine("1400", vatAmount, 0.0, "مالیات ارزش افزوده خرید")
-                if (withholdingTaxAmount > 0.0) {
-                    lines += JournalLine("2320", 0.0, withholdingTaxAmount, "مالیات تکلیفی ماده ۱۰۴ (${supplier.name})", tafziliId = supplier.id, tafziliType = supType, tafziliName = supplier.name)
-                }
-                acctRepo.postJournalEntry(
-                    wsId = wsId,
-                    financeUids = workspace.financeUids(),
-                    lockDateShamsi = workspace.lockDateShamsi,
-                    entryNo = nextJournalNo(),
-                    dateShamsi = today,
-                    memo = "ثبت فاکتور خرید از ${supplier.name}",
-                    costCenter = costCenter,
-                    lines = lines,
-                    refNo = if (invoiceNo.isNotBlank()) "PUR-$invoiceNo" else "PUR",
-                    supplierId = supplier.id,
-                    contractId = contractId,
-                    contractCode = contractCode,
-                    bankAccountId = if (paidNow) bankAccountId else ""
-                )
                 _toastMessage.value = "فاکتور خرید و سند مالی آن ثبت شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -5512,15 +5709,23 @@ class MainAppViewModel(
             val summary = AccountingRepository.computeFinancialSummary(journalsState.value.items())
             val tb = AccountingRepository.computeTrialBalance(journalsState.value.items())
             val closingLines = mutableListOf<JournalLine>()
-            tb.filter { it.nature == com.example.data.AccountNature.REVENUE && it.netBalance != 0.0 }.forEach {
-                closingLines += JournalLine(it.code, it.netBalance, 0.0, "بستن حساب درآمد")
+            tb.filter { it.nature == com.example.data.AccountNature.REVENUE && kotlin.math.abs(it.netBalance) > 0.01 }.forEach {
+                closingLines += if (it.netBalance > 0.0) {
+                    JournalLine(it.code, it.netBalance, 0.0, "بستن حساب درآمد")
+                } else {
+                    JournalLine(it.code, 0.0, -it.netBalance, "بستن مانده معکوس درآمد")
+                }
             }
-            tb.filter { it.nature == com.example.data.AccountNature.EXPENSE && it.netBalance != 0.0 }.forEach {
-                closingLines += JournalLine(it.code, 0.0, it.netBalance, "بستن حساب هزینه")
+            tb.filter { it.nature == com.example.data.AccountNature.EXPENSE && kotlin.math.abs(it.netBalance) > 0.01 }.forEach {
+                closingLines += if (it.netBalance > 0.0) {
+                    JournalLine(it.code, 0.0, it.netBalance, "بستن حساب هزینه")
+                } else {
+                    JournalLine(it.code, -it.netBalance, 0.0, "بستن مانده معکوس هزینه")
+                }
             }
-            if (summary.netProfit >= 0) {
+            if (summary.netProfit > 0.01) {
                 closingLines += JournalLine("3300", 0.0, summary.netProfit, "انتقال سود خالص دوره به سود انباشته")
-            } else {
+            } else if (summary.netProfit < -0.01) {
                 closingLines += JournalLine("3300", -summary.netProfit, 0.0, "انتقال زیان دوره")
             }
             if (closingLines.size >= 2) {
@@ -5556,32 +5761,37 @@ class MainAppViewModel(
 
     fun voidChequeWithReversal(chq: ChequeItem) {
         if (!canAccessAccounting) return
+        if (chq.statusEnum() != ChequeStatus.PENDING) {
+            _toastMessage.value = "فقط چک‌های در انتظار وصول (در جریان) قابل ابطال مستقیم هستند."
+            return
+        }
         val today = effectiveDateShamsi()
         val lines = when {
-            chq.directionEnum() == ChequeDirection.IN && chq.statusEnum() == ChequeStatus.PENDING -> listOf(
+            chq.directionEnum() == ChequeDirection.IN -> listOf(
                 JournalLine("1200", chq.amount, 0.0, "ابطال چک دریافتی ${chq.chequeNo}"),
                 JournalLine("1300", 0.0, chq.amount, chq.partyName)
             )
-            chq.directionEnum() == ChequeDirection.OUT && chq.statusEnum() == ChequeStatus.PENDING -> listOf(
+            else -> listOf(
                 JournalLine("2500", chq.amount, 0.0, "ابطال چک پرداختی ${chq.chequeNo}"),
                 JournalLine("2200", 0.0, chq.amount, chq.partyName)
             )
-            else -> emptyList()
         }
-        if (lines.isNotEmpty() && workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
+        if (workspace.lockDateShamsi.isNotBlank() && today <= workspace.lockDateShamsi) {
             _toastMessage.value = "دوره مالی تا تاریخ ${workspace.lockDateShamsi} قفل است."
             return
         }
         viewModelScope.launch {
+            val jRes = acctRepo.postJournalEntry(
+                wsId, workspace.financeUids(), workspace.lockDateShamsi,
+                nextJournalNo(), today, "ابطال و برگشت چک شماره ${chq.chequeNo}",
+                CostCenter.GENERAL, lines, refNo = chq.chequeNo
+            )
+            if (jRes.isFailure) {
+                _toastMessage.value = "ثبت سند ابطال چک ناموفق بود: ${jRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                return@launch
+            }
             val res = acctRepo.updateChequeStatus(wsId, chq.id, ChequeStatus.VOID)
             if (res.isSuccess) {
-                if (lines.isNotEmpty()) {
-                    acctRepo.postJournalEntry(
-                        wsId, workspace.financeUids(), workspace.lockDateShamsi,
-                        nextJournalNo(), today, "ابطال و برگشت چک شماره ${chq.chequeNo}",
-                        CostCenter.GENERAL, lines, refNo = chq.chequeNo
-                    )
-                }
                 _toastMessage.value = "چک شماره ${chq.chequeNo} با سند معکوس ابطال شد."
             } else {
                 res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
@@ -7352,11 +7562,11 @@ class MainAppViewModel(
         }
         viewModelScope.launch {
             val isNew = asset.id.isBlank()
-            val res = acctRepo.saveFixedAsset(wsId, workspace.financeUids(), asset)
-            if (res.isSuccess && isNew && asset.purchaseCost > 0.0) {
+            var journalNote = ""
+            if (isNew && asset.purchaseCost > 0.0) {
                 val date = asset.purchaseDateShamsi.ifBlank { effectiveDateShamsi() }
                 if (workspace.lockDateShamsi.isBlank() || date > workspace.lockDateShamsi) {
-                    acctRepo.postJournalEntry(
+                    val jRes = acctRepo.postJournalEntry(
                         wsId = wsId,
                         financeUids = workspace.financeUids(),
                         lockDateShamsi = workspace.lockDateShamsi,
@@ -7370,9 +7580,16 @@ class MainAppViewModel(
                         ),
                         refNo = asset.assetTag
                     )
+                    if (jRes.isFailure) {
+                        _toastMessage.value = "ثبت سند خرید دارایی ناموفق بود: ${jRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                        return@launch
+                    }
+                } else {
+                    journalNote = " (به دلیل قفل بودن دوره مالی، سند خرید ثبت نشد)"
                 }
             }
-            res.onSuccess { _toastMessage.value = "دارایی ثابت ${asset.name} ذخیره شد." }
+            val res = acctRepo.saveFixedAsset(wsId, workspace.financeUids(), asset)
+            res.onSuccess { _toastMessage.value = "دارایی ثابت ${asset.name} ذخیره شد$journalNote." }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }
@@ -7439,13 +7656,13 @@ class MainAppViewModel(
         val repo = adminOfficeRepo ?: return
         viewModelScope.launch {
             val isNew = loan.id.isBlank()
-            val res = repo.saveStaffLoan(wsId, workspace.financeUids(), loan)
-            if (res.isSuccess && isNew && postGrantJournal) {
+            var journalNote = ""
+            if (isNew && postGrantJournal) {
                 val date = loan.grantDateShamsi.ifBlank { effectiveDateShamsi() }
                 if (workspace.lockDateShamsi.isBlank() || date > workspace.lockDateShamsi) {
                     val lines = buildStaffLoanGrantJournalLines(loan, bankAccountCode.ifBlank { "1101" })
                     if (lines.isNotEmpty()) {
-                        acctRepo.postJournalEntry(
+                        val jRes = acctRepo.postJournalEntry(
                             wsId = wsId,
                             financeUids = workspace.financeUids(),
                             lockDateShamsi = workspace.lockDateShamsi,
@@ -7457,10 +7674,17 @@ class MainAppViewModel(
                             staffId = loan.staffId,
                             bankAccountId = bankAccountId
                         )
+                        if (jRes.isFailure) {
+                            _toastMessage.value = "ثبت سند پرداخت وام ناموفق بود: ${jRes.exceptionOrNull()?.toPersianFirestoreMessage()}"
+                            return@launch
+                        }
                     }
+                } else {
+                    journalNote = " (به دلیل قفل بودن دوره مالی، سند وام ثبت نشد)"
                 }
             }
-            res.onSuccess { _toastMessage.value = "وام پرسنلی ${loan.staffName} ثبت شد." }
+            val res = repo.saveStaffLoan(wsId, workspace.financeUids(), loan)
+            res.onSuccess { _toastMessage.value = "وام پرسنلی ${loan.staffName} ثبت شد$journalNote." }
             res.onFailure { _toastMessage.value = it.toPersianFirestoreMessage() }
         }
     }

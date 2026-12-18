@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.DefaultTemplates
+import com.example.model.InspectionCase
 import com.example.model.JournalEntry
 import com.example.model.TafziliOpeningBalanceItem
 import com.example.model.TafziliOption
@@ -66,6 +67,7 @@ import com.example.model.computeTafziliStatement
 import com.example.model.safeEnumOf
 import com.example.ui.components.ShamsiDateField
 import com.example.ui.components.ThousandSeparatorVisualTransformation
+import com.example.ui.theme.AmberSecondary
 import com.example.ui.theme.FailCrimson
 import com.example.ui.theme.PassEmerald
 import com.example.util.ShamsiCalendar
@@ -495,6 +497,8 @@ fun TafziliStatementDialog(
     tafziliType: String,
     journals: List<JournalEntry>,
     initialAccountFilter: String = "",
+    missingClientCases: List<InspectionCase> = emptyList(),
+    onRepairMissingInvoices: ((List<InspectionCase>) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -525,11 +529,53 @@ fun TafziliStatementDialog(
                             net > 0.0 -> "بدهکار"
                             else -> "بستانکار"
                         }
+                        val balColor = when {
+                            abs(net) < 1.0 -> PassEmerald
+                            net > 0.0 -> MaterialTheme.colorScheme.primary
+                            tafziliType.equals("CLIENT", ignoreCase = true) && missingClientCases.isNotEmpty() -> FailCrimson
+                            tafziliType.equals("CLIENT", ignoreCase = true) -> AmberSecondary
+                            else -> MaterialTheme.colorScheme.secondary
+                        }
                         Text(
                             "مانده نهایی ($balStatus): ${ShamsiCalendar.formatRial(abs(net))}",
                             fontWeight = FontWeight.Bold,
-                            color = if (net > 1.0) MaterialTheme.colorScheme.primary else if (net < -1.0) FailCrimson else PassEmerald
+                            color = balColor
                         )
+                    }
+                }
+                if (tafziliType.equals("CLIENT", ignoreCase = true) && (net < -1.0 || missingClientCases.isNotEmpty())) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = AmberSecondary.copy(alpha = 0.14f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (missingClientCases.isNotEmpty()) {
+                                Text(
+                                    ShamsiCalendar.toPersianDigits("علت مغایرت: برای ${missingClientCases.size} پرونده این مشتری، سند صدور فاکتور در دفتر روزنامه ثبت نشده است."),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                missingClientCases.take(5).forEach { c ->
+                                    Text(
+                                        ShamsiCalendar.toPersianDigits("• ${c.caseNo}: ${ShamsiCalendar.formatRial(c.totalAmount())}"),
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
+                                if (onRepairMissingInvoices != null) {
+                                    Button(
+                                        onClick = { onRepairMissingInvoices(missingClientCases) },
+                                        modifier = Modifier.padding(top = 4.dp).testTag("tafzili_dialog_repair_missing_btn")
+                                    ) {
+                                        Text("ثبت سند فاکتورهای جامانده")
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    "مانده بستانکار برای کارفرما معمولاً نشان‌دهنده پیش‌دریافت (واریز پیش از صدور سند فاکتور) است.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
                     }
                 }
                 if (statementRows.isEmpty()) {

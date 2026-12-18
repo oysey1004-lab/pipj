@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -54,6 +55,7 @@ import com.example.data.DefaultTemplates
 import com.example.model.Client
 import com.example.model.ContractProject
 import com.example.model.CostCenter
+import com.example.model.InspectionCase
 import com.example.model.JournalEntry
 import com.example.model.JournalLine
 import com.example.model.StaffMember
@@ -64,6 +66,7 @@ import com.example.model.TafziliParty
 import com.example.model.TafziliPartyType
 import com.example.model.collectUnifiedTafziliOptions
 import com.example.model.computeTafziliLedgers
+import com.example.model.findCasesMissingInvoiceJournal
 import com.example.model.isTafziliSuggestedAccount
 import com.example.model.safeEnumOf
 import com.example.ui.components.EmptyStateCard
@@ -345,6 +348,7 @@ fun FloatingTafziliSubLedgerSection(
     clients: List<Client>,
     suppliers: List<Supplier>,
     staff: List<StaffMember>,
+    cases: List<InspectionCase> = emptyList(),
     defaultDate: String
 ) {
     val unifiedOptions = remember(tafziliParties, clients, suppliers, staff) {
@@ -358,6 +362,9 @@ fun FloatingTafziliSubLedgerSection(
     var statementTarget by remember { mutableStateOf<TafziliLedgerSummary?>(null) }
     var deletePartyTarget by remember { mutableStateOf<TafziliParty?>(null) }
 
+    val missingInvoiceCases = remember(cases, journals) {
+        findCasesMissingInvoiceJournal(cases, journals)
+    }
     val ledgers = remember(journals, unifiedOptions, typeFilter, accountFilter) {
         computeTafziliLedgers(
             journals = journals,
@@ -368,6 +375,48 @@ fun FloatingTafziliSubLedgerSection(
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (missingInvoiceCases.isNotEmpty() && viewModel.canAccessAccounting) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = AmberSecondary.copy(alpha = 0.14f)),
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth().testTag("missing_invoice_repair_card")
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = AmberSecondary, modifier = Modifier.size(18.dp))
+                        Text(
+                            ShamsiCalendar.toPersianDigits("${missingInvoiceCases.size} پرونده فاقد سند صدور فاکتور است"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        "این پرونده‌ها وارد مرحله اجرا یا دریافت وجه شده‌اند، ولی سند بدهکار شدن کارفرما در دفتر روزنامه ثبت نشده است. به همین دلیل ممکن است حساب مشتری بستانکار نمایش داده شود.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    missingInvoiceCases.take(6).forEach { c ->
+                        Text(
+                            ShamsiCalendar.toPersianDigits("• ${c.caseNo} — ${c.clientName.ifBlank { "بدون نام" }} (${ShamsiCalendar.formatRial(c.totalAmount())})"),
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                    if (missingInvoiceCases.size > 6) {
+                        Text(
+                            ShamsiCalendar.toPersianDigits("و ${missingInvoiceCases.size - 6} پرونده دیگر..."),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        onClick = { viewModel.repairMissingCaseInvoiceJournals(missingInvoiceCases) },
+                        modifier = Modifier.testTag("repair_missing_invoice_journals_btn")
+                    ) {
+                        Text("ثبت خودکار سند فاکتورهای جامانده")
+                    }
+                }
+            }
+        }
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -451,11 +500,22 @@ fun FloatingTafziliSubLedgerSection(
                             "بدهکار: ${ShamsiCalendar.formatRial(row.totalDebit, "")} | بستانکار: ${ShamsiCalendar.formatRial(row.totalCredit, "")}",
                             style = MaterialTheme.typography.bodySmall
                         )
+                        val rowMissing = missingInvoiceCases.any { c ->
+                            (c.clientId.isNotBlank() && c.clientId == row.tafziliId) ||
+                                (c.clientId.isBlank() && c.clientName.trim() == row.tafziliName.trim())
+                        }
+                        val balanceColor = when {
+                            abs(row.netBalance) < 1.0 -> PassEmerald
+                            row.netBalance > 1.0 -> MaterialTheme.colorScheme.primary
+                            row.tafziliType.equals("CLIENT", ignoreCase = true) && rowMissing -> FailCrimson
+                            row.tafziliType.equals("CLIENT", ignoreCase = true) -> AmberSecondary
+                            else -> MaterialTheme.colorScheme.secondary
+                        }
                         Text(
                             "مانده (${row.balanceStatusFa}): ${ShamsiCalendar.formatRial(abs(row.netBalance))}  •  مشاهده گردش ←",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = if (row.netBalance > 1.0) MaterialTheme.colorScheme.primary else if (row.netBalance < -1.0) FailCrimson else PassEmerald
+                            color = balanceColor
                         )
                     }
                 }
@@ -530,6 +590,12 @@ fun FloatingTafziliSubLedgerSection(
     }
 
     statementTarget?.let { target ->
+        val targetMissing = remember(missingInvoiceCases, target.tafziliId, target.tafziliName) {
+            missingInvoiceCases.filter { c ->
+                (c.clientId.isNotBlank() && c.clientId == target.tafziliId) ||
+                    (c.clientName.isNotBlank() && c.clientName.trim() == target.tafziliName.trim())
+            }
+        }
         TafziliStatementDialog(
             workspaceName = workspaceName,
             tafziliId = target.tafziliId,
@@ -537,6 +603,8 @@ fun FloatingTafziliSubLedgerSection(
             tafziliType = target.tafziliType,
             journals = journals,
             initialAccountFilter = accountFilter,
+            missingClientCases = if (viewModel.canAccessAccounting) targetMissing else emptyList(),
+            onRepairMissingInvoices = { list -> viewModel.repairMissingCaseInvoiceJournals(list) },
             onDismiss = { statementTarget = null }
         )
     }
