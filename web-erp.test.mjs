@@ -1750,6 +1750,43 @@ test("Case invoice accrual helpers detect missing journals with word boundaries,
   assert.equal(hasActiveCaseInvoiceJournal(reversed, c108), false);
 });
 
+test("Untagged legacy 1200 invoice accrual journal auto-links to case clientId (with Persian digits) and settles to zero", () => {
+  const c108 = {
+    id: "c108", caseNo: "P-1405-108", clientId: "cli_panah", clientName: "پناه صنعت پارت",
+    stage: 4, netAmount: 440956818, vatAmount: 44095682, paidAmount: 485052500
+  };
+  const journals = [
+    {
+      id: "j_leg", entryNo: 50, dateShamsi: "1405/09/20", voided: false,
+      memo: "صدور فاکتور پرونده P-۱۴۰۵-۱۰۸", refNo: "",
+      lines: [
+        { accountCode: "1200", debit: 485052500, credit: 0 },
+        { accountCode: "4100", debit: 0, credit: 440956818 },
+        { accountCode: "2300", debit: 0, credit: 44095682 }
+      ]
+    },
+    {
+      id: "j83", entryNo: 83, dateShamsi: "1405/09/25", voided: false,
+      memo: "دریافت وجه پرونده P-1405-108", refNo: "P-1405-108",
+      lines: [
+        { accountCode: "1100", debit: 485052500, credit: 0 },
+        { accountCode: "1200", debit: 0, credit: 485052500, tafziliId: "cli_panah", tafziliType: "CLIENT", tafziliName: "پناه صنعت پارت" }
+      ]
+    }
+  ];
+  assert.equal(hasActiveCaseInvoiceJournal(journals, c108), true);
+  assert.equal(findCasesMissingInvoiceJournal([c108], journals).length, 0);
+
+  const ledgers = computeTafziliLedgers({ journals, cases: [c108] });
+  const panah = ledgers.find((r) => r.tafziliId === "cli_panah");
+  assert.equal(panah.netBalance, 0);
+  assert.equal(panah.movementCount, 2);
+
+  const stmt = computeTafziliStatement({ journals, tafziliId: "cli_panah", cases: [c108] });
+  assert.equal(stmt.length, 2);
+  assert.equal(stmt[stmt.length - 1].runningBalance, 0);
+});
+
 
 
 

@@ -6295,7 +6295,8 @@ export function showTafziliStatementModal({ tafziliId, tafziliName, tafziliType,
   const rows = computeTafziliStatement({
     journals: state.journals || [],
     tafziliId,
-    accountCodeFilter: accountFilter
+    accountCodeFilter: accountFilter,
+    cases: state.cases || []
   });
   const totalD = rows.reduce((s, r) => s + r.debit, 0);
   const totalC = rows.reduce((s, r) => s + r.credit, 0);

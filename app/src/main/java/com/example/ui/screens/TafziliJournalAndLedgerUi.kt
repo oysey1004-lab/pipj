@@ -365,12 +365,13 @@ fun FloatingTafziliSubLedgerSection(
     val missingInvoiceCases = remember(cases, journals) {
         findCasesMissingInvoiceJournal(cases, journals)
     }
-    val ledgers = remember(journals, unifiedOptions, typeFilter, accountFilter) {
+    val ledgers = remember(journals, unifiedOptions, typeFilter, accountFilter, cases) {
         computeTafziliLedgers(
             journals = journals,
             options = unifiedOptions,
             partyTypeFilter = typeFilter,
-            accountCodeFilter = accountFilter
+            accountCodeFilter = accountFilter,
+            cases = cases
         )
     }
 
@@ -438,6 +439,21 @@ fun FloatingTafziliSubLedgerSection(
                 Icon(Icons.Default.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("ثبت مانده افتتاحیه")
+            }
+            if (viewModel.canAccessAccounting) {
+                OutlinedButton(
+                    onClick = { viewModel.repairMissingCaseInvoiceJournals(missingInvoiceCases.ifEmpty { null }) },
+                    modifier = Modifier.testTag("check_missing_invoice_journals_btn")
+                ) {
+                    Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        if (missingInvoiceCases.isNotEmpty())
+                            ShamsiCalendar.toPersianDigits("ثبت فاکتورهای جامانده (${missingInvoiceCases.size})")
+                        else
+                            "بررسی اسناد فاکتورها"
+                    )
+                }
             }
         }
 
@@ -602,6 +618,7 @@ fun FloatingTafziliSubLedgerSection(
             tafziliName = target.tafziliName,
             tafziliType = target.tafziliType,
             journals = journals,
+            cases = cases,
             initialAccountFilter = accountFilter,
             missingClientCases = if (viewModel.canAccessAccounting) targetMissing else emptyList(),
             onRepairMissingInvoices = { list -> viewModel.repairMissingCaseInvoiceJournals(list) },

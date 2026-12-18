@@ -496,6 +496,7 @@ fun TafziliStatementDialog(
     tafziliName: String,
     tafziliType: String,
     journals: List<JournalEntry>,
+    cases: List<InspectionCase> = emptyList(),
     initialAccountFilter: String = "",
     missingClientCases: List<InspectionCase> = emptyList(),
     onRepairMissingInvoices: ((List<InspectionCase>) -> Unit)? = null,
@@ -503,8 +504,8 @@ fun TafziliStatementDialog(
 ) {
     val context = LocalContext.current
     val typeLabel = safeEnumOf(tafziliType, TafziliPartyType.OTHER).labelFa
-    val statementRows = remember(journals, tafziliId, initialAccountFilter) {
-        computeTafziliStatement(journals, tafziliId, accountCodeFilter = initialAccountFilter)
+    val statementRows = remember(journals, tafziliId, initialAccountFilter, cases) {
+        computeTafziliStatement(journals, tafziliId, accountCodeFilter = initialAccountFilter, cases = cases)
     }
     val totalDebit = statementRows.sumOf { it.debit }
     val totalCredit = statementRows.sumOf { it.credit }

@@ -1577,7 +1577,10 @@ class MainAppViewModel(
                 !hasActiveCaseInvoiceJournal(journalsState.value.items(), c)
         }
         if (missing.isEmpty()) {
-            _toastMessage.value = "هیچ پرونده تأییدشده یا پرداخت‌شده‌ای بدون سند فاکتور یافت نشد."
+            val totalChecked = casesState.value.items().count { (it.stage >= 1 || it.paidAmount > 0.0) && it.totalAmount() > 0.0 }
+            _toastMessage.value = ShamsiCalendar.toPersianDigits(
+                "همه $totalChecked پرونده فعال/پرداخت‌شده دارای سند فاکتور در دفتر روزنامه هستند (اسناد قدیمی بدون تفصیلی به‌صورت خودکار به حساب مشتری متصل می‌شوند)."
+            )
             return
         }
         val today = effectiveDateShamsi()

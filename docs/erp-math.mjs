@@ -3330,25 +3330,73 @@ export function collectUnifiedTafziliOptions({
   });
 }
 
+function buildCaseLookupIndex(cases = []) {
+  return (cases || [])
+    .filter((c) => c && String(c.clientId || "").trim() && String(c.caseNo || "").trim())
+    .map((c) => {
+      const normalizedCaseNo = toLatinDigits(String(c.caseNo || "")).trim();
+      return {
+        caseItem: c,
+        normalizedCaseNo,
+        memoRe: new RegExp(`(^|[^A-Za-z0-9-])${escapeRegExp(normalizedCaseNo)}($|[^A-Za-z0-9-])`)
+      };
+    });
+}
+
+function findMatchingCaseForJournal(j, caseIndex = []) {
+  if (!caseIndex.length || !j) return null;
+  const refNorm = toLatinDigits(String(j.refNo || "")).trim();
+  const memoNorm = toLatinDigits(String(j.memo || ""));
+  if (refNorm) {
+    const byRef = caseIndex.find((e) => e.normalizedCaseNo === refNorm);
+    if (byRef) return byRef.caseItem;
+  }
+  const byMemo = caseIndex.find((e) => e.memoRe.test(memoNorm));
+  return byMemo ? byMemo.caseItem : null;
+}
+
+function resolveLegacyLineTafziliId(j, l, matchedCase = null) {
+  const explicit = String(l?.tafziliId || "").trim();
+  if (explicit) return explicit;
+  const code = String(l?.accountCode || "").trim();
+  if (code === "1200") return String(matchedCase?.clientId || "").trim();
+  if (code === "1500" || code === "1600" || code === "2100" || code === "2120") return String(j?.staffId || "").trim();
+  if (code === "2200" || code === "2250" || code === "5150" || code === "2400") return String(j?.supplierId || "").trim();
+  return "";
+}
+
 export function computeTafziliLedgers({
   journals = [],
   options = [],
   partyTypeFilter = "",
-  accountCodeFilter = ""
+  accountCodeFilter = "",
+  cases = []
 } = {}) {
   const optionById = new Map((options || []).map((o) => [o.id, o]));
+  const caseIndex = buildCaseLookupIndex(cases);
   const map = new Map();
   const cleanAcctFilter = String(accountCodeFilter || "").trim();
 
   (journals || []).filter((j) => j && !j.voided).forEach((j) => {
     (j.lines || []).forEach((l) => {
-      const tid = String(l?.tafziliId || "").trim();
+      const matchedCase = (!String(l?.tafziliId || "").trim() && String(l?.accountCode || "").trim() === "1200")
+        ? findMatchingCaseForJournal(j, caseIndex)
+        : null;
+      const tid = resolveLegacyLineTafziliId(j, l, matchedCase);
       if (!tid) return;
       if (cleanAcctFilter && String(l.accountCode || "").trim() !== cleanAcctFilter) return;
 
       const opt = optionById.get(tid);
-      const resolvedType = String(l.tafziliType || "").trim() || opt?.type || "OTHER";
-      const resolvedName = String(l.tafziliName || "").trim() || opt?.name || tid;
+      const resolvedType = String(l.tafziliType || "").trim()
+        || opt?.type
+        || (matchedCase && String(matchedCase.clientId || "").trim() === tid ? "CLIENT" : "")
+        || (j.staffId === tid ? "STAFF" : "")
+        || (j.supplierId === tid ? "SUPPLIER" : "")
+        || "OTHER";
+      const resolvedName = String(l.tafziliName || "").trim()
+        || opt?.name
+        || (matchedCase && String(matchedCase.clientId || "").trim() === tid ? matchedCase.clientName || "" : "")
+        || tid;
 
       let acc = map.get(tid);
       if (!acc) {
@@ -3395,13 +3443,15 @@ export function computeTafziliStatement({
   tafziliId,
   accountCodeFilter = "",
   fromDateShamsi = "",
-  toDateShamsi = ""
+  toDateShamsi = "",
+  cases = []
 } = {}) {
   const cleanId = String(tafziliId || "").trim();
   if (!cleanId) return [];
   const cleanAcct = String(accountCodeFilter || "").trim();
   const cleanFrom = toLatinDigits(String(fromDateShamsi || "")).trim();
   const cleanTo = toLatinDigits(String(toDateShamsi || "")).trim();
+  const caseIndex = buildCaseLookupIndex(cases);
 
   const ordered = (journals || [])
     .filter((j) => j && !j.voided)
@@ -3420,7 +3470,11 @@ export function computeTafziliStatement({
     if (cleanTo && jd > cleanTo) continue;
 
     for (const l of j.lines || []) {
-      if (String(l?.tafziliId || "").trim() !== cleanId) continue;
+      const matchedCase = (!String(l?.tafziliId || "").trim() && String(l?.accountCode || "").trim() === "1200")
+        ? findMatchingCaseForJournal(j, caseIndex)
+        : null;
+      const effectiveTid = resolveLegacyLineTafziliId(j, l, matchedCase);
+      if (effectiveTid !== cleanId) continue;
       if (cleanAcct && String(l.accountCode || "").trim() !== cleanAcct) continue;
       const d = Math.max(0, Number(l.debit) || 0);
       const c = Math.max(0, Number(l.credit) || 0);
@@ -3608,13 +3662,15 @@ export function buildCaseInvoiceJournalLines(caseItem, resolvedCostCenter) {
 }
 
 export function hasActiveCaseInvoiceJournal(journals = [], caseItem) {
-  const cleanNo = String(caseItem?.caseNo || "").trim();
+  const cleanNo = toLatinDigits(String(caseItem?.caseNo || "")).trim();
   if (!cleanNo) return false;
   const memoRe = new RegExp(`(^|[^A-Za-z0-9-])${escapeRegExp(cleanNo)}($|[^A-Za-z0-9-])`);
   let netInvoiceCount = 0;
   for (const j of journals || []) {
     if (!j || j.voided) continue;
-    const matchesCase = String(j.refNo || "").trim() === cleanNo || memoRe.test(String(j.memo || ""));
+    const refNorm = toLatinDigits(String(j.refNo || "")).trim();
+    const memoNorm = toLatinDigits(String(j.memo || ""));
+    const matchesCase = refNorm === cleanNo || memoRe.test(memoNorm);
     if (!matchesCase) continue;
     const lines = j.lines || [];
     const hasArDebit = lines.some((l) => l.accountCode === "1200" && Number(l.debit) > 0);

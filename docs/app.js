@@ -36,6 +36,7 @@ import {
   evaluateTestItem,
   exportTableToCsv,
   extractCertCodeFromScan,
+  findCasesMissingInvoiceJournal,
   hasActiveCaseInvoiceJournal,
   isJournalBalanced,
   isValidFirestoreId,
@@ -1676,6 +1677,53 @@ const actions = {
         updatedAt: serverTimestamp()
       });
       toast("پیش‌فاکتور تأیید و فاکتور صادر شد.");
+    } catch (e) {
+      toast(e.message);
+    }
+  },
+
+  async repairMissingCaseInvoiceJournals() {
+    try {
+      const missing = findCasesMissingInvoiceJournal(state.cases || [], state.journals || []);
+      if (!missing.length) {
+        const totalChecked = (state.cases || []).filter((c) => ((Number(c.stage) || 0) >= 1 || (Number(c.paidAmount) || 0) > 0) && ((Number(c.netAmount) || 0) + (Number(c.vatAmount) || 0) > 0)).length;
+        toast(`همه ${toPersianDigits(totalChecked)} پرونده فعال/پرداخت‌شده دارای سند فاکتور در دفتر روزنامه هستند (اسناد قدیمی بدون تفصیلی به‌صورت خودکار متصل می‌شوند).`);
+        return;
+      }
+      const today = todayShamsi();
+      ensurePeriodUnlocked(today);
+      let fixed = 0;
+      let failed = 0;
+      for (const c of missing) {
+        try {
+          const linkedContract = c.contractId ? (state.contracts || []).find((ct) => ct.id === c.contractId) : null;
+          const resolvedCc = linkedContract?.costCenter || c.costCenter || "INSPECTION";
+          const lines = buildCaseInvoiceJournalLines(c, resolvedCc);
+          if (lines.length < 2) continue;
+          const invDate = c.invoiceDateShamsi || c.dateShamsi || today;
+          const effDate = state.workspace?.lockDateShamsi && invDate <= state.workspace.lockDateShamsi ? today : invDate;
+          await actions.postJournalEntry({
+            dateShamsi: effDate,
+            memo: `صدور فاکتور پرونده ${c.caseNo} (${c.clientName || ""})`,
+            costCenter: resolvedCc,
+            lines,
+            refNo: c.caseNo,
+            contractId: c.contractId || "",
+            contractCode: c.contractCode || ""
+          });
+          fixed++;
+          if (!c.invoiceDateShamsi) {
+            await updateDoc(doc(db, "workspaces", state.workspace.id, "cases", c.id), {
+              stage: Math.max(1, Number(c.stage) || 1),
+              invoiceDateShamsi: effDate,
+              updatedAt: serverTimestamp()
+            });
+          }
+        } catch {
+          failed++;
+        }
+      }
+      toast(`${toPersianDigits(fixed)} سند فاکتور جامانده ثبت شد${failed ? ` (${toPersianDigits(failed)} مورد ناموفق)` : ""}.`);
     } catch (e) {
       toast(e.message);
     }
@@ -4514,6 +4562,7 @@ function bindMainViewEvents() {
         case "new-journal": return showCreateJournalModal(state, actions);
         case "new-tafzili-party": return showTafziliPartyModal(null, state, actions);
         case "new-tafzili-opening": return showBatchOpeningBalanceModal(state, actions);
+        case "repair-missing-case-invoices": return actions.repairMissingCaseInvoiceJournals();
         case "new-cheque": return showCreateChequeModal(state, actions);
         case "new-supplier": return showCreateSupplierModal(state, actions);
         case "new-purchase": return showCreatePurchaseModal(state, actions);

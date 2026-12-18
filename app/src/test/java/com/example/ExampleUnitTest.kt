@@ -2200,4 +2200,46 @@ class ExampleUnitTest {
     assertEquals(1, supStmt.size)
     assertEquals(-8_000_000.0, supStmt.first().runningBalance, 0.01)
   }
+
+  @Test
+  fun `untagged legacy 1200 invoice accrual journal auto-links to case clientId and settles balance to zero`() {
+    val c108 = InspectionCase(
+      id = "c108", caseNo = "P-1405-108", clientId = "cli_panah", clientName = "پناه صنعت پارت",
+      serviceName = "ارزیابی ایمنی", stage = 4, netAmount = 440_956_818.0, vatAmount = 44_095_682.0, paidAmount = 485_052_500.0
+    )
+    val journals = listOf(
+      // Legacy untagged invoice accrual with Persian digits in memo
+      JournalEntry(
+        id = "j_legacy_inv", entryNo = 50, dateShamsi = "1405/09/20",
+        memo = "صدور فاکتور پرونده P-۱۴۰۵-۱۰۸", refNo = "",
+        lines = listOf(
+          JournalLine("1200", 485_052_500.0, 0.0),
+          JournalLine("4100", 0.0, 440_956_818.0),
+          JournalLine("2300", 0.0, 44_095_682.0)
+        )
+      ),
+      // Tagged receipt credit
+      JournalEntry(
+        id = "j83", entryNo = 83, dateShamsi = "1405/09/25",
+        memo = "دریافت وجه پرونده P-1405-108", refNo = "P-1405-108",
+        lines = listOf(
+          JournalLine("1100", 485_052_500.0, 0.0),
+          JournalLine("1200", 0.0, 485_052_500.0, tafziliId = "cli_panah", tafziliType = "CLIENT", tafziliName = "پناه صنعت پارت")
+        )
+      )
+    )
+    // Accrual exists -> must NOT ask to post a duplicate invoice journal
+    assertTrue(com.example.model.hasActiveCaseInvoiceJournal(journals, c108))
+    assertTrue(com.example.model.findCasesMissingInvoiceJournal(listOf(c108), journals).isEmpty())
+
+    // Passing cases links the untagged 1200 debit automatically and settles client to 0
+    val ledgers = com.example.model.computeTafziliLedgers(journals = journals, cases = listOf(c108))
+    val panah = ledgers.first { it.tafziliId == "cli_panah" }
+    assertEquals(0.0, panah.netBalance, 0.01)
+    assertEquals(2, panah.movementCount)
+
+    val stmt = com.example.model.computeTafziliStatement(journals = journals, tafziliId = "cli_panah", cases = listOf(c108))
+    assertEquals(2, stmt.size)
+    assertEquals(0.0, stmt.last().runningBalance, 0.01)
+  }
 }

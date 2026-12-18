@@ -144,9 +144,11 @@ fun computeTafziliLedgers(
     journals: List<JournalEntry>,
     options: List<TafziliOption> = emptyList(),
     partyTypeFilter: String = "",
-    accountCodeFilter: String = ""
+    accountCodeFilter: String = "",
+    cases: List<InspectionCase> = emptyList()
 ): List<TafziliLedgerSummary> {
     val optionById = options.associateBy { it.id }
+    val caseIndex = buildCaseLookupIndex(cases)
 
     data class Acc(
         var type: String,
@@ -162,7 +164,10 @@ fun computeTafziliLedgers(
 
     journals.filter { !it.voided }.forEach { j ->
         j.lines.forEach { l ->
-            val resolvedFallbackId = resolveLegacyLineTafziliId(j, l)
+            val matchedCase = if (l.tafziliId.isBlank() && l.accountCode.trim() == "1200") {
+                findMatchingCaseForJournal(j, caseIndex)
+            } else null
+            val resolvedFallbackId = resolveLegacyLineTafziliId(j, l, matchedCase)
             val tid = l.tafziliId.trim().ifBlank { resolvedFallbackId }
             if (tid.isEmpty()) return@forEach
             if (cleanAcctFilter.isNotEmpty() && l.accountCode != cleanAcctFilter) return@forEach
@@ -171,11 +176,15 @@ fun computeTafziliLedgers(
             val resolvedFallbackType = when {
                 l.tafziliType.isNotBlank() -> l.tafziliType
                 opt != null -> opt.type
+                matchedCase != null && matchedCase.clientId.trim() == tid -> TafziliPartyType.CLIENT.name
                 j.staffId == tid && tid.isNotBlank() -> TafziliPartyType.STAFF.name
                 j.supplierId == tid && tid.isNotBlank() -> TafziliPartyType.SUPPLIER.name
                 else -> TafziliPartyType.OTHER.name
             }
-            val resolvedName = l.tafziliName.ifBlank { opt?.name ?: tid }
+            val resolvedName = l.tafziliName
+                .ifBlank { opt?.name.orEmpty() }
+                .ifBlank { matchedCase?.takeIf { it.clientId.trim() == tid }?.clientName.orEmpty() }
+                .ifBlank { tid }
 
             val acc = map.getOrPut(tid) { Acc(type = resolvedFallbackType, name = resolvedName) }
             if (acc.name.isBlank() && resolvedName.isNotBlank()) acc.name = resolvedName
@@ -208,9 +217,45 @@ fun computeTafziliLedgers(
         .sortedByDescending { abs(it.netBalance) }
 }
 
-private fun resolveLegacyLineTafziliId(j: JournalEntry, l: JournalLine): String {
+private data class CaseMatchEntry(
+    val caseItem: InspectionCase,
+    val normalizedCaseNo: String,
+    val memoRegex: Regex
+)
+
+private fun buildCaseLookupIndex(cases: List<InspectionCase>): List<CaseMatchEntry> =
+    cases.mapNotNull { c ->
+        if (c.clientId.isBlank()) return@mapNotNull null
+        val cleanNo = ShamsiCalendar.toLatinDigits(c.caseNo).trim()
+        if (cleanNo.isEmpty()) return@mapNotNull null
+        CaseMatchEntry(
+            caseItem = c,
+            normalizedCaseNo = cleanNo,
+            memoRegex = Regex("(^|[^A-Za-z0-9-])${Regex.escape(cleanNo)}($|[^A-Za-z0-9-])")
+        )
+    }
+
+private fun findMatchingCaseForJournal(
+    j: JournalEntry,
+    caseIndex: List<CaseMatchEntry>
+): InspectionCase? {
+    if (caseIndex.isEmpty()) return null
+    val refNorm = ShamsiCalendar.toLatinDigits(j.refNo).trim()
+    val memoNorm = ShamsiCalendar.toLatinDigits(j.memo)
+    if (refNorm.isNotEmpty()) {
+        caseIndex.firstOrNull { it.normalizedCaseNo == refNorm }?.let { return it.caseItem }
+    }
+    return caseIndex.firstOrNull { it.memoRegex.containsMatchIn(memoNorm) }?.caseItem
+}
+
+private fun resolveLegacyLineTafziliId(
+    j: JournalEntry,
+    l: JournalLine,
+    matchedCase: InspectionCase? = null
+): String {
     if (l.tafziliId.isNotBlank()) return l.tafziliId.trim()
     return when (l.accountCode.trim()) {
+        "1200" -> matchedCase?.clientId?.trim().orEmpty()
         "1500", "1600", "2100", "2120" -> j.staffId.trim()
         "2200", "2250", "5150", "2400" -> j.supplierId.trim()
         else -> ""
@@ -222,13 +267,15 @@ fun computeTafziliStatement(
     tafziliId: String,
     accountCodeFilter: String = "",
     fromDateShamsi: String = "",
-    toDateShamsi: String = ""
+    toDateShamsi: String = "",
+    cases: List<InspectionCase> = emptyList()
 ): List<TafziliStatementRow> {
     val cleanId = tafziliId.trim()
     if (cleanId.isEmpty()) return emptyList()
     val cleanAcctFilter = accountCodeFilter.trim()
     val cleanFrom = ShamsiCalendar.toLatinDigits(fromDateShamsi).trim()
     val cleanTo = ShamsiCalendar.toLatinDigits(toDateShamsi).trim()
+    val caseIndex = buildCaseLookupIndex(cases)
 
     val orderedJournals = journals
         .filter { !it.voided }
@@ -246,7 +293,10 @@ fun computeTafziliStatement(
         if (cleanTo.isNotEmpty() && jDate > cleanTo) continue
 
         for (l in j.lines) {
-            val effectiveTid = l.tafziliId.trim().ifBlank { resolveLegacyLineTafziliId(j, l) }
+            val matchedCase = if (l.tafziliId.isBlank() && l.accountCode.trim() == "1200") {
+                findMatchingCaseForJournal(j, caseIndex)
+            } else null
+            val effectiveTid = l.tafziliId.trim().ifBlank { resolveLegacyLineTafziliId(j, l, matchedCase) }
             if (effectiveTid != cleanId) continue
             if (cleanAcctFilter.isNotEmpty() && l.accountCode != cleanAcctFilter) continue
             val d = l.debit.coerceAtLeast(0.0)
@@ -310,13 +360,15 @@ fun buildCaseInvoiceJournalLines(
  * Note: subtracts any active reversal entries (invoice reverted to proforma).
  */
 fun hasActiveCaseInvoiceJournal(journals: List<JournalEntry>, caseItem: InspectionCase): Boolean {
-    val cleanNo = caseItem.caseNo.trim()
+    val cleanNo = ShamsiCalendar.toLatinDigits(caseItem.caseNo).trim()
     if (cleanNo.isEmpty()) return false
     val memoRegex = Regex("(^|[^A-Za-z0-9-])${Regex.escape(cleanNo)}($|[^A-Za-z0-9-])")
     var netInvoiceCount = 0
     for (j in journals) {
         if (j.voided) continue
-        val matchesCase = j.refNo.trim() == cleanNo || memoRegex.containsMatchIn(j.memo)
+        val refNorm = ShamsiCalendar.toLatinDigits(j.refNo).trim()
+        val memoNorm = ShamsiCalendar.toLatinDigits(j.memo)
+        val matchesCase = refNorm == cleanNo || memoRegex.containsMatchIn(memoNorm)
         if (!matchesCase) continue
         val hasArDebit = j.lines.any { it.accountCode == "1200" && it.debit > 0.0 }
         val hasRevCredit = j.lines.any { (it.accountCode == "4100" || it.accountCode == "4200" || it.accountCode == "4300") && it.credit > 0.0 }

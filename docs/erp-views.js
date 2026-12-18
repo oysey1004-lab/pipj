@@ -25,6 +25,7 @@ import {
   TAFZILI_PARTY_TYPES,
   collectUnifiedTafziliOptions,
   computeTafziliLedgers,
+  findCasesMissingInvoiceJournal,
   tafziliTypeLabelFa,
   toPersianDigits
 } from "./erp-math.mjs";
@@ -995,11 +996,13 @@ export function renderAccountingView(state) {
         staff,
         includeInactive: false
       });
+      const missingInvoiceCases = findCasesMissingInvoiceJournal(state.cases || [], journals);
       const tafLedgers = computeTafziliLedgers({
         journals,
         options: unifiedOpts,
         partyTypeFilter: tafTypeFilter,
-        accountCodeFilter: tafAcctFilter
+        accountCodeFilter: tafAcctFilter,
+        cases: state.cases || []
       });
       const allStatements = Object.values(state.contractSubCache || {}).flatMap((x) => x.statements || []);
       const allSubStmts = Object.values(state.contractSubCache || {}).flatMap((x) => x.subcontractStatements || []);
@@ -1035,10 +1038,22 @@ export function renderAccountingView(state) {
           </div>
 
           ${subFilter === "FLOATING" ? `
+            ${missingInvoiceCases.length ? `
+              <div class="card" style="background:#fffbeb;border:1px solid #f59e0b;margin-bottom:10px;">
+                <strong style="color:#b45309;display:block;margin-bottom:4px;">${toPersianDigits(missingInvoiceCases.length)} پرونده فاقد سند صدور فاکتور است</strong>
+                <div class="muted" style="margin-bottom:6px;">این پرونده‌ها وارد مرحله اجرا یا دریافت وجه شده‌اند، ولی سند بدهکار شدن کارفرما در دفتر روزنامه ثبت نشده است.</div>
+                <div style="margin-bottom:8px;font-size:12px;">
+                  ${missingInvoiceCases.slice(0, 6).map((c) => `<div>• ${escHtml(c.caseNo)} — ${escHtml(c.clientName || "بدون نام")} (${formatRial((Number(c.netAmount) || 0) + (Number(c.vatAmount) || 0))})</div>`).join("")}
+                  ${missingInvoiceCases.length > 6 ? `<div class="muted">و ${toPersianDigits(missingInvoiceCases.length - 6)} پرونده دیگر...</div>` : ""}
+                </div>
+                <button class="btn btn-primary btn-sm" data-act="repair-missing-case-invoices">ثبت خودکار سند فاکتورهای جامانده</button>
+              </div>
+            ` : ""}
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button class="btn btn-primary btn-sm" data-act="new-tafzili-party">+ تعریف شخص تفصیلی</button>
                 <button class="btn btn-outline btn-sm" data-act="new-tafzili-opening" ${unifiedOpts.length ? "" : "disabled"}>ثبت مانده افتتاحیه اشخاص</button>
+                <button class="btn btn-outline btn-sm" data-act="repair-missing-case-invoices">${missingInvoiceCases.length ? `ثبت فاکتورهای جامانده (${toPersianDigits(missingInvoiceCases.length)})` : "بررسی اسناد فاکتورها"}</button>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
                 <select class="select" id="subLedgerAcctFilter" style="min-width:190px;">
@@ -1060,7 +1075,18 @@ export function renderAccountingView(state) {
               <table>
                 <thead><tr><th>گروه</th><th>نام شخص / طرف حساب</th><th>کد / شناسه</th><th>حساب‌های درگیر</th><th>جمع بدهکار</th><th>جمع بستانکار</th><th>مانده</th><th>تشخیص</th><th>گردش</th></tr></thead>
                 <tbody>
-                  ${tafLedgers.map((r) => `
+                  ${tafLedgers.map((r) => {
+                    const rowMissing = missingInvoiceCases.some((c) => (c.clientId && c.clientId === r.tafziliId) || (!c.clientId && String(c.clientName || "").trim() === String(r.tafziliName || "").trim()));
+                    const badgeCls = Math.abs(r.netBalance) < 1
+                      ? "badge-emerald"
+                      : r.netBalance > 0
+                        ? "badge-blue"
+                        : String(r.tafziliType).toUpperCase() === "CLIENT" && rowMissing
+                          ? "badge-crimson"
+                          : String(r.tafziliType).toUpperCase() === "CLIENT"
+                            ? "badge-amber"
+                            : "badge-slate";
+                    return `
                     <tr>
                       <td><span class="badge badge-slate">${escHtml(tafziliTypeLabelFa(r.tafziliType))}</span></td>
                       <td><strong>${escHtml(r.tafziliName)}</strong></td>
@@ -1069,10 +1095,10 @@ export function renderAccountingView(state) {
                       <td>${formatRial(r.totalDebit, "")}</td>
                       <td>${formatRial(r.totalCredit, "")}</td>
                       <td><strong>${formatRial(Math.abs(r.netBalance), "")}</strong></td>
-                      <td><span class="badge ${Math.abs(r.netBalance) < 1 ? "badge-emerald" : r.netBalance > 0 ? "badge-blue" : "badge-crimson"}">${escHtml(r.balanceStatusFa)}</span></td>
+                      <td><span class="badge ${badgeCls}">${escHtml(r.balanceStatusFa)}</span></td>
                       <td><button class="btn btn-outline btn-sm" data-open-tafzili-stmt="${escHtml(r.tafziliId)}" data-tafzili-name="${escHtml(r.tafziliName)}" data-tafzili-type="${escHtml(r.tafziliType)}">مشاهده گردش (${toPersianDigits(r.movementCount)})</button></td>
-                    </tr>
-                  `).join("") || `<tr><td colspan="9" class="muted">هنوز گردشی با تفصیلی شناور در دفتر روزنامه ثبت نشده است.</td></tr>`}
+                    </tr>`;
+                  }).join("") || `<tr><td colspan="9" class="muted">هنوز گردشی با تفصیلی شناور در دفتر روزنامه ثبت نشده است.</td></tr>`}
                 </tbody>
               </table>
             </div>
